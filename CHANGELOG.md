@@ -3,6 +3,13 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.12](https://github.com/qiaopengjun5162/assay/compare/v0.2.11...v0.2.12) (2026-11-29)
+
+
+### Features
+
+* **web:** 网页支持载入自己的 data.json 看榜单 ([#108](https://github.com/qiaopengjun5162/assay/issues/108)) ([49d40cc](https://github.com/qiaopengjun5162/assay/commit/49d40ccb7a2d133a33ec9b130d2e952a34429b5a))
+
 ## [0.2.11](https://github.com/qiaopengjun5162/assay/compare/v0.2.10...v0.2.11) (2026-11-28)
 
 

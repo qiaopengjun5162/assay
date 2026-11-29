@@ -281,17 +281,15 @@ fn home() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
     use std::sync::Mutex;
 
     /// 环境变量是进程级共享状态，改它的用例必须串行。
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-    fn write_tmp(name: &str, body: &str) -> String {
-        let path = std::env::temp_dir().join(name);
-        let mut f = std::fs::File::create(&path).unwrap();
-        f.write_all(body.as_bytes()).unwrap();
-        path.to_str().unwrap().to_string()
+    fn write_tmp(name: &str, body: &str) -> crate::testtmp::TmpFile {
+        let f = crate::testtmp::TmpFile::new("config", name);
+        f.write_str(body);
+        f
     }
 
     fn cfg(base: &str) -> LlmConfig {
@@ -310,7 +308,7 @@ mod tests {
             "assay-cfg-flat.yaml",
             "providers:\n  deepseek:\n    base_url: https://api.deepseek.com/anthropic\n    api_key: sk-test-123\n",
         );
-        let y = read_llm_from_yaml(&p).unwrap();
+        let y = read_llm_from_yaml(p.to_str().unwrap()).unwrap();
         assert_eq!(y.api_key.as_deref(), Some("sk-test-123"));
         assert_eq!(
             y.base_url.as_deref(),
@@ -326,7 +324,7 @@ mod tests {
             "assay-cfg-block.yaml",
             "model:\n  default: deepseek-v4.1-flash\n  provider: custom\n  base_url: https://platform.yeta.ai/v1\n  api_key: sk-live-xyz\nfallback_providers:\n  - model: other\n    api_key: sk-second\n",
         );
-        let y = read_llm_from_yaml(&p).unwrap();
+        let y = read_llm_from_yaml(p.to_str().unwrap()).unwrap();
         assert_eq!(y.api_key.as_deref(), Some("sk-live-xyz"));
         assert_eq!(y.base_url.as_deref(), Some("https://platform.yeta.ai/v1"));
         assert_eq!(y.model.as_deref(), Some("deepseek-v4.1-flash"));
@@ -339,7 +337,7 @@ mod tests {
             "assay-cfg-modelkey.yaml",
             "model:\n  model: glm-5.3-flash\n  base_url: https://x/v1\n  api_key: sk-1\n",
         );
-        let y = read_llm_from_yaml(&p).unwrap();
+        let y = read_llm_from_yaml(p.to_str().unwrap()).unwrap();
         assert_eq!(y.model.as_deref(), Some("glm-5.3-flash"));
     }
 
@@ -351,7 +349,7 @@ mod tests {
     #[test]
     fn no_key_is_none() {
         let p = write_tmp("assay-cfg-nokey.yaml", "model:\n  default: x\n");
-        assert!(read_llm_from_yaml(&p).is_none());
+        assert!(read_llm_from_yaml(p.to_str().unwrap()).is_none());
     }
 
     #[test]

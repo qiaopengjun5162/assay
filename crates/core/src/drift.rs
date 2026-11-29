@@ -704,6 +704,37 @@ mod tests {
         assert_eq!(n.level, Level::Info);
     }
 
+    /// 空值率中位数在汇总里是 0~1 的小数，展示和阈值都要乘 100 换成百分点。
+    /// 三处 `* 100.0` 各漏一处症状不同：baseline 漏了数值错位到百位数，
+    /// current 漏了差值离谱，阈值漏了——1pp 的小抖动被判成漂移。
+    #[test]
+    fn empty_rate_median_is_converted_to_percent_points() {
+        let th = Thresholds::default();
+        let mut before = base();
+        before.empty_rate_median = Some(0.10);
+        let mut now = before.clone();
+        now.empty_rate_median = Some(0.25);
+        let r = compare(&before, &now, &th);
+        let d = r
+            .deltas
+            .iter()
+            .find(|d| d.name == "空值率中位数")
+            .expect("中位数一直在对比项里");
+        assert_eq!(d.baseline, 10.0, "0.10 要显示成 10.00%");
+        assert_eq!(d.current, 25.0, "0.25 要显示成 25.00%");
+        assert_eq!(d.delta, 15.0, "差值必须是 15.00pp");
+        assert_eq!(d.level, Level::Drift, "15pp 远超 5pp 阈值");
+
+        // 1pp 抖动在 5pp 阈值下是稳定。阈值那处写成 `/ 100.0` 会缩到 0.05pp，
+        // 于是这条小抖动也被判成漂移——报告里全是假警报，人就不看了。
+        let mut small = before.clone();
+        small.empty_rate_median = Some(0.11);
+        let r2 = compare(&before, &small, &th);
+        let d2 = r2.deltas.iter().find(|d| d.name == "空值率中位数").unwrap();
+        assert_eq!(d2.delta, 1.0);
+        assert_eq!(d2.level, Level::Stable, "1pp 不该越过 5pp 阈值");
+    }
+
     /// 抓取成功率「正好跌阈值」不算不可信：阈值是严格大于。
     /// 用 9000/10000 这种整除的数，才能让 drop_pp 精确等于 5.00。
     #[test]

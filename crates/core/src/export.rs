@@ -501,9 +501,7 @@ mod tests {
 
     #[test]
     fn split_writes_every_row_exactly_once() {
-        let dir = std::env::temp_dir().join("assay-split-test");
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("split");
 
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
@@ -605,8 +603,6 @@ mod tests {
             index_ids.iter().all(|i| shard_ids.contains(*i)),
             "分片丢了索引里的某些 id"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -614,9 +610,7 @@ mod tests {
         // ingest 写库的字段必须与 index.json 逐字段同形。两者都从 `row()` 派生，
         // 但只要有人改了 INDEX_FIELDS 却忘了另一边，这里立刻红——这正是
         // 「字段分类只有一处实现」在跨产物上的落点。
-        let dir = std::env::temp_dir().join("assay-index-rows-test");
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("index-rows");
 
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
@@ -683,8 +677,6 @@ mod tests {
 
         // 顺序也必须一致，否则「榜单前 N」在接口与静态站会不同
         assert_eq!(rows[0]["id"], index["datasets"][0]["id"]);
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     fn evidence(id: &str, fetched_at: &str) -> EvidenceEntry {
@@ -750,9 +742,7 @@ mod tests {
     fn export_refuses_to_invent_a_date() {
         // 没有 run.json、也没有证据：无从知道数据是哪天的。
         // 以前这里会静默写出写死的常量，页头于是长期显示一个错的日期。
-        let dir = std::env::temp_dir().join("assay-nodate-test");
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("nodate");
         let items_path = dir.join("items.jsonl");
         let d = Dataset {
             id: "id/0".into(),
@@ -785,7 +775,190 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("无法确定快照日期"), "错误信息要说得清：{msg}");
         assert!(msg.contains("--snapshot-date"), "错误信息要给出出路：{msg}");
+    }
 
-        let _ = fs::remove_dir_all(&dir);
+    /// 空 `sha256` 的证明、空 `text` 的解读必须**不进**索引。
+    ///
+    /// 它们不是「资料缺失」，是「资料坏了」：哈希为空说明那份字节从来没被算过，
+    /// 挂到页面上就是一个点了没反应的链接。删掉那三个 `!`，索引会反过来只收
+    /// 空条目——比不显示更糟。
+    #[test]
+    fn empty_hash_or_empty_text_is_not_attached() {
+        let dir = crate::testtmp::TmpDir::new("export-empty-meta");
+        let items_path = dir.join("items.jsonl");
+        let mut body = String::new();
+        for i in 0..2 {
+            let d = Dataset {
+                id: format!("id/{i}"),
+                name: format!("数据集 {i}"),
+                ..Default::default()
+            };
+            body.push_str(&serde_json::to_string(&d).unwrap());
+            body.push('\n');
+        }
+        fs::write(&items_path, body).unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":2}"#).unwrap();
+
+        let proofs_path = dir.join("proofs.json");
+        fs::write(
+            &proofs_path,
+            r#"[{"id":"id/0","name":"数据集 0","rows":1,"cols":1,"sha256":"deadbeef"},
+                {"id":"id/1","name":"数据集 1","rows":1,"cols":1,"sha256":""}]"#,
+        )
+        .unwrap();
+        let evidence_path = dir.join("evidence.json");
+        fs::write(
+            &evidence_path,
+            r#"{"items":[
+                {"id":"id/0","name":"a","fetchedAt":"2026-11-20T00:00:00+08:00","detailBytes":1,"previewBytes":1,"sha256":"aa","files":[]},
+                {"id":"id/1","name":"b","fetchedAt":"2026-11-20T00:00:00+08:00","detailBytes":1,"previewBytes":1,"sha256":"bb","files":[]}
+            ]}"#,
+        )
+        .unwrap();
+        let explanations_path = dir.join("explanations.json");
+        fs::write(
+            &explanations_path,
+            r#"{"items":[
+                {"id":"id/0","name":"a","text":"有话说","status":"ok"},
+                {"id":"id/1","name":"b","text":"","status":"ok"}
+            ]}"#,
+        )
+        .unwrap();
+
+        let out_path = dir.join("data.json");
+        export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: Some(proofs_path.to_str().unwrap()),
+            catalog_path: None,
+            evidence_path: Some(evidence_path.to_str().unwrap()),
+            explanations_path: Some(explanations_path.to_str().unwrap()),
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: Some("2026-11-20"),
+            history_path: None,
+            shards: None,
+        })
+        .unwrap();
+
+        let data: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+        let rows = data["datasets"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let by_id = |id: &str| {
+            rows.iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("导出里没有 {id}"))
+                .clone()
+        };
+        let ok = by_id("id/0");
+        let bad = by_id("id/1");
+        assert!(ok["proof"].is_object(), "有哈希的证明要挂上");
+        assert!(ok["explain"].is_object(), "有话说的解读要挂上");
+        assert!(ok["evidence"].is_object(), "证据照挂");
+        assert!(
+            bad["proof"].is_null(),
+            "空 sha256 的证明不能挂上：{}",
+            bad["proof"]
+        );
+        assert!(
+            bad["explain"].is_null(),
+            "空 text 的解读不能挂上：{}",
+            bad["explain"]
+        );
+        assert!(
+            bad["evidence"].is_object(),
+            "证据没有空值判据，不该被这里挡掉"
+        );
+    }
+
+    /// `ingest` 走的 `index_rows` 与导出共用同一条 `row()`，空哈希在这里也得挡掉。
+    /// 它对外只暴露 `hasProof` 布尔值，所以断言落在这个字段上。
+    #[test]
+    fn index_rows_drops_proofs_without_hash() {
+        let dir = crate::testtmp::TmpDir::new("export-index-hash");
+        let items_path = dir.join("items.jsonl");
+        let mut body = String::new();
+        for i in 0..2 {
+            let d = Dataset {
+                id: format!("id/{i}"),
+                name: format!("数据集 {i}"),
+                ..Default::default()
+            };
+            body.push_str(&serde_json::to_string(&d).unwrap());
+            body.push('\n');
+        }
+        fs::write(&items_path, body).unwrap();
+        let proofs_path = dir.join("proofs.json");
+        fs::write(
+            &proofs_path,
+            r#"[{"id":"id/0","name":"数据集 0","rows":1,"cols":1,"sha256":"deadbeef"},
+                {"id":"id/1","name":"数据集 1","rows":1,"cols":1,"sha256":""}]"#,
+        )
+        .unwrap();
+
+        let rows = index_rows(
+            items_path.to_str().unwrap(),
+            None,
+            Some(proofs_path.to_str().unwrap()),
+        )
+        .unwrap();
+        let by_id = |id: &str| {
+            rows.iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("index_rows 里没有 {id}"))
+                .clone()
+        };
+        assert_eq!(by_id("id/0")["hasProof"], true, "有哈希的要有 hasProof");
+        assert_eq!(
+            by_id("id/1")["hasProof"],
+            false,
+            "空哈希的证明不能算 hasProof"
+        );
+    }
+
+    /// `shards: 0` 不是「分 0 片」，是「不分片」。
+    ///
+    /// 把 `n > 0` 写成 `>= 0` 会真的去写 0 片，`chunk` 的分母变成 0；
+    /// 把守卫整个去掉则连 `Some(0)` 都进分片路径。两种都会在半夜的定时任务里
+    /// 表现成「导出成功，但页面空了」。
+    #[test]
+    fn zero_shards_means_no_split() {
+        let dir = crate::testtmp::TmpDir::new("export-zero-shards");
+        let items_path = dir.join("items.jsonl");
+        let d = Dataset {
+            id: "id/0".into(),
+            name: "数据集 0".into(),
+            ..Default::default()
+        };
+        fs::write(
+            &items_path,
+            format!("{}\n", serde_json::to_string(&d).unwrap()),
+        )
+        .unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
+
+        let out_path = dir.join("data.json");
+        let outcome = export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: Some("2026-11-20"),
+            history_path: None,
+            shards: Some(0),
+        })
+        .unwrap();
+
+        assert_eq!(outcome.shards_written, 0, "0 片就是不分片");
+        assert!(!dir.join("index.json").exists(), "不该写出分片索引");
+        assert!(out_path.exists(), "主文件仍要写出来");
     }
 }

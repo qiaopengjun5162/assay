@@ -239,11 +239,8 @@ mod tests {
         (index, root)
     }
 
-    fn tmp(name: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("assay-evidence-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&p);
-        fs::create_dir_all(&p).unwrap();
-        p
+    fn tmp(name: &str) -> crate::testtmp::TmpDir {
+        crate::testtmp::TmpDir::new(&format!("evidence-{name}"))
     }
 
     #[test]

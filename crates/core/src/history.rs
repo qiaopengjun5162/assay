@@ -249,20 +249,18 @@ mod tests {
 
     #[test]
     fn read_missing_file_is_empty_not_error() {
-        let dir = std::env::temp_dir().join(format!("assay-history-{}", std::process::id()));
+        let dir = crate::testtmp::TmpDir::new("history");
         let path = dir.join("nope.json");
         assert!(read_log(path.to_str().unwrap()).unwrap().is_empty());
     }
 
     #[test]
     fn corrupt_log_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("assay-history-bad-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("history-bad");
         let path = dir.join("summary.json");
         std::fs::write(&path, "{ not json").unwrap();
         let err = read_log(path.to_str().unwrap()).unwrap_err().to_string();
         assert!(err.contains("解析失败"), "错误要说清是哪个文件坏了：{err}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 「读不了」和「还没有历史」是两件事：前者报错，后者返回空。
@@ -272,15 +270,12 @@ mod tests {
     /// 这里用目录路径构造一个非 `NotFound` 的 IO 错误。
     #[test]
     fn unreadable_path_is_an_error_not_empty() {
-        let dir = std::env::temp_dir().join(format!("assay-history-dir-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("history-dir");
 
         match read_log(dir.to_str().unwrap()) {
             Err(_) => {}
             Ok(v) => panic!("目录路径读不成日志，应当报错，却返回了 {v:?}"),
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -303,10 +298,9 @@ mod tests {
 
     #[test]
     fn append_round_trips_and_is_idempotent_per_date() {
-        let dir = std::env::temp_dir().join(format!("assay-history-rt-{}", std::process::id()));
+        let dir = crate::testtmp::TmpDir::new("history-rt");
         let path = dir.join("summary.json");
         let p = path.to_str().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
 
         let one = append(p, point("2026-11-14", 5)).unwrap();
         assert_eq!(one.len(), 1);
@@ -318,7 +312,20 @@ mod tests {
         let again = append(p, point("2026-11-21", 7)).unwrap();
         assert_eq!(again.len(), 2);
         assert_eq!(read_log(p).unwrap()[1].lag_over90, 7);
+    }
 
-        let _ = std::fs::remove_dir_all(&dir);
+    /// 父目录不存在时必须自己建出来。
+    ///
+    /// 删掉 `if !dir.as_os_str().is_empty()` 里的 `!`，空父目录分支会去
+    /// `create_dir_all("")`（空转），而真正的子目录不再被创建，写盘直接失败。
+    /// 表现是「第一次攒历史就报 IO 错误」——曲线永远停在空图。
+    #[test]
+    fn write_creates_missing_parent_dirs() {
+        let dir = crate::testtmp::TmpDir::new("history-mkdir");
+        let path = dir.join("nested/deep/summary.json");
+        let p = path.to_str().unwrap();
+        assert!(!dir.join("nested").exists(), "起点必须是没有子目录的");
+        write_log(p, &[point("2026-11-21", 3)]).unwrap();
+        assert_eq!(read_log(p).unwrap().len(), 1);
     }
 }

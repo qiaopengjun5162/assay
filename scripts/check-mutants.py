@@ -36,29 +36,28 @@ from pathlib import Path
 
 #: 杀死率地板（百分比）。实测值写在旁边，只许上调。
 #: 引入前 79.2%（补齐断言前）；2026-11-29 补齐 scoring / checks / guard / matrix /
-#: drift / history 的断言后 93.7%（326/348）。地板取 90：低于实测、高于起点，
-#: 下调必须是一个单独的、写明理由的 PR。
+#: drift / history 的断言后 93.7%，同日修掉脏测试（testtmp）后回到诚实值 94.0%
+#: （327/348）。地板取 90：低于实测、高于起点，下调必须是一个单独的、写明理由的 PR。
 FLOOR = 90.0
 
 #: 本轮存活变异体的总数上限（按条数，不按唯一键）。
-#: 实测在 22~30 之间随平台与机器浮动（原因见「环境相关」那一类），
-#: 所以取上沿 30；再往上就必须在 diff 里改这个数字，reviewer 会看见。
-MAX_SURVIVORS = 30
+#: 2026-11-29 修掉脏测试后的实测值是 21，取 22：留 1 条余量给「同一变异在新文件里
+#: 再出现一次」，再多就必须在 diff 里改这个数字，reviewer 会看见。
+MAX_SURVIVORS = 22
 
 #: cargo-mutants 结果目录（相对仓库根）。
 OUT_DIR = "target/mutants"
 
 #: 白名单里每条必须带的原因分类前缀。
 #:
-#: 「环境相关」是实测逼出来的：同一批变异体在 macOS 上被杀死、在 Linux CI 上存活
-#: （PR #113 首跑：本地 22 条，CI 30 条）。原因是对应的那几条测试依赖平台或外部状态。
-#: 这类条目**缺失时不算过期**——否则本地和 CI 会互判对方「白名单过期」。
-#: 但它是一个缺陷标记，不是免罪符：上限 `MAX_ENV` 卡住，必须逐条降到 0。
-REASONS = ("等价变异", "只能靠超时", "待补", "环境相关")
-ENV_REASON = "环境相关"
-
-#: 「环境相关」条目的上限（按唯一键）。写死是为了让它只能减少。
-MAX_ENV = 7
+#: 曾经有第四类「环境相关」，用来解释「同一提交在 macOS 上 22 条存活、Linux CI 上 30 条」。
+#: 2026-11-29 查清了：不是平台差异，是 `export` / `pack` 的测试用固定名字的 `/tmp`
+#: 目录，`cargo-mutants --jobs 4` 并行跑时互相 `remove_dir_all`，而 cargo-mutants
+#: 把「测试失败」一律记成 caught——于是任意变异体（包括 drift 里纯函数的）都会
+#: 随机看起来「被杀死了」。判定被噪声污染，白名单只能靠一整套补丁维持虚假一致。
+#: 修掉（`crates/core/src/testtmp.rs`）之后跨平台结果一致，这一分类随之删除：
+#: 现在**任何**条目在本轮结果里缺失都判过期，没有例外。
+REASONS = ("等价变异", "只能靠超时", "待补")
 
 #: 不在闸门内的 core 文件，以及为什么。
 #: 键是文件名；理由要能回答「漏掉这里会怎样」。
@@ -77,6 +76,7 @@ EXCLUDED: dict[str, str] = {
     "audit.rs": "快照读写，IO 为主；由 verify-evidence 守",
     "model.rs": "派生类型，几乎没有判定逻辑",
     "lib.rs": "crate 根：只有 `pub mod` 与重导出，没有判定逻辑",
+    "testtmp.rs": "只在 `#[cfg(test)]` 下编译的临时目录分配器；是测试基础设施，不是被判定的逻辑",
 }
 
 MUTANT_NAME = re.compile(r"^(?P<file>[^:]+):\d+:\d+: (?P<desc>.+)$")
@@ -184,14 +184,6 @@ def in_scope(root: Path) -> tuple[set[str], list[str]]:
     return scoped, problems
 
 
-def _reason_of(allowed: list[tuple[str, str]], key: str) -> str:
-    """取某条键的原因（同键多条时取第一条，它们本来就该写成同一个原因）。"""
-    for k, r in allowed:
-        if k == key:
-            return r
-    return ""
-
-
 def judge(
     survivors: list[str],
     counts: dict[str, int],
@@ -229,18 +221,8 @@ def judge(
         failures.append(f"……另有 {len(unregistered) - 10} 条未登记")
 
     stale = sorted(allowed_keys - seen)
-    # 「环境相关」的条目允许不在本轮结果里（换平台/换机器就可能被杀），
-    # 但它们本身必须是「真的环境相关」——数量受 MAX_ENV 约束。
-    stale = [k for k in stale if not _reason_of(allowed, k).startswith(ENV_REASON)]
     for key in stale[:10]:
         failures.append(f"白名单已过期（该变异体现在被杀死了，删掉这行）：{key}")
-
-    env_entries = [k for k, r in allowed if r.startswith(ENV_REASON)]
-    if len(env_entries) > MAX_ENV:
-        failures.append(
-            f"「环境相关」条目 {len(env_entries)} 条超过上限 {MAX_ENV}："
-            "这类条目是缺陷标记（测试依赖平台或外部状态），不是免罪符"
-        )
 
     if len(survivors) > max_survivors:
         failures.append(
@@ -327,14 +309,14 @@ def selftest() -> int:
             True,
         ),
         (
-            # 换平台跑时「环境相关」的条目可能被杀掉，不该判过期——否则本地和 CI
-            # 会互判对方「白名单过期」，谁也合不进去。
-            "环境相关条目本轮缺失不算过期",
-            [],
+            # 上限是「正好等于就通过、多一条才红」——否则每次实测值一变，
+            # 就会有人以为必须跟着改数字，而不是先问「为什么又多了一条」。
+            "存活数正好等于上限",
+            survivors,
             ok_counts,
-            [("crates/core/src/a.rs: replace + with - in f", "环境相关：平台差异")],
+            base,
             82.0,
-            10,
+            len(survivors),
             False,
         ),
         (

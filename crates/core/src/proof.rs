@@ -218,7 +218,6 @@ mod tests {
     use crate::api::DatasetMeta;
     use crate::model::CatalogRecord;
     use serde_json::{json, Value};
-    use std::path::PathBuf;
 
     /// 只提供快照解析：这些测试把 `preview.json` 直接写到临时目录，
     /// 走「快照优先」路径，不需要任何网络。
@@ -253,16 +252,8 @@ mod tests {
         }
     }
 
-    fn tmpdir(tag: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "assay-proof-{tag}-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&p).unwrap();
-        p
+    fn tmpdir(tag: &str) -> crate::testtmp::TmpDir {
+        crate::testtmp::TmpDir::new(&format!("proof-{tag}"))
     }
 
     fn dataset(id: &str, has_preview: i64) -> Dataset {

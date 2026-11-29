@@ -63,7 +63,12 @@
 
 ## 分层边界
 
-- `crates/core/src/` 纯函数（`matrix` / `scoring` / `guard` / `lean` / `util`）不 import 网络与文件。
+> 由 `just check-arch` 机器核对（`scripts/check-architecture.py`）。
+> 它能证明的是「边界没被越过」，不能证明「分层设计得好」。
+
+- 纯判定模块（`matrix` / `scoring` / `guard` / `util` / `checks`）不 import 文件、进程、网络、
+  环境变量与标准 IO——同样输入必须给同样答案。`lean` 不在这份清单里：它要起 `lean`
+  子进程，那是它的职责；除此之外它也不读盘。
 - IO 通过 `CatalogSource` trait 与显式路径参数注入，CI 用 `tests/pipeline.rs` 的假平台。
 - `crates/cli/src/main.rs` 只解析参数、编排调用；业务逻辑落在 core。
 - `crates/web` 只 GET 静态文件。新增前端字段时同步 `export.rs` 与 `model.rs`。
@@ -73,13 +78,19 @@
 ## 常用验证
 
 ```bash
-just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐
+just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
+just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
 just clippy-wasm      # 前端也在门禁内
-just coverage         # 两组数：core+cli 地板 74%（实测 76.88%）/ 含 api 地板 72%（实测 73.81%）
+just coverage         # 两组数（逻辑主体 / 含 api）与各自地板，实测值以命令输出为准，别抄进文档
+just mutants          # 变异测试：往源码里塞错，考测试集抓不抓得住（约 11 分钟）
 just lint-docs
 just smoke            # 联网，200 条，产物进 out-smoke/
 ```
+
+`just check` 不包含 `just mutants`：它比其余门禁慢两个数量级，塞进去只会让人绕过整条闸门。
+CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试后手动跑一次，
+`just mutants-report` 可以复用上次结果只重新判定。
 
 `verify-evidence` 查「`data.json` 记的哈希 == 证据文件」，`verify-reports` 查
 「**报告里印的**哈希 == 证据文件」——后者防的是「用错 `--out` 补报告」：

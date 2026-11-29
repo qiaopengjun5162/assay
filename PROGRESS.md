@@ -3,7 +3,7 @@
 ## 状态
 
 已上线并冻结快照（2026-11-14 抓取）。站点是静态 WASM，无后端。
-`just check`、`just clippy-wasm`、`just smoke` 全绿；CI 八关与 Pages 两阶段部署可用。
+`just check`、`just clippy-wasm`、`just smoke` 全绿；CI 九关与 Pages 两阶段部署可用。
 `AGENTS.md` 的 11 条不变量逐条挂在门禁上（`just check-invariants`：自动 9 / 人工 2，人工条目写清为什么自动化不了）。
 
 整体完成度（交付口径，不是产品化口径）：`█████████░` 94%
@@ -21,7 +21,7 @@
 | 前端 | `██████████` 100% | 五视图（榜单 / 详情 / 证明 / 判定规则 / 部门）+ 部门榜可点进部门页 + 检查项清单 + 跑批曲线 + 浏览器内重算 SHA-256 + 复核命令与单条链接一键复制 + 分享卡片与 favicon；390px 窄视口无横向溢出；五个视图 axe（WCAG 2.1 AA + best-practice）`violations=0`，地标 / 标题层级 / 控件名 / 键盘焦点 / 跳转链接齐备，门禁 `just a11y` |
 | 历史曲线 | `████░░░░░░` 40% | 日志（`history/summary.json`，git 内追加）+ 站点曲线已上线；**只有 11-14 一个点**，两点以上才画线，靠周报攒 |
 | 第二平台 | `██░░░░░░░░` 20% | 深圳：目录 2,791 条匿名可枚举、停更可算（163 条已过期）；**样例要 appKey**，需提交 web 应用并逐个订阅。上海/江苏仍挡在动态防护 |
-| CI / 工程 | `██████████` 100% | 八关全绿：fmt(Rust+TOML)、clippy、nextest、cargo-deny、wasm clippy、lean、密钥扫描、文档 lint + 拼写 |
+| CI / 工程 | `██████████` 100% | 九关全绿：fmt(Rust+TOML)、clippy、nextest、cargo-deny、变异测试、wasm clippy、lean、密钥扫描、文档 lint + 拼写 |
 | 文档 | `██████████` 100% | README / ARCHITECTURE / DECISIONS / HANDOFF / ROADMAP / 经验库 |
 
 ## 已验证证据（可复核）

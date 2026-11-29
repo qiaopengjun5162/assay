@@ -265,6 +265,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 「读不了」和「还没有历史」是两件事：前者报错，后者返回空。
+    ///
+    /// 如果把 `NotFound` 的判断改成恒真，权限错误、目录路径、坏盘全都会被当成
+    /// 「还没开始攒」——而 `append` 拿到空列表就会覆盖写回，历史真的没了。
+    /// 这里用目录路径构造一个非 `NotFound` 的 IO 错误。
+    #[test]
+    fn unreadable_path_is_an_error_not_empty() {
+        let dir = std::env::temp_dir().join(format!("assay-history-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        match read_log(dir.to_str().unwrap()) {
+            Err(_) => {}
+            Ok(v) => panic!("目录路径读不成日志，应当报错，却返回了 {v:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cap_keeps_exactly_max_points() {
+        // 长度正好等于 MAX_POINTS 时不该丢点。这是 `>` 与 `>=` 的唯一分界：
+        // 用 `>=` 会把「刚好攒满」的那一天也删掉，曲线永远少一个点。
+        let existing: Vec<Point> = (0..MAX_POINTS - 1)
+            .map(|i| point(&format!("{:04}-01-01", 2000 + i), i as u64))
+            .collect();
+        let merged = merge(existing, point("3000-01-01", 0));
+        assert_eq!(merged.len(), MAX_POINTS);
+        assert_eq!(merged.first().unwrap().date, "2000-01-01");
+
+        // 再多一条才开始丢最旧的。
+        let over = merge(merged, point("3001-01-01", 0));
+        assert_eq!(over.len(), MAX_POINTS);
+        assert_eq!(over.first().unwrap().date, "2001-01-01");
+        assert_eq!(over.last().unwrap().date, "3001-01-01");
+    }
+
     #[test]
     fn append_round_trips_and_is_idempotent_per_date() {
         let dir = std::env::temp_dir().join(format!("assay-history-rt-{}", std::process::id()));

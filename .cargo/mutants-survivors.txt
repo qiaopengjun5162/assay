@@ -1,0 +1,35 @@
+# 允许存活的变异体（每条都必须写清为什么）。
+#
+# 格式：<文件>: <变异描述>  # <原因分类>：<说明>
+# 原因分类只有三种：等价变异 / 只能靠超时 / 待补。
+#
+# 这道清单存在的意义不是「记录我们放过谁」，而是让「又放过一条」必须发生在 diff 里。
+# 对应的变异体被杀掉之后必须删掉那一行——过期条目会让门禁红，这是故意的：
+# 留着它会让清单退化成「历史上曾经允许过」的垃圾场。
+#
+# 现状（2026-11-29 首跑基线）：371 个变异体，326 杀死，22 存活，23 不可编译。
+# 存活里 1 条真等价变异 ×2（guard / history）、8 条只能靠超时、12 条待补。
+# 待补的集中在 export 与 proof：两者都需要夹具或假 lean 二进制，不是「补一句断言」
+# 能解决的，所以先登记、写清怎么补，而不是假装它们不存在。
+crates/core/src/drift.rs: replace * with / in compare  # 待补：compare 里空值率中位数换百分比这一项，只在两侧相等时被断言过
+crates/core/src/drift.rs: replace < with <= in DriftReport::to_markdown  # 待补：`drop_pp.abs() < 0.005` 的等号边界没有用例，需构造正好 0.005 的场景
+crates/core/src/export.rs: delete ! in export  # 待补：需要含空字段的导出夹具（空 sha256 / 空解读文本的条目必须被丢掉）
+crates/core/src/export.rs: delete ! in index_rows  # 待补：同上，index_rows 这条路径要单独的夹具
+crates/core/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace + with - in extract  # 等价变异：`i - 1` 恒指向刚消费掉的数字，分支进入后 raw 与原文一致
+crates/core/src/guard.rs: replace += with *= in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace += with *= in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace += with *= in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace += with -= in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace < with == in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace < with > in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/guard.rs: replace || with && in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/core/src/history.rs: replace > with >= in merge  # 等价变异：len == MAX_POINTS 时 drop = len - MAX_POINTS = 0，drain 是空操作
+crates/core/src/proof.rs: replace * with + in prove_top_with  # 待补：定理批量大小的换算只在真跑 lean 时才有结果，需假二进制
+crates/core/src/proof.rs: replace * with / in prove_top_with  # 待补：同上
+crates/core/src/proof.rs: replace match guard !r.is_empty() with true in prove_top_with  # 待补：需要假 lean 输出，才能区分「空行」与「非空行」两种返回
+crates/core/src/proof.rs: replace require_lean -> Result<()> with Ok(())  # 待补：require_lean 查的是 lean 可执行文件是否存在，要假 PATH 才能注入
+crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, "xyzzy".into())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值
+crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, String::new())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值
+crates/core/src/proof.rs: replace run_lean -> (bool, String) with (true, "xyzzy".into())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值
+crates/core/src/proof.rs: replace run_lean -> (bool, String) with (true, String::new())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值

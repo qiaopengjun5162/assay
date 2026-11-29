@@ -183,6 +183,32 @@ jobs:
           chmod +x scripts/coverage.sh
           ./scripts/coverage.sh
 
+  # 覆盖率问「这行被执行过吗」，变异测试问「断言抓得住错误吗」。
+  # 首跑实测：371 个变异体里 46 个存活 + 8 个超时——`scoring::score` 那条测试
+  # 让所有扣分项同时触发并撞上封顶，把 `+=` 改成 `*=`` 也全绿。
+  # 独立成 job 而不是塞进 check：它比其余门禁慢两个数量级，混在一起只会被绕过。
+  mutants:
+    name: mutants · 测试集有效性（变异测试）
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: mutants
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+
+      - name: 变异测试门禁
+        run: |
+          chmod +x scripts/check-mutants.sh
+          ./scripts/check-mutants.sh --jobs 4
+
   wasm:
     name: wasm · Leptos 前端构建
     runs-on: ubuntu-latest
@@ -344,3 +370,11 @@ jobs:
         run: |
           bash scripts/check-invariants.sh --selftest
           bash scripts/check-invariants.sh
+
+      # AGENTS.md「分层边界」此前靠人记。这条门禁判三件事：crate 依赖方向、
+      # 纯判定模块（matrix/scoring/guard/util/checks）不碰 IO、前端不引用 core。
+      # 破了不会编译失败，只会让「纯函数」和「不共享依赖」这两个前提悄悄失效。
+      - name: 架构边界
+        run: |
+          bash scripts/check-architecture.sh --selftest
+          bash scripts/check-architecture.sh

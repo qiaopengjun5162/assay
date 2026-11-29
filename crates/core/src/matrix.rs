@@ -73,4 +73,34 @@ mod tests {
         assert_eq!(all_empty_columns(&rows, 2), 1);
         assert_eq!(empty_rate(&rows, 2), 0.75);
     }
+
+    /// 没有数据行时，不存在「整列为空」——一列都还没有。
+    /// 少了这条，`!rows.is_empty()` 被删掉后空表会被算成「列列都空」。
+    #[test]
+    fn empty_table_has_no_all_empty_column() {
+        assert_eq!(all_empty_columns(&[], 3), 0);
+    }
+
+    /// 空表或零列时空值率是 0，不是 NaN。
+    /// `||` 被改成 `&&` 后两个条件要同时成立才短路，单边为空就会算出 0/0，
+    /// 而 NaN 参与任何比较都是 false——它会安静地把「没有数据」变成「看起来都合格」。
+    #[test]
+    fn degenerate_shapes_have_zero_empty_rate() {
+        assert_eq!(empty_rate(&[], 3), 0.0);
+        let rows = vec![vec!["a".to_string()]];
+        assert_eq!(empty_rate(&rows, 0), 0.0);
+        assert!(empty_rate(&[], 3).is_finite());
+    }
+
+    /// 有值但缺一部分的列不是「整列为空」。
+    /// 这是 `c == rows.len()` 与 `>=` 的分界：部分为空只影响空值率，不影响「整列」。
+    #[test]
+    fn partially_empty_column_is_not_all_empty() {
+        let rows = vec![
+            vec!["a".to_string(), "".to_string()],
+            vec!["b".to_string(), "x".to_string()],
+        ];
+        assert_eq!(per_col_empties(&rows, 2), vec![0, 1]);
+        assert_eq!(all_empty_columns(&rows, 2), 0);
+    }
 }

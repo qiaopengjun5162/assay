@@ -160,6 +160,93 @@ mod tests {
         assert_eq!(classify(&ds(13, 0, &[], &[])), SchemaKind::NoSample);
     }
 
+    /// 一个「没有任何问题」的数据集：每一项都不触发。
+    /// 有了这个零点，下面才能一次只改一个维度，测出「这一项值多少分」。
+    fn clean() -> Dataset {
+        Dataset {
+            declared_cols: 2,
+            sample_cols: 2,
+            desc_len: 20,
+            has_preview: 1,
+            empty_rate: 0.0,
+            all_empty_cols: 0,
+            update_cycle: Some(serde_json::json!("1")),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn healthy_dataset_scores_zero() {
+        // 这条是全部单维测试的基准。它红了，说明「没问题」本身被算成了问题分。
+        assert_eq!(score(&clean()), 0.0);
+    }
+
+    /// 逐项单独触发，断言的是「这一项值多少分」，而不是总分的巧合。
+    ///
+    /// 之前只有 `score_is_capped_and_additive` 一条测试：六个扣分项同时触发，
+    /// 空值率还撞上了封顶。结果是把 `+=` 改成 `*=``、`>` 改成 `>=`、`*` 改成 `+`
+    /// 都能全绿——单项全被总和的巧合掩盖了（变异测试实测 7 个存活）。
+    #[test]
+    fn each_problem_contributes_its_own_weight() {
+        type Mut = fn(&mut Dataset);
+        let cases: [(&str, Mut, f64); 7] = [
+            ("列数不一致", |d| d.sample_cols = 1, 3.0),
+            (
+                "仅命名前缀不同",
+                |d| {
+                    d.declared_cols = 1;
+                    d.sample_cols = 1;
+                    d.missing_fields = vec!["鹿西乡房间数".into()];
+                    d.extra_fields = vec!["房间数".into()];
+                },
+                1.0,
+            ),
+            ("有整列为空", |d| d.all_empty_cols = 2, 2.0),
+            ("空值率 10%（未封顶）", |d| d.empty_rate = 0.1, 0.6),
+            ("空值率 90%（封顶 3）", |d| d.empty_rate = 0.9, 3.0),
+            (
+                "更新周期为停更值",
+                |d| d.update_cycle = Some(serde_json::json!("-1")),
+                1.0,
+            ),
+            ("说明过短", |d| d.desc_len = 9, 1.0),
+        ];
+
+        for (label, mutate, expected) in cases {
+            let mut d = clean();
+            mutate(&mut d);
+            assert_eq!(score(&d), expected, "{label} 的权重变了");
+        }
+
+        // 「无预览」单独一条：它的字段是 i64 而非 bool，`== 0` 与 `!= 0` 的
+        // 方向写反时，上面任何一条都不会红。
+        let mut d = clean();
+        d.has_preview = 0;
+        assert_eq!(score(&d), 1.0, "无预览的权重变了");
+    }
+
+    #[test]
+    fn boundary_values_do_not_fire() {
+        // `desc_len < DESC_MIN` 与 `<=` 只在等号处可分：正好 10 个字符不算过短。
+        let mut d = clean();
+        d.desc_len = crate::checks::DESC_MIN;
+        assert_eq!(score(&d), 0.0);
+
+        // `all_empty_cols > 0` 与 `>=` 只在 0 处可分：没有整列为空就不扣分。
+        let mut d = clean();
+        d.all_empty_cols = 0;
+        assert_eq!(score(&d), 0.0);
+    }
+
+    #[test]
+    fn duplicate_missing_name_is_structural_not_naming() {
+        // 声明的字段里同一个列名出现两次，样例只多出一列。
+        // 这仍是「字段集不同」（数量都对不上），不能被当成「只是前缀不同」放过。
+        // 少了这条，「缺失与多余数量必须相等」这个前置条件可以被改成「或」而不被发现。
+        let d = ds(2, 2, &["房间数", "房间数"], &["房间数"]);
+        assert_eq!(classify(&d), SchemaKind::FieldSet);
+    }
+
     #[test]
     fn score_is_capped_and_additive() {
         let mut d = ds(9, 8, &[], &[]);

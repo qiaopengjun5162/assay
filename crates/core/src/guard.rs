@@ -183,6 +183,32 @@ mod tests {
         assert!(!ok, "{bad:?}");
     }
 
+    /// 恰好引用上限个数字不算超限。
+    /// 少了这一侧，`used.len() > max` 被改成 `>=` 后每篇正好写到上限的解读都会被拦。
+    #[test]
+    fn exactly_max_numbers_passes() {
+        let (ok, bad) = check("4 个字段、3 列、66.67% 空值。", &facts(), 3);
+        assert!(ok, "{bad:?}");
+    }
+
+    /// 句末的「3.」后面没有数字，不算小数，也不能越界。
+    /// `i + 1 < len` 被改成 `<=` 时这里会 panic——数字抽取是每条解读都走的路径。
+    #[test]
+    fn trailing_dot_is_not_a_decimal() {
+        let got = extract("共 3.");
+        assert!(got.contains("3"), "{got:?}");
+        assert!(!got.contains("3."), "尾点是句子标点，不是小数点：{got:?}");
+    }
+
+    /// 小数正好落在文本末尾：内层循环会走到 `i == len`。
+    /// 这里 `i < len` 若写成 `<=`，末位会越界 panic——而「空值率 6.70」正是
+    /// 模型最常写出的句子形态（数字后面直接结束，没有标点）。
+    #[test]
+    fn decimal_at_end_of_text_is_extracted() {
+        let got = extract("空值率 6.70");
+        assert!(got.contains("6.7"), "{got:?}");
+    }
+
     #[test]
     fn text_without_numbers_passes() {
         let (ok, _) = check("这份数据长期未更新，字段说明也缺失。", &facts(), 3);

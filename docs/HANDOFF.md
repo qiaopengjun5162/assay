@@ -17,7 +17,8 @@
 
 已经验证过的事（不要重复怀疑，除非你有新证据）：
 
-- `just check` 全绿（fmt / clippy core+cli / 单测全过（**154 @ 2026-11-20**）/ 证明门禁）
+- `just check` 全绿（fmt / clippy core+cli / 单测全过（条数以命令输出为准，别抄进文档）/
+  证据·报告·证明门禁 / 不变量对齐 / 架构边界）
 - `just clippy-wasm` 全绿
 - 口径对齐：用旧 `out-full/items.jsonl` 重算，`summary.json` 标量与 **2,500 个部门全部一致**
 - 证明对齐：391 个可证数据集的 **SHA-256 与顺序全部一致**，`lean` PASS，4,970 条定理，39.5 秒
@@ -230,8 +231,10 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 ## 3. 必跑命令
 
 ```bash
-just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + typos + 证据/报告/证明门禁 + 门禁负向自测 + 不变量对齐，必须全绿
+just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + typos + 证据/报告/证明门禁 + 门禁负向自测 + 不变量对齐 + 架构边界，必须全绿
 just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐
+just check-arch   # crate 依赖方向 / 纯判定模块无 IO / 前端不引用 core
+just mutants      # 变异测试：往源码塞错，考测试集抓不抓得住（约 11 分钟，CI 独立 job）
 just gate-negative # 单独跑负向自测：故意改字节/删证据/改哈希/塞 sorry，确认门禁真的会红
 just clippy-wasm  # 前端也在门禁内
 just lint-docs    # Markdown lint

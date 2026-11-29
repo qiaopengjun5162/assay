@@ -50,7 +50,8 @@
   要验证配置先提交到分支、用 `--target-branch <分支>` 干跑，别在脏工作区上跑。
 - ⚠️ 默认 `GITHUB_TOKEN` 建的 tag **不会触发** `release.yml`。发版必须按
   `docs/RELEASE_CHECKLIST.md` 人工点火；可选 `RELEASE_PAT` secret 走全自动。
-  **已发版**：首个 `v0.2.1`、当前 `latest=v0.2.7`（10 资产全自动）。
+  **已发版**：首个 `v0.2.1`；当前 `latest` 用 `gh release view --json tagName` 查
+  （每次都是 10 资产全自动，不在此处写死版本号——写死过一次就假一次）。
   发版后 release-please 常开「假发版 PR」（CHANGELOG 汇总历史）。**判据是内容重复，
   不是行数**：看新增条目的 commit / issue 是否已归属更早版本；bot 单轮也可能只带
   1 条，按行数判断会误杀。关掉即可，理由见 D36 与 `docs/RELEASE_CHECKLIST.md` §2。

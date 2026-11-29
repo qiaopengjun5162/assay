@@ -318,3 +318,32 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 会报 E0277。改用 `.err().expect("...")`，不用给 trait 加 `Debug` 约束。
 
 **结论：** 新增 2 条 CLI 测试（4/4 通过），162 个测试全过、clippy 零告警。未改生产逻辑。
+
+### 「当前版本」写死在文档里，同一类失真复发三次
+
+**现象：** 三次都出现在读者第一眼看到的位置，写的都是错的事实：
+
+1. README 首页把票务案例写成「标着每年更新，两年没动」——真实是平台停更码 `updateCycle=999`、滞后 35 天、`stopped=true`。
+2. `docs/RELEASE_CHECKLIST.md` 在「不要看文档、看这两个权威来源」那一段里，自己顺手补了一句
+   「某日核实的版本」并带上当天的具体数字——隔一次发版就变成新的假话。**修的时候又埋了一次。**
+3. `ROADMAP.md` 两处、`docs/PLAN.md` 三处、`docs/HANDOFF.md` 一处，集体停在同一个早已过期的
+   发布版本上，而线上实际版本已经往前走了五个 patch。
+
+**根因：** 不是手误，是把**易变事实写成了常量**。每次修复只改被指出的那一行，没改「这类写法」；
+而教训只落在文档里——散文不是门禁，拦不住下一次。第 2 次修复还顺手制造了新的写死值。
+
+**修复：** 新增 `scripts/check-doc-facts.sh`：文档里「latest / 当前已发布 / 当前版本 / 核实为」
+后面的版本号必须等于 `.release-please-version`（发版时由 release-please 自动刷新）。
+7 处写死值改为指向权威来源（`gh release view --json tagName` / `.release-please-version`）。
+接入 `just check` 与 CI 的 docs job。
+
+**防复发：** 文档**不写**当前版本号，只写「怎么查」。三条约束都不能省：
+
+- 规则自带 `--selftest`：正例不报 / 反例必红 / 同行历史引用不误报 / `docs/audit` 快照不误报。
+  CI 里先跑自测再跑扫描——没验过会红的门禁等于没有门禁。
+- 精度刻意收窄：锚点与版本号之间只允许 14 个非数字字符。实测放成 60 字符时，
+  「latest 应有 10 资产。`v0.2.1` 是首个正式 release」会被误判——**误报会训练人忽略门禁**，
+  比漏抓更糟。
+- `CHANGELOG.md` 与 `docs/audit/`（带日期的审计快照）整体排除：那里写旧版本号是正确行为，改它才是造假。
+
+**证据：** `scripts/check-doc-facts.sh`；首次运行抓出 7 处真实失真；`just check-doc-facts` 退出码 0。

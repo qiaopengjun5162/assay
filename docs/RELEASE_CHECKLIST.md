@@ -6,7 +6,7 @@
 
 ## 0. 版本号口径
 
-**当前版本不要看文档，看这两个权威来源**（2026-11-29 核实为 `v0.2.11`）：
+**当前版本不要看文档，看这两个权威来源**：
 
 ```bash
 gh api repos/qiaopengjun5162/assay/releases/latest --jq .tag_name   # latest tag

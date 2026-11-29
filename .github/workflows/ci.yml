@@ -326,3 +326,13 @@ jobs:
       # 数值漂移不会编译失败，只会让页面和报告给出互相打脸的数字，所以要单独比。
       - name: 阈值一致性（core ↔ 前端）
         run: bash scripts/check-thresholds.sh
+
+      # RSI 外环：同一类失真复发过三次才补上这条。
+      # ① README 首页「标着每年更新、两年没动」② RELEASE_CHECKLIST「当前已发布 v0.2.7」
+      # ③ ROADMAP / PLAN / HANDOFF 集体停在 latest=v0.2.7（当时 latest 早是 v0.2.12）。
+      # 散文式教训挡不住第三次，所以把「当前版本」钉到 .release-please-version。
+      # 先跑 --selftest：证明这条规则真的会红，而不是写完就没人验的空壳。
+      - name: 文档易变事实（写死的当前版本）
+        run: |
+          bash scripts/check-doc-facts.sh --selftest
+          bash scripts/check-doc-facts.sh

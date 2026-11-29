@@ -159,3 +159,4 @@ bash scripts/demo-onstage.sh
 - [REUSE.md](REUSE.md) — 换数据源的代码细节与口径决策
 - [SCHEDULING.md](SCHEDULING.md) — 公众号日报体检的定时任务操作单
 - [docs/OPS_HANDOFF_ZH.md](OPS_HANDOFF_ZH.md) — 给运维同事的交接单
+- [crates/core/examples/README.md](../crates/core/examples/README.md) — 库 API 示例：换数据源的最小可复制代码

@@ -5,6 +5,7 @@
 
 use crate::charts::{self, Bar};
 use crate::model::{CheckRow, Data, Row};
+use crate::pager;
 use crate::spark;
 use crate::verify::verify_command;
 use leptos::prelude::*;
@@ -107,14 +108,17 @@ fn fmt_num(n: u64) -> String {
     out
 }
 
-/// 从首屏 CTA 跳到详情页的证据锚点。路由是 hash，浏览器不会等待新视图渲染，
-/// 所以延迟一个事件循环再 scrollIntoView，否则元素还不存在、滚了个空。
-fn scroll_to_evidence() {
+/// 等一帧再滚到某个锚点。路由是 hash、视图是现渲染的，浏览器不会等元素出现，
+/// 立刻滚就是滚个空，所以延迟一个事件循环。
+///
+/// 偏移由 CSS 的 `scroll-margin-top` 负责——顶栏与筛选条是 sticky 的，
+/// 直接 `scrollIntoView` 会让它们盖住目标的前 76px。
+fn scroll_to_id_after_render(id: &'static str) {
     use wasm_bindgen::prelude::*;
     let cb = Closure::<dyn FnMut()>::new(move || {
         let el = web_sys::window()
             .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id("evidence"));
+            .and_then(|d| d.get_element_by_id(id));
         if let Some(el) = el {
             let _ = el.dyn_ref::<web_sys::Element>().map(|e| {
                 e.scroll_into_view_with_bool(true);
@@ -126,6 +130,19 @@ fn scroll_to_evidence() {
             w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), 0);
     }
     cb.forget();
+}
+
+/// 首屏 CTA → 详情页的证据锚点。
+fn scroll_to_evidence() {
+    scroll_to_id_after_render("evidence");
+}
+
+/// 翻页 → 榜单顶部。
+///
+/// 不滚的话读者点「下一页」后停在**上一页的末尾**，一屏之内看不到任何新内容，
+/// 会以为按钮坏了——这是分页最常见的可感知故障。
+fn scroll_to_board() {
+    scroll_to_id_after_render("board");
 }
 
 #[component]
@@ -140,6 +157,10 @@ pub fn App() -> impl IntoView {
             .map(|w| parse_route(&w.location().hash().unwrap_or_default()))
             .unwrap_or(Route::List),
     );
+    // 榜单翻到第几页。放在根组件而不是 `list_view` 里：从详情页点「回榜单」时
+    // 视图会整个重建，页码若跟着局部信号走就会跳回第 1 页——读者刚看到第 12 页，
+    // 点开一条再回来却发现回到开头，这是分页最招人烦的毛病。
+    let page = RwSignal::new(1usize);
 
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
@@ -277,7 +298,7 @@ pub fn App() -> impl IntoView {
                         <p class="hint">"正在加载榜单…"</p>
                     </div>
                 }.into_any(),
-                (Some(d), Route::List) => list_view(d, route).into_any(),
+                (Some(d), Route::List) => list_view(d, route, page).into_any(),
                 (Some(d), Route::Detail(id)) => detail_view(d, &id, route).into_any(),
                 (Some(d), Route::Proof(id)) => proof_view(d, &id, route).into_any(),
                 (Some(d), Route::Dept(n)) => dept_view(d, &n, route).into_any(),
@@ -297,7 +318,7 @@ pub fn App() -> impl IntoView {
     }
 }
 
-fn list_view(data: Data, route: RwSignal<Route>) -> impl IntoView {
+fn list_view(data: Data, route: RwSignal<Route>, page: RwSignal<usize>) -> impl IntoView {
     let search = RwSignal::new(String::new());
     // 详情页点部门标签会带 `#/?dept=…` 过来，初次进入就按它筛好
     let dept = RwSignal::new(hash_query("dept"));
@@ -573,8 +594,8 @@ fn list_view(data: Data, route: RwSignal<Route>) -> impl IntoView {
         <section class="filters" aria-label="筛选与排序">
             <input class="search" type="search" placeholder="搜索数据集名称或部门…" aria-label="搜索数据集名称或部门"
                 prop:value=move || search.get()
-                on:input=move |e| search.set(event_target_value(&e)) />
-            <select aria-label="按部门筛选" on:change=move |e| dept.set(event_target_value(&e))>
+                on:input=move |e| { search.set(event_target_value(&e)); page.set(1); } />
+            <select aria-label="按部门筛选" on:change=move |e| { dept.set(event_target_value(&e)); page.set(1); }>
                 <option value="" selected=move || dept.get().is_empty()>"全部部门"</option>
                 {depts.into_iter().map(|d| {
                     let val = d.clone();
@@ -587,14 +608,14 @@ fn list_view(data: Data, route: RwSignal<Route>) -> impl IntoView {
                     }
                 }).collect_view()}
             </select>
-            <select aria-label="排序方式" on:change=move |e| sort.set(event_target_value(&e))>
+            <select aria-label="排序方式" on:change=move |e| { sort.set(event_target_value(&e)); page.set(1); }>
                 <option value="score" selected=move || sort.get() == "score">"按问题分"</option>
                 <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
                 <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
             </select>
-            <label class="check"><input type="checkbox" on:change=move |e| only_stopped.set(event_target_checked(&e)) />"只看停更"</label>
-            <label class="check"><input type="checkbox" on:change=move |e| only_empty.set(event_target_checked(&e)) />"空值 > 30%"</label>
-            <label class="check"><input type="checkbox" on:change=move |e| only_mismatch.set(event_target_checked(&e)) />"字段对不上"</label>
+            <label class="check"><input type="checkbox" on:change=move |e| { only_stopped.set(event_target_checked(&e)); page.set(1); } />"只看停更"</label>
+            <label class="check"><input type="checkbox" on:change=move |e| { only_empty.set(event_target_checked(&e)); page.set(1); } />"空值 > 30%"</label>
+            <label class="check"><input type="checkbox" on:change=move |e| { only_mismatch.set(event_target_checked(&e)); page.set(1); } />"字段对不上"</label>
         </section>
 
         {/* 任何筛选生效都报命中数：搜一个词只剩 5 条时，读者需要知道「是筛出来的，不是只有 5 条」。
@@ -638,17 +659,122 @@ fn list_view(data: Data, route: RwSignal<Route>) -> impl IntoView {
                             only_stopped.set(false);
                             only_empty.set(false);
                             only_mismatch.set(false);
+                            page.set(1);
                         }>"清除筛选"</button>
                     </p>
                 }
             })
         }}
 
-        <section class="board" id="board">
-            {move || filtered().into_iter().enumerate().map(|(i, r)| row_view(i, r, route)).collect_view()}
-        </section>
+        {move || {
+            // 一次算出「这页的行」和「页码条」：同一个筛选+排序结果，
+            // 分两处各算一遍等于把 500 行排两次，还容易两处对不上。
+            let all = filtered();
+            let total = all.len();
+            let cur = pager::clamp_page(page.get(), total);
+            let (start, end) = pager::bounds(total, cur);
+            // 序号是**全局名次**（start + i），不是页内序号：
+            // 第 2 页要从 26 起，写成 1 就等于把榜重排了一遍。
+            let rows_view = all[start..end]
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, r)| row_view(start + i, r, route))
+                .collect_view();
+            view! {
+                <section class="board" id="board">{rows_view}</section>
+                {pager_nav(total, cur, page)}
+            }
+        }}
         {checks_view}
     }
+}
+
+/// 分页条：报清「第几条到第几条 / 共几条」，再给翻页。
+///
+/// 一页以内不渲染。没有可翻的时候摆一排灰按钮是纯噪声，而「筛出 3 条」那句话
+/// 已经在筛选提示里写清了。
+///
+/// 条数必须写出来：分页把 500 行切成 20 屏，读者随时要能回答「我看到的这段
+/// 在总量里是哪一截」。只给页码、不给区间，等于让人自己乘。
+fn pager_nav(total: usize, cur: usize, page: RwSignal<usize>) -> Option<AnyView> {
+    let pages = pager::page_count(total);
+    if pages <= 1 {
+        return None;
+    }
+    let (start, end) = pager::bounds(total, cur);
+    let go = move |p: usize| {
+        page.set(p);
+        scroll_to_board();
+    };
+    // 首末页的边界先算成 bool：`disabled=cur > 1` 这种写在标签里会让
+    // view! 把 `>` 当成标签结束符，编译器报的却是「找不到函数 pages」。
+    let (at_first, at_last) = (cur <= 1, cur >= pages);
+    let prev = move |_| {
+        if !at_first {
+            go(cur - 1);
+        }
+    };
+    let next = move |_| {
+        if !at_last {
+            go(cur + 1);
+        }
+    };
+    let links = pager::page_links(cur, pages)
+        .into_iter()
+        .map(|link| match link {
+            Some(p) => view! {
+                <button class=if p == cur { "pgbtn on" } else { "pgbtn" }
+                    aria-label=format!("第 {p} 页")
+                    aria-current=if p == cur { "page" } else { "false" }
+                    on:click=move |_| if p != cur { go(p) }>{p.to_string()}</button>
+            }
+            .into_any(),
+            None => view! { <span class="pggap" aria-hidden="true">"…"</span> }.into_any(),
+        })
+        .collect_view();
+    // 页码条收成窗口时，中间那些页只能从这里直达。
+    let jump = pager::needs_jump(pages).then(|| {
+        let opts = (1..=pages)
+            .map(|p| {
+                view! {
+                    <option value=p.to_string() selected=p == cur>{p.to_string()}</option>
+                }
+            })
+            .collect_view();
+        view! {
+            <label class="pgjump">
+                "跳至"
+                <select aria-label="跳至指定页" on:change=move |e| {
+                    if let Ok(p) = event_target_value(&e).parse::<usize>() {
+                        go(p);
+                    }
+                }>{opts}</select>
+                "页"
+            </label>
+        }
+    });
+    Some(
+        view! {
+            <nav class="pager" aria-label="榜单分页">
+                <p class="pager-count">
+                    "第 " <b>{format!("{}-{}", start + 1, end)}</b> " 条，共 "
+                    <b>{total.to_string()}</b> " 条"
+                </p>
+                <div class="pager-btns">
+                    <button class="pgbtn" aria-label="上一页" disabled=at_first on:click=prev>
+                        "← 上一页"
+                    </button>
+                    {links}
+                    <button class="pgbtn" aria-label="下一页" disabled=at_last on:click=next>
+                        "下一页 →"
+                    </button>
+                    {jump}
+                </div>
+            </nav>
+        }
+        .into_any(),
+    )
 }
 
 /// 首屏导语：只讲这条 exhibit 真实支撑的字段，和下方卡片同源。

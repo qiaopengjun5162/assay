@@ -45,7 +45,8 @@ a:focus-visible, button:focus-visible, [tabindex="0"]:focus-visible {
   border-radius: 3px;
 }
 
-/* 跳过导航：平时藏起来，键盘按到才出现。榜单 500 行，一行行 Tab 过去没人受得了。 */
+/* 跳过导航：平时藏起来，键盘按到才出现。榜单分页后一页 25 行，
+ * 连上筛选条和页码条也有 60 来个焦点，一行行 Tab 过去没人受得了。 */
 .skip {
   position: absolute; left: 12px; top: -48px; z-index: 10;
   background: var(--ink); color: #fff; padding: 10px 14px;
@@ -337,6 +338,34 @@ input[type="search"]:focus, select:focus { outline: 2px solid var(--accent); out
 /* 部门标签是链接：点回榜单只看这个部门 */
 a.chip { color: var(--ink); text-decoration: none; }
 a.chip:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+
+/* ---------- 分页 ---------- */
+/* 榜单每页 25 行，分页条紧贴榜下：读者读到末行，翻页按钮就在眼前。
+ * 滚回榜单顶部时由 .board 的 scroll-margin-top 让开 sticky 的筛选条。 */
+.board { scroll-margin-top: 76px; }
+.pager {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; margin: 14px 0 8px;
+}
+.pager-count { margin: 0; font-size: 13px; color: var(--ink-2); }
+.pager-count b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.pager-btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pgbtn {
+  font: inherit; font-size: 14px; min-height: 40px; min-width: 40px;
+  padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line-strong); color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.pgbtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pgbtn.on {
+  background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700;
+  cursor: default;
+}
+.pgbtn:disabled { color: var(--muted); opacity: .55; cursor: not-allowed; }
+.pggap { color: var(--muted); padding: 0 2px; }
+/* 页码条收成窗口后，中间的页只能从这里直达 */
+.pgjump { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); }
+.pgjump select { padding: 6px 8px; }
 
 /* ---------- 详情 ---------- */
 .crumb { padding: 22px 0 6px; font-size: 14px; color: var(--muted); }

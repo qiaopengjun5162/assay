@@ -31,6 +31,11 @@
 
 ## 项目不变量
 
+> 每条都登记在 [`invariants.toml`](invariants.toml)，`just check-invariants` 逐条核对
+> 「凭据文件还在、符号还在、门禁在 `just check` 的依赖里」。没有自动门禁的条目必须写清
+> 为什么自动化不了、由谁人工守，且总数不超过 `max_manual`（当前 2 条）。
+> **新增不变量不登记，门禁直接红**——声明不等于约束，这条链路是唯一让它俩对齐的地方。
+
 1. **字段分类只有一处实现**（`scoring::classify`）。复制到别处必分叉。
 2. **证明对象 = 存证对象**：证的是已落盘并算过哈希的 `preview.json`，不是现场重抓的新数据。
 3. **哈希只算原始字节**，走 `api::post_raw`。
@@ -68,11 +73,12 @@
 ## 常用验证
 
 ```bash
-just check        # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁
-just clippy-wasm  # 前端也在门禁内
-just coverage     # 两组数：core+cli 地板 74%（实测 76.88%）/ 含 api 地板 72%（实测 73.81%）
+just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐
+just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
+just clippy-wasm      # 前端也在门禁内
+just coverage         # 两组数：core+cli 地板 74%（实测 76.88%）/ 含 api 地板 72%（实测 73.81%）
 just lint-docs
-just smoke        # 联网，200 条，产物进 out-smoke/
+just smoke            # 联网，200 条，产物进 out-smoke/
 ```
 
 `verify-evidence` 查「`data.json` 记的哈希 == 证据文件」，`verify-reports` 查

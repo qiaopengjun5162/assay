@@ -94,7 +94,7 @@ where
             empty_rate: d.empty_rate,
             all_empty_cols: d.all_empty_cols,
             missing_fields: d.missing_fields.clone(),
-            sha256: sha_rows(&rows),
+            sha256: fingerprint(&rows),
             source: Some(if evidence_exists(d, out_dir) {
                 "snapshot".into()
             } else {
@@ -191,7 +191,13 @@ fn python_json(rows: &[Vec<String>]) -> String {
     format!("[{}]", parts.join(", "))
 }
 
-fn sha_rows(rows: &[Vec<String>]) -> String {
+/// 证明命题里用的**样例指纹**：对解析后的表格做一次规范化序列化再哈希。
+///
+/// 注意它和证据的 `sha256` 不是一回事：证据哈希算的是平台原始响应字节，
+/// 这里的指纹算的是从那些字节解析出来的表格。两者绑在一起才能证明
+/// 「证的是已落盘的那份 `preview.json`」——指纹能由证据文件重算出来，
+/// 就说明证明不是拿现场重抓的数据生成的（见 `AGENTS.md` 不变量 2）。
+pub fn fingerprint(rows: &[Vec<String>]) -> String {
     let mut h = Sha256::new();
     h.update(python_json(rows).as_bytes());
     crate::evidence::hex(&h.finalize())

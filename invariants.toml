@@ -1,0 +1,126 @@
+# 不变量登记表：`AGENTS.md`「项目不变量」里每一条，都必须在这里挂上门禁。
+#
+# 为什么需要这张表：不变量写在文档里只是**声明**，不是**约束**。项目已经吃过一次亏——
+# 不变量 5 写着「证明 ⊆ 证据」，`docs/audit/` 也说「有 just check 内的门禁复核」，
+# 但实际没有任何检查在守这个关系，直到 `artifact_parity` 补上才成立。
+# 光靠人记「哪条有门禁、哪条只是口号」，过两个月就没人说得清。
+#
+# 三类检查（全部由 `scripts/check-invariants.sh` 执行，进 `just check`）：
+#
+#   1. `id` 集合与 `AGENTS.md` 完全一致，`title` 必须与原文的粗体标题逐字相同。
+#      —— 新增不变量忘了登记、删了条目忘了清表，都会红。
+#   2. `auto` 的每条：`gates` 里的目标必须真的挂在 `just check` 的依赖里；
+#      `witness` 文件必须存在，`path::符号` 形式的符号必须真的在文件里；
+#      `unique` 里的字面量在 `crates/` 下只能出现一次。
+#      —— 门禁被摘出 check、测试被删、实现被复制成第二份，都会红。
+#   3. `manual` 的每条必须写清为什么自动化不了、由谁在哪一步人工核对，
+#      且总数不得超过 `max_manual`。
+#      —— 「没有门禁」可以是事实，但不能是默认状态；想新增一条，得在 diff 里
+#      把这个数字改大，reviewer 会当场问「为什么不配门禁」。
+#
+# 未自动覆盖的上限：只能降，不能随手升。
+max_manual = 2
+
+[[invariant]]
+id = 1
+title = "字段分类只有一处实现"
+kind = "auto"
+gates = ["test"]
+witness = ["crates/core/src/scoring.rs"]
+unique = ["fn classify("]
+
+[[invariant]]
+id = 2
+title = "证明对象 = 存证对象"
+kind = "auto"
+gates = ["test"]
+witness = [
+  "crates/core/src/proof.rs::fingerprint",
+  "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
+]
+
+[[invariant]]
+id = 3
+title = "哈希只算原始字节"
+kind = "auto"
+gates = ["verify-evidence"]
+witness = ["crates/core/src/api.rs::post_raw", "crates/core/src/evidence.rs"]
+
+[[invariant]]
+id = 4
+title = "基准日 `NOW_YMD` 是常量"
+kind = "auto"
+gates = ["test"]
+witness = ["crates/core/src/aggregate.rs"]
+unique = ["const NOW_YMD"]
+
+[[invariant]]
+id = 5
+title = "报告、证明、证据同一选择口径"
+kind = "auto"
+gates = ["verify-reports", "test"]
+witness = [
+  "crates/core/src/single.rs::verify_reports",
+  "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
+]
+
+[[invariant]]
+id = 6
+title = "准确性明确不评价"
+kind = "manual"
+why = """
+没有权威源可对照。任何自动判据只能查到「有没有出现准确性分数」，
+查不到「有人把空值率的口径悄悄解释成准确性」。判据本身会给出虚假的安全感。
+"""
+review = """
+改页面的六维体检、改 `checks.rs` 的维度文案、改解读 prompt 时人工核对：
+准确性一栏只能是「不评价」，不能有分数，也不能用措辞暗示「准确」。
+"""
+
+[[invariant]]
+id = 7
+title = "样例级"
+kind = "manual"
+why = """
+「把样例说成全量」是措辞漂移，不是可判定的结构问题。正则能抓「2.26 亿行」
+这一种说法，抓不到「覆盖全省全部数据」这类改写，而后者比前者更常见。
+"""
+review = """
+改 README / 报告文案 / 页面说明 / 讲稿时人工核对：完整性口径只有
+「表头 + 5 行样例」一种说法，不许出现全量、全表、全部记录。
+"""
+
+[[invariant]]
+id = 8
+title = "基线只在漂移 PR 合并时前进"
+kind = "auto"
+gates = ["test", "gate-negative"]
+witness = ["crates/core/src/drift.rs::suspect_markdown_says_baseline_untouched"]
+
+[[invariant]]
+id = 9
+title = "榜单行只有一个来源"
+kind = "auto"
+gates = ["test"]
+witness = [
+  "crates/core/src/export.rs::index_rows_matches_index_json_rows",
+  "crates/api/src/lib.rs::dataset_row_serializes_to_index_json_shape",
+]
+unique = ["fn light_row"]
+
+[[invariant]]
+id = 10
+title = "阈值与权重只在 `checks.rs` 出现一次"
+kind = "auto"
+gates = ["check-thresholds"]
+witness = ["scripts/check-thresholds.sh", "crates/core/src/checks.rs"]
+
+[[invariant]]
+id = 11
+title = "历史曲线只记原始计数，不记问题分"
+kind = "auto"
+gates = ["test"]
+witness = [
+  "crates/core/src/history.rs",
+  "crates/core/tests/artifact_parity.rs::shipped_data_json_history_matches_point_shape",
+]

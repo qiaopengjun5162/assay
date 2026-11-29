@@ -336,3 +336,11 @@ jobs:
         run: |
           bash scripts/check-doc-facts.sh --selftest
           bash scripts/check-doc-facts.sh
+
+      # 不变量写在 AGENTS.md 里只是声明。这条门禁逐条对齐
+      # 「不变量 → 凭据 → 在不在 just check 的闸门里」，并拦住「新增一条不变量
+      # 却没配门禁」。先跑 --selftest：检查器本身也要被破坏过才知道会红。
+      - name: 不变量与门禁对齐
+        run: |
+          bash scripts/check-invariants.sh --selftest
+          bash scripts/check-invariants.sh

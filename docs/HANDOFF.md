@@ -230,7 +230,8 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 ## 3. 必跑命令
 
 ```bash
-just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + typos + 证据/报告/证明门禁 + 门禁负向自测，必须全绿
+just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + typos + 证据/报告/证明门禁 + 门禁负向自测 + 不变量对齐，必须全绿
+just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐
 just gate-negative # 单独跑负向自测：故意改字节/删证据/改哈希/塞 sorry，确认门禁真的会红
 just clippy-wasm  # 前端也在门禁内
 just lint-docs    # Markdown lint

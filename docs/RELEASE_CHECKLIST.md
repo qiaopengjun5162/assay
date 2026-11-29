@@ -6,9 +6,15 @@
 
 ## 0. 版本号口径
 
-当前已发布 `v0.2.7`（`latest`，10 资产），源码与 manifest 都是 `0.2.7`；
-`v0.2.1` 是首个正式 release（首次发版踩过 Windows CRLF 坑，资产已人工补齐）。
-ROADMAP 早期写的 `v0.1.0` 是作废的旧计划，**不要再按它打 tag**。
+**当前版本不要看文档，看这两个权威来源**（2026-11-29 核实为 `v0.2.11`）：
+
+```bash
+gh api repos/qiaopengjun5162/assay/releases/latest --jq .tag_name   # latest tag
+cat .release-please-version                                        # 源码版本
+```
+
+两者应一致；latest 应有 10 资产。`v0.2.1` 是首个正式 release（首次发版踩过 Windows
+CRLF 坑，资产已人工补齐）。ROADMAP 早期写的 `v0.1.0` 是作废的旧计划，**不要再按它打 tag**。
 
 release-please 从 `bootstrap-sha`（`6532b3a`，全 Rust 工作区那一版）之后扫描
 Conventional Commits，自己算出下一个版本号并开 PR。发布以**那个 PR 写版本号为准**，
@@ -35,6 +41,110 @@ gh api repos/qiaopengjun5162/assay/actions/permissions/workflow \
 
 `release-please` 配置的 `"draft": true`：发版 PR 合并后先生成**草稿 release**，
 草稿不计入 `latest`，`releases/latest/download/...` 在构建期间仍指向上一版可用资产。
+
+## 0.5 让发版 PR 真正有 CI（配置交接单）
+
+> 2026-11-29 核实的现状：`gh secret list` 为空（**`RELEASE_PAT` 没配**）、
+> `branches/main/protection` 返回 404（**无分支保护**）、rulesets 数量为 0。
+> 当前账号对仓库有 admin 权限，所以两件事技术上都能由人直接改配置——但**顺序不能反**。
+
+**⚠️ 先开分支保护会把发版链断掉。** 发版 PR 由 `GITHUB_TOKEN` 创建，GitHub 对这类 PR
+的 workflow 要求人工批准（见第 3 节「别拿发版 PR 上的 ci 当门禁」）。如果先把
+`rust · fmt / clippy / test / deny` 设成 required check，release-please 开的 PR 永远红，
+**永远合不了**，于是 draft release 建不出来、版本号再也推不动。这不是「更严」，是「断链」。
+
+正确顺序：**① 配 `RELEASE_PAT` → ② 验证发版 PR 的 ci 真的跑 → ③ 再谈 required check。**
+
+### ① 配 `RELEASE_PAT`（需要你在 GitHub 网页上生成 token，我没法代劳）
+
+GitHub 官方推荐 fine-grained token；最小化授权即可（`workflows` 是触发 workflow 必需的）：
+
+1. 头像 → **Settings** → **Developer settings** → **Personal access tokens** →
+   **Fine-grained tokens** → **Generate new token**
+2. Resource owner 选 `qiaopengjun5162`；Repository access 选 **Only select repositories**
+   → 只勾 `assay`
+3. Repository permissions 勾三项（其余保持默认）：
+
+   | 权限 | 值 | 用途 |
+   |---|---|---|
+   | `Contents` | Read and write | release-please 改版本文件、建 tag |
+   | `Pull requests` | Read and write | 开 / 更新发版 PR |
+   | `Workflows` | Read and write | 让 PAT 建的事件能触发 workflow |
+
+4. Expiration 建议 90 天（到期前轮换）；名字写 `assay-release-please`
+5. 生成后复制 token，**不要贴进聊天、不要写进文件、不要进 shell history**
+6. 交互式写入 secret（执行后会提示粘贴，终端不回显）：
+
+   ```bash
+   gh secret set RELEASE_PAT --repo qiaopengjun5162/assay
+   gh secret list --repo qiaopengjun5162/assay   # 应出现 RELEASE_PAT（只显示名字）
+   ```
+
+### ② 验证发版 PR 的 ci 真的跑了
+
+配完 PAT 不会立刻有 PR 可看——release-please 只在有新的 `feat` / `fix` 合入 main 后
+才开或更新发版 PR。所以验证要等下一次真实合入，然后：
+
+```bash
+gh pr list --state open --search "release in:title"          # 找到发版 PR 号
+gh run list --event pull_request --limit 3 \
+  --json databaseId,conclusion,headBranch \
+  --jq '.[] | "\(.databaseId) \(.conclusion) \(.headBranch)"'
+gh api repos/qiaopengjun5162/assay/actions/runs/<run_id>/jobs --jq '.total_count'
+```
+
+判据：**`conclusion=success` 且 `total_count > 0`**。如果还是 `action_required` /
+`failure` 且 `total_count=0`，说明 PAT 没生效，此时**不要开分支保护**。
+
+同时，合并前仍要跑 `just release-check <num>`（第 2 节）——它是发版 PR 内容的门禁，
+和 ci 查的东西不重叠。
+
+### ③ 之后再开分支保护
+
+确认第 ② 步为真后，可用下面任一方式：
+
+- **网页**：`Settings → Branches → Add branch ruleset`，Target 选默认分支，
+  勾 `Require status checks to pass`，把 `rust · fmt / clippy / test / deny`、
+  `wasm · Leptos 前端构建`、`lean · 证明内核校验` 加进去
+- **API**（等价操作，有 admin 权限时可直接跑）：
+
+  ```bash
+  cat > /tmp/assay-protection.json <<'JSON'
+  {
+    "required_status_checks": {
+      "strict": true,
+      "contexts": [
+        "rust · fmt / clippy / test / deny",
+        "wasm · Leptos 前端构建",
+        "lean · 证明内核校验"
+      ]
+    },
+    "enforce_admins": false,
+    "required_pull_request_reviews": null,
+    "restrictions": null
+  }
+  JSON
+  jq empty /tmp/assay-protection.json        # 先验 JSON 语法，别拿坏 payload 打生产配置
+  gh api -X PUT repos/qiaopengjun5162/assay/branches/main/protection \
+    -H "Accept: application/vnd.github+json" \
+    --input /tmp/assay-protection.json
+  rm /tmp/assay-protection.json
+  ```
+
+  `enforce_admins: false` 是故意的：留一条 admin 手动越过的口子，防止 release-please
+  或紧急修复被机制彻底锁死。要更严再改成 `true`，但先确认第 ② 步已真绿。
+
+**回滚**（如果发版链被卡住，第一件事是撤保护，不是改 release-please 配置）：
+
+```bash
+gh api -X DELETE repos/qiaopengjun5162/assay/branches/main/protection
+```
+
+### 不配 PAT 时的保守做法
+
+只开「禁止直接推 main / 必须走 PR」，**不要**设 required status checks。这样发版链不会断，
+代价是人工 PR 的 ci 红着也能合并——此时第 2 节的 `just release-check <num>` 仍是
+发版 PR 唯一可靠的门禁。
 
 ## 1. 发版前
 

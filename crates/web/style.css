@@ -69,6 +69,37 @@ main:focus { outline: none; }
 .top-nav { margin-left: auto; display: flex; gap: 8px; font-size: 14px; }
 .top-nav a { padding: 10px 4px; display: inline-block; }
 
+/* 载入自己的 data.json：label 包住 file input，隐藏原生控件但保留键盘可达。 */
+.load-own { display: flex; align-items: center; gap: 8px; }
+.load-btn {
+  display: inline-block; padding: 7px 11px; font-size: 13px; cursor: pointer;
+  color: var(--accent); border: 1px solid var(--line-strong); border-radius: 6px;
+  white-space: nowrap;
+}
+.load-btn:hover { border-color: var(--accent); }
+.load-btn input[type=file] {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
+}
+.load-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.load-reset {
+  padding: 7px 11px; font-size: 13px; cursor: pointer; background: transparent;
+  color: var(--muted); border: 1px solid var(--line); border-radius: 6px;
+}
+.load-reset:hover { color: var(--ink); border-color: var(--line-strong); }
+.load-error {
+  margin: 12px 0; padding: 11px 14px; font-size: 14px;
+  color: var(--bad); background: var(--bad-bg);
+  border: 1px solid var(--bad); border-radius: 6px;
+}
+/* 载入自己数据时的常驻提示：讲清证据链边界，避免点开链接拿到本站文件却以为是自己的。 */
+.load-notice {
+  margin: 12px 0; padding: 11px 14px; font-size: 14px;
+  color: var(--warn); background: var(--warn-bg);
+  border: 1px solid var(--warn); border-radius: 6px;
+}
+.load-notice code { font-family: var(--mono); }
+
 /* ---------- 首屏 ---------- */
 .hero { padding: 38px 0 6px; }
 .hero .kicker, .kicker {
@@ -485,6 +516,10 @@ footer.site .foot-links a { font-weight: 600; }
   .hero h1 { font-size: 26px; }
   .hero p.lede { font-size: 16px; }
   .top-meta { display: none; }
+  /* 顶栏加进「载入我的 data.json」后，窄屏一行放不下；让导航与上传区分两行。 */
+  .topbar { flex-wrap: wrap; }
+  .top-nav { margin-left: 0; }
+  .load-own { margin-left: auto; }
   .row { grid-template-columns: 36px 1fr; }
   .row .chips { grid-column: 1 / -1; justify-content: flex-start; padding-left: 50px; }
   .filters { position: static; }

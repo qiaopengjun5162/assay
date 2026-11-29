@@ -270,3 +270,90 @@ impl Row {
         format!("reports/{name}.md")
     }
 }
+
+/// 解析用户在网页上载入的 `data.json`。纯函数、不碰 DOM，native 下可单测。
+///
+/// 为什么不能直接 `serde_json::from_str::<Data>()`：`Data` 的每个字段都有
+/// `#[serde(default)]`，于是 `{}`、HTML 错误页之外的任意对象都会被解析成
+/// 「0 条数据集的空展板」，用户会以为自己载入成功了，其实什么都没载入。
+/// 项目踩过「开着代理拿到一张错误页假装成功」的坑，这里必须挡住假成功。
+///
+/// 校验只做结构判断，不重算任何分数、不接触证据链——载入的是用户自己
+/// `assay export` 的产物，口径由他那边决定，网页只负责如实呈现。
+pub fn parse_uploaded_data(text: &str) -> Result<Data, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("文件是空的".into());
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(trimmed).map_err(|e| format!("不是合法的 JSON：{e}"))?;
+    if !value.is_object() {
+        return Err("顶层必须是对象（{...}），不是数组或字符串".into());
+    }
+    // 一份 assay 导出的 data.json 至少要有 datasets 数组；没有就是别的文件。
+    if !value.get("datasets").map(|v| v.is_array()).unwrap_or(false) {
+        return Err("缺少 datasets 数组，不像 assay 导出的 data.json".into());
+    }
+    let data: Data = serde_json::from_value(value).map_err(|e| format!("数据结构对不上：{e}"))?;
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_empty_and_garbage() {
+        assert!(parse_uploaded_data("").is_err());
+        assert!(parse_uploaded_data("   \n ").is_err());
+        // HTML 错误页：代理拿错页面时就是长这样，必须挡住，不能假装载入成功。
+        let e = parse_uploaded_data("<!doctype html><html>502 Bad Gateway</html>").unwrap_err();
+        assert!(e.contains("JSON"), "{e}");
+    }
+
+    #[test]
+    fn rejects_non_object_and_missing_datasets() {
+        assert!(parse_uploaded_data("[]").unwrap_err().contains("顶层"));
+        assert!(parse_uploaded_data("\"a string\"")
+            .unwrap_err()
+            .contains("顶层"));
+        let e = parse_uploaded_data(r#"{"summary":{}}"#).unwrap_err();
+        assert!(e.contains("datasets"), "{e}");
+        let e = parse_uploaded_data(r#"{"datasets":"not-array"}"#).unwrap_err();
+        assert!(e.contains("datasets"), "{e}");
+    }
+
+    #[test]
+    fn accepts_minimal_valid_export() {
+        let d = parse_uploaded_data(r#"{"datasets":[],"total":0}"#).unwrap();
+        assert_eq!(d.total, 0);
+        assert!(d.datasets.is_empty());
+        assert!(d.generated_at.is_empty());
+    }
+
+    #[test]
+    fn keeps_real_fields_when_loading_own_data() {
+        let json = r#"{
+            "total": 4,
+            "generatedAt": "2026-11-29",
+            "datasets": [{
+                "id": "mine-1",
+                "name": "我的数据",
+                "declaredCols": 3,
+                "sampleCols": 10,
+                "lagDays": 12,
+                "score": 42.5
+            }],
+            "summary": {"audited": 4, "mismatch": 1},
+            "checks": [{"id": "c1", "title": "字段错位", "hits": 1, "of": 4}]
+        }"#;
+        let d = parse_uploaded_data(json).unwrap();
+        assert_eq!(d.total, 4);
+        assert_eq!(d.generated_at, "2026-11-29");
+        assert_eq!(d.datasets.len(), 1);
+        assert_eq!(d.datasets[0].name, "我的数据");
+        assert_eq!(d.datasets[0].score, 42.5);
+        assert_eq!(d.summary.audited, 4);
+        assert_eq!(d.checks.len(), 1);
+    }
+}

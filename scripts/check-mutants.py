@@ -397,8 +397,12 @@ def main() -> int:
     outcomes = out / "mutants.out" / "outcomes.json"
 
     if not args.report:
+        # 全新 checkout 里没有 target/（本机早就有了，所以本地永远看不见这个问题）。
+        # cargo-mutants 会先建 target/mutants，父目录不存在时直接报
+        # `create output parent directory` 并以退出码 1 结束。
+        (root / OUT_DIR).parent.mkdir(parents=True, exist_ok=True)
         # 分片是为了绕开「单个进程不能跑太久」的环境限制（本机实测约 10 分钟被中断）。
-        # 每片仍是完整的一次 cargo-mutants，只是跑其中 1/N 的变异体；跑完合并结局。
+        # 每片仍是完整的一次 cargo-mutants，只跑其中 1/N 的变异体；跑完合并结局。
         shards = max(1, args.shards)
         merged: list[dict] = []
         # 注意：cargo-mutants 的 --shard 是 0 起始的（0/N … (N-1)/N）。

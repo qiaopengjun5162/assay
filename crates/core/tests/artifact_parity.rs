@@ -131,6 +131,208 @@ fn shipped_data_json_checks_match_registry() {
     );
 }
 
+/// 证明必须是证据的**子集**：有 `proof` 就必有 `evidence`。
+///
+/// 不变量 5 写的是「报告集合 == 证据集合（500/500），证明是其中的子集（391）」。
+/// 这个关系原先只靠生成顺序保证（`proof` 只在有 `preview.json` 时才填），
+/// 产物里没有第二道检查——重构 `export` 时给某个数据集补了证明却漏了证据，
+/// 页面会显示「有证明、点进去 404」，而所有门禁仍全绿。
+///
+/// 同时钉住「证明不能整体消失」：子集关系对空集恒成立，所以只有子集断言时，
+/// 有人把证明功能关掉（0 条）门禁也不会红——那等于让一条不变量静默失效。
+/// 判定「证明 ⊆ 证据」。返回 `(证明数, 证据数)`；违规时返回人话原因。
+///
+/// 拆成纯函数是为了能拿合成数据反向验证它真的会红——只对入库产物断言的检测器，
+/// 换个失败形态就没人知道它守不守得住。
+fn proof_subset_problem(rows: &[Value]) -> Result<(usize, usize), String> {
+    let mut with_evidence = 0usize;
+    let mut proofs = 0usize;
+    let mut orphans: Vec<&str> = Vec::new();
+
+    for row in rows {
+        let has_evidence = row.get("evidence").is_some_and(|v| !v.is_null());
+        if has_evidence {
+            with_evidence += 1;
+        }
+        let Some(proof) = row.get("proof").filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let id = row.get("id").and_then(Value::as_str).unwrap_or("<缺 id>");
+        if !has_evidence {
+            orphans.push(id);
+        }
+        // 证明挂在别的数据集上，比「没有证明」更坏：读者点开看到的是别人的数。
+        if let Some(pid) = proof.get("id").and_then(Value::as_str) {
+            if pid != id {
+                return Err(format!(
+                    "数据集的 proof.id 与自身 id 不一致（{id} vs {pid}）：证明挂错了行"
+                ));
+            }
+        }
+        proofs += 1;
+    }
+
+    if !orphans.is_empty() {
+        return Err(format!(
+            "有 {} 个数据集带证明却没有证据（证明 ⊆ 证据 被破坏），前 3 个：{:?}",
+            orphans.len(),
+            &orphans[..orphans.len().min(3)]
+        ));
+    }
+    if with_evidence > 0 && proofs == 0 {
+        return Err(format!(
+            "本批有 {with_evidence} 个数据集存了证据，却一条证明都没有：\
+             证明生成被整体关掉了。子集关系对空集恒成立，所以这条断言必须单独存在"
+        ));
+    }
+    Ok((proofs, with_evidence))
+}
+
+#[test]
+fn shipped_data_json_proof_is_subset_of_evidence() {
+    let Some(data) = read_shipped() else { return };
+    let rows = data
+        .get("datasets")
+        .and_then(Value::as_array)
+        .expect("datasets 必须是数组");
+    let (proofs, evidence) = proof_subset_problem(rows).unwrap_or_else(|e| panic!("{e}"));
+    eprintln!("证明 ⊆ 证据：{proofs} / {evidence}");
+}
+
+/// 反向自测：四种坏形态必须都判红。跟 `gate-negative.sh` 同一个道理——
+/// 没被破坏过一次的门禁，不能说它有约束力。
+#[test]
+fn proof_subset_checker_has_teeth() {
+    let row = |id: &str, evidence: bool, proof_id: Option<&str>| {
+        let mut v = serde_json::json!({"id": id});
+        if evidence {
+            v["evidence"] = serde_json::json!({"sha256": "deadbeef"});
+        }
+        if let Some(pid) = proof_id {
+            v["proof"] = serde_json::json!({"id": pid});
+        }
+        v
+    };
+
+    // 正常：三条都在证据里，其中两条有证明。
+    let ok = vec![
+        row("a", true, Some("a")),
+        row("b", true, Some("b")),
+        row("c", true, None),
+    ];
+    assert_eq!(proof_subset_problem(&ok).unwrap(), (2, 3));
+
+    // 证明没有证据。
+    let err = proof_subset_problem(&[row("a", false, Some("a"))]).unwrap_err();
+    assert!(err.contains("证明 ⊆ 证据"), "报错没说清是哪条不变量：{err}");
+
+    // 证明挂错行。
+    let err = proof_subset_problem(&[row("a", true, Some("b"))]).unwrap_err();
+    assert!(err.contains("挂错了行"), "报错没说清是挂错行：{err}");
+
+    // 有证据但证明整体消失（空集恒满足子集，最容易被漏掉的一种）。
+    let err = proof_subset_problem(&[row("a", true, None)]).unwrap_err();
+    assert!(
+        err.contains("一条证明都没有"),
+        "报错没说清是证明被关掉：{err}"
+    );
+
+    // 空批次不判红：没 checkout 数据时不该制造假失败。
+    assert_eq!(proof_subset_problem(&[]).unwrap(), (0, 0));
+}
+
+/// 不变量 2：证明对象 = 存证对象。
+///
+/// 命题里的样例指纹必须能**由证据文件重算出来**。这是「证的是已落盘的
+/// `preview.json`」唯一可判定的证据：只要指纹对得上，就说明证明不是拿现场
+/// 重抓的数据生成的；对不上就说明证明和证据不是同一份字节，而 `proofs`
+/// 门禁（内核 PASS）对这件事完全无感。
+///
+/// 路径取自产物自己的 `evidence.files`，不复刻 `safe_id` 的转义规则——
+/// 转义规则改了而产物没重跑时，这条也会跟着红。
+#[test]
+fn shipped_proof_fingerprint_matches_evidence_bytes() {
+    let Some(data) = read_shipped() else { return };
+    let rows = data
+        .get("datasets")
+        .and_then(Value::as_array)
+        .expect("datasets 必须是数组");
+
+    let root = repo_root();
+    let mut checked = 0usize;
+    let mut bad: Vec<String> = Vec::new();
+
+    for row in rows {
+        let Some(proof) = row.get("proof").filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let id = row.get("id").and_then(Value::as_str).unwrap_or("<缺 id>");
+        let Some(want) = proof.get("sha256").and_then(Value::as_str) else {
+            bad.push(format!("{id}：proof 缺 sha256"));
+            continue;
+        };
+        let preview = row
+            .get("evidence")
+            .and_then(|e| e.get("files"))
+            .and_then(Value::as_array)
+            .and_then(|files| {
+                files
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .find(|f| f.ends_with("/preview.json"))
+            });
+        let Some(preview) = preview else {
+            bad.push(format!("{id}：证据里没有 preview.json"));
+            continue;
+        };
+        let bytes = match std::fs::read(root.join("web").join(preview)) {
+            Ok(b) => b,
+            Err(e) => {
+                bad.push(format!("{id}：读不了 {preview}（{e}）"));
+                continue;
+            }
+        };
+        let v: Value = match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                bad.push(format!("{id}：{preview} 不是合法 JSON（{e}）"));
+                continue;
+            }
+        };
+        let got = assay_core::proof::fingerprint(&assay_core::api::preview_rows(&v));
+        if got != want {
+            bad.push(format!(
+                "{id}：指纹对不上（证明 {}… / 证据重算 {}…）——证明不是这份存证生成的",
+                &want[..want.len().min(12)],
+                &got[..got.len().min(12)]
+            ));
+            continue;
+        }
+        checked += 1;
+    }
+
+    assert!(
+        bad.is_empty(),
+        "{} 条证明与证据对不上，前 3 条：{:#?}",
+        bad.len(),
+        &bad[..bad.len().min(3)]
+    );
+    eprintln!("证明指纹与证据字节一致：{checked} 条");
+}
+
+/// 指纹对内容敏感，否则上面那条断言就是空转。
+#[test]
+fn proof_fingerprint_changes_with_one_cell() {
+    let a = vec![vec!["部门".to_string()], vec!["民宗委".to_string()]];
+    let mut b = a.clone();
+    b[1][0].push('。');
+    assert_ne!(
+        assay_core::proof::fingerprint(&a),
+        assay_core::proof::fingerprint(&b),
+        "改一个字符指纹却没变：说明指纹没算进内容"
+    );
+}
+
 /// `history` 每项的键由 `history::Point` 的 serde 派生决定。
 ///
 /// 日志是**手工追加**的历史，键名漂移不会报错，只会让曲线画不出来

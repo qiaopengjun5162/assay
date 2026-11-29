@@ -347,3 +347,36 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 - `CHANGELOG.md` 与 `docs/audit/`（带日期的审计快照）整体排除：那里写旧版本号是正确行为，改它才是造假。
 
 **证据：** `scripts/check-doc-facts.sh`；首次运行抓出 7 处真实失真；`just check-doc-facts` 退出码 0。
+
+### 不变量写在文档里，不等于有门禁在守
+
+**现象：** `AGENTS.md` 的不变量 5 写着「报告集合 == 证据集合（500/500）、证明是其中的子集
+（391，`proof ⊆ evidence`）」，`docs/audit/` 里还专门写了一句「`proof ⊆ evidence` 关系有
+`just check` 内的门禁复核」。核对代码时发现：`verify-reports` 只守住了「报告 ↔ 证据」，
+**子集关系一条检查都没有**。它当时成立，靠的是「`proof` 只在有 `preview.json` 时才填」这个
+生成顺序——一句注释，不是一个断言。
+
+**根因：** 两件事叠在一起。①「顺序上必然成立」被当成了「有约束」——重构 `export` 时把两者
+解耦，关系就断了，而没有任何门禁会红。②文档自述被当成了证据：审计快照抄了不变量原文，
+于是「文档说有门禁」变成了「文档证明有门禁」。同类问题在整个清单上是结构性的：11 条里
+2 条纯靠人记，但没有一处能看出是哪 2 条。
+
+**修复：** 新增 `invariants.toml` + `scripts/check-invariants.sh`（进 `just check` 与 CI），
+逐条对齐「不变量 → 凭据文件/符号 → 门禁是否在 `just check` 的依赖里」；没有自动门禁的条目
+必须写清 `why` / `review`，且总数不得超过 `max_manual`。同时把缺的两条真断言补上：
+`artifact_parity` 新增 `proof ⊆ evidence`（含「证明整体消失」这种空集恒真的形态），
+以及「证明指纹必须能由证据文件重算」（391 条逐条对，证明它不是现场重抓的数据）。
+
+**防复发：**
+
+- **只声明「有凭据」，不声明「守得住」**。脚本只能证明凭据存在且在闸门里，证明不了凭据
+  充分。写成「保证不变量成立」就是制造新的失真。
+- **没有门禁可以是事实，但不能是默认**：`max_manual` 是硬上限，新增一条没门禁的不变量
+  会让门禁红，必须在 diff 里显式调大这个数——reviewer 会当场问为什么。
+- **自测要能红**：`--selftest` 用合成仓库跑 9 个场景，8 种破坏（少登记、标题漂移、
+  门禁不在 check、凭据被删、符号不存在、实现被复制、重复 id、人工上限被突破）全部按预期反应。
+- **`unique` 这类断言要有边界**：「只出现一次」只在 `crates/` 的 `.rs` 里判，文档与
+  `scripts/` 不参与——否则改一句话就误报，误报会训练人忽略门禁。
+
+**证据：** `bash scripts/check-invariants.sh` 首跑 11 条全对齐（自动 9 / 人工 2）；
+`cargo nextest run -p assay-core --test artifact_parity` 7 条通过，输出「证明指纹与证据字节一致：391 条」。

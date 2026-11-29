@@ -59,6 +59,12 @@ check-doc-facts:
     ./scripts/check-doc-facts.sh --selftest
     ./scripts/check-doc-facts.sh
 
+# 不变量与门禁对齐：AGENTS.md 每条不变量都必须在 invariants.toml 挂上凭据，
+# 且凭据真的在 `just check` 的闸门里。没有门禁的条目要写清为什么、由谁人工守。
+check-invariants:
+    ./scripts/check-invariants.sh --selftest
+    ./scripts/check-invariants.sh
+
 # 安装仓库 git 钩子（Conventional Commits）
 hooks:
     ./scripts/install-git-hooks.sh
@@ -138,7 +144,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-doc-facts test deny verify-evidence verify-reports proofs gate-negative
+check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants test deny verify-evidence verify-reports proofs gate-negative
     echo "全部通过"
 
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，五个视图）

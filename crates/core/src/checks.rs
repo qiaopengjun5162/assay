@@ -594,6 +594,45 @@ mod tests {
                     c.note
                 );
             }
+            // 反向也要成立：note 说了「不进问题分」的项，rule 必须是 Annotate。
+            // 少了这一半，把 Annotate 改成 Slope 不会有任何断言变红——`weight` 都是 0，
+            // 而 note 检查只在前者触发。
+            assert_eq!(
+                c.note.contains("不进问题分"),
+                c.rule == ScoreRule::Annotate,
+                "{} 的 note 与 rule 对不上：note={}，rule={:?}",
+                c.id,
+                c.note,
+                c.rule
+            );
+        }
+    }
+
+    /// `as_str()` 是导出给前端的**稳定标识**，前端按它分流（`annotate` → 只标注、
+    /// `slope` → 按斜率、其余 → `+N`）。三个值钉死：改坏一个，页面会把那类规则
+    /// 全部渲染成「+0」，而编译、单测、axe 都不会报。
+    #[test]
+    fn score_rule_exports_stable_identifiers() {
+        assert_eq!(ScoreRule::Fixed.as_str(), "fixed");
+        assert_eq!(ScoreRule::Slope.as_str(), "slope");
+        assert_eq!(ScoreRule::Annotate.as_str(), "annotate");
+        for c in ALL {
+            assert!(
+                matches!(c.rule.as_str(), "fixed" | "slope" | "annotate"),
+                "{} 导出了未知的计分标识：{}",
+                c.id,
+                c.rule.as_str()
+            );
+        }
+    }
+
+    /// `CheckRow` 的 `rule` 必须来自 `Check::rule`。写成常量的话，导出里每一行
+    /// 都会是同一个值——`artifact_parity` 只比键名，比不出这个。
+    #[test]
+    fn check_row_carries_the_rule_through() {
+        for c in ALL {
+            let row = CheckRow::new(c, 0, 0);
+            assert_eq!(row.rule, c.rule.as_str(), "{} 的导出丢了计分方式", c.id);
         }
     }
 

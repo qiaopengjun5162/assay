@@ -108,17 +108,43 @@ impl OrderedCount {
     }
 }
 
-fn median(mut xs: Vec<f64>) -> Option<f64> {
-    if xs.is_empty() {
+/// 中位数。输入必须是**已排序**切片。
+///
+/// 偶数个取中间两个的平均，奇数个取正中。空输入返回 `None`——「没有样本」与
+/// 「中位数是 0」必须能区分：前者在 JSON 里是 `null`，后者会画出一条假的
+/// 「降到了 0」的曲线（不变量 11）。
+fn median_sorted(xs: &[f64]) -> Option<f64> {
+    let n = xs.len();
+    if n == 0 {
         return None;
     }
-    xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let n = xs.len();
     Some(if n % 2 == 1 {
         xs[n / 2]
     } else {
         (xs[n / 2 - 1] + xs[n / 2]) / 2.0
     })
+}
+
+/// 先排序再取中位数。给「手上是乱序 Vec」的调用点用。
+///
+/// 同一批数据既算中位数又算 P90 时别用这个——排序是 O(n log n)，
+/// 两万条排两遍纯属浪费；先排一次再分别调 [`median_sorted`] 与 [`p90_index`]。
+fn median(mut xs: Vec<f64>) -> Option<f64> {
+    xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    median_sorted(&xs)
+}
+
+/// P90 的下标：`floor(0.9 × n)`，0-based。
+///
+/// **口径说明——别顺手「修」成 `ceil(0.9n) - 1`。** 两种写法只在 `0.9n` 恰好是整数
+/// 时差一格（即 n 是 10 的倍数）；其余情况完全一致。已经发布过的 `summary.json`
+/// 用的都是 `floor`，换定义会让新旧 `emptyRateP90` 不可比——和 D31「两把尺子画在
+/// 一张图上」是同一类错。2026-11-30 那批的 n=19830 正好命中这个边界（floor 取
+/// 17847，相邻秩取 17846），当时核对过两者落在同一档空值率上，所以数字没变过。
+///
+/// 越界不可能：n ≥ 1 时 `0.9n < n`，截断后必然 ≤ n-1。
+fn p90_index(n: usize) -> usize {
+    (n as f64 * 0.9) as usize
 }
 
 fn round4(x: f64) -> f64 {
@@ -276,14 +302,13 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         .collect();
     dept_sorted.sort_by_key(|(_, s)| std::cmp::Reverse(s.n));
 
-    let empty_median = median(rates.clone());
-    let p90 = if rates.is_empty() {
-        None
-    } else {
-        let mut sorted = rates.clone();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        Some(round4(sorted[(sorted.len() as f64 * 0.9) as usize]))
-    };
+    // 中位数和 P90 用的是同一份排序结果：原来各 clone 一次、各排一次，
+    // 2 万条时那次多余的排序是纯浪费（O(n log n) 跑两遍）。
+    let mut sorted_rates = rates.clone();
+    sorted_rates.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let empty_median = median_sorted(&sorted_rates);
+    let p90 =
+        (!sorted_rates.is_empty()).then(|| round4(sorted_rates[p90_index(sorted_rates.len())]));
 
     let mut by_dept = Map::new();
     for (k, v) in &dept_sorted {
@@ -486,5 +511,62 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(dept_object(&v).unwrap()["emptyAvg"], Value::Null);
+    }
+
+    /// 中位数是漂移判定的输入（`emptyRateMedian` 差 5pp 就判漂移），
+    /// 算错不会报错，只会安静地让周报误判。边界一次钉死。
+    #[test]
+    fn median_covers_empty_odd_and_even() {
+        assert_eq!(median_sorted(&[]), None, "没有样本是 None，不是 0");
+        assert_eq!(median_sorted(&[0.5]), Some(0.5), "一个元素就是它自己");
+        assert_eq!(median_sorted(&[0.0, 1.0]), Some(0.5), "偶数取中间两个平均");
+        assert_eq!(median_sorted(&[0.0, 0.5, 1.0]), Some(0.5), "奇数取正中");
+        assert_eq!(
+            median_sorted(&[0.0, 0.0, 1.0, 1.0]),
+            Some(0.5),
+            "偶数个且中间两个不同"
+        );
+        // 重复值不该被「去重」影响：两万条里空值率大量并列，这是常态
+        assert_eq!(median_sorted(&[0.0, 0.0, 0.0, 0.2]), Some(0.0));
+    }
+
+    /// 乱序输入必须先排序；未排序就取正中会得到一个看似合理的错数。
+    #[test]
+    fn median_sorts_before_picking_the_middle() {
+        assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
+        assert_eq!(median(vec![4.0, 1.0, 3.0, 2.0]), Some(2.5));
+        assert_eq!(median(Vec::new()), None);
+    }
+
+    /// P90 的下标定义是**口径**，不是实现细节：换成相邻秩定义会让历史的
+    /// `emptyRateP90` 不可比。这条测试锁的是「别顺手改」。
+    #[test]
+    fn p90_index_keeps_the_published_definition() {
+        // floor(0.9 × n)
+        assert_eq!(p90_index(1), 0);
+        assert_eq!(p90_index(2), 1);
+        assert_eq!(p90_index(9), 8);
+        assert_eq!(p90_index(11), 9);
+        assert_eq!(p90_index(101), 90);
+        // n 是 10 的倍数时，floor 与 ceil(0.9n)-1 差一格——这里要的是 floor
+        assert_eq!(p90_index(10), 9);
+        assert_eq!(p90_index(100), 90);
+        assert_eq!(p90_index(1000), 900);
+        // 2026-11-30 那批的真实样本量，正好命中边界
+        assert_eq!(p90_index(19_830), 17_847);
+    }
+
+    /// P90 要能当下标用：任何非空输入都不许越界。
+    /// 写 `(n as f64 * 0.9) as usize` 时最怕的就是某个 n 截断后等于 n。
+    #[test]
+    fn p90_index_never_reaches_past_the_end() {
+        for n in 1..=2_000usize {
+            let i = p90_index(n);
+            assert!(i < n, "n={n} 时下标 {i} 越界");
+        }
+        // 极端值也不越界（f64 在 2^53 以内是精确的整数域）
+        for n in [1_000_000usize, 10_000_000, 4_000_000_000] {
+            assert!(p90_index(n) < n, "n={n} 越界");
+        }
     }
 }

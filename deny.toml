@@ -70,10 +70,20 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
-  # 以下两条都是「unmaintained」而非「有漏洞」，且都在 leptos 的宏依赖链上，
-  # 上游没有升级路径。等 leptos 换代时一并消掉。
-  { id = "RUSTSEC-2024-0436", reason = "paste，仅宏展开期使用，来自 leptos 依赖链" },
-  { id = "RUSTSEC-2026-0173", reason = "proc-macro-error2，仅编译期使用，来自 rstml/leptos_macro" },
+  # 现在是空的，而且**故意不加预防性条目**。
+  #
+  # 原来这里有两条 `unmaintained` 忽略（RUSTSEC-2024-0436 `paste`、
+  # RUSTSEC-2026-0173 `proc-macro-error2`），都是 leptos 宏依赖链上的编译期 crate。
+  # 两个 crate 今天仍在依赖树里（`paste 1.0.15`、`proc-macro-error2 2.0.1`），
+  # 但 RustSec 后来改了受影响范围，检查已经不命中：
+  #
+  #   warning[advisory-not-detected]: no crate matched advisory criteria
+  #
+  # 也就是说这两条 ignore 一条也没拦住——留着它们只会让读这个文件的人以为
+  # 「有两条警告被压住了」，而真正的问题（如果哪天回来）也会因为「已经忽略过」
+  # 而不被追。**忽略清单只写「现在真的被命中、且确实可接受」的项**：
+  # `cargo deny` 会对每条没命中的 ignore 输出 `advisory-not-detected`，
+  # 那行 warning 就是该删它的信号，不是噪音。
 ]
 # If this is true, then cargo deny will use the git executable to fetch advisory database.
 # If this is false, then it uses a built-in git library.

@@ -3,6 +3,15 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.13](https://github.com/qiaopengjun5162/assay/compare/v0.2.12...v0.2.13) (2026-11-30)
+
+
+### Features
+
+* **gates:** 不变量逐条挂到门禁上，补 proof ⊆ 证据与指纹断言 ([#111](https://github.com/qiaopengjun5162/assay/issues/111)) ([b2d209c](https://github.com/qiaopengjun5162/assay/commit/b2d209caec62ac2a912ed673a2ab13cc0cc83799))
+* **gates:** 变异测试 + 架构边界 ([#113](https://github.com/qiaopengjun5162/assay/issues/113)) ([e17a4b9](https://github.com/qiaopengjun5162/assay/commit/e17a4b9189162aaa0c9e8de2ea867c1c46235ccd))
+* **web:** 榜单分页，一页 25 条且页码能带过详情页 ([#114](https://github.com/qiaopengjun5162/assay/issues/114)) ([0e5314e](https://github.com/qiaopengjun5162/assay/commit/0e5314e91707cd2fa04e844c2117a6bfec0353e9))
+
 ## [0.2.12](https://github.com/qiaopengjun5162/assay/compare/v0.2.11...v0.2.12) (2026-11-29)
 
 

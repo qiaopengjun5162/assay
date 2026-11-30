@@ -4,6 +4,7 @@ mod app;
 mod charts;
 mod constants;
 mod model;
+mod pager;
 mod sort;
 mod spark;
 mod verify;

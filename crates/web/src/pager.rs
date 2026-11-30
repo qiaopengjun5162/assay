@@ -1,0 +1,193 @@
+//! 榜单分页：纯函数，能在 native 下单测。
+//!
+//! 分页的错几乎都是「差一」型：末页少一条、跨页重复一条、页码越界返回空表。
+//! 这类错在浏览器里要翻到第 20 页才看得见，抽成纯函数就能当场证完——
+//! 「所有页首尾相接，正好覆盖原列表一次」，见 `every_row_lands_on_exactly_one_page`。
+//!
+//! 口径提醒：分页切的只是**已发布的榜单**（前 500 名），不改任何统计分母。
+//! 全量 24,322 仍是 `Data::total` 与检查项命中数的分母，两个数在页面上分开写。
+
+/// 每页条数。
+///
+/// 取 25 的两个理由：一行约 64px，25 行约一屏半——翻页时不必长滚；
+/// 500 条正好切成 20 页，页码条在手机上也不会挤成两行。
+pub const PAGE_SIZE: usize = 25;
+
+/// 页码条上最多直接放几个数字。超过就不铺开，改成窗口 + 跳页下拉。
+///
+/// 500 条按 25 一条切出来正好 20 页：全铺开是 20 个按钮，1080px 的容器放不下，
+/// 手机上会折成三行。所以「少页全铺、多页收窗口」——读者仍然能一把跳到任意页，
+/// 靠的是下面那个跳页下拉，不是靠数按钮。
+pub const MAX_NUMBERS: usize = 8;
+
+/// 总页数。0 条 = **0 页**，不是 1 页——「第 1 页 / 共 0 页」是自相矛盾的，
+/// 而且会让「没有结果」看起来像「有结果只是没显示」。
+pub fn page_count(total: usize) -> usize {
+    total.div_ceil(PAGE_SIZE)
+}
+
+/// 把任意页码夹进 `[1, 页数]`。
+///
+/// 夹而不报错：榜单会随筛选变短，读者停在 12 页时把筛选放宽到只剩 3 页，
+/// 该看到末页而不是一片空白。0 页时返回 1（页码从 1 起，没有第 0 页）。
+pub fn clamp_page(page: usize, total: usize) -> usize {
+    let pages = page_count(total);
+    page.clamp(1, pages.max(1))
+}
+
+/// 该页对应的半开区间 `[start, end)`；`start == end` 表示这页没有数据。
+pub fn bounds(total: usize, page: usize) -> (usize, usize) {
+    let p = clamp_page(page, total);
+    let start = (p - 1).saturating_mul(PAGE_SIZE).min(total);
+    (start, (start + PAGE_SIZE).min(total))
+}
+
+/// 页码条：少页全铺；多页只留首页、末页、当前页左右各一页，断开处插 `None` 当省略号。
+///
+/// 窗口化之后必须配跳页下拉（见 `needs_jump`），否则从第 1 页根本去不了第 5 页
+/// ——只能一页页点「下一页」。这是窗口化最容易漏掉的一半。
+pub fn page_links(page: usize, pages: usize) -> Vec<Option<usize>> {
+    if pages == 0 {
+        return Vec::new();
+    }
+    let cur = page.clamp(1, pages);
+    if pages <= MAX_NUMBERS {
+        return (1..=pages).map(Some).collect();
+    }
+    let mut keep = vec![1, pages, cur];
+    if cur > 1 {
+        keep.push(cur - 1);
+    }
+    if cur < pages {
+        keep.push(cur + 1);
+    }
+    keep.sort_unstable();
+    keep.dedup();
+
+    let mut out = Vec::with_capacity(keep.len() + 2);
+    for (i, &p) in keep.iter().enumerate() {
+        if i > 0 && p > keep[i - 1] + 1 {
+            out.push(None);
+        }
+        out.push(Some(p));
+    }
+    out
+}
+
+/// 页码条收成窗口时，必须给一个能直达任意页的入口。
+pub fn needs_jump(pages: usize) -> bool {
+    pages > MAX_NUMBERS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 榜单现实规模：500 条发布行。
+    const BOARD: usize = 500;
+
+    #[test]
+    fn page_count_rounds_up_not_down() {
+        assert_eq!(page_count(0), 0, "空榜没有页");
+        assert_eq!(page_count(1), 1);
+        assert_eq!(page_count(PAGE_SIZE), 1, "正好一页不能算两页");
+        assert_eq!(page_count(PAGE_SIZE + 1), 2, "多一条也要多一页");
+        assert_eq!(page_count(BOARD), 20);
+    }
+
+    #[test]
+    fn every_row_lands_on_exactly_one_page() {
+        // 这才是分页的核心不变量：把所有页拼起来 == 原列表，不重不漏。
+        // 只测 500 一条不够——末页短、整页、单条三种形态都得覆盖。
+        for total in [0usize, 1, 24, 25, 26, 49, 50, 51, BOARD, BOARD + 1] {
+            let mut seen = vec![0usize; total];
+            for p in 1..=page_count(total) {
+                let (start, end) = bounds(total, p);
+                assert!(
+                    start <= end && end <= total,
+                    "区间越界：total={total} p={p}"
+                );
+                for slot in seen.iter_mut().take(end).skip(start) {
+                    *slot += 1;
+                }
+            }
+            assert!(
+                seen.iter().all(|&n| n == 1),
+                "total={total} 有行没覆盖到或被两页同时收下：{seen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn last_page_is_short_and_not_padded() {
+        let (start, end) = bounds(26, 2);
+        assert_eq!((start, end), (25, 26), "末页只放剩下的那条，不补齐 25 条");
+        let (start, end) = bounds(BOARD, 20);
+        assert_eq!((start, end), (475, 500));
+    }
+
+    #[test]
+    fn page_below_one_and_past_end_are_clamped() {
+        // 0 页不是「第 0 页」，而是第 1 页当然为空
+        assert_eq!(bounds(0, 1), (0, 0));
+        assert_eq!(clamp_page(0, BOARD), 1);
+        // 停在第 12 页时把筛选收窄到 30 条：应落到第 2 页，而不是空白
+        assert_eq!(clamp_page(12, 30), 2);
+        assert_eq!(clamp_page(99, BOARD), 20);
+    }
+
+    #[test]
+    fn empty_list_has_zero_pages_and_no_links() {
+        assert_eq!(bounds(0, 1), (0, 0));
+        assert!(page_links(1, 0).is_empty(), "没有页就没有页码条");
+    }
+
+    #[test]
+    fn page_links_keep_first_and_last() {
+        let links = page_links(10, 20);
+        assert_eq!(links.first(), Some(&Some(1)));
+        assert_eq!(links.last(), Some(&Some(20)));
+        // 首页与当前页之间断开 → 中间一个省略号
+        assert_eq!(
+            links,
+            vec![Some(1), None, Some(9), Some(10), Some(11), None, Some(20)]
+        );
+    }
+
+    #[test]
+    fn page_links_have_no_gap_when_pages_are_few() {
+        // 5 页全展开，一个省略号都不该有
+        assert_eq!(
+            page_links(3, 5),
+            vec![Some(1), Some(2), Some(3), Some(4), Some(5)]
+        );
+        // 阈值本身也算「少页」，照样全铺
+        let eight: Vec<Option<usize>> = (1..=MAX_NUMBERS).map(Some).collect();
+        assert_eq!(page_links(1, MAX_NUMBERS), eight);
+        assert_eq!(page_links(MAX_NUMBERS, MAX_NUMBERS), eight);
+    }
+
+    #[test]
+    fn page_links_window_hides_the_middle_but_keeps_the_ends() {
+        // 20 页、停在第 1 页：能点 1、2、末页；中间的页靠跳页下拉去
+        assert_eq!(page_links(1, 20), vec![Some(1), Some(2), None, Some(20)]);
+        // 停在第 10 页：两侧各留一页，首末页可达
+        assert_eq!(
+            page_links(10, 20),
+            vec![Some(1), None, Some(9), Some(10), Some(11), None, Some(20)]
+        );
+        assert!(needs_jump(20), "收成窗口就必须给跳页入口");
+        assert!(!needs_jump(MAX_NUMBERS), "全铺开时不需要多余的下拉");
+    }
+
+    #[test]
+    fn page_links_mark_the_current_page_exactly_once() {
+        for (cur, pages) in [(1, 20), (2, 20), (19, 20), (20, 20), (1, 1), (3, 4)] {
+            let marks = page_links(cur, pages)
+                .into_iter()
+                .filter(|l| *l == Some(cur))
+                .count();
+            assert_eq!(marks, 1, "当前页 {cur}/{pages} 应恰好出现一次");
+        }
+    }
+}

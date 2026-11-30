@@ -16,8 +16,11 @@
 # 记成 caught——于是任意变异体都会随机看起来「被杀死了」。修掉 testtmp 之后，
 # 换机器不再改变结论，这一分类随之删除。
 #
-# 现状（2026-11-29）：348 个变异体（371 - 23 不可编译），21 条存活：等价变异 3、
-# 只能靠超时 8、待补 10（按条数 21，按唯一键 19），杀死率 94.0%。
+# 现状（2026-11-30）：411 个变异体（385 可杀 + 26 不可编译），21 条存活：
+# 等价变异 3、只能靠超时 8、待补 10（按条数 21，按唯一键 19），杀死率 94.5%。
+# 上一版快照是 11-29 的 348 个 / 21 条存活 / 94.0%；变异体总数涨是因为
+# `export.rs` 抽出了 `SideTables` / `read_list` / `load_update_times` / `sort_by_score_desc`
+# 四个函数，判定范围没变宽、存活条数没变多。
 crates/core/src/drift.rs: replace < with <= in DriftReport::to_markdown  # 待补：`drop_pp.abs() < 0.005` 的等号边界没有用例——要构造正好 0.005 的跌幅，验证「半个百分点以下不显示」
 crates/core/src/drift.rs: replace > with >= in compare  # 等价变异：计数非负，`b == 0` 时右侧乘积恒为 0，`c < 0` 永假；两种写法都不告警
 crates/core/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败

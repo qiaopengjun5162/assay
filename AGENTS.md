@@ -60,6 +60,12 @@
 11. **历史曲线只记原始计数，不记问题分**：`history/summary.json` 里的字段是七个计数，
     权重一变分数就不可比，分数进曲线等于把两把尺子画在一张图上。缺字段的那一轮整条不记
     （补 0 会画出假的「降到 0」）。见 D31。
+12. **发布产物与清单一一对应**：`web/manifest.json` 逐条登记产物（路径 + `sha256` +
+    字节数），排序后算一个聚合哈希，那个哈希就是「这批产物是哪一版」的身份。
+    四种情况都红：清单有磁盘没有（缺失）、磁盘有清单没有（孤儿）、两边哈希不同（被改）、
+    `digest` 与 `entries` 对不上（清单被手改）。**`verify-evidence` 只查「引用 → 文件」
+    一个方向**，孤儿文件只有这道门禁看得见——用错 `--out` 补报告正是往目录里多写文件。
+    见 D40。
 
 ## 分层边界
 
@@ -81,6 +87,8 @@
 just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
+just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
+just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改
 just clippy-wasm      # 前端也在门禁内
 just coverage         # 两组数（逻辑主体 / 含 api）与各自地板，实测值以命令输出为准，别抄进文档
 just mutants          # 变异测试：往源码里塞错，考测试集抓不抓得住（约 11 分钟）

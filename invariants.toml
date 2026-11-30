@@ -124,3 +124,10 @@ witness = [
   "crates/core/src/history.rs",
   "crates/core/tests/artifact_parity.rs::shipped_data_json_history_matches_point_shape",
 ]
+
+[[invariant]]
+id = 12
+title = "发布产物与清单一一对应"
+kind = "auto"
+gates = ["verify-bundle"]
+witness = ["crates/core/src/bundle.rs::check", "web/manifest.json"]

@@ -25,6 +25,7 @@ examine_globs = [
   "crates/core/src/proof.rs",   # 证明对象 = 存证对象（不变量 2）
   "crates/core/src/history.rs", # 历史曲线只记计数（不变量 11）
   "crates/core/src/matrix.rs",  # 矩阵解析边界
+  "crates/core/src/bundle.rs",  # 产物清单的双向闭包判定（不变量 12）
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。

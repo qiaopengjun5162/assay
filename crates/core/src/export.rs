@@ -715,6 +715,83 @@ mod tests {
         assert_eq!(rows[0]["id"], index["datasets"][0]["id"]);
     }
 
+    /// 目录里的 `updateTime` 必须真的走到行里。
+    ///
+    /// 这条测试的由来是一个**存活的变异体**：把 `load_update_times` 改成
+    /// 返回空表，全部测试照样绿。而它丢掉的是 `updateTime` / `lagDays` /
+    /// `overdue` 三个字段——页面上「逾期 4,120 天」会安静地变成「—」，
+    /// 榜单顺序一分不变，也没有任何地方会报错。这类「安静的错」正是变异测试
+    /// 要抓的东西。
+    ///
+    /// 走的是完整 `export()` 而不是 `index_rows()`：`updateTime` 与 `overdue`
+    /// 都**不在** `INDEX_FIELDS` 白名单里（列表页只留 `lagDays`），索引那条路
+    /// 验证不到它们。
+    #[test]
+    fn catalog_update_time_reaches_the_row() {
+        let dir = crate::testtmp::TmpDir::new("catalog-time");
+
+        let items_path = dir.join("items.jsonl");
+        let d = Dataset {
+            id: "with-time".into(),
+            name: "有目录时间的数据集".into(),
+            update_cycle: Some(serde_json::json!(30)),
+            has_preview: 1,
+            ..Default::default()
+        };
+        fs::write(
+            &items_path,
+            format!("{}\n", serde_json::to_string(&d).unwrap()),
+        )
+        .unwrap();
+
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
+
+        // 第二条没有 `updateTime`：它不该被塞进表里，也不该把整张表读崩。
+        let catalog_path = dir.join("catalog_snapshot.json");
+        let stamp = "2019-03-04 00:00:00";
+        fs::write(
+            &catalog_path,
+            serde_json::to_string(&serde_json::json!([
+                { "id": "with-time", "updateTime": stamp },
+                { "id": "no-time" },
+            ]))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let out_path = dir.join("data.json");
+        export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: Some(catalog_path.to_str().unwrap()),
+            evidence_path: None,
+            explanations_path: None,
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 10,
+            snapshot_date: Some("2026-01-02"),
+            history_path: None,
+            shards: None,
+        })
+        .unwrap();
+
+        let data: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+        let row = &data["datasets"][0];
+        assert_eq!(row["updateTime"], stamp, "目录时间没进到行里");
+        assert_eq!(
+            row["lagDays"],
+            serde_json::json!(crate::aggregate::lag_days(stamp)),
+            "滞后天数不是从目录时间算的"
+        );
+        assert_eq!(
+            row["overdue"],
+            serde_json::json!(true),
+            "2019 年的时间按 30 天周期必须判逾期"
+        );
+    }
+
     fn evidence(id: &str, fetched_at: &str) -> EvidenceEntry {
         serde_json::from_value(serde_json::json!({
             "id": id,

@@ -264,7 +264,7 @@ pub(crate) fn depts_index(
                 .collect_view();
             view! {
                 <div class="deptgrid" id="board">{cards}</div>
-                {pager_nav(count, cur, page, "board", "部门分页")}
+                {pager_nav(count, cur, page, "board", "部门分页", "dp")}
             }
         }}
     }
@@ -406,7 +406,7 @@ pub(crate) fn dept_view(
                             <h2 class="section">"榜上前 500 名里的这个部门"</h2>
                             {rows_view}
                         </section>
-                        {pager_nav(shown, cur, page, "board", "部门榜单分页")}
+                        {pager_nav(shown, cur, page, "board", "部门榜单分页", "gp")}
                     }
                 }}
                 <p class="verify">

@@ -379,7 +379,7 @@ pub(crate) fn list_view(
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows_view}</section>
-                {pager_nav(total, cur, page, "board", "榜单分页")}
+                {pager_nav(total, cur, page, "board", "榜单分页", "p")}
             }
         }}
         {checks_view}

@@ -7,7 +7,7 @@ use crate::board::list_view;
 use crate::dashboard::{checks_page, dept_view, depts_index};
 use crate::detail::{detail_view, proof_view, proofs_index};
 use crate::model::Data;
-use crate::shell::{parse_route, Route, SiteFooter};
+use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route, SiteFooter};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 
@@ -28,17 +28,51 @@ pub fn App() -> impl IntoView {
     // 点开一条再回来却发现回到开头，这是分页最招人烦的毛病。
     // 同一信号在不同部门之间共用是安全的：`clamp_page` 把越界页码夹到末页，
     // 短部门不会渲染成空白；进新部门时部门卡会顺手把页码复位到 1。
-    let page = RwSignal::new(1usize);
-    let depts_page = RwSignal::new(1usize);
-    let proofs_page = RwSignal::new(1usize);
-    let dept_page = RwSignal::new(1usize);
+    //
+    // 初值从地址栏读：`#/?p=20` 是「榜单第 20 页」。没有这一条，刷新、把链接发给
+    // 同事、从收藏夹打开，三条路都会把读者送回第 1 页——而页面上没有任何东西
+    // 提示他原本在哪。越界（`p=999`）照样交给 `clamp_page`，这里不做判断。
+    let page = RwSignal::new(hash_query_page("p").unwrap_or(1));
+    let depts_page = RwSignal::new(hash_query_page("dp").unwrap_or(1));
+    let proofs_page = RwSignal::new(hash_query_page("pp").unwrap_or(1));
+    let dept_page = RwSignal::new(hash_query_page("gp").unwrap_or(1));
 
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
         use wasm_bindgen::prelude::*;
         let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
             if let Some(w) = web_sys::window() {
-                route.set(parse_route(&w.location().hash().unwrap_or_default()));
+                let hash = w.location().hash().unwrap_or_default();
+                let r = parse_route(&hash);
+                route.set(r.clone());
+                // 页码只在这个 hash **写了**该键时才跟：从详情页回到 `#/`（不带
+                // 任何键）时必须保住原页码，那是 D41 特意把信号提到根组件的原因。
+                // 手改地址栏写 `?p=7` 则会走到这里，跟着改。
+                let q = hash.split_once('?').map(|(_, q)| q).unwrap_or("");
+                for (key, sig) in [
+                    ("p", page),
+                    ("dp", depts_page),
+                    ("pp", proofs_page),
+                    ("gp", dept_page),
+                ] {
+                    if let Some(p) = query_page(q, key) {
+                        sig.set(p);
+                    }
+                }
+                // 列表视图要把页码**补回**地址栏：从详情页返回时 hash 是干净的
+                // `#/`，而列表还停在第 20 页——少了这一步，读者此刻刷新就又回到
+                // 开头，前面「返回保留页码」也白做。单条视图（detail/proof）不碰。
+                let back = match r {
+                    Route::List => Some(("p", page)),
+                    Route::Depts => Some(("dp", depts_page)),
+                    Route::Proofs => Some(("pp", proofs_page)),
+                    Route::Dept(_) => Some(("gp", dept_page)),
+                    _ => None,
+                };
+                if let Some((key, sig)) = back {
+                    // `replaceState` 不触发 hashchange，所以这里不会自己调自己。
+                    set_page_in_hash(key, sig.get_untracked());
+                }
             }
         });
         if let Some(w) = web_sys::window() {

@@ -43,7 +43,7 @@ pub(crate) fn proofs_index(
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows}</section>
-                {pager_nav(count, cur, page, "board", "证明索引分页")}
+                {pager_nav(count, cur, page, "board", "证明索引分页", "pp")}
             }
         }}
     }

@@ -33,6 +33,13 @@ pub struct CheckRow {
     pub dim: String,
     #[serde(default)]
     pub weight: f64,
+    /// 怎么进问题分：`fixed` / `slope` / `annotate`。
+    ///
+    /// 不能靠 `weight == 0` 判断「不计分」——`empty-rate-high` 的 weight 是 0，
+    /// 但它按空值率斜率最多贡献 3 分。缺这个字段时按 `fixed` 处理，只是兼容
+    /// 旧产物；正常构建里它一定在（`export` 从 `checks.rs` 的 `rule` 直接取）。
+    #[serde(default)]
+    pub rule: String,
     #[serde(default)]
     pub note: String,
     #[serde(default)]

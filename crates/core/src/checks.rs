@@ -63,6 +63,34 @@ pub enum Kind {
     PreviewHeaderOnly,
 }
 
+/// 这条检查怎么进问题分。
+///
+/// **为什么不能用 `weight == 0` 当「不计分」的哨兵**：`empty-rate-high` 的 `weight`
+/// 也是 0，但它按斜率最多贡献 3 分，是排序里最重的项之一。拿 0 当哨兵，页面就会把它
+/// 印成「只标注」——而同一行的 note 写着「按空值率×6 计分」，两列当场打脸。
+/// 展示与真实状态分离到这里，读者没有任何办法自己发现（D47）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScoreRule {
+    /// 命中即加 `weight` 分。
+    Fixed,
+    /// 按连续量线性计分（空值率 × 斜率，封顶）；`weight` 字段不参与。
+    Slope,
+    /// 只标注，不进问题分。
+    Annotate,
+}
+
+impl ScoreRule {
+    /// 导出到 `data.json` 的稳定标识。前端按它分流，不按中文文案匹配。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Slope => "slope",
+            Self::Annotate => "annotate",
+        }
+    }
+}
+
 /// 一条检查项。字段全是 `'static`，整张表可以编译进二进制、也可以直接序列化。
 #[derive(Debug, Clone, Copy)]
 pub struct Check {
@@ -71,12 +99,14 @@ pub struct Check {
     pub title: &'static str,
     /// GB/T 36344 维度。
     pub dim: &'static str,
-    /// 命中后对问题分的贡献。0 表示不影响排序——这类项只做标注，
-    /// 明写 0 比让人猜「为什么这条不改分数」诚实。
+    /// 命中后对问题分的贡献。**只在 `rule == Fixed` 时有意义**；`Slope` 与
+    /// `Annotate` 的项这里是 0。判断「计不计分」请看 `rule`，别读这个数。
     pub weight: f64,
     /// 权重为什么是这个值 / 为什么不参与评分 / 阈值是多少。
     pub note: &'static str,
     pub kind: Kind,
+    /// 怎么进问题分。与 `weight` 分开，是因为「加 0 分」和「不计分」不是一回事。
+    pub rule: ScoreRule,
 }
 
 /// `data.json` 里 `checks` 数组的一行：一条检查项 + 本批命中数。
@@ -88,14 +118,20 @@ pub struct Check {
 ///
 /// 只导出**会被读者看到的**字段：`kind` 是内部判定分派用的，不进产物；
 /// `Check::kind` 与 `id` 一一对应，前端也不需要它来判断什么。
+///
+/// `rule` 必须导出：前端要靠它区分「加固定分」「按斜率计分」「只标注」。
+/// 少了这个字段，前端只能看 `weight == 0` 猜——而 `empty-rate-high` 的
+/// `weight` 正是 0，会因此被印成「只标注」（D47）。
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckRow {
     pub id: &'static str,
     pub title: &'static str,
     pub dim: &'static str,
-    /// 命中后对问题分的贡献。0 表示只标注、不参与排序。
+    /// 命中后对问题分的贡献。只在 `rule == "fixed"` 时有意义。
     pub weight: f64,
+    /// `fixed` / `slope` / `annotate`。见 [`ScoreRule`]。
+    pub rule: &'static str,
     pub note: &'static str,
     /// 本批这条检查命中了多少条数据集。
     pub hits: usize,
@@ -112,6 +148,7 @@ impl CheckRow {
             title: c.title,
             dim: c.dim,
             weight: c.weight,
+            rule: c.rule.as_str(),
             note: c.note,
             hits,
             of,
@@ -169,6 +206,7 @@ pub const ALL: &[Check] = &[
         weight: W_SCHEMA,
         note: "结构性缺失或多出，权重 3",
         kind: Kind::SchemaCount,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "schema-field-set",
@@ -177,6 +215,7 @@ pub const ALL: &[Check] = &[
         weight: W_SCHEMA,
         note: "结构性不一致，权重 3",
         kind: Kind::SchemaFieldSet,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "schema-naming-only",
@@ -185,6 +224,7 @@ pub const ALL: &[Check] = &[
         weight: W_NAMING,
         note: "命名习惯差异，不是数据问题，权重 1",
         kind: Kind::SchemaNamingOnly,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "all-empty-column",
@@ -193,6 +233,7 @@ pub const ALL: &[Check] = &[
         weight: W_ALL_EMPTY,
         note: "整列无值，权重 2",
         kind: Kind::AllEmptyColumn,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "empty-rate-high",
@@ -201,6 +242,7 @@ pub const ALL: &[Check] = &[
         weight: 0.0,
         note: "不按二值计分：按空值率×6 计分，上限 3 分",
         kind: Kind::EmptyRateHigh,
+        rule: ScoreRule::Slope,
     },
     Check {
         id: "stopped-update",
@@ -209,6 +251,7 @@ pub const ALL: &[Check] = &[
         weight: W_STOPPED,
         note: "平台声明停止更新，权重 1",
         kind: Kind::StoppedUpdate,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "overdue-claim",
@@ -217,6 +260,7 @@ pub const ALL: &[Check] = &[
         weight: 0.0,
         note: "只做标注，不进问题分——它衡量的是「承诺没兑现」，与数据本身质量是两件事",
         kind: Kind::OverdueClaim,
+        rule: ScoreRule::Annotate,
     },
     Check {
         id: "desc-too-short",
@@ -225,6 +269,7 @@ pub const ALL: &[Check] = &[
         weight: W_DESC,
         note: "说明过短，无法据此使用，权重 1",
         kind: Kind::DescTooShort,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "no-preview",
@@ -233,15 +278,17 @@ pub const ALL: &[Check] = &[
         weight: W_NO_PREVIEW,
         note: "拿不到表头与行，权重 1",
         kind: Kind::NoPreview,
+        rule: ScoreRule::Fixed,
     },
     Check {
         id: "preview-header-only",
         title: "预览只返回了表头，没有数据行",
         dim: "可访问性",
         weight: 0.0,
-        note: "与 no-preview 是两件事：这个平台给了预览，但一行数据都没有。\
+        note: "只做标注，不进问题分。与 no-preview 是两件事：这个平台给了预览，但一行数据都没有。\
                也不等于 summary.withPreview——那个数的是「行数 > 0」",
         kind: Kind::PreviewHeaderOnly,
+        rule: ScoreRule::Annotate,
     },
 ];
 
@@ -515,5 +562,103 @@ mod tests {
         assert_eq!(get("desc-too-short"), 1);
         assert_eq!(get("no-preview"), 0);
         assert_eq!(t.len(), ALL.len());
+    }
+
+    /// 计分方式、权重、文案三者必须互相说得通。
+    ///
+    /// 页面「问题分」列按 `rule` 渲染，note 里写着「权重 N」。任一处与 `weight`
+    /// 对不上，页面就会给出自相矛盾的说法——两边都「看起来合理」，没有任何东西会报错。
+    /// 这正是 D47 记的那次：`empty-rate-high` 的 `weight` 是 0，页面印「只标注」，
+    /// 同一行的 note 却写着「按空值率×6 计分」。
+    #[test]
+    fn rule_weight_and_prose_agree() {
+        for c in ALL {
+            match c.rule {
+                ScoreRule::Fixed => assert!(
+                    c.weight > 0.0,
+                    "{} 标了 fixed 却带 0 权重，页面上会显示成「+0」",
+                    c.id
+                ),
+                ScoreRule::Slope | ScoreRule::Annotate => assert!(
+                    c.weight == 0.0,
+                    "{} 没有固定分，weight 应为 0，实际 {}",
+                    c.id,
+                    c.weight
+                ),
+            }
+            if c.rule == ScoreRule::Annotate {
+                assert!(
+                    c.note.contains("不进问题分"),
+                    "{} 只标注，note 必须明说不计分（别让读者猜）：{}",
+                    c.id,
+                    c.note
+                );
+            }
+        }
+    }
+
+    /// 页面上的阈值是人话（「说明不足 10 字」「空值率超过 30%」），判定用的是常量。
+    /// 改了常量忘改文案，页面就会说出一个已经不对的数字，而
+    /// `scripts/check-thresholds.sh` 只比对 core ↔ web 的**常量值**，管不到文案这一层。
+    #[test]
+    fn prose_quotes_the_constants_it_is_checked_against() {
+        let find = |id: &str| {
+            ALL.iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("登记表里没有 {id}"))
+        };
+
+        let desc = find("desc-too-short");
+        assert!(
+            desc.title.contains(&DESC_MIN.to_string()),
+            "desc-too-short 的 title 必须写出 DESC_MIN={DESC_MIN}：{}",
+            desc.title
+        );
+
+        let empty = find("empty-rate-high");
+        let pct = (EMPTY_RATE_HIGH * 100.0).round() as i64;
+        assert!(
+            empty.title.contains(&format!("{pct}%")),
+            "empty-rate-high 的 title 必须写出 {pct}%：{}",
+            empty.title
+        );
+        assert!(
+            empty.note.contains(&format!("×{}", EMPTY_SLOPE as i64)),
+            "note 里的斜率必须与 EMPTY_SLOPE={EMPTY_SLOPE} 一致：{}",
+            empty.note
+        );
+        assert!(
+            empty.note.contains(&format!("上限 {}", EMPTY_CAP as i64)),
+            "note 里的上限必须与 EMPTY_CAP={EMPTY_CAP} 一致：{}",
+            empty.note
+        );
+    }
+
+    /// 空值率确实进分数。这条测试是为了让「页面把它印成只标注」这类错误
+    /// 再也蒙混不过去：`rule` 说它是 `Slope`，`score()` 也必须真的给它加分。
+    #[test]
+    fn slope_rule_matches_what_score_actually_adds() {
+        use crate::scoring::score;
+
+        let base = Dataset {
+            has_preview: 1,
+            desc_len: 40,
+            ..Default::default()
+        };
+        let mut full = base.clone();
+        full.empty_rate = 1.0; // 全空：应当加满 EMPTY_CAP
+
+        let delta = score(&full) - score(&base);
+        assert!(
+            (delta - EMPTY_CAP).abs() < 1e-9,
+            "空值率 100% 应加满 {EMPTY_CAP} 分，实际加了 {delta}"
+        );
+
+        let c = ALL
+            .iter()
+            .find(|c| c.id == "empty-rate-high")
+            .expect("登记表里必须有空值率这一项");
+        assert_eq!(c.rule, ScoreRule::Slope, "它按斜率计分，不是只标注");
+        assert_eq!(c.weight, 0.0, "它没有固定权重，靠斜率算");
     }
 }

@@ -65,6 +65,21 @@ check-invariants:
     ./scripts/check-invariants.sh --selftest
     ./scripts/check-invariants.sh
 
+# 架构边界：crate 依赖方向 / 纯判定模块不碰 IO / 前端不引用 core
+check-arch:
+    ./scripts/check-architecture.sh --selftest
+    ./scripts/check-architecture.sh
+
+# 变异测试：往源码里塞微小错误，考测试集抓不抓得住（覆盖率看不出这个）。
+# 不进 check：约 11 分钟，比其余门禁慢两个数量级；CI 有独立 job 必须跑。
+# 本机若单进程跑不满整轮（实测约 10 分钟会被中断）：just mutants --shards 2 --jobs 8
+mutants *ARGS:
+    ./scripts/check-mutants.sh {{ARGS}}
+
+# 复用上次变异结果，只重新判定（调白名单或地板时用，不重编译）
+mutants-report:
+    ./scripts/check-mutants.sh --report
+
 # 安装仓库 git 钩子（Conventional Commits）
 hooks:
     ./scripts/install-git-hooks.sh
@@ -144,7 +159,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants test deny verify-evidence verify-reports proofs gate-negative
+check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports proofs gate-negative
     echo "全部通过"
 
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，五个视图）

@@ -14,8 +14,8 @@
 ## 现状
 
 榜单、证明、证据、报告、站点都已上线冻结在 2026-11-14 的快照上；
-`just check` 与 `just clippy-wasm` 全绿；CI 八关（rust / msrv / coverage / wasm /
-lean / secret-scan / commit-lint / docs）与 Pages 两段式部署都跑通；
+`just check` 与 `just clippy-wasm` 全绿；CI 九关（rust / msrv / coverage / mutants /
+wasm / lean / secret-scan / commit-lint / docs）与 Pages 两段式部署都跑通；
 `latest` 已发布（10 资产全自动；当前是哪个版本用 `gh release view --json tagName` 查，
 本文不写死——写死的数字过一次发版就会变成假话）。
 

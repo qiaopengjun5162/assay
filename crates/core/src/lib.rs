@@ -44,3 +44,7 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// 测试专用的临时目录分配器；不进产物。
+#[cfg(test)]
+mod testtmp;

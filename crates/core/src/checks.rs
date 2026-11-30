@@ -398,6 +398,55 @@ mod tests {
         assert!(!Facts::with_catalog(&d, Some("2020-01-01")).overdue());
     }
 
+    /// 逾期是「严格大于」：允许 7 天，第 7 天不算逾期，第 8 天才算。
+    ///
+    /// 用 `>=` 时「正好到期」会被判成逾期，而这一天的数据集在账面上并不欠；
+    /// 差一天的错误不会让任何测试挂掉，只会让榜单每天多出几百条误报。
+    /// 日期以 `aggregate::NOW_YMD`（2026-11-14，不变量 4）为基准：改基准日时
+    /// 这条会红，那是应该的——基准日变了，所有滞后判定都要重新确认。
+    #[test]
+    fn overdue_boundary_is_strictly_greater_than_limit() {
+        let mut d = ds(1, 1);
+        d.update_cycle = Some(serde_json::json!("1")); // 允许滞后 7 天
+        assert!(
+            !Facts::with_catalog(&d, Some("2026-11-07")).overdue(),
+            "滞后 7 天正好等于上限，不该算逾期"
+        );
+        assert!(
+            Facts::with_catalog(&d, Some("2026-11-06")).overdue(),
+            "滞后 8 天超过上限，该算逾期"
+        );
+    }
+
+    /// 「有整列为空」的边界：0 列不命中，1 列命中。
+    /// 少了 0 这一侧，`> 0` 被改成 `>= 0` 会让这条检查对每个数据集都命中。
+    #[test]
+    fn all_empty_column_needs_at_least_one() {
+        let c = by_id("all-empty-column");
+        let mut d = ds(1, 1);
+        d.all_empty_cols = 0;
+        assert!(!fires(c, &Facts::of(&d)));
+        d.all_empty_cols = 1;
+        assert!(fires(c, &Facts::of(&d)));
+    }
+
+    /// 空值率是「严格大于 30%」：正好 30% 不算高，30.01% 才算。
+    /// 两侧都要有，否则 `<` / `==` 这类改写都能蒙混过关。
+    #[test]
+    fn empty_rate_boundary_is_strictly_greater_than_threshold() {
+        let c = by_id("empty-rate-high");
+        let mut d = ds(1, 1);
+
+        d.empty_rate = 0.0;
+        assert!(!fires(c, &Facts::of(&d)), "没有空值时不该命中");
+
+        d.empty_rate = EMPTY_RATE_HIGH;
+        assert!(!fires(c, &Facts::of(&d)), "正好 30% 不算过高");
+
+        d.empty_rate = EMPTY_RATE_HIGH + 0.01;
+        assert!(fires(c, &Facts::of(&d)), "超过 30% 才算过高");
+    }
+
     /// 「结构对不上」必须包含「仅命名不一致」——与 `summary.schemaMismatch` 同口径。
     ///
     /// 这条测试是为了钉住一次真实的冲突：`aggregate` 里手写三选一（1,284 条），

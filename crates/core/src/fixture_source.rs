@@ -227,19 +227,11 @@ impl CatalogSource for FixtureSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
-    fn write_fixture(tag: &str, body: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "assay-fixture-{tag}-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let mut f = fs::File::create(&p).unwrap();
-        f.write_all(body.as_bytes()).unwrap();
-        p
+    fn write_fixture(tag: &str, body: &str) -> crate::testtmp::TmpFile {
+        let f = crate::testtmp::TmpFile::new(&format!("fixture-{tag}"), "fixture.json");
+        f.write_str(body);
+        f
     }
 
     const SAMPLE: &str = r#"{

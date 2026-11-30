@@ -602,4 +602,197 @@ mod tests {
         let md = compare(&base(), &now, &Thresholds::default()).to_markdown();
         assert!(md.contains("未更新基线"));
     }
+
+    /// 抓取成功率下降要在报告里显示成负数。
+    ///
+    /// `drop_pp` 存的是「掉了多少」，渲染时取负。符号丢了以后报告会写
+    /// 「81.50% → 50.00%（+31.50pp）」——读者只会看到成功率「涨了 31 个点」，
+    /// 而实际上这一批数据已经不可信。少一个 `-` 不会让任何测试挂掉。
+    #[test]
+    fn markdown_reports_capture_drop_with_minus_sign() {
+        let r = DriftReport {
+            verdict: Verdict::Healthy,
+            health: Some(Health {
+                baseline_pct: 81.5,
+                current_pct: 50.0,
+                drop_pp: 31.5,
+            }),
+            deltas: Vec::new(),
+            baseline_captured_at: None,
+            current_captured_at: None,
+        };
+        let md = r.to_markdown();
+        assert!(md.contains("-31.50pp"), "成功率下降必须带负号：\n{md}");
+    }
+
+    /// 没有变化时不能打印 `-0.00pp`：负零会让读者以为有微小下降。
+    #[test]
+    fn markdown_never_prints_negative_zero() {
+        let r = DriftReport {
+            verdict: Verdict::Healthy,
+            health: Some(Health {
+                baseline_pct: 81.5,
+                current_pct: 81.5,
+                drop_pp: 0.0,
+            }),
+            deltas: Vec::new(),
+            baseline_captured_at: None,
+            current_captured_at: None,
+        };
+        let md = r.to_markdown();
+        assert!(!md.contains("-0.00"), "不该出现负零：\n{md}");
+    }
+
+    /// 三个格式化函数的单位与符号。少了这条，把它们整体替换成空字符串
+    /// 也不会有测试挂掉——报告会变成一张只有指标名、没有数字的表。
+    #[test]
+    fn formatters_keep_unit_and_sign() {
+        assert_eq!(fmt_value(0.5, Unit::Percent), "0.50%");
+        assert_eq!(fmt_value(3.7, Unit::Days), "4 天");
+        assert_eq!(fmt_value(1234.6, Unit::Count), "1235");
+
+        assert_eq!(fmt_delta(1.5, Unit::Percent), "+1.50pp");
+        assert_eq!(fmt_delta(-2.4, Unit::Days), "-2 天");
+        assert_eq!(fmt_delta(5.0, Unit::Count), "+5");
+    }
+
+    #[test]
+    fn round2_normalizes_negative_zero() {
+        assert_eq!(round2(1.234), 1.23);
+        assert_eq!(round2(1.236), 1.24);
+        assert_eq!(round2(-0.001), 0.0);
+        // `-0.0 == 0.0` 为真，所以上面那句用位模式确认符号也归零了。
+        assert!(round2(-0.001).is_sign_positive());
+    }
+
+    /// 断言的是「表里的数字」，不是「判定」。只断言 `Drift` / `Healthy` 时，
+    /// 把百分比换算里的 `*` 改成 `+` 或 `/`、把差值 `-` 改成 `+`，
+    /// 结论照样对，但报告里印的数字全错——而人读报告读的就是数字。
+    #[test]
+    fn deltas_carry_the_actual_numbers() {
+        let mut now = base();
+        now.schema_mismatch = Some(2_067);
+        let r = compare(&base(), &now, &Thresholds::default());
+
+        let h = r
+            .health
+            .expect("两侧都有 audited / with_preview 时必须有健康度");
+        // 19830 / 24322 = 81.53%
+        assert!((h.baseline_pct - 81.53).abs() < 0.01, "{h:?}");
+        assert!((h.current_pct - 81.53).abs() < 0.01, "{h:?}");
+        assert_eq!(h.drop_pp, 0.0);
+
+        let d = r
+            .deltas
+            .iter()
+            .find(|d| d.name == "字段一致性问题占比")
+            .expect("这条指标必须存在");
+        // 1284/24322 = 5.28%；2067/24322 = 8.50%；差 3.22pp
+        assert!((d.baseline - 5.28).abs() < 0.01, "{d:?}");
+        assert!((d.current - 8.50).abs() < 0.01, "{d:?}");
+        assert!((d.delta - 3.22).abs() < 0.01, "{d:?}");
+        assert_eq!(d.unit, Unit::Percent);
+
+        let n = r
+            .deltas
+            .iter()
+            .find(|d| d.name == "体检条目数")
+            .expect("条目数一直记录，不参与告警");
+        assert_eq!(n.baseline, 24_322.0);
+        assert_eq!(n.current, 24_322.0);
+        assert_eq!(n.delta, 0.0);
+        assert_eq!(n.level, Level::Info);
+    }
+
+    /// 空值率中位数在汇总里是 0~1 的小数，展示和阈值都要乘 100 换成百分点。
+    /// 三处 `* 100.0` 各漏一处症状不同：baseline 漏了数值错位到百位数，
+    /// current 漏了差值离谱，阈值漏了——1pp 的小抖动被判成漂移。
+    #[test]
+    fn empty_rate_median_is_converted_to_percent_points() {
+        let th = Thresholds::default();
+        let mut before = base();
+        before.empty_rate_median = Some(0.10);
+        let mut now = before.clone();
+        now.empty_rate_median = Some(0.25);
+        let r = compare(&before, &now, &th);
+        let d = r
+            .deltas
+            .iter()
+            .find(|d| d.name == "空值率中位数")
+            .expect("中位数一直在对比项里");
+        assert_eq!(d.baseline, 10.0, "0.10 要显示成 10.00%");
+        assert_eq!(d.current, 25.0, "0.25 要显示成 25.00%");
+        assert_eq!(d.delta, 15.0, "差值必须是 15.00pp");
+        assert_eq!(d.level, Level::Drift, "15pp 远超 5pp 阈值");
+
+        // 1pp 抖动在 5pp 阈值下是稳定。阈值那处写成 `/ 100.0` 会缩到 0.05pp，
+        // 于是这条小抖动也被判成漂移——报告里全是假警报，人就不看了。
+        let mut small = before.clone();
+        small.empty_rate_median = Some(0.11);
+        let r2 = compare(&before, &small, &th);
+        let d2 = r2.deltas.iter().find(|d| d.name == "空值率中位数").unwrap();
+        assert_eq!(d2.delta, 1.0);
+        assert_eq!(d2.level, Level::Stable, "1pp 不该越过 5pp 阈值");
+    }
+
+    /// 抓取成功率「正好跌阈值」不算不可信：阈值是严格大于。
+    /// 用 9000/10000 这种整除的数，才能让 drop_pp 精确等于 5.00。
+    #[test]
+    fn preview_drop_at_threshold_is_still_healthy() {
+        let mut before = base();
+        before.audited = Some(10_000);
+        before.with_preview = Some(9_000); // 90%
+
+        let mut after = before.clone();
+        after.with_preview = Some(8_500); // 85%，正好跌 5pp
+
+        let r = compare(&before, &after, &Thresholds::default());
+        assert_eq!(r.health.map(|h| h.drop_pp), Some(5.0));
+        assert!(
+            !matches!(r.verdict, Verdict::Suspect { .. }),
+            "{:?}",
+            r.verdict
+        );
+    }
+
+    /// 目录条目「正好少到阈值」不算骤减：20000 → 16000 正好是 -20%。
+    #[test]
+    fn audited_drop_at_threshold_is_not_suspect() {
+        let mut before = base();
+        before.audited = Some(20_000);
+        before.with_preview = Some(18_000);
+
+        let mut after = before.clone();
+        after.audited = Some(16_000); // 正好 -20%
+        after.with_preview = Some(14_400); // 保持 90%，避免触发成功率那条
+
+        let r = compare(&before, &after, &Thresholds::default());
+        assert!(
+            !matches!(r.verdict, Verdict::Suspect { .. }),
+            "{:?}",
+            r.verdict
+        );
+    }
+
+    /// 分母为 0 时算不出比例，必须返回「算不了」而不是 NaN。
+    /// `d > 0` 被改成 `>= 0` 会得到 NaN，NaN 参与比较全部为假，
+    /// 于是「零条目的一次跑批」会被判成完全健康。
+    #[test]
+    fn zero_denominator_is_not_a_ratio() {
+        let mut before = base();
+        before.audited = Some(0);
+        before.with_preview = Some(0);
+
+        let mut after = base();
+        after.audited = Some(0);
+        after.with_preview = Some(0);
+
+        let r = compare(&before, &after, &Thresholds::default());
+        assert!(
+            r.health.is_none(),
+            "分母为 0 时不该给出比例：{:?}",
+            r.health
+        );
+        assert_eq!(r.verdict, Verdict::Healthy);
+    }
 }

@@ -383,8 +383,7 @@ mod tests {
 
     #[test]
     fn pack_is_reproducible_and_hashes_line_up() {
-        let dir = std::env::temp_dir().join("assay-pack-test");
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::testtmp::TmpDir::new("pack");
         fs::create_dir_all(dir.join("evidence/abc__")).unwrap();
         fs::write(dir.join("summary.json"), br#"{"audited":1}"#).unwrap();
         fs::write(
@@ -450,15 +449,11 @@ mod tests {
             );
             assert_eq!(hex(&Sha256::digest(body)), want, "{name} 的哈希对不上");
         }
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn missing_required_artifact_fails_loudly() {
-        let dir = std::env::temp_dir().join("assay-pack-missing");
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("pack-missing");
         fs::write(dir.join("summary.json"), b"{}").unwrap();
         let dest = dir.join("x.tar.gz").to_string_lossy().to_string();
         let err = pack(&PackOptions {

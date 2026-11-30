@@ -217,6 +217,11 @@ pub fn aggregate(items_path, catalog_path, out_dir) -> Result<Value>;
 - 排序并列时按首次出现顺序（复刻 Python `Counter.most_common` / 稳定排序）。
 - 所有比例保留 4 位小数，`round_to` 用格式化实现，与 Python `round` 同口径。
 - 时间戳必须校验时分秒；平台存在 `09:70:21` 这类脏值，Python 会拒绝，Rust 也要拒绝。
+- **`emptyRateP90` 的下标是 `floor(0.9n)`**（`p90_index`），不是相邻秩 `ceil(0.9n)-1`：
+  两者只在 n 是 10 的倍数时差一格，而已发布的 `summary.json` 全用前者，
+  换定义会让新旧数字不可比。doc 与测试都把这个当约束（D45）。
+- `emptyRateMedian` 是漂移判定的输入（差 5pp 判 Drifted），所以 `median` 的边界
+  （空 → `null`、偶数取中间两个平均）有独立单测，不靠上层集成测试顺带覆盖。
 
 ### 3.7 `guard.rs` / `explain.rs`
 

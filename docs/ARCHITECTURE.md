@@ -317,6 +317,13 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   （`just test` 覆盖 web）。三处列表共用同一套：榜单 500 条、部门索引 2,500 个、证明索引
   391 条。行号用**全局名次**，页码信号提升到根组件——从详情页返回时视图会重建，信号留在
   局部就会把读者送回第 1 页（D39 / D41）。
+- 页码同时写进地址栏：`#/?p=20`、`#/depts?dp=3`、`#/proofs?pp=16`、`#/dept/<名>?gp=2`。
+  四个键互不干扰，因为四份页码各活各的；`p=1` 时删掉该键，第 1 页就是「不带参数」。
+  写回用 `history.replaceState` 而不是改 `location.hash`：后者会触发 `hashchange` →
+  重新解析路由 → 视图重建，滚动位置丢，而且每翻一页往历史里塞一条。见 D49。
+- `parse_route` 先把 `?query` 整段剥掉再做路径匹配。原来各分支自己 `split('?')`，
+  而 `depts` / `proofs` / `checks` 拿的是精确相等——`#/depts?dp=2` 会一路滑到 `Route::List`，
+  症状是「点了部门页的下一页，页面跳回榜单」，而链接看着完全正常。
 - 首屏「点这里，现场验一条」与详情页「跳到证据，当场重算」只做路由切换 + 滚动到
   `#evidence` 锚点，不碰证据链；验证按钮的行为不变。
 - 浏览器前进/后退通过 `hashchange` 监听同步。交付前用 `scripts/verify-ui.sh`（`just verify-ui`）

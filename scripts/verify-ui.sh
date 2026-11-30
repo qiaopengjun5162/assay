@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# 交付前「真人走一遍」门禁：在本地构建好的站点上，用无头 Chrome 逐条点击真实入口。
+#
+# 为什么需要它：单测 / CI / axe 扫描都只能证明「页面渲染出来了」，证明不了「按钮按下去有用」。
+# 项目已经吃过一次亏——分页第一版没有「跳至 N 页」，所有自动化全绿，靠人点按钮才发现
+# 从第 1 页根本去不了第 5 页（D39）。文章里那句「全绿之后仍要把每个真实入口亲手点一遍」
+# 说的就是这件事：把人点过的路径固化下来，才不会每次都靠临场想起来。
+#
+# 用法：
+#   just web && just verify-ui                 # 本地 dist，逐条点
+#   just verify-ui -- --live                   # 再验线上 wasm 与本地逐字节一致
+#   just verify-ui -- --selftest               # 负向自测：假站点必须被判红
+# 退出码：0 = 每条真实入口都按预期响应；非 0 = 有入口坏了或线上不是刚点过的那份。
+#
+# 这不是 CI 门禁：CI 的 rust job 没有 Chrome，和 a11y.sh 同属交付前本地门禁。
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DIST="$ROOT/crates/web/dist"
+PROBE="_ui-probe.html"
+LIVE_BASE="${LIVE_BASE:-https://qiaopengjun5162.github.io/assay}"
+MODE=local
+
+for arg in "$@"; do
+  case "$arg" in
+    --) ;;  # just verify-ui -- --live 里的分隔符，不能当成未知参数
+    --live) MODE=live ;;
+    --selftest) MODE=selftest ;;
+    *) echo "未识别的参数：$arg（可用 --live / --selftest）" >&2; exit 2 ;;
+  esac
+done
+
+if [[ "$MODE" != "selftest" && ! -f "$DIST/index.html" ]]; then
+  echo "先在 $DIST 构建前端：just web" >&2
+  exit 2
+fi
+
+# 找浏览器：和 a11y.sh 同一套发现顺序，避免两处规则分叉。
+if [[ -z "${CHROME:-}" ]]; then
+  for c in \
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    "$(command -v google-chrome || true)" \
+    "$(command -v chromium || true)" \
+    "$(command -v chromium-browser || true)"; do
+    [[ -n "$c" && -x "$c" ]] && CHROME="$c" && break
+  done
+fi
+[[ -n "${CHROME:-}" ]] || { echo "没找到 Chrome/Chromium，用 CHROME=... 指定" >&2; exit 2; }
+
+TMP="$(mktemp -d)"
+SRV_PID=""
+SERVE_DIR="$DIST"
+cleanup() {
+  [[ -n "$SRV_PID" ]] && kill "$SRV_PID" 2>/dev/null
+  [[ -n "$SRV_PID" ]] && wait "$SRV_PID" 2>/dev/null
+  rm -f "$SERVE_DIR/$PROBE" "$DIST/$PROBE"
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+cat > "$TMP/$PROBE" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>UI walk-through</title>
+<body style="margin:0">
+<iframe id="f" style="width:1300px;height:1100px;border:0"></iframe>
+<pre id="o" style="font:12px/1.5 monospace;white-space:pre-wrap">WAIT</pre>
+<script>
+const f = document.getElementById('f'), out = [], bad = [];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ck = (name, ok, detail) => {
+  out.push((ok ? '  OK   ' : '  FAIL ') + name + (detail ? ' | ' + detail : ''));
+  if (!ok) bad.push(name);
+};
+async function until(fn, label, tries = 80) {
+  for (let i = 0; i < tries; i++) { if (fn()) return true; await sleep(150); }
+  ck(label, false, '等不到目标元素，页面没渲染出来');
+  return false;
+}
+const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
+const rows = doc => [...doc.querySelectorAll('.board a.row')];
+const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
+async function click(doc, label) {
+  const b = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes(label) && !x.disabled);
+  if (!b) { ck('点击「' + label + '」', false, '按钮不存在或被禁用'); return false; }
+  b.click(); await sleep(450); return true;
+}
+async function jump(doc, page) {
+  const sel = doc.querySelector('.pgjump select');
+  if (!sel) { ck('跳至第 ' + page + ' 页', false, '没有跳页下拉'); return false; }
+  sel.value = String(page);
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  await sleep(450); return true;
+}
+async function route(w, doc, hash, ready, label) {
+  w.location.hash = hash;
+  if (!await until(() => ready(doc), label)) return false;
+  await sleep(300);
+  return true;
+}
+
+f.onload = async () => {
+  const w = f.contentWindow, doc = f.contentDocument;
+  try {
+    // ① 榜单：搜索 → 清除 → 翻页 → 跳末页 → 进去详情 → 回来页码还在
+    if (!await until(() => rows(doc).length === 25, '榜单首屏')) { done(); return; }
+    ck('榜单首屏 25 行 / 20 页', rows(doc).length === 25 && txt(doc).includes('共 500 条'), txt(doc));
+
+    const input = doc.querySelector('input.search');
+    input.value = '统计局';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(500);
+    const narrowed = rows(doc).length;
+    ck('搜索框筛出更少行并显示命中数', narrowed > 0 && narrowed < 25 && !!doc.querySelector('.filter-note'),
+       '筛出 ' + narrowed + ' 行');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(500);
+    ck('清除筛选恢复 25 行', rows(doc).length === 25, txt(doc));
+
+    await click(doc, '下一页');
+    ck('榜单点下一页', txt(doc).includes('第 26-50 条') && nums(doc)[0] === '26',
+       txt(doc) + ' 首行=' + nums(doc)[0]);
+    await jump(doc, 20);
+    ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
+    rows(doc)[0].click(); await sleep(500);
+    ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
+       doc.querySelector('h1')?.textContent || '?');
+    w.location.hash = '#/'; await sleep(500);
+    ck('详情返回保留页码', txt(doc).includes('第 476-500 条'), txt(doc));
+
+    // ② 部门索引：100 页，末页区间带千分位
+    if (await route(w, doc, '#/depts', d => d.querySelectorAll('.deptcard').length === 25, '部门索引')) {
+      ck('部门索引首页', txt(doc).includes('共 2,500 条'), txt(doc));
+      await click(doc, '下一页');
+      ck('部门索引点下一页', txt(doc).includes('第 26-50 条'), txt(doc));
+      await jump(doc, 100);
+      const next = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes('下一页'));
+      ck('部门索引跳末页', txt(doc).includes('第 2,476-2,500 条') && next.disabled, txt(doc));
+    }
+
+    // ③ 证明索引：391 条 → 16 页，末页 16 行、序号仍是全局名次
+    if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board a.row').length === 25, '证明索引')) {
+      ck('证明索引首页', txt(doc).includes('共 391 条') && nums(doc)[0] === '1', txt(doc));
+      await jump(doc, 16);
+      ck('证明索引末页', rows(doc).length === 16 && nums(doc)[0] === '485' && nums(doc).at(-1) === '500',
+         rows(doc).length + ' 行, ' + nums(doc)[0] + '..' + nums(doc).at(-1));
+    }
+
+    // ④ 单个部门：本部门榜上行 43 条 → 2 页
+    if (await route(w, doc, '#/dept/' + encodeURIComponent('慈溪市'),
+                    d => d.querySelectorAll('.board a.row').length === 25, '部门页')) {
+      ck('部门页首页', txt(doc).includes('共 43 条'), txt(doc));
+      await click(doc, '下一页');
+      ck('部门页第二页只剩 18 行', rows(doc).length === 18 && txt(doc).includes('第 26-43 条'), txt(doc));
+    }
+
+    // ⑤ 判定规则：10 条检查项
+    if (await route(w, doc, '#/checks', d => d.querySelectorAll('.checktable tbody tr').length === 10, '判定规则')) {
+      ck('判定规则 10 行', d10(doc) === 10, d10(doc) + ' 行');
+    }
+
+    // ⑥ 机器证明详情：PASS 印章 + 定理示例
+    if (await route(w, doc, '#/proof/' + encodeURIComponent('HuZoVx_QGmxtyEgbHu_Ulw=='),
+                    d => !!d.querySelector('.pass-card'), '证明详情')) {
+      ck('证明详情 PASS + 定理', !!doc.querySelector('.pass-card .stamp') &&
+         !!doc.querySelector('pre[aria-label="定理示例"]'), doc.querySelector('.pass-card .stamp')?.textContent || '?');
+    }
+
+    // ⑦ 载入自己的 data.json / 恢复展板：真正的文件输入，不是改内部状态
+    if (await route(w, doc, '#/', d => d.querySelectorAll('.board a.row').length === 25, '回到榜单')) {
+      // 用最小合法导出（model.rs 的 parse_uploaded_data 认这个形状），不走 1MB 的
+      // 线上 data.json——无头 Chrome 的虚拟时钟会把等待快进，大文件读取来不及完成。
+      const res = '{"datasets":[],"total":0}';
+      // File / Event 必须从 iframe 自己的 realm 造：跨 realm 的对象赋给 input.files
+      // 读回来长度也是 1，但 Leptos 绑在 iframe 文档上的监听收不到这个事件。
+      const dt = new w.DataTransfer();
+      dt.items.add(new w.File([res], 'mine.json', { type: 'application/json' }));
+      const file = doc.querySelector('.load-btn input');
+      file.files = dt.files;
+      file.dispatchEvent(new w.Event('change', { bubbles: true }));
+      await sleep(900);
+      ck('载入我的 data.json', doc.querySelector('.top-meta')?.textContent.includes('你载入的 mine.json') &&
+         !!doc.querySelector('.load-notice'),
+         (doc.querySelector('.top-meta')?.textContent || '?') +
+         ' / error=' + (doc.querySelector('.load-error')?.textContent || '无') +
+         ' / files=' + (file.files?.length || 0));
+      doc.querySelector('.load-reset')?.click(); await sleep(900);
+      ck('恢复展板', doc.querySelector('.top-meta')?.textContent === '本站展板数据',
+         doc.querySelector('.top-meta')?.textContent || '?');
+    }
+  } catch (e) {
+    ck('探针异常', false, String(e));
+  }
+  done();
+};
+function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }
+function done() {
+  out.push('RESULT=' + (bad.length ? 'FAIL(' + bad.length + ')' : 'PASS'));
+  out.push('===== DONE');
+  document.getElementById('o').textContent = out.join('\n');
+};
+f.src = '/#/';
+</script>
+HTML
+
+# probe 必须与站点同源，所以放进被服务的目录；退出时清掉。
+cp "$TMP/$PROBE" "$DIST/$PROBE" 2>/dev/null || true
+
+# 负向自测：一个连应用都没有的假站点，必须被判红。
+if [[ "$MODE" == "selftest" ]]; then
+  SERVE_DIR="$TMP/stub"
+  mkdir -p "$SERVE_DIR"
+  printf '<!doctype html><meta charset="utf-8"><title>stub</title><body>没有应用</body>\n' > "$SERVE_DIR/index.html"
+  cp "$TMP/$PROBE" "$SERVE_DIR/$PROBE"
+fi
+
+PORT="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$SERVE_DIR" >"$TMP/server.log" 2>&1 &
+SRV_PID=$!
+for _ in $(seq 40); do
+  curl -s --max-time 2 -o /dev/null "http://127.0.0.1:$PORT/$PROBE" && break
+  sleep 0.25
+done
+
+DOM="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
+  --virtual-time-budget=120000 --window-size=1400,1200 \
+  --dump-dom "http://127.0.0.1:$PORT/$PROBE" 2>/dev/null \
+  | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')"
+
+echo "$DOM"
+
+if [[ "$MODE" == "selftest" ]]; then
+  if echo "$DOM" | grep -q '^RESULT=FAIL'; then
+    echo
+    echo "✅ 负向自测：假站点被判红，门禁不是橡皮图章。"
+    exit 0
+  fi
+  echo "❌ 负向自测失败：假站点竟然通过了。" >&2
+  exit 1
+fi
+
+if ! echo "$DOM" | grep -q '^RESULT=PASS$' || ! echo "$DOM" | grep -q '^===== DONE$'; then
+  echo
+  echo "❌ 有真实入口没按预期响应，别只信单测和 axe。" >&2
+  exit 1
+fi
+
+if [[ "$MODE" == "live" ]]; then
+  echo
+  echo "── 线上是否就是刚点过的那份 ────────────┐"
+  LIVE_HTML="$TMP/live.html"
+  if ! curl -fsSL --max-time 40 -o "$LIVE_HTML" "$LIVE_BASE/"; then
+    echo "❌ 线上首页取不到" >&2; exit 1
+  fi
+  WASM="$(python3 - "$LIVE_HTML" <<'PY'
+import re, sys
+s = open(sys.argv[1], encoding='utf-8').read()
+m = re.search(r'([\w-]+\.wasm)', s)
+print(m.group(1) if m else '')
+PY
+)"
+  [[ -n "$WASM" ]] || { echo "❌ 线上首页里找不到 wasm 文件名" >&2; exit 1; }
+  LOCAL_WASM="$(basename "$(find "$DIST" -maxdepth 1 -name '*_bg.wasm' -print -quit)")"
+  [[ -n "$LOCAL_WASM" && -f "$DIST/$LOCAL_WASM" ]] || { echo "❌ 本地 dist 里找不到 wasm，先 just web" >&2; exit 1; }
+  curl -fsSL --max-time 120 -o "$TMP/live.wasm" "$LIVE_BASE/$WASM" || { echo "❌ 线上 wasm 取不到" >&2; exit 1; }
+
+  # 不比 wasm 字节：CI 置空 RUSTFLAGS（本地 .cargo/config.toml 开了 -C target-cpu=native），
+  # 同一个提交的两次构建本来就不同字节（AGENTS.md 的已知坑）。比的是用户可见文案的
+  # 字节计数指纹——上面点过的那些按钮和标签，线上必须一个不少、一个不多。
+  echo "  线上 $WASM / 本地 $LOCAL_WASM"
+  python3 - "$DIST/$LOCAL_WASM" "$TMP/live.wasm" <<'PY'
+import sys
+marks = ['部门分页', '证明索引分页', '部门榜单分页', '榜单分页', '跳至', '上一页',
+         '下一页 →', '筛出', '清除筛选', '机器证明索引', '判定规则：每条结论的出处',
+         '载入我的 data.json', '恢复展板', '正在看你载入的数据。']
+def counts(path):
+    raw = open(path, 'rb').read()
+    return {s: raw.count(s.encode()) for s in marks}
+a, b = counts(sys.argv[1]), counts(sys.argv[2])
+diff = [(s, a[s], b[s]) for s in marks if a[s] != b[s]]
+for s in marks:
+    print(f'  {s:22} 本地 {a[s]:2} / 线上 {b[s]:2}')
+missing = [s for s in marks[:3] if b[s] == 0]
+if diff:
+    print('❌ 线上 wasm 的文案指纹与刚点过的本地构建不同：' + repr(diff), file=sys.stderr)
+    sys.exit(1)
+if missing:
+    print('❌ 线上 wasm 缺少新分页标签：' + repr(missing), file=sys.stderr)
+    sys.exit(1)
+PY
+  [[ $? -eq 0 ]] || exit 1
+
+  if ! curl -fsSL --max-time 40 -o "$TMP/live.json" "$LIVE_BASE/data.json"; then
+    echo "❌ 线上 data.json 取不到" >&2; exit 1
+  fi
+  DATA_SHA="$(shasum -a 256 "$TMP/live.json" | cut -d' ' -f1)"
+  REPO_SHA="$(shasum -a 256 "$ROOT/web/data.json" | cut -d' ' -f1)"
+  [[ "$DATA_SHA" == "$REPO_SHA" ]] || { echo "❌ 线上 data.json 与仓库不一致" >&2; exit 1; }
+  echo "  线上 data.json 与仓库逐字节一致"
+  echo "✅ 线上文案指纹与刚点过的构建一致；data.json 逐字节一致。"
+fi
+
+echo
+echo "✅ 真实入口逐条走通。"

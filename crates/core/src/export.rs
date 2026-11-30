@@ -91,67 +91,14 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     let summary: Value = read_json(opts.summary_path)?
         .ok_or_else(|| Error::Other(format!("缺少 {}", opts.summary_path)))?;
 
-    let mut proof_by_id: HashMap<String, ProofEntry> = HashMap::new();
-    let mut evidence_by_id: HashMap<String, EvidenceEntry> = HashMap::new();
-    let mut explain_by_id: HashMap<String, Explanation> = HashMap::new();
-
-    if let Some(p) = opts.proofs_path.and_then(|p| read_json(p).ok().flatten()) {
-        if let Ok(list) = serde_json::from_value::<Vec<ProofEntry>>(p) {
-            for e in list {
-                if !e.sha256.is_empty() {
-                    proof_by_id.insert(e.id.clone(), e);
-                }
-            }
-        }
-    }
-    if let Some(v) = opts.evidence_path.and_then(|p| read_json(p).ok().flatten()) {
-        if let Ok(list) = serde_json::from_value::<Vec<EvidenceEntry>>(v["items"].clone()) {
-            for e in list {
-                evidence_by_id.insert(e.id.clone(), e);
-            }
-        }
-    }
-    if let Some(v) = opts
-        .explanations_path
-        .and_then(|p| read_json(p).ok().flatten())
-    {
-        if let Ok(list) = serde_json::from_value::<Vec<Explanation>>(v["items"].clone()) {
-            for e in list {
-                if !e.text.is_empty() {
-                    explain_by_id.insert(e.id.clone(), e);
-                }
-            }
-        }
-    }
-
-    let catalog: HashMap<String, String> = match opts.catalog_path {
-        Some(p) => load_catalog(p)?
-            .into_iter()
-            .filter_map(|r| r.update_time.map(|t| (r.id, t)))
-            .collect(),
-        None => HashMap::new(),
-    };
+    let tables = SideTables::load(opts.proofs_path, opts.evidence_path, opts.explanations_path);
+    let catalog = load_update_times(opts.catalog_path)?;
 
     let mut rows: Vec<Value> = items
         .iter()
-        .map(|d| {
-            row(
-                d,
-                &catalog,
-                &proof_by_id,
-                &evidence_by_id,
-                &explain_by_id,
-                opts.reports_dir,
-            )
-        })
+        .map(|d| row(d, &catalog, &tables, opts.reports_dir))
         .collect();
-    rows.sort_by(|a, b| {
-        b["score"]
-            .as_f64()
-            .unwrap_or(0.0)
-            .partial_cmp(&a["score"].as_f64().unwrap_or(0.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    sort_by_score_desc(&mut rows);
 
     let total = rows.len();
     let mut summary = summary;
@@ -172,7 +119,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         None => {
             match captured_at_of(opts.items_path).and_then(|t| date_part(&t).map(str::to_string)) {
                 Some(d) => (Some(d.to_string()), "run.json"),
-                None => (snapshot_date_of_evidence(&evidence_by_id), "evidence"),
+                None => (snapshot_date_of_evidence(&tables.evidence), "evidence"),
             }
         }
     };
@@ -184,9 +131,9 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         ))
     })?;
     if let Some(m) = summary.as_object_mut() {
-        m.insert("proofCount".into(), json!(proof_by_id.len()));
-        m.insert("evidenceCount".into(), json!(evidence_by_id.len()));
-        m.insert("explainCount".into(), json!(explain_by_id.len()));
+        m.insert("proofCount".into(), json!(tables.proofs.len()));
+        m.insert("evidenceCount".into(), json!(tables.evidence.len()));
+        m.insert("explainCount".into(), json!(tables.explanations.len()));
     }
     // 检查项清单：把「尺子」本身也发布出去。
     //
@@ -231,11 +178,96 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     Ok(ExportOutcome {
         rows: rows.len().min(opts.limit),
         total,
-        proofs: proof_by_id.len(),
-        evidence: evidence_by_id.len(),
-        explanations: explain_by_id.len(),
+        proofs: tables.proofs.len(),
+        evidence: tables.evidence.len(),
+        explanations: tables.explanations.len(),
         shards_written,
     })
+}
+
+/// 三张旁路表：证明、证据、解释，都按 id 索引。
+///
+/// 它们在 `row()` 里永远结伴出现（都是「这条数据有没有旁证」的答案），
+/// 拆成三个参数的话，`index_rows` 那种「只用一张」的调用方得手写两个
+/// `&HashMap::new()`——而这两个空表是**声明**，不是顺手。
+#[derive(Default)]
+struct SideTables {
+    proofs: HashMap<String, ProofEntry>,
+    evidence: HashMap<String, EvidenceEntry>,
+    explanations: HashMap<String, Explanation>,
+}
+
+impl SideTables {
+    /// 三个路径都按「可缺省」读：缺文件、JSON 坏了、类型对不上，一律当空表。
+    ///
+    /// 这份宽容是既有口径，不是新决定——`audit` 跑完还没生成 proofs 是正常顺序，
+    /// 缺旁证在页面上表现为「没有标记」，不该让整个导出失败。真正必填的东西
+    /// （`items.jsonl`、`summary.json`）由 `export` 自己报错。
+    fn load(
+        proofs_path: Option<&str>,
+        evidence_path: Option<&str>,
+        explanations_path: Option<&str>,
+    ) -> Self {
+        let mut t = Self::default();
+        // 证明文件是裸数组；证据与解释都在 `{"items": [...]}` 里。
+        for e in read_list::<ProofEntry>(proofs_path, &[]) {
+            // 空 `sha256` 的证明条目等于没有证明，不进表——`hasProof` 就是靠
+            // 这张表的键集算出来的。
+            if !e.sha256.is_empty() {
+                t.proofs.insert(e.id.clone(), e);
+            }
+        }
+        for e in read_list::<EvidenceEntry>(evidence_path, &["items"]) {
+            t.evidence.insert(e.id.clone(), e);
+        }
+        for e in read_list::<Explanation>(explanations_path, &["items"]) {
+            if !e.text.is_empty() {
+                t.explanations.insert(e.id.clone(), e);
+            }
+        }
+        t
+    }
+}
+
+/// 读一个「数组」文件，`keys` 是取到数组要走的路径（裸数组传空）。
+///
+/// 任何一环不对都返回空表，理由见 `SideTables::load`。
+fn read_list<T: serde::de::DeserializeOwned>(path: Option<&str>, keys: &[&str]) -> Vec<T> {
+    let Some(v) = path.and_then(|p| read_json(p).ok().flatten()) else {
+        return Vec::new();
+    };
+    let mut at = &v;
+    for k in keys {
+        at = &at[*k];
+    }
+    serde_json::from_value(at.clone()).unwrap_or_default()
+}
+
+/// 目录里的更新时间，按 id 索引。只有带 `updateTime` 的条目进来——
+/// 没有时间的条目对「滞后天数」没有贡献，留一个 `None` 只会让下游多一次判空。
+fn load_update_times(catalog_path: Option<&str>) -> Result<HashMap<String, String>> {
+    Ok(match catalog_path {
+        Some(p) => load_catalog(p)?
+            .into_iter()
+            .filter_map(|r| r.update_time.map(|t| (r.id, t)))
+            .collect(),
+        None => HashMap::new(),
+    })
+}
+
+/// 问题分降序。`sort_by` 是稳定排序，同分保持原有顺序（即 `items.jsonl` 里的顺序）。
+///
+/// 单独抽出来是因为 `export` 和 `index_rows` 各写了一遍同样的闭包——两份排序
+/// 一旦有一份被改成升序，静态页和数据库接口的顺序就会不一致，而对不上的是
+/// 两万个 id，没人会逐条看。
+fn sort_by_score_desc(rows: &mut [Value]) {
+    rows.sort_by(|a, b| {
+        b["score"]
+            .as_f64()
+            .unwrap_or(0.0)
+            .partial_cmp(&a["score"].as_f64().unwrap_or(0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 }
 
 /// 读这次跑批的开跑时间（`audit` 写在 `items.jsonl` 旁边的 `run.json`）。
@@ -361,52 +393,23 @@ pub fn index_rows(
 ) -> Result<Vec<Value>> {
     let items = crate::audit::read_items(items_path)?;
 
-    let mut proof_by_id: HashMap<String, ProofEntry> = HashMap::new();
-    if let Some(p) = proofs_path.and_then(|p| read_json(p).ok().flatten()) {
-        if let Ok(list) = serde_json::from_value::<Vec<ProofEntry>>(p) {
-            for e in list {
-                if !e.sha256.is_empty() {
-                    proof_by_id.insert(e.id.clone(), e);
-                }
-            }
-        }
-    }
+    // 这里刻意只读证明：`index.json` 的字段白名单里没有 `evidence` / `explain`，
+    // 读进来也会被 `light_row` 丢掉，白付一次反序列化。
+    let tables = SideTables::load(proofs_path, None, None);
+    let catalog = load_update_times(catalog_path)?;
 
-    let catalog: HashMap<String, String> = match catalog_path {
-        Some(p) => load_catalog(p)?
-            .into_iter()
-            .filter_map(|r| r.update_time.map(|t| (r.id, t)))
-            .collect(),
-        None => HashMap::new(),
-    };
-
-    let no_evidence: HashMap<String, EvidenceEntry> = HashMap::new();
-    let no_explain: HashMap<String, Explanation> = HashMap::new();
     let mut rows: Vec<Value> = items
         .iter()
-        .map(|d| {
-            light_row(
-                &row(d, &catalog, &proof_by_id, &no_evidence, &no_explain, None),
-                None,
-            )
-        })
+        .map(|d| light_row(&row(d, &catalog, &tables, None), None))
         .collect();
-    rows.sort_by(|a, b| {
-        b["score"]
-            .as_f64()
-            .unwrap_or(0.0)
-            .partial_cmp(&a["score"].as_f64().unwrap_or(0.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    sort_by_score_desc(&mut rows);
     Ok(rows)
 }
 
 fn row(
     d: &Dataset,
     catalog: &HashMap<String, String>,
-    proofs: &HashMap<String, ProofEntry>,
-    evidence: &HashMap<String, EvidenceEntry>,
-    explanations: &HashMap<String, Explanation>,
+    tables: &SideTables,
     reports_dir: Option<&str>,
 ) -> Value {
     let update_time = catalog.get(&d.id).cloned();
@@ -444,9 +447,9 @@ fn row(
         "descLen": d.desc_len,
         "hasPreview": d.has_preview,
         "score": crate::scoring::score(d),
-        "proof": proofs.get(&d.id),
-        "evidence": evidence.get(&d.id),
-        "explain": explanations.get(&d.id),
+        "proof": tables.proofs.get(&d.id),
+        "evidence": tables.evidence.get(&d.id),
+        "explain": tables.explanations.get(&d.id),
         "report": report,
     })
 }
@@ -496,6 +499,39 @@ mod tests {
         assert!(
             max < avg * 2,
             "分布倾斜：max={max} avg={avg} counts={counts:?}"
+        );
+    }
+
+    /// `sort_by_score_desc` 的 doc 说「同分保持原有顺序」——这句话要能被测试证伪。
+    ///
+    /// 顺带钉住另一件没写在类型里的事：缺 `score` 键的行按 0 分算、排在最后，
+    /// 而不是 panic 或被当成 `NaN` 排到任意位置。`unwrap_or(0.0)` 是唯一实现，
+    /// 但它没有任何类型层面的保证。
+    #[test]
+    fn sort_is_descending_and_keeps_ties_in_input_order() {
+        let rows_of = |pairs: &[(&str, Option<f64>)]| -> Vec<Value> {
+            pairs
+                .iter()
+                .map(|(id, score)| match score {
+                    Some(s) => serde_json::json!({ "id": id, "score": s }),
+                    None => serde_json::json!({ "id": id }),
+                })
+                .collect()
+        };
+
+        let mut rows = rows_of(&[
+            ("x", Some(2.0)),
+            ("a", Some(1.0)),
+            ("b", Some(2.0)),
+            ("c", Some(1.0)),
+            ("no-score", None),
+        ]);
+        sort_by_score_desc(&mut rows);
+        let got: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            got,
+            vec!["x", "b", "a", "c", "no-score"],
+            "降序或同分顺序不对：{got:?}"
         );
     }
 

@@ -121,11 +121,19 @@ f.onload = async () => {
        txt(doc) + ' 首行=' + nums(doc)[0]);
     await jump(doc, 20);
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
+    ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
     rows(doc)[0].click(); await sleep(500);
     ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(500);
     ck('详情返回保留页码', txt(doc).includes('第 476-500 条'), txt(doc));
+    ck('返回后页码也写回了地址栏', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
+
+    // 「把链接发给同事」：一次全新导航，只靠地址栏的 p 决定落在第几页。
+    // 这条走的是和刷新 / 收藏 / 分享完全相同的路径，比重新点一遍按钮更有意义。
+    w.location.hash = '#/?p=8'; await sleep(500);
+    ck('带 p=8 的链接直接落到第 8 页', txt(doc).includes('第 176-200 条'),
+       txt(doc) + ' hash=' + w.location.hash);
 
     // ② 部门索引：100 页，末页区间带千分位
     if (await route(w, doc, '#/depts', d => d.querySelectorAll('.deptcard').length === 25, '部门索引')) {
@@ -187,11 +195,23 @@ f.onload = async () => {
       const file = doc.querySelector('.load-btn input');
       file.files = dt.files;
       file.dispatchEvent(new w.Event('change', { bubbles: true }));
+      // 先发一个**真实网络请求**再轮询。
+      //
+      // 这不是凑数：`--virtual-time-budget` 用的是 pause-if-network-fetches-pending
+      // 策略——有真实请求在飞时虚拟时钟**暂停**，真实时间才会真的流逝，而
+      // `File.text()` 正是靠真实异步完成的。少了这一下，轮询本身也可能被快进。
+      await fetch('./index.html', { cache: 'no-store' }).catch(() => {});
       // 不等固定时长：无头 Chrome 的虚拟时钟会把 sleep 快进，而文件读取 + 解析是
       // 真实异步——写死 900ms 会偶尔判红（实测 20 次里挂 1 次）。轮询到条件成立，
       // 超时才判失败：门禁要么稳定绿，要么稳定红，红绿随机会让人直接绕过它。
-      const waitText = async (pred, tries = 40) => {
-        for (let i = 0; i < tries; i++) { if (pred()) return true; await sleep(150); }
+      //
+      // 轮询次数必须给足：Chrome 带 `--virtual-time-budget`，`setTimeout` 会被
+      // **快进**，40 次 ×150ms 在虚拟时间里瞬间跑完，真实时间只过了几毫秒——
+      // 而 `File.text()` 是真实异步 IO，回调还没轮到就被判红了（实测约 1/5 概率）。
+      // 改成 400 次 ×30ms：虚拟时间总共 12s（预算 120s 装得下），轮询轮次多十倍，
+      // 给真实 IO 的机会也多十倍。这里要的是「等得到」，不是「等得准」。
+      const waitText = async (pred, tries = 400) => {
+        for (let i = 0; i < tries; i++) { if (pred()) return true; await sleep(30); }
         return pred();
       };
       const loaded = await waitText(() =>

@@ -3,6 +3,15 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.14](https://github.com/qiaopengjun5162/assay/compare/v0.2.13...v0.2.14) (2026-11-30)
+
+
+### Features
+
+* **bundle:** 发布产物加内容清单，门禁从单向变双向闭包 ([#116](https://github.com/qiaopengjun5162/assay/issues/116)) ([1f79d4c](https://github.com/qiaopengjun5162/assay/commit/1f79d4c377079fc0dd358f2b6f997aa6a6c76aee))
+* **gates:** 交付前逐条点真实入口，自动化全绿不再等于按钮有用 ([#118](https://github.com/qiaopengjun5162/assay/issues/118)) ([432e3da](https://github.com/qiaopengjun5162/assay/commit/432e3da9c14529bcd5c88e3513d078e4c9b60b48))
+* **web:** 部门索引与证明索引接分页，三处列表共用一套 pager ([#117](https://github.com/qiaopengjun5162/assay/issues/117)) ([ecf851e](https://github.com/qiaopengjun5162/assay/commit/ecf851efc64985455885be7b310d835f20459744))
+
 ## [0.2.13](https://github.com/qiaopengjun5162/assay/compare/v0.2.12...v0.2.13) (2026-11-30)
 
 

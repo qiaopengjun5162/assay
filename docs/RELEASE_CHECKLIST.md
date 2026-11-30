@@ -157,7 +157,7 @@ just lint-docs
 
 另外确认：
 
-- 线上五视图可访问，`just a11y` 五个视图 `violations=0`；
+- 线上七个视图可访问，`just a11y` 七个视图 `violations=0`；
 - `verify-evidence` 与 `verify-reports` 都是 500/500；
 - 没有 key、没有 `out-full/` 大文件进 git。
 

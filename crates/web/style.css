@@ -262,7 +262,8 @@ main:focus { outline: none; }
 .deptboard { margin: 30px 0 10px; }
 .deptboard h2 { font-size: 17px; margin: 0 0 6px; }
 .deptboard .hint { margin: 0 0 14px; }
-.deptgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+/* 部门索引也翻页了：翻页后要滚回网格顶部，同 .board 一样让开 sticky 的顶栏。 */
+.deptgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; scroll-margin-top: 76px; }
 .deptcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 /* 部门卡是链接不是按钮：可以右键新开、可以复制地址，转发给同事也直达那个部门。 */
 a.deptcard {

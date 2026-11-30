@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 无障碍复查：对五个视图跑 axe-core（WCAG 2.1 A/AA + best-practice）。
+# 无障碍复查：对七个视图跑 axe-core（WCAG 2.1 A/AA + best-practice）。
 #
 # 为什么不在 CI 跑：GitHub 的 rust job 里没有浏览器，装 Chromium 要额外几百 MB，
 # 为一条前端规则拖慢整条流水线不划算。这是**交付前本地门禁**，和「按用户的路径走一遍」配套。
 #
 # 用法：just a11y          （或 scripts/a11y.sh）
 #       CHROME=/path/to/chrome scripts/a11y.sh
-# 退出码：0 = 五个视图 violations 均为 0；非 0 = 有违规或扫描没跑完。
+# 退出码：0 = 七个视图 violations 均为 0；非 0 = 有违规或扫描没跑完。
 set -euo pipefail
 
 PORT="${PORT:-8098}"
@@ -51,7 +51,8 @@ const ID = 'HuZoVx_QGmxtyEgbHu_Ulw%3D%3D';
 const D = '%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80';  // 宁波市统计局
 const MAP = {list:['/','榜单'],checks:['/#/checks','判定规则'],
   detail:['/#/detail/'+ID,'详情'],proof:['/#/proof/'+ID,'证明'],
-  dept:['/#/dept/'+D,'部门']};
+  dept:['/#/dept/'+D,'部门'],depts:['/#/depts','部门索引'],
+  proofs:['/#/proofs','证明索引']};
 const [path,name] = MAP[new URLSearchParams(location.search).get('r')||'list'];
 const f = document.getElementById('f');
 const sleep = ms => new Promise(r => setTimeout(r,ms));
@@ -100,7 +101,7 @@ for _ in $(seq 40); do
 done
 
 fail=0
-for r in list checks detail proof dept; do
+for r in list checks detail proof dept depts proofs; do
   dom="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
         --virtual-time-budget=30000 --window-size=1300,1200 \
         --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=$r" 2>/dev/null \
@@ -125,4 +126,4 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 echo
-echo "✅ 五个视图 violations=0，无渲染残留。incomplete 项要人工确认，不能当通过。"
+echo "✅ 七个视图 violations=0，无渲染残留。incomplete 项要人工确认，不能当通过。"

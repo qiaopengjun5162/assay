@@ -179,6 +179,12 @@ check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants 
 a11y:
     bash scripts/a11y.sh
 
+# 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 翻页 / 三种详情 / 上传自己的数据）
+# 和 a11y 一样不进 check：CI 没有浏览器。交付前 just web && just verify-ui；
+# 要连线上一起验就 just verify-ui -- --live。--selftest 是门禁的负向自测。
+verify-ui *ARGS:
+    bash scripts/verify-ui.sh {{ARGS}}
+
 # 1) 全量体检（真实网络，约 12 分钟；limit=0 表示全部）
 audit threads="8" limit="0":
     cargo run --release -p assay -- --out {{out}} audit --threads {{threads}} --limit {{limit}}

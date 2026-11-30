@@ -153,11 +153,13 @@ just check              # fmt / clippy / nextest / deny / typos / 证据+报告+
 just clippy-wasm
 just lint-docs
 ./scripts/coverage.sh   # 两个地板：74（core+cli）/ 72（全量）
+just web && just verify-ui -- --live   # 逐条点真实入口 + 线上文案指纹对齐
 ```
 
 另外确认：
 
 - 线上七个视图可访问，`just a11y` 七个视图 `violations=0`；
+- `just verify-ui -- --selftest` 有输出 `RESULT=FAIL`，证明走查门禁不是橡皮图章；
 - `verify-evidence` 与 `verify-reports` 都是 500/500；
 - 没有 key、没有 `out-full/` 大文件进 git。
 
@@ -341,6 +343,12 @@ curl -sS "https://qiaopengjun5162.github.io/assay/index.html?cb=$(date +%s)" -o 
 diff /tmp/live-index.html <解压目录>/index.html        # 无差异即线上=本次构建
 shasum -a 256 /tmp/live.wasm <解压目录>/*_bg.wasm        # 两个哈希必须相同
 ```
+
+`just verify-ui -- --live` 是更省事的另一条：本地 `just web` 后，先把 18 项真实入口
+逐条点完，再比线上 wasm 的**用户可见文案字节计数指纹**与 `data.json` 的逐字节哈希。
+它**不拿本地 wasm 与线上比 sha256**——本地 `.cargo/config.toml` 开了 `-C target-cpu=native`、
+CI 置空 `RUSTFLAGS`，同一提交两次构建字节本就不同；只有上面「artifact ↔ 线上」那组
+才可以做逐字节比较。
 
 三个会让人误判「站点没更新」的坑，都踩过：
 

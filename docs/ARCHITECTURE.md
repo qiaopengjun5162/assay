@@ -299,7 +299,8 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   局部就会把读者送回第 1 页（D39 / D41）。
 - 首屏「点这里，现场验一条」与详情页「跳到证据，当场重算」只做路由切换 + 滚动到
   `#evidence` 锚点，不碰证据链；验证按钮的行为不变。
-- 浏览器前进/后退通过 `hashchange` 监听同步。
+- 浏览器前进/后退通过 `hashchange` 监听同步。交付前用 `scripts/verify-ui.sh`（`just verify-ui`）
+  在无头 Chrome 里逐条点真实入口；`a11y` 只扫描渲染，证明不了按钮有用（D42）。
 
 ### 3.12 `crates/api`
 

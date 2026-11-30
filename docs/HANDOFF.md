@@ -302,6 +302,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 前端样式 / 响应式断点 | `crates/web/style.css` |
 | 分享卡片 / favicon | `web/og.png`、`web/favicon.svg`（`index.html` 里 copy-file） |
 | 无障碍门禁 | `scripts/a11y.sh`（`just a11y`） |
+| 真实入口走查（点击 / 翻页 / 上传） | `scripts/verify-ui.sh`（`just verify-ui`，`--live` / `--selftest`） |
 | 发版 PR / 二进制资产 | `.github/workflows/release-please.yml`、`release.yml`、`.release-please-{config,manifest}.json`、`docs/RELEASE_CHECKLIST.md` |
 
 ## 6. 环境坑
@@ -371,6 +372,18 @@ done
 ```bash
 just web && just a11y
 ```
+
+### 真人走查（改交互或发版前必做）
+
+```bash
+just verify-ui              # 无头 Chrome 逐条点 18 项真实入口
+just verify-ui -- --live    # 再把线上文案指纹与 data.json 对齐
+just verify-ui -- --selftest  # 假站点必须判红
+```
+
+`a11y` 只证明「渲染出来了、无障碍规则过了」，证明不了「按钮按下去有用」——分页第一版
+缺跳页下拉就是全绿之后靠点按钮才发现的（D42）。脚本把人点过的路径固化下来，断言读页面
+文本，不读内部状态；CI 没有浏览器，因此和 `a11y` 一样属交付前本地门禁。
 
 `scripts/a11y.sh` 会起一个临时静态服务，把七个视图塞进 iframe，用 axe-core 跑
 WCAG 2.1 A/AA + best-practice，**任一视图 `violations != 0` 就非零退出**。axe 只下一次，

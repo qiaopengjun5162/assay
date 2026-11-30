@@ -31,6 +31,12 @@ lcov.info
 target/llvm-cov/
 target/llvm-cov-target/
 
+# 变异测试产物（`cargo-mutants` 默认在仓库根建这个目录）
+# 里面是变异后的源码副本与运行日志，随时可用 `just mutants` 重新生成。
+# 必须忽略：留着会被 `typos` 扫到，一条拼写报错就让整趟 `just check` 红——
+# 而报错的内容是工具生成的，改不动，也不该改。
+mutants.out/
+
 # 变异测试产物（target/ 已被忽略；这里兜住手动 --output 到根目录的情况）
 mutants.out/
 mutants.out.old/

@@ -287,6 +287,12 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
 - Leptos 0.7 CSR，trunk 打包；hash 路由：`#/`、`#/detail/<urlencoded id>`、`#/proof/<id>`、
   `#/checks`、`#/dept/<urlencoded 部门名>`，新增两个全量索引 `#/depts`（全部部门）、
   `#/proofs`（全部可证条目）。顶栏四个入口：榜单 / 部门索引 / 证明索引 / 判定规则。
+- 源码按依赖方向拆开（原 `app.rs` 单文件近 1,950 行）：`app.rs` 只留 `App` 组合根（持有
+  全局信号、分派视图），视图实现落 `board.rs`（榜单）、`dashboard.rs`（概览图 / 判定规则 /
+  部门页）、`detail.rs`（详情 / 证明 / 浏览器复核），被多处复用的路由解析、格式化、分页条、
+  行组件、页脚落 `shell.rs`。依赖严格单向 `app → board/dashboard/detail → shell`，
+  无环；跨模块函数用 `pub(crate)`，`#[component]` 的可见性随之带出 props 结构体。
+  测试随被测函数搬到 shell（路由）与 board（导语）的 `mod tests`。见 D43。
 - 数据只读 `data.json`；不做任何写操作、不调平台接口。
 - 七个视图：榜单（搜索/部门/排序/三个筛选，每页 25 条分页）、详情（六维体检卡 + 字段差异 +
   AI 解读 + 证据 + 证明入口 + 报告下载）、证明（PASS、哈希、定理示例、下载）、判定规则

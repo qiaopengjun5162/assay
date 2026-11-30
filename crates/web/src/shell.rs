@@ -242,10 +242,15 @@ pub(crate) fn checks_section(
             } else {
                 format!("{:.1}%", c.hits as f64 / c.of as f64 * 100.0)
             };
-            let weight = if c.weight == 0.0 {
-                "只标注".to_string()
-            } else {
-                format!("+{}", c.weight)
+            // 计分方式看 `rule`，不看 `weight`：`empty-rate-high` 的 weight 是 0，
+            // 但它按空值率斜率最多贡献 3 分。拿 0 当「不计分」的哨兵会把它印成
+            // 「只标注」，和同一行的 note（「按空值率×6 计分」）当场打脸（D47）。
+            let weight = match c.rule.as_str() {
+                "annotate" => "只标注".to_string(),
+                // 斜率的具体数值写在 note 里（「×6，上限 3」），这里只说清「怎么算」，
+                // 不复制一份会过期的数字。
+                "slope" => "按斜率".to_string(),
+                _ => format!("+{}", c.weight),
             };
             view! {
                 <tr>

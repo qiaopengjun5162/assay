@@ -153,9 +153,19 @@ f.onload = async () => {
       ck('部门页第二页只剩 18 行', rows(doc).length === 18 && txt(doc).includes('第 26-43 条'), txt(doc));
     }
 
-    // ⑤ 判定规则：10 条检查项
+    // ⑤ 判定规则：10 条检查项 + 计分方式必须与 score() 一致
     if (await route(w, doc, '#/checks', d => d.querySelectorAll('.checktable tbody tr').length === 10, '判定规则')) {
       ck('判定规则 10 行', d10(doc) === 10, d10(doc) + ' 行');
+      // 曾经按 `weight == 0` 判断「不计分」，于是空值率那项被印成「只标注」，
+      // 而它按斜率最多贡献 3 分——同一行的 note 还写着「按空值率×6 计分」。
+      // 两列互相打脸，页面自己没有任何东西会报错（D47）。
+      const ruleCell = (id) => {
+        const tr = [...doc.querySelectorAll('.checktable tbody tr')]
+          .find(x => x.textContent.includes(id));
+        return tr ? tr.lastElementChild.textContent.trim() : '(找不到 ' + id + ')';
+      };
+      ck('空值率按斜率计分，不是只标注', ruleCell('empty-rate-high') === '按斜率', ruleCell('empty-rate-high'));
+      ck('逾期项确实只标注', ruleCell('overdue-claim') === '只标注', ruleCell('overdue-claim'));
     }
 
     // ⑥ 机器证明详情：PASS 印章 + 定理示例
@@ -177,15 +187,23 @@ f.onload = async () => {
       const file = doc.querySelector('.load-btn input');
       file.files = dt.files;
       file.dispatchEvent(new w.Event('change', { bubbles: true }));
-      await sleep(900);
-      ck('载入我的 data.json', doc.querySelector('.top-meta')?.textContent.includes('你载入的 mine.json') &&
-         !!doc.querySelector('.load-notice'),
+      // 不等固定时长：无头 Chrome 的虚拟时钟会把 sleep 快进，而文件读取 + 解析是
+      // 真实异步——写死 900ms 会偶尔判红（实测 20 次里挂 1 次）。轮询到条件成立，
+      // 超时才判失败：门禁要么稳定绿，要么稳定红，红绿随机会让人直接绕过它。
+      const waitText = async (pred, tries = 40) => {
+        for (let i = 0; i < tries; i++) { if (pred()) return true; await sleep(150); }
+        return pred();
+      };
+      const loaded = await waitText(() =>
+        (doc.querySelector('.top-meta')?.textContent || '').includes('你载入的 mine.json'));
+      ck('载入我的 data.json', loaded && !!doc.querySelector('.load-notice'),
          (doc.querySelector('.top-meta')?.textContent || '?') +
          ' / error=' + (doc.querySelector('.load-error')?.textContent || '无') +
          ' / files=' + (file.files?.length || 0));
-      doc.querySelector('.load-reset')?.click(); await sleep(900);
-      ck('恢复展板', doc.querySelector('.top-meta')?.textContent === '本站展板数据',
-         doc.querySelector('.top-meta')?.textContent || '?');
+      doc.querySelector('.load-reset')?.click();
+      const restored = await waitText(() =>
+        doc.querySelector('.top-meta')?.textContent === '本站展板数据');
+      ck('恢复展板', restored, doc.querySelector('.top-meta')?.textContent || '?');
     }
   } catch (e) {
     ck('探针异常', false, String(e));

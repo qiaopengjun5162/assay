@@ -143,6 +143,13 @@ pub fn schema_mismatch(f: &Facts) -> bool;     // = summary.schemaMismatch 的�
 这张表还会随 `export` 发布进 `data.json` 的 `checks` 字段，站点原样印出来——
 「尺子」本身也要能被检查。见 D30。
 
+**`rule`（`Fixed` / `Slope` / `Annotate`）与 `weight` 是两件事。** `weight == 0`
+不等于「不计分」：`empty-rate-high` 的 weight 就是 0，但它按空值率斜率最多贡献 3 分。
+页面原来拿 0 当哨兵，把它印成「只标注」，与同一行的 note 打架——没有任何测试会红（D47）。
+现在 `rule` 随 `CheckRow` 导出发给前端，判断计不计分只看它。
+`weight` 只在 `Fixed` 时有意义；`Slope` 的斜率与上限写在 note 里，且有测试绑住
+（改 `EMPTY_SLOPE` / `EMPTY_CAP` 忘改文案会红）。
+
 ### 3.4 `lean.rs` / `proof.rs`
 
 ```rust

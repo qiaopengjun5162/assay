@@ -263,7 +263,9 @@ pub fn export(opts: &ExportOptions) -> Result<ExportOutcome>;
 
 - 输出单文件 JSON，字段名 camelCase，与前端 `model.rs` 一一对应。
 - summary 里补 `proofCount` / `evidenceCount` / `explainCount`。
-- 按 `score` 降序，`limit` 截断。
+- 按 `score` 降序（**稳定**排序，同分保持 `items.jsonl` 顺序；缺 `score` 按 0 算，
+  见 D48），`limit` 截断。排序只有 `sort_by_score_desc()` 一处实现，
+  `index_rows` 与 `export` 共用。
 - `reports_dir` 下存在 `safe_id`.md 的行输出 `report: true`，前端据此渲染下载链接。
 
 ### 3.10 `drift.rs`

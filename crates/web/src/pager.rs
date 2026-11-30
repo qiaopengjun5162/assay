@@ -1,10 +1,14 @@
-//! 榜单分页：纯函数，能在 native 下单测。
+//! 分页：纯函数，能在 native 下单测。
+//!
+//! 三处列表共用同一套算法：榜单（前 500 名）、部门索引（2,500 个部门）、
+//! 证明索引（391 条）。三个数差三个量级，所以「一页 25 条、多页收窗口」这两条
+//! 规则不能各写一份——部门索引 100 页，榜单 20 页，收窗口的阈值对两者都成立。
 //!
 //! 分页的错几乎都是「差一」型：末页少一条、跨页重复一条、页码越界返回空表。
 //! 这类错在浏览器里要翻到第 20 页才看得见，抽成纯函数就能当场证完——
 //! 「所有页首尾相接，正好覆盖原列表一次」，见 `every_row_lands_on_exactly_one_page`。
 //!
-//! 口径提醒：分页切的只是**已发布的榜单**（前 500 名），不改任何统计分母。
+//! 口径提醒：分页切的只是**已发布的行**，不改任何统计分母。
 //! 全量 24,322 仍是 `Data::total` 与检查项命中数的分母，两个数在页面上分开写。
 
 /// 每页条数。
@@ -40,6 +44,15 @@ pub fn bounds(total: usize, page: usize) -> (usize, usize) {
     let p = clamp_page(page, total);
     let start = (p - 1).saturating_mul(PAGE_SIZE).min(total);
     (start, (start + PAGE_SIZE).min(total))
+}
+
+/// 取某一页：返回「这一页首行的全局下标」和该页切片。
+///
+/// 下标和切片由同一个 `bounds` 给出，不允许调用点各算一遍——行首序号写在
+/// `start + i`、切片却从别处切，就是「页码跳到第 2 页、序号还从 1 开始」的来历。
+pub fn slice<T>(items: &[T], page: usize) -> (usize, &[T]) {
+    let (start, end) = bounds(items.len(), page);
+    (start, &items[start..end])
 }
 
 /// 页码条：少页全铺；多页只留首页、末页、当前页左右各一页，断开处插 `None` 当省略号。
@@ -115,6 +128,40 @@ mod tests {
                 seen.iter().all(|&n| n == 1),
                 "total={total} 有行没覆盖到或被两页同时收下：{seen:?}"
             );
+        }
+    }
+
+    #[test]
+    fn slice_reports_the_global_index_of_its_first_row() {
+        // 行首序号靠 start，切片靠同一个 start：两处必须同源。
+        let items: Vec<usize> = (0..500).collect();
+        let (start, here) = slice(&items, 2);
+        assert_eq!(start, 25, "第 2 页首行的全局名次是 26，下标是 25");
+        assert_eq!(here.len(), PAGE_SIZE);
+        assert_eq!(here[0], 25, "切片首元素必须就是 start 那个");
+        // 末页短于整页，且不从别处补
+        let (start, here) = slice(&items, 20);
+        assert_eq!((start, here.len()), (475, 25));
+        // 空列表：0 页，任何时候都切出一段空的
+        let (start, here) = slice::<usize>(&[], 3);
+        assert_eq!((start, here.len()), (0, 0));
+    }
+
+    #[test]
+    fn slices_concatenate_back_to_the_original_list() {
+        for total in [0usize, 1, 25, 26, 391, BOARD] {
+            let items: Vec<usize> = (0..total).collect();
+            let mut joined = Vec::new();
+            for p in 1..=page_count(total) {
+                let (start, here) = slice(&items, p);
+                assert_eq!(
+                    start,
+                    joined.len(),
+                    "total={total} p={p} 的起点接不上前一页"
+                );
+                joined.extend_from_slice(here);
+            }
+            assert_eq!(joined, items, "total={total} 拼不回原列表");
         }
     }
 

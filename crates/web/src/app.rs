@@ -137,14 +137,6 @@ fn scroll_to_evidence() {
     scroll_to_id_after_render("evidence");
 }
 
-/// 翻页 → 榜单顶部。
-///
-/// 不滚的话读者点「下一页」后停在**上一页的末尾**，一屏之内看不到任何新内容，
-/// 会以为按钮坏了——这是分页最常见的可感知故障。
-fn scroll_to_board() {
-    scroll_to_id_after_render("board");
-}
-
 #[component]
 pub fn App() -> impl IntoView {
     let data = RwSignal::new(None::<Data>);
@@ -157,10 +149,15 @@ pub fn App() -> impl IntoView {
             .map(|w| parse_route(&w.location().hash().unwrap_or_default()))
             .unwrap_or(Route::List),
     );
-    // 榜单翻到第几页。放在根组件而不是 `list_view` 里：从详情页点「回榜单」时
+    // 四处列表各记各的页码，都放在根组件而不是各自的视图里：从详情页点回来时
     // 视图会整个重建，页码若跟着局部信号走就会跳回第 1 页——读者刚看到第 12 页，
     // 点开一条再回来却发现回到开头，这是分页最招人烦的毛病。
+    // 同一信号在不同部门之间共用是安全的：`clamp_page` 把越界页码夹到末页，
+    // 短部门不会渲染成空白；进新部门时部门卡会顺手把页码复位到 1。
     let page = RwSignal::new(1usize);
+    let depts_page = RwSignal::new(1usize);
+    let proofs_page = RwSignal::new(1usize);
+    let dept_page = RwSignal::new(1usize);
 
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
@@ -301,9 +298,9 @@ pub fn App() -> impl IntoView {
                 (Some(d), Route::List) => list_view(d, route, page).into_any(),
                 (Some(d), Route::Detail(id)) => detail_view(d, &id, route).into_any(),
                 (Some(d), Route::Proof(id)) => proof_view(d, &id, route).into_any(),
-                (Some(d), Route::Dept(n)) => dept_view(d, &n, route).into_any(),
-                (Some(d), Route::Depts) => depts_index(d, route).into_any(),
-                (Some(d), Route::Proofs) => proofs_index(d, route).into_any(),
+                (Some(d), Route::Dept(n)) => dept_view(d, &n, route, dept_page).into_any(),
+                (Some(d), Route::Depts) => depts_index(d, route, depts_page, dept_page).into_any(),
+                (Some(d), Route::Proofs) => proofs_index(d, route, proofs_page).into_any(),
                 (Some(d), Route::Checks) => checks_page(d).into_any(),
             }}
             </main>
@@ -672,10 +669,10 @@ fn list_view(data: Data, route: RwSignal<Route>, page: RwSignal<usize>) -> impl 
             let all = filtered();
             let total = all.len();
             let cur = pager::clamp_page(page.get(), total);
-            let (start, end) = pager::bounds(total, cur);
+            let (start, here) = pager::slice(&all, cur);
             // 序号是**全局名次**（start + i），不是页内序号：
             // 第 2 页要从 26 起，写成 1 就等于把榜重排了一遍。
-            let rows_view = all[start..end]
+            let rows_view = here
                 .iter()
                 .cloned()
                 .enumerate()
@@ -683,7 +680,7 @@ fn list_view(data: Data, route: RwSignal<Route>, page: RwSignal<usize>) -> impl 
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows_view}</section>
-                {pager_nav(total, cur, page)}
+                {pager_nav(total, cur, page, "board", "榜单分页")}
             }
         }}
         {checks_view}
@@ -697,7 +694,17 @@ fn list_view(data: Data, route: RwSignal<Route>, page: RwSignal<usize>) -> impl 
 ///
 /// 条数必须写出来：分页把 500 行切成 20 屏，读者随时要能回答「我看到的这段
 /// 在总量里是哪一截」。只给页码、不给区间，等于让人自己乘。
-fn pager_nav(total: usize, cur: usize, page: RwSignal<usize>) -> Option<AnyView> {
+///
+/// `anchor` 是翻页后要滚回的容器 id：不滚的话读者点「下一页」会停在**上一页的末尾**，
+/// 一屏之内看不到任何新内容，会以为按钮坏了——这是分页最常见的可感知故障。
+/// `label` 是给读屏用的导航名：三处列表共用同一套按钮，名字不区分等于让人不知道自己在翻哪一页。
+fn pager_nav(
+    total: usize,
+    cur: usize,
+    page: RwSignal<usize>,
+    anchor: &'static str,
+    label: &'static str,
+) -> Option<AnyView> {
     let pages = pager::page_count(total);
     if pages <= 1 {
         return None;
@@ -705,7 +712,7 @@ fn pager_nav(total: usize, cur: usize, page: RwSignal<usize>) -> Option<AnyView>
     let (start, end) = pager::bounds(total, cur);
     let go = move |p: usize| {
         page.set(p);
-        scroll_to_board();
+        scroll_to_id_after_render(anchor);
     };
     // 首末页的边界先算成 bool：`disabled=cur > 1` 这种写在标签里会让
     // view! 把 `>` 当成标签结束符，编译器报的却是「找不到函数 pages」。
@@ -756,10 +763,10 @@ fn pager_nav(total: usize, cur: usize, page: RwSignal<usize>) -> Option<AnyView>
     });
     Some(
         view! {
-            <nav class="pager" aria-label="榜单分页">
+            <nav class="pager" aria-label=label>
                 <p class="pager-count">
-                    "第 " <b>{format!("{}-{}", start + 1, end)}</b> " 条，共 "
-                    <b>{total.to_string()}</b> " 条"
+                    "第 " <b>{format!("{}-{}", fmt_num(start as u64 + 1), fmt_num(end as u64))}</b>
+                    " 条，共 " <b>{fmt_num(total as u64)}</b> " 条"
                 </p>
                 <div class="pager-btns">
                     <button class="pgbtn" aria-label="上一页" disabled=at_first on:click=prev>
@@ -1042,51 +1049,74 @@ fn checks_page(data: Data) -> impl IntoView {
 
 /// 部门索引 `#/depts`：首页只放前 12 个部门，这里放全量部门表。
 /// 数字全部来自 `byDept`（覆盖全量），榜单条目仍只列前 500 名。
-fn depts_index(data: Data, route: RwSignal<Route>) -> impl IntoView {
-    let mut names: Vec<&String> = data.summary.by_dept.keys().collect();
+///
+/// 2,500 张卡片一次铺开，手机上要滑好几分钟才能找到一个部门；分页只控制
+/// **渲染多少张**，排序和「共 N 个部门」仍是全量——分页不改口径，只改一屏放几行。
+fn depts_index(
+    data: Data,
+    route: RwSignal<Route>,
+    page: RwSignal<usize>,
+    dept_page: RwSignal<usize>,
+) -> impl IntoView {
+    let by_dept = data.summary.by_dept.clone();
+    let mut names: Vec<String> = by_dept.keys().cloned().collect();
     names.sort_by(|a, b| {
-        let sa = data.summary.by_dept.get(*a).map(|v| v.stopped).unwrap_or(0);
-        let sb = data.summary.by_dept.get(*b).map(|v| v.stopped).unwrap_or(0);
+        let sa = by_dept.get(a).map(|v| v.stopped).unwrap_or(0);
+        let sb = by_dept.get(b).map(|v| v.stopped).unwrap_or(0);
         sb.cmp(&sa).then(a.cmp(b))
     });
-    let cards = names
-        .into_iter()
-        .map(|name| {
-            let d = data.summary.by_dept.get(name).cloned();
-            let href = format!("#/dept/{}", urlencoding(name));
-            let pick = name.clone();
-            let meta = d
-                .map(|v| {
-                    format!(
-                        "{} 个数据集 · 停更 {} · 字段对不上 {}",
-                        v.n, v.stopped, v.mismatch
-                    )
-                })
-                .unwrap_or_default();
-            view! {
-                <a class="deptcard" href=href on:click=move |_| route.set(Route::Dept(pick.clone()))>
-                    <div class="dname">{name.clone()}</div>
-                    <div class="dmeta">{meta}</div>
-                </a>
-            }
-        })
-        .collect_view();
+    let count = names.len();
     view! {
         <nav class="crumb" aria-label="面包屑"><a href="#/">"榜单"</a>" / 全部部门"</nav>
         <h1 class="detail-title">"全部部门"</h1>
         <p class="lede">
-            "共 "{fmt_num(data.summary.by_dept.len() as u64)}" 个部门，按停更数据集数量排序。"
+            "共 "{fmt_num(count as u64)}" 个部门，按停更数据集数量排序。"
             "点部门看它的全量体检数字——这里统计覆盖全部数据集，不只是榜上前 500 名。"
         </p>
         <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
-        <div class="deptgrid">{cards}</div>
+        {move || {
+            let cur = pager::clamp_page(page.get(), count);
+            let (_, here) = pager::slice(&names, cur);
+            let cards = here
+                .iter()
+                .map(|name| {
+                    let d = by_dept.get(name).cloned();
+                    let href = format!("#/dept/{}", urlencoding(name));
+                    let pick = name.clone();
+                    let label = name.clone();
+                    let meta = d
+                        .map(|v| {
+                            format!(
+                                "{} 个数据集 · 停更 {} · 字段对不上 {}",
+                                v.n, v.stopped, v.mismatch
+                            )
+                        })
+                        .unwrap_or_default();
+                    view! {
+                        <a class="deptcard" href=href on:click=move |_| {
+                            // 换部门从第一页看起：接着上一个部门的页码，会让人以为点错了。
+                            dept_page.set(1);
+                            route.set(Route::Dept(pick.clone()));
+                        }>
+                            <div class="dname">{label}</div>
+                            <div class="dmeta">{meta}</div>
+                        </a>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div class="deptgrid" id="board">{cards}</div>
+                {pager_nav(count, cur, page, "board", "部门分页")}
+            }
+        }}
     }
     .into_any()
 }
 
 /// 证明索引 `#/proofs`：首页说「391 条有机器证明」却没给出处，这里把所有可证条目列出来。
 /// 只收录 `proof` 非空的行——口径与榜单、证据完全同源，不自己造数。
-fn proofs_index(data: Data, route: RwSignal<Route>) -> impl IntoView {
+/// 行首数字是**榜单名次**（`enumerate` 在筛选之前做），所以这里翻页不会把名次重排。
+fn proofs_index(data: Data, route: RwSignal<Route>, page: RwSignal<usize>) -> impl IntoView {
     let proven: Vec<(usize, Row)> = data
         .datasets
         .iter()
@@ -1095,10 +1125,6 @@ fn proofs_index(data: Data, route: RwSignal<Route>) -> impl IntoView {
         .filter(|(_, r)| r.proof.is_some())
         .collect();
     let count = proven.len();
-    let rows = proven
-        .into_iter()
-        .map(|(i, r)| row_view(i, r, route))
-        .collect_view();
     view! {
         <nav class="crumb" aria-label="面包屑"><a href="#/">"榜单"</a>" / 机器证明"</nav>
         <h1 class="detail-title">"机器证明索引"</h1>
@@ -1110,7 +1136,18 @@ fn proofs_index(data: Data, route: RwSignal<Route>) -> impl IntoView {
             "这里只列能证的条目。其余数据集要么排在证明覆盖之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。"
         </p>
         <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
-        <section class="board">{rows}</section>
+        {move || {
+            let cur = pager::clamp_page(page.get(), count);
+            let (_, here) = pager::slice(&proven, cur);
+            let rows = here
+                .iter()
+                .map(|(i, r)| row_view(*i, r.clone(), route))
+                .collect_view();
+            view! {
+                <section class="board" id="board">{rows}</section>
+                {pager_nav(count, cur, page, "board", "证明索引分页")}
+            }
+        }}
     }
     .into_any()
 }
@@ -1221,7 +1258,12 @@ fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoView {
 /// 两个数不是一回事，必须在页面上说清：N 是全量，M 是榜上能看到的。
 /// 没进榜不等于没问题——榜单只发布前 500 名。上一轮「部门卡点进去只剩 1 条」
 /// 就是没说这句话，被读成「藏了 268 条」。
-fn dept_view(data: Data, name: &str, route: RwSignal<Route>) -> impl IntoView {
+fn dept_view(
+    data: Data,
+    name: &str,
+    route: RwSignal<Route>,
+    page: RwSignal<usize>,
+) -> impl IntoView {
     let Some(d) = data.summary.by_dept.get(name).cloned() else {
         return view! {
             <nav class="crumb" aria-label="面包屑">
@@ -1278,10 +1320,6 @@ fn dept_view(data: Data, name: &str, route: RwSignal<Route>) -> impl IntoView {
         .map(|v| format!("{:.1}%", v * 100.0))
         .unwrap_or_else(|| "无样例".to_string());
     let dept_href = format!("#/?dept={}", urlencoding(name));
-    let rows_view = listed
-        .iter()
-        .map(|(i, r)| row_view(*i, r.clone(), route))
-        .collect_view();
     let hidden = d.n.saturating_sub(shown as u64);
 
     view! {
@@ -1336,10 +1374,23 @@ fn dept_view(data: Data, name: &str, route: RwSignal<Route>) -> impl IntoView {
             .into_any()
         } else {
             view! {
-                <section class="board">
-                    <h2 class="section">"榜上前 500 名里的这个部门"</h2>
-                    {rows_view}
-                </section>
+                // 一个部门最多能占几十条榜上行（慈溪市 43 条），整段铺开在手机上
+                // 要滑很久才见到页脚；和榜单、部门索引共用同一套分页。
+                {move || {
+                    let cur = pager::clamp_page(page.get(), shown);
+                    let (_, here) = pager::slice(&listed, cur);
+                    let rows_view = here
+                        .iter()
+                        .map(|(i, r)| row_view(*i, r.clone(), route))
+                        .collect_view();
+                    view! {
+                        <section class="board" id="board">
+                            <h2 class="section">"榜上前 500 名里的这个部门"</h2>
+                            {rows_view}
+                        </section>
+                        {pager_nav(shown, cur, page, "board", "部门榜单分页")}
+                    }
+                }}
                 <p class="verify">
                     <a class="btn" href=dept_href.clone()>"在榜单里只看这 "{shown.to_string()}" 条"</a>
                     <a class="btn" href="#/">"← 回榜单"</a>

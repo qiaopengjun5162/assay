@@ -4,8 +4,8 @@
 
 use assay_core::api::{CatalogSource, Client};
 use assay_core::{
-    aggregate, audit, checks, drift, evidence, explain, export, fixture_source::FixtureSource,
-    history, news_source::NewsSource, pack, proof,
+    aggregate, audit, bundle, checks, drift, evidence, explain, export,
+    fixture_source::FixtureSource, history, news_source::NewsSource, pack, proof,
 };
 use clap::{Parser, Subcommand};
 use std::path::Path;
@@ -136,6 +136,32 @@ enum Command {
         reports_dir: String,
         /// 证据根目录
         evidence_dir: String,
+    },
+    /// 生成产物清单：把站点目录里的产物列成一份可按哈希判定的快照
+    ///
+    /// 清单本身不参与自己。产物没变时重跑输出逐字节相同，所以它可以直接提交，
+    /// diff 里只出现真正变过的条目。
+    BundleManifest {
+        /// 产物根目录
+        #[arg(long, default_value = "web")]
+        root: String,
+        /// 清单输出路径；省略则写 `<root>/manifest.json`
+        ///
+        /// 刻意不叫 `--out`：上层 `Cli` 已有一个全局 `--out`（产物目录，
+        /// 默认 `out-full`），clap 按参数 id 合并，同名会让这里的字段被全局
+        /// 默认值覆盖——写清单时才发现路径变成 `out-full`（一个目录）。
+        #[arg(long = "dest")]
+        dest: Option<String>,
+    },
+    /// 产物清单校验：缺失 / 孤儿 / 被改，双向都查
+    ///
+    /// 与 `verify-evidence` 的区别：那个查「索引里写的哈希对不对」，只覆盖
+    /// 「引用 → 文件」一个方向；这里查「目录里的文件集合 == 清单」，多出来的
+    /// 孤儿文件也会被点名。
+    VerifyBundle {
+        /// 产物根目录
+        #[arg(long, default_value = "web")]
+        root: String,
     },
     /// 篡改演示：把一条定理的计数 +1，确认内核会拒绝
     Tamper {
@@ -457,6 +483,12 @@ fn run(cli: Cli) -> assay_core::Result<()> {
             evidence_dir,
         } => {
             std::process::exit(verify_reports(&index, &reports_dir, &evidence_dir));
+        }
+        Command::BundleManifest { root, dest } => {
+            std::process::exit(bundle_manifest(&root, dest.as_deref()));
+        }
+        Command::VerifyBundle { root } => {
+            std::process::exit(verify_bundle(&root));
         }
         Command::Tamper { file } => {
             let path = file.unwrap_or_else(|| format!("{out}/TopProofs.lean"));
@@ -786,6 +818,140 @@ fn date_of_run(current: &str) -> assay_core::Result<String> {
             run.display()
         ))),
     }
+}
+
+/// 产物清单：扫描 → 建清单 → 写文件。
+///
+/// 空目录算失败。「一个产物都没扫到」与「产物确实全删了」在退出码上必须能分开，
+/// 否则清单被清空也算通过——那是这个门禁最容易被绕过的方式。
+fn bundle_manifest(root: &str, dest: Option<&str>) -> i32 {
+    let root = Path::new(root);
+    let entries = match scan_bundle(root) {
+        Ok(e) => e,
+        Err(e) => {
+            println!("FAIL 扫不了 {}：{e}", root.display());
+            return 1;
+        }
+    };
+    if entries.is_empty() {
+        println!("FAIL {} 里没扫到任何产物", root.display());
+        return 1;
+    }
+    let manifest = bundle::build(entries);
+    let dest = dest
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join(bundle::FILE));
+    let text = match serde_json::to_string_pretty(&manifest) {
+        Ok(t) => t + "\n",
+        Err(e) => {
+            println!("FAIL 清单序列化失败：{e}");
+            return 1;
+        }
+    };
+    if let Err(e) = std::fs::write(&dest, text) {
+        println!("FAIL 写不了 {}：{e}", dest.display());
+        return 1;
+    }
+    println!(
+        "已写出 {}（{} 项，聚合哈希 {}）",
+        dest.display(),
+        manifest.entries.len(),
+        &manifest.digest[..12.min(manifest.digest.len())]
+    );
+    0
+}
+
+/// 产物清单校验：双向闭包 + 清单自洽。
+///
+/// 失败逐条打，通过只打一行——500 份产物全 OK 的日志会淹掉真正的失败。
+fn verify_bundle(root: &str) -> i32 {
+    let root = Path::new(root);
+    let path = root.join(bundle::FILE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("FAIL 读不了 {}：{e}", path.display());
+            println!("     先跑 `just bundle` 生成清单");
+            return 1;
+        }
+    };
+    let manifest: bundle::Manifest = match serde_json::from_str(&text) {
+        Ok(m) => m,
+        Err(e) => {
+            println!("FAIL 清单解析失败（{}）：{e}", path.display());
+            return 1;
+        }
+    };
+    let actual = match scan_bundle(root) {
+        Ok(a) => a,
+        Err(e) => {
+            println!("FAIL 扫不了 {}：{e}", root.display());
+            return 1;
+        }
+    };
+    let c = bundle::check(&manifest, &actual);
+    for p in &c.missing {
+        println!("   FAIL 缺失：{p}");
+    }
+    for p in &c.extra {
+        println!("   FAIL 孤儿（清单里没有）：{p}");
+    }
+    for p in &c.mismatched {
+        println!("   FAIL 内容与清单不符：{p}");
+    }
+    for p in &c.duplicated {
+        println!("   FAIL 清单里重复登记：{p}");
+    }
+    println!("== {}", c.summary());
+    i32::from(!c.clean())
+}
+
+/// 扫描产物根目录，得到「路径 + 哈希 + 字节数」。
+///
+/// 只收四类：`data.json`、`TopProofs.lean`、`evidence/**`、`reports/**`。
+/// 前端静态资源（favicon、og.png）不进清单——换张图会在 diff 里明摆着，
+/// 收进来只会让每次改图都动一次整仓哈希，把「这批产物变没变」这个信号淹掉。
+/// `manifest.json` 自己也不收：清单不能包含自己，否则哈希不收敛。
+fn scan_bundle(root: &Path) -> Result<Vec<bundle::Entry>, String> {
+    let mut out = Vec::new();
+    for name in ["data.json", "TopProofs.lean"] {
+        let p = root.join(name);
+        if p.is_file() {
+            push_entry(root, &p, &mut out)?;
+        }
+    }
+    for dir in ["evidence", "reports"] {
+        collect_dir(root, &root.join(dir), &mut out)?;
+    }
+    Ok(out)
+}
+
+fn collect_dir(root: &Path, dir: &Path, out: &mut Vec<bundle::Entry>) -> Result<(), String> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        // 目录不存在按「没有产物」处理：小样本跑批时本来就不会有报告目录。
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}：{e}", dir.display())),
+    };
+    for item in rd {
+        let p = item.map_err(|e| format!("{}：{e}", dir.display()))?.path();
+        if p.is_dir() {
+            collect_dir(root, &p, out)?;
+        } else if p.is_file() {
+            push_entry(root, &p, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn push_entry(root: &Path, path: &Path, out: &mut Vec<bundle::Entry>) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}：{e}", path.display()))?;
+    let rel = path
+        .strip_prefix(root)
+        .map_err(|e| format!("{}：{e}", path.display()))?;
+    let rel = rel.to_string_lossy();
+    out.push(bundle::entry(&rel, &bytes));
+    Ok(())
 }
 
 /// 证据复核：逻辑在 `evidence::verify_index`，这里只打结果与给退出码。

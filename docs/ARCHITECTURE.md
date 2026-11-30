@@ -183,6 +183,29 @@ pub fn hex(bytes: &[u8]) -> String;
 - `verify-evidence` 是这个哈希的**逆操作**，进 `just check` 与 CI：改证据里一个字节就红。
   网站详情页把等价命令（`shasum -a 256`）直接印在证据面板上，评委不用装任何东西就能自己验。
 
+### 3.5a `bundle.rs`
+
+```rust
+pub struct Entry { path: String, sha256: String, bytes: u64 }
+pub struct Manifest { format: u32, digest: String, entries: Vec<Entry> }
+
+pub fn build(entries: Vec<Entry>) -> Manifest;      // 归一路径 → 排序 → 算聚合哈希
+pub fn check(manifest: &Manifest, actual: &[Entry]) -> Check;
+
+// CLI: assay bundle-manifest --root web   写 web/manifest.json
+// CLI: assay verify-bundle --root web     双向闭包校验，进 just check
+```
+
+- 聚合哈希 = 按路径排序后逐行 `path\tsha256\n` 再取 SHA-256。**分隔符不能省**：
+  没有它，`ab|c` 与 `a|bc` 会拼出同一串。
+- `check` 报四种问题：缺失、孤儿（磁盘有清单没有）、被改（哈希或字节数不同）、
+  清单自洽失败（`digest` 与 `entries` 对不上，即清单被手改）。前两种是**双向闭包**——
+  `verify-evidence` 只覆盖「引用 → 文件」一个方向，孤儿文件只有这里看得见。
+- 范围固定：`data.json`、`TopProofs.lean`、`evidence/**`、`reports/**`。清单不登记自己
+  （哈希不收敛），不登记 favicon / og.png（换图会让整仓哈希动，淹没真信号）。
+- 纯函数：扫描目录在 CLI，判定在 core。所以它进 `check-arch` 的纯模块清单，
+  也进变异测试的取样范围。
+
 ### 3.6 `aggregate.rs`
 
 ```rust
@@ -326,6 +349,7 @@ GET /v1/datasets/{ext_id}/history
 | `TopProofs.lean` | proof | lean | 可重生成 |
 | `reports/<safe_id>.md` | single | 浏览器 / Pages | 可重生成 |
 | `web/data.json` | export | 前端 | 可重生成 |
+| `web/manifest.json` | bundle-manifest | verify-bundle / 人 | **批次身份**：产物变一个字节它就变 |
 | `index.json` | export（`--split`） | 前端列表页 | 可重生成，**字段集≈未来 API 的 DTO** |
 | `shards/NN.json` | export（`--split`） | 前端详情页 | 可重生成，按需加载 |
 | `crates/web/dist` | trunk | 浏览器 / Pages | 可重生成 |

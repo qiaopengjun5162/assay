@@ -115,6 +115,17 @@ verify-evidence:
 verify-reports:
     cargo run --release -q -p assay -- verify-reports web/data.json web/reports web/evidence
 
+# 产物清单：把站点产物（data.json / TopProofs.lean / evidence / reports）列成一份快照
+# 产物没变时输出逐字节相同，所以它跟着产物一起提交；改完产物忘了重跑，check 会红
+bundle:
+    cargo run --release -q -p assay -- bundle-manifest --root web
+
+# 产物清单门禁：双向闭包——缺失、孤儿、被改、清单被手改，四种都会红
+# 与 verify-evidence 的分工：那个查「索引里的哈希对不对」（引用 → 文件），
+# 这个查「目录里的文件集合对不对」（文件 → 清单），孤儿文件只有这里能发现
+verify-bundle:
+    cargo run --release -q -p assay -- verify-bundle --root web
+
 # 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）
 gate-negative:
     ./scripts/gate-negative.sh
@@ -159,7 +170,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports proofs gate-negative
+check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
     echo "全部通过"
 
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，五个视图）
@@ -252,8 +263,9 @@ api-ingest date out="out-full":
 api-e2e:
     bash scripts/api-e2e.sh
 
-# 全流水线：体检 → 榜单 → 历史 → 解释 → 证据 → 证明 → 报告 → 导出 → 前端
-all: audit report history explain evidence prove reports export web
+# 全流水线：体检 → 榜单 → 历史 → 解释 → 证据 → 证明 → 报告 → 导出 → 产物清单 → 前端
+# 清单必须排在导出/报告之后：它登记的是那些步骤的产物。
+all: audit report history explain evidence prove reports export bundle web
     echo "完成：just serve 预览"
 
 # 小样本端到端自检（不覆盖正式产物）

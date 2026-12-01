@@ -174,14 +174,16 @@ check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants 
     echo "全部通过"
 
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）
-# 不进 check：CI 的 rust job 没有浏览器，装 Chromium 会拖慢整条流水线。
-# 交付前手动跑；改前端结构（地标 / 标题层级 / 表单控件）之后必跑。
+# 不进 `check`（本地全量门禁只跑不依赖浏览器的部分），但 **CI 的 wasm job 会跑**。
+# 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。
 a11y:
     bash scripts/a11y.sh
 
-# 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 翻页 / 三种详情 / 上传自己的数据）
-# 和 a11y 一样不进 check：CI 没有浏览器。交付前 just web && just verify-ui；
-# 要连线上一起验就 just verify-ui -- --live。--selftest 是门禁的负向自测。
+# 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 筛选 / 翻页 / 三种详情 / 上传自己的数据）
+# 不进 `check`（本地全量门禁只跑不依赖浏览器的部分，提交前会跑十几次，40 秒攒起来很可观），
+# 但 **CI 会跑**：wasm job 构建完 dist 之后单独跑一遍。
+# 本地：just web && just verify-ui；连线上一起验：just verify-ui -- --live；
+# --selftest 是门禁的负向自测。
 verify-ui *ARGS:
     bash scripts/verify-ui.sh {{ARGS}}
 

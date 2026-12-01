@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # 无障碍复查：对七个视图跑 axe-core（WCAG 2.1 A/AA + best-practice）。
 #
-# 为什么不在 CI 跑：GitHub 的 rust job 里没有浏览器，装 Chromium 要额外几百 MB，
-# 为一条前端规则拖慢整条流水线不划算。这是**交付前本地门禁**，和「按用户的路径走一遍」配套。
+# **CI 的 wasm job 会跑这一关**（D53）：`ubuntu-latest` 自带 google-chrome，dist 在同一步
+# 已经构建好，额外代价只是一次 ~100KB 的 axe.min.js 下载。原来「CI 没有浏览器」的前提
+# 已经不成立，D42 把它定为「交付前本地门禁」的理由就此失效。
+# 本地也跑，但那是为了早点知道，不是为了给 CI 减负。
 #
 # 用法：just a11y          （或 scripts/a11y.sh）
 #       CHROME=/path/to/chrome scripts/a11y.sh

@@ -340,8 +340,10 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
 - 取不到 `data.json` 要明确报错，不能停在骨架屏。三种失败分开说（请求发不出去 /
   非 2xx / 不是展板数据），并给「重试」按钮。`verify-ui.sh` 用一份**没有** `data.json`
   的临时站点做负向验证——正向测试永远证明不了「失败时会怎样」。见 D51。
-- 浏览器前进/后退通过 `hashchange` 监听同步。交付前用 `scripts/verify-ui.sh`（`just verify-ui`）
-  在无头 Chrome 里逐条点真实入口；`a11y` 只扫描渲染，证明不了按钮有用（D42）。
+- 浏览器前进/后退通过 `hashchange` 监听同步。`scripts/verify-ui.sh`（`just verify-ui`）
+  在无头 Chrome 里逐条点真实入口；`scripts/a11y.sh`（`just a11y`）跑 axe-core 扫七个视图。
+  **CI 的 wasm job 两关都跑**——`ubuntu-latest` 自带 `google-chrome`，dist 也已经在同一步
+  构建好，代价只是多几十秒（D53）。`a11y` 只扫描不点击，证明不了按钮有用，所以两关都要。
 
 ### 3.12 `crates/api`
 

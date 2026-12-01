@@ -254,6 +254,22 @@ jobs:
           test -f crates/web/dist/TopProofs.lean
           ls -lh crates/web/dist | head
 
+      # 41 条真实入口断言 + 一条负向检查（站点缺 data.json 必须报错）。
+      #
+      # D42 当时把它定为「交付前本地门禁」，理由是 CI 没有浏览器。现在条件变了：
+      # ubuntu-latest 自带 google-chrome，而 dist 在这一步已经构建好，不用多装东西。
+      # D27 说得很直接——不进 CI 的门禁等于没有门禁。这一关验的正是其它 8 关
+      # 都验不了的东西：单测只看函数返回值，axe 只扫描不点击。
+      #
+      # 脚本自己会找 google-chrome / chromium，找不到就 exit 2（不会静默跳过）。
+      - name: 真实入口走查（无头 Chrome）
+        run: bash scripts/verify-ui.sh
+
+      # axe-core（WCAG 2.1 A/AA）扫七个视图。同一个前提——有 Chrome、有网络——
+      # verify-ui 满足，它就满足；额外依赖只是 curl 一次 ~100KB 的 axe.min.js。
+      - name: 无障碍扫描（axe-core，七个视图）
+        run: bash scripts/a11y.sh
+
   lean:
     name: lean · 证明内核校验
     runs-on: ubuntu-latest

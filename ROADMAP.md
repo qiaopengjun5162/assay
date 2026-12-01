@@ -27,7 +27,7 @@ wasm / lean / secret-scan / commit-lint / docs）与 Pages 两段式部署都跑
 - 全量 24,322 条确定性体检，8 线程 26 秒枚举、11.7 分钟跑完、0 条详情失败。
 - 391 个可证数据集 4,970 条 Lean 定理，内核 PASS（39.5 秒）。
 - 500 份证据包（原始响应 + SHA-256）、500 条 AI 解读（护栏 500/500 通过）、500 份 Markdown 报告。
-- Leptos + WASM 五视图站点（榜单 / 详情 / 证明 / 判定规则 / 部门），500 行榜单，`byDept` 部门榜点进部门页。
+- Leptos + WASM 七视图站点（榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引），500 行榜单，`byDept` 部门榜点进部门页。
 - `CatalogSource` trait + 内存假平台离线端到端测试。
 - 工程门禁：fmt / clippy（含 wasm）/ 单测 / 证明门禁 / 密钥扫描 / 文档 lint / commit 钩子。
 
@@ -84,7 +84,7 @@ wasm / lean / secret-scan / commit-lint / docs）与 Pages 两段式部署都跑
 
 - ~~报告与证明的站内交叉引用~~ 已完成：报告顶部两行绝对回链，证明页回详情 + 看报告，回链进 `verify-reports` 门禁
 - ~~部门页（当前只有首页 Top12）~~ 已完成：`#/dept/<部门名>`，全量统计 + 榜上条目 + 口径说明
-- ~~无障碍与移动端排版复查~~ 已完成：390px 无横向溢出，五视图 axe `violations=0`（`just a11y`）
+- ~~无障碍与移动端排版复查~~ 已完成：390px 无横向溢出，七视图 axe `violations=0`（`just a11y`）
 
 ### 5. 发布工程化 ✅（已发版 v0.2.3）
 

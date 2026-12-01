@@ -108,15 +108,22 @@ impl Filters {
     /// 「没写」不等于「默认值」：从详情页回到干净的 `#/` 时六个键一个都没有，
     /// 那时候必须保住内存里的筛选，否则读者刚筛好的 5 条又没了。所以逐键判断
     /// `is_some()`，而不是拿 `FilterValues::parse` 的结果整体覆盖。
-    pub(crate) fn adopt(self, query: &str) {
+    ///
+    /// 返回「有没有覆盖任何筛选键」，调用方据此决定页码：换筛选要回第 1 页，
+    /// 和控件自己的处理保持一致。没覆盖就别动页码——那正是从详情页返回的场景。
+    pub(crate) fn adopt(self, query: &str) -> bool {
+        let mut changed = false;
         if let Some(v) = query_value(query, "q") {
             self.search.set(v);
+            changed = true;
         }
         if let Some(v) = query_value(query, "dept") {
             self.dept.set(v);
+            changed = true;
         }
         if let Some(v) = query_value(query, "sort") {
             self.sort.set(crate::sort::coerce_mode(&v).to_string());
+            changed = true;
         }
         for (key, sig) in [
             ("st", self.only_stopped),
@@ -125,8 +132,10 @@ impl Filters {
         ] {
             if let Some(v) = query_value(query, key) {
                 sig.set(v == "1");
+                changed = true;
             }
         }
+        changed
     }
 
     /// 有没有任何筛选生效。「清除筛选」按钮与命中提示都按它判断。

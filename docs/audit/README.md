@@ -51,7 +51,7 @@
 
 另有两条**跑批健康闸门**（不判漂移，直接判不可信）：
 
-- 抓取成功率（`withPreview / audited`）下跌 > 5pp
+- 样例覆盖率（`withPreview / audited`）下跌 > 5pp
 - 目录条目减少 > 20%
 
 ## 校准步骤

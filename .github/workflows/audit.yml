@@ -6,7 +6,7 @@ name: audit
 #   0 正常   → 基线不动，job 绿。基线是「上次人工确认过的常态」，
 #              所以渐进漂移会一周周累积，直到越过阈值才报
 #   1 漂移   → 交 baseline + 报告，开 PR 让人确认「是否接受为新常态」
-#   2 不可信 → 抓取成功率骤降 / 目录条目骤减，基线**不动**，job 直接红
+#   2 不可信 → 样例覆盖率骤降 / 目录条目骤减，基线**不动**，job 直接红
 #
 # 注意：开 PR 用的是 AUDIT_PAT，不是默认 GITHUB_TOKEN。
 # GitHub 防递归：GITHUB_TOKEN 建的 PR 不会触发 ci.yml，会永远卡在
@@ -56,7 +56,7 @@ jobs:
         run: cargo build --release --locked -p assay
 
       # 全量约 12 分钟。audit 子命令对单条失败是容错的（只计数），
-      # 整体是否可信由下一步的抓取成功率闸门判断，不靠这一步的退出码。
+      # 整体是否可信由下一步的样例覆盖率闸门判断，不靠这一步的退出码。
       - name: 体检
         run: |
           ./target/release/assay --out out-audit audit \
@@ -158,7 +158,7 @@ jobs:
             if [ "$DRIFT_CODE" = "2" ]; then
               echo "本周体检判定为**跑批不可信**，基线没有前进，也没有漂移报告。"
               echo
-              echo "判据：\`assay drift\` 返回 2——有样例率骤降或目录条目骤减（口径见 \`docs/audit/README.md\`）。"
+              echo "判据：\`assay drift\` 返回 2——样例覆盖率骤降或目录条目骤减（口径见 \`docs/audit/README.md\`）。"
               echo
               echo "红灯说的是「这一轮的数据不可信」，**不等于「抓取代码坏了」**："
               echo "两次红灯时详情失败都是 0 条，是源头不再返回样例数据。"

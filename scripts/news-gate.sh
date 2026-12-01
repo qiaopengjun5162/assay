@@ -13,7 +13,8 @@
 #
 # 环境变量（都是可覆盖的经验值，依据见 docs/SCHEDULING.md）：
 #   GATE_MIN_ITEMS=10          条目数下限，低于此判「跑批不可信」
-#   GATE_MIN_FETCH_RATE=0.9    抓取成功率下限，低于此判不可信
+#   GATE_MIN_FETCH_RATE=0.9    样例覆盖率下限，低于此判不可信
+#                              （变量名沿用旧称，改名会破坏已挂上的 cron）
 #   GATE_MAX_MISMATCH=0        一致性错位上限，超过即拦截
 #   GATE_MAX_LAG_RATIO=0.2     超 90 天条目占比上限，超过即拦截
 #   GATE_MAX_AGE_HOURS=26      产物最大小时数，防止上次跑的旧文件被当成今天的结果
@@ -91,11 +92,11 @@ if audited < min_items:
 # 即便把 GATE_MIN_ITEMS 覆盖成 0，也不能拿 0 做分母——否则抛 ZeroDivisionError，
 # 退出码 1 且没有 GATE= 标记，cron 会误判成 BLOCK（拦截），其实是脚本崩了。
 if audited <= 0:
-    report(2, "UNTRUSTED", "条目数为 0，无法计算抓取成功率——导出可能是空数组。")
+    report(2, "UNTRUSTED", "条目数为 0，无法计算样例覆盖率——导出可能是空数组。")
 rate = preview / audited
 if rate < min_rate:
     report(2, "UNTRUSTED",
-           f"抓取成功率 {rate:.1%}（{preview}/{audited}，下限 {min_rate:.0%}），这批数据不可信。")
+           f"样例覆盖率 {rate:.1%}（{preview}/{audited}，下限 {min_rate:.0%}），这批数据不可信。")
 
 # ③ 漂移：拦的是「结构变了 / 旧闻混进来」，这两件事会直接误导读者。
 reasons = []
@@ -109,7 +110,7 @@ if reasons:
 
 # ④ 放行，但把「说明不足」作为编辑提醒留着——不拦，是因为真实占比就是八成多。
 print("GATE=PASS")
-print(f"可发报：{audited} 条，抓取成功率 {rate:.1%}，一致性错位 0，超 90 天 {lag_ratio:.1%}。")
+print(f"可发报：{audited} 条，样例覆盖率 {rate:.1%}，一致性错位 0，超 90 天 {lag_ratio:.1%}。")
 if no_desc:
     print(f"提醒（不拦截）：{no_desc} 条说明不足，编辑补摘要再发更好。")
 PY

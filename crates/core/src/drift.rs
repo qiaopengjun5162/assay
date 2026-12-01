@@ -9,7 +9,7 @@
 //! 2. **绝对类**指标（中位滞后天数、空值率中位数）按原单位比。
 //! 3. `audited` 本身只记录不告警——平台增删数据集是常态。
 //!
-//! 关键约束：跑批不健康时**不判漂移**（见 [`Verdict::Suspect`]）。否则一次抓取
+//! 关键约束：跑批不健康时**不判漂移**（见 [`Verdict::Suspect`]）。否则一次跑批
 //! 抖动就会把脏数字写进基线，此后所有对比全部失真。这比漏报一次漂移贵得多。
 
 use serde::{Deserialize, Serialize};
@@ -84,7 +84,7 @@ impl Summary {
 /// 校准方法见 `docs/audit/README.md`：连续跑 4 周，取真实波动的 P95 再留一倍余量。
 #[derive(Debug, Clone, Copy)]
 pub struct Thresholds {
-    /// 抓取成功率（`withPreview / audited`）下跌超过这么多 pp → 判跑批异常。
+    /// 样例覆盖率（`withPreview / audited`）下跌超过这么多 pp → 判跑批异常。
     pub preview_drop_pp: f64,
     /// 比例类指标变化超过这么多 pp → 判漂移。
     pub ratio_pp: f64,
@@ -142,9 +142,16 @@ pub struct MetricDelta {
     pub level: Level,
 }
 
-/// 抓取成功率对比。这一项单独拿出来，因为它是「数据可不可信」的前置判断。
+/// 样例覆盖率对比。这一项单独拿出来，因为它是「数据可不可信」的前置判断。
+///
+/// 指标是 `withPreview / audited`——**有样例数据行的条数 / 体检总条数**，
+/// 见 `aggregate.rs` 的 `items.filter(|i| i.sample_rows > 0)`。
+///
+/// 它**不是**「抓取成功率」：这个仓库从头到尾没有统计过抓取失败的条数，
+/// `Summary` 里也没有那个字段（详情失败数只出现在日志里）。所有请求都成功、
+/// 但源头不再返回样例时，这个比率一样会掉——2026-12 那次横幅就是这么被误读的。
 #[derive(Debug, Clone, Copy)]
-pub struct Health {
+pub struct PreviewCoverage {
     pub baseline_pct: f64,
     pub current_pct: f64,
     pub drop_pp: f64,
@@ -157,7 +164,7 @@ pub enum Verdict {
     Healthy,
     /// 有指标越过阈值，值得开 PR 让人看。
     Drifted,
-    /// 跑批本身不可信（抓取成功率骤降 / 目录条目骤减），本轮不应更新基线。
+    /// 跑批本身不可信（样例覆盖率骤降 / 目录条目骤减），本轮不应更新基线。
     Suspect { reason: String },
 }
 
@@ -179,7 +186,7 @@ impl Verdict {
 #[derive(Debug, Clone)]
 pub struct DriftReport {
     pub verdict: Verdict,
-    pub health: Option<Health>,
+    pub coverage: Option<PreviewCoverage>,
     pub deltas: Vec<MetricDelta>,
     pub baseline_captured_at: Option<String>,
     pub current_captured_at: Option<String>,
@@ -199,7 +206,8 @@ impl DriftReport {
             ),
             Verdict::Suspect { reason } => s.push_str(&format!(
                 "**判定：跑批不可信，未更新基线。** {reason}\n\n\
-                 > 本轮数据不进入对照系。先确认是平台侧故障还是本项目抓取逻辑变化，\
+                 > 本轮数据不进入对照系。先分清是哪一种：源头不再返回样例（平台侧），\
+                 还是本项目的解析/抓取逻辑变了。前者要重新确认基线，后者要修代码。\
                  修好后用 `workflow_dispatch` 重跑。\n\n"
             )),
         }
@@ -210,7 +218,7 @@ impl DriftReport {
         if let Some(at) = &self.current_captured_at {
             s.push_str(&format!("- 本次采集日：{at}\n"));
         }
-        if let Some(h) = &self.health {
+        if let Some(h) = &self.coverage {
             // 0 变化时 `-0.0` 会打印成 "-0.00pp"，这里显式归零
             let change_pp = if h.drop_pp.abs() < 0.005 {
                 0.0
@@ -218,7 +226,7 @@ impl DriftReport {
                 -h.drop_pp
             };
             s.push_str(&format!(
-                "- 抓取成功率：{:.2}% → {:.2}%（{change_pp:+.2}pp）\n",
+                "- 样例覆盖率：{:.2}% → {:.2}%（{change_pp:+.2}pp）\n",
                 h.baseline_pct, h.current_pct
             ));
         }
@@ -256,11 +264,11 @@ impl DriftReport {
 ///
 /// 缺失字段（`None`）一律跳过，不参与对比，也不报错。
 pub fn compare(baseline: &Summary, current: &Summary, th: &Thresholds) -> DriftReport {
-    let health = match (
+    let coverage = match (
         ratio(baseline.with_preview, baseline.audited),
         ratio(current.with_preview, current.audited),
     ) {
-        (Some(b), Some(c)) => Some(Health {
+        (Some(b), Some(c)) => Some(PreviewCoverage {
             baseline_pct: round2(b * 100.0),
             current_pct: round2(c * 100.0),
             drop_pp: round2((b - c) * 100.0),
@@ -270,10 +278,10 @@ pub fn compare(baseline: &Summary, current: &Summary, th: &Thresholds) -> DriftR
 
     let mut suspect: Option<String> = None;
 
-    if let Some(h) = &health {
+    if let Some(h) = &coverage {
         if h.drop_pp > th.preview_drop_pp {
             suspect = Some(format!(
-                "抓取成功率 {:.2}% → {:.2}%（跌 {:.2}pp，阈值 {:.2}pp）",
+                "样例覆盖率 {:.2}% → {:.2}%（跌 {:.2}pp，阈值 {:.2}pp）",
                 h.baseline_pct, h.current_pct, h.drop_pp, th.preview_drop_pp
             ));
         }
@@ -370,7 +378,7 @@ pub fn compare(baseline: &Summary, current: &Summary, th: &Thresholds) -> DriftR
 
     DriftReport {
         verdict,
-        health,
+        coverage,
         deltas,
         baseline_captured_at: baseline.captured_at.clone(),
         current_captured_at: current.captured_at.clone(),
@@ -458,7 +466,7 @@ fn round2(x: f64) -> f64 {
 mod tests {
     use super::*;
 
-    /// 基准场景：24,322 条，抓取成功率约 81.5%。
+    /// 基准场景：24,322 条，样例覆盖率约 81.5%。
     fn base() -> Summary {
         Summary {
             captured_at: Some("2026-11-18".into()),
@@ -511,7 +519,7 @@ mod tests {
     #[test]
     fn preview_drop_beats_everything() {
         let mut now = base();
-        // 抓取成功率从 81.5% 掉到 50%，同时指标看起来「变好」了
+        // 样例覆盖率从 81.5% 掉到 50%，同时指标看起来「变好」了
         now.with_preview = Some(12_161);
         now.schema_mismatch = Some(10);
         let r = compare(&base(), &now, &Thresholds::default());
@@ -540,7 +548,7 @@ mod tests {
         let bare = Summary::default();
         let r = compare(&bare, &base(), &Thresholds::default());
         assert_eq!(r.verdict, Verdict::Healthy);
-        assert!(r.health.is_none());
+        assert!(r.coverage.is_none());
         // 缺字段的指标整行跳过，不留 0 值假象
         assert!(r.deltas.iter().all(|d| d.name != "中位滞后天数"));
     }
@@ -599,7 +607,7 @@ mod tests {
         assert!(md.contains("未更新基线"));
     }
 
-    /// 抓取成功率下降要在报告里显示成负数。
+    /// 样例覆盖率下降要在报告里显示成负数。
     ///
     /// `drop_pp` 存的是「掉了多少」，渲染时取负。符号丢了以后报告会写
     /// 「81.50% → 50.00%（+31.50pp）」——读者只会看到成功率「涨了 31 个点」，
@@ -608,7 +616,7 @@ mod tests {
     fn markdown_reports_capture_drop_with_minus_sign() {
         let r = DriftReport {
             verdict: Verdict::Healthy,
-            health: Some(Health {
+            coverage: Some(PreviewCoverage {
                 baseline_pct: 81.5,
                 current_pct: 50.0,
                 drop_pp: 31.5,
@@ -618,7 +626,12 @@ mod tests {
             current_captured_at: None,
         };
         let md = r.to_markdown();
-        assert!(md.contains("-31.50pp"), "成功率下降必须带负号：\n{md}");
+        assert!(md.contains("-31.50pp"), "覆盖率下降必须带负号：\n{md}");
+        assert!(md.contains("样例覆盖率"), "指标叫法是口径的一部分：\n{md}");
+        assert!(
+            !md.contains("抓取成功率"),
+            "这个指标不是「抓取成功率」——仓库里没有统计抓取失败条数的地方：\n{md}"
+        );
     }
 
     /// 没有变化时不能打印 `-0.00pp`：负零会让读者以为有微小下降。
@@ -626,7 +639,7 @@ mod tests {
     fn markdown_never_prints_negative_zero() {
         let r = DriftReport {
             verdict: Verdict::Healthy,
-            health: Some(Health {
+            coverage: Some(PreviewCoverage {
                 baseline_pct: 81.5,
                 current_pct: 81.5,
                 drop_pp: 0.0,
@@ -671,7 +684,7 @@ mod tests {
         let r = compare(&base(), &now, &Thresholds::default());
 
         let h = r
-            .health
+            .coverage
             .expect("两侧都有 audited / with_preview 时必须有健康度");
         // 19830 / 24322 = 81.53%
         assert!((h.baseline_pct - 81.53).abs() < 0.01, "{h:?}");
@@ -731,7 +744,7 @@ mod tests {
         assert_eq!(d2.level, Level::Stable, "1pp 不该越过 5pp 阈值");
     }
 
-    /// 抓取成功率「正好跌阈值」不算不可信：阈值是严格大于。
+    /// 样例覆盖率「正好跌阈值」不算不可信：阈值是严格大于。
     /// 用 9000/10000 这种整除的数，才能让 drop_pp 精确等于 5.00。
     #[test]
     fn preview_drop_at_threshold_is_still_healthy() {
@@ -743,7 +756,7 @@ mod tests {
         after.with_preview = Some(8_500); // 85%，正好跌 5pp
 
         let r = compare(&before, &after, &Thresholds::default());
-        assert_eq!(r.health.map(|h| h.drop_pp), Some(5.0));
+        assert_eq!(r.coverage.map(|h| h.drop_pp), Some(5.0));
         assert!(
             !matches!(r.verdict, Verdict::Suspect { .. }),
             "{:?}",
@@ -785,9 +798,9 @@ mod tests {
 
         let r = compare(&before, &after, &Thresholds::default());
         assert!(
-            r.health.is_none(),
+            r.coverage.is_none(),
             "分母为 0 时不该给出比例：{:?}",
-            r.health
+            r.coverage
         );
         assert_eq!(r.verdict, Verdict::Healthy);
     }

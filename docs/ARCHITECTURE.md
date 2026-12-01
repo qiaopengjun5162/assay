@@ -271,14 +271,15 @@ pub fn export(opts: &ExportOptions) -> Result<ExportOutcome>;
 ### 3.10 `drift.rs`
 
 ```rust
-pub fn compare(baseline: &Summary, current: &Summary, opts: &DriftOptions) -> DriftReport;
+pub fn compare(baseline: &Summary, current: &Summary, th: &Thresholds) -> DriftReport;
 ```
 
 - 纯函数：只吃两份 `summary.json`，不碰网络、不碰文件。读写在 `cli` 层。
-- 先判**跑批健康度**再看指标：`withPreview / audited` 跌 >5pp，或目录条目减 >20%，
-  直接判 `Suspect`，其余指标一概不作数。
-- 再逐项比指标，超阈值记 `Drifted`，否则 `Normal`。`audited` 数量变化只记录不告警。
-- 结论映射成退出码：`Normal → 0`、`Drifted → 1`、`Suspect → 2`。
+- 先判**这一轮数据可不可信**再看指标：`withPreview / audited`（**样例覆盖率**，
+  不是抓取成功率，见 D56）跌 >5pp，或目录条目减 >20%，直接判 `Suspect`，
+  其余指标一概不作数。
+- 再逐项比指标，超阈值记 `Drifted`，否则 `Healthy`。`audited` 数量变化只记录不告警。
+- 结论映射成退出码：`Healthy → 0`、`Drifted → 1`、`Suspect → 2`。
 - 基线快照里保留 `commit` 与 `capturedAt`，报告能追到「跟哪一次跑的比」。
 
 ### 3.10a `history.rs`

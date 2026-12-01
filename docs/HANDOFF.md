@@ -72,7 +72,7 @@
 - CI 从 4 个 job 扩到 8 个：新增 `msrv`（1.88 真编）、`coverage`（地板 52%，2026-11-19 两次抬到 74）、
   `commit-lint`（Conventional Commits）、`docs`（markdownlint）
 - `assay drift` + `audit.yml` 周度巡检，退出码三档（见 D19、`docs/audit/README.md`）
-  首份基线 `baseline/summary.json`（24,322 条 / 抓取成功率 81.53%）
+  首份基线 `baseline/summary.json`（24,322 条 / 样例覆盖率 81.53%）
 - 改名残留清理完毕：环境变量改 `ASSAY_LLM_KEY` / `ASSAY_CONFIG`，旧名过渡期仍可读
 - **`AUDIT_PAT` 未配置**，但不再算阻塞：`audit.yml` 已降级为用 `GITHUB_TOKEN` 开 issue
   （`GITHUB_TOKEN` 建的 PR 不触发 CI，会永远卡在「等待状态上报」，所以只能走 issue）。

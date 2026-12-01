@@ -5,23 +5,185 @@ use crate::model::{Data, Row};
 use crate::pager;
 use crate::shell::checks_section;
 use crate::shell::{
-    fmt_num, hash_query, pager_nav, row_view, scroll_to_evidence, urlencoding, Route,
+    fmt_num, hash_query_string, pager_nav, query_flag, query_value, row_view, scroll_to_evidence,
+    set_query_in_hash, urlencoding, Route,
 };
 use crate::spark;
 use leptos::prelude::*;
+
+/// 榜单的筛选与排序状态。
+///
+/// 这六个信号提到根组件（`App`），而不是留在 `list_view` 里。理由和页码一样：
+/// `match route` 每次求值都会重建 `list_view`，局部信号一重建就回默认值——读者从
+/// 详情页点回来，刚筛好的 5 条全没了，还得从头再筛一遍。提到根组件之后，它们同时
+/// 承担三件事：跨路由活着、从地址栏读初值、变更时写回地址栏。
+///
+/// 地址栏键名（全站只此一张表）：
+///
+/// | 信号 | 键 | 值 |
+/// |---|---|---|
+/// | `search` | `q` | 关键词原文，空则不写 |
+/// | `dept` | `dept` | 部门名（沿用详情页部门标签已在用的键） |
+/// | `sort` | `sort` | `score` / `empty` / `lag`，`score` 是缺省不写 |
+/// | `only_stopped` | `st` | `1` |
+/// | `only_empty` | `em` | `1` |
+/// | `only_mismatch` | `mm` | `1` |
+#[derive(Clone, Copy)]
+pub(crate) struct Filters {
+    pub search: RwSignal<String>,
+    pub dept: RwSignal<String>,
+    pub sort: RwSignal<String>,
+    pub only_stopped: RwSignal<bool>,
+    pub only_empty: RwSignal<bool>,
+    pub only_mismatch: RwSignal<bool>,
+}
+
+/// 从 query 解析出来的**纯值**，不含信号。
+///
+/// 单独拆出来是为了能在 native 下断言「哪个 URL 键落到哪个筛选」——`Filters` 里
+/// 全是 `RwSignal`，native 单测碰它们要靠一个 Leptos owner，测起来不划算。
+/// 键与字段的映射只写这一处，测住了就测住了。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FilterValues {
+    pub search: String,
+    pub dept: String,
+    pub sort: &'static str,
+    pub only_stopped: bool,
+    pub only_empty: bool,
+    pub only_mismatch: bool,
+}
+
+impl Default for FilterValues {
+    fn default() -> Self {
+        Self {
+            search: String::new(),
+            dept: String::new(),
+            sort: crate::sort::MODES[0],
+            only_stopped: false,
+            only_empty: false,
+            only_mismatch: false,
+        }
+    }
+}
+
+impl FilterValues {
+    /// 认不出来的 `sort=` 回落到默认模式，不是保留原值。
+    pub(crate) fn parse(query: &str) -> Self {
+        let sort = query_value(query, "sort").unwrap_or_default();
+        Self {
+            search: query_value(query, "q").unwrap_or_default(),
+            dept: query_value(query, "dept").unwrap_or_default(),
+            sort: crate::sort::coerce_mode(&sort),
+            only_stopped: query_flag(query, "st"),
+            only_empty: query_flag(query, "em"),
+            only_mismatch: query_flag(query, "mm"),
+        }
+    }
+}
+
+impl Filters {
+    /// 从一段 query 构造。`window` 都不碰，值从 `FilterValues` 来。
+    pub(crate) fn parse(query: &str) -> Self {
+        Self::from_values(FilterValues::parse(query))
+    }
+
+    /// 当前地址栏里的筛选。
+    pub(crate) fn from_hash() -> Self {
+        Self::parse(&hash_query_string())
+    }
+
+    fn from_values(v: FilterValues) -> Self {
+        Self {
+            search: RwSignal::new(v.search),
+            dept: RwSignal::new(v.dept),
+            sort: RwSignal::new(v.sort.to_string()),
+            only_stopped: RwSignal::new(v.only_stopped),
+            only_empty: RwSignal::new(v.only_empty),
+            only_mismatch: RwSignal::new(v.only_mismatch),
+        }
+    }
+
+    /// 把地址栏里**写了的**键覆盖到现有信号上；没写的键保持原值。
+    ///
+    /// 「没写」不等于「默认值」：从详情页回到干净的 `#/` 时六个键一个都没有，
+    /// 那时候必须保住内存里的筛选，否则读者刚筛好的 5 条又没了。所以逐键判断
+    /// `is_some()`，而不是拿 `FilterValues::parse` 的结果整体覆盖。
+    ///
+    /// 返回「有没有覆盖任何筛选键」，调用方据此决定页码：换筛选要回第 1 页，
+    /// 和控件自己的处理保持一致。没覆盖就别动页码——那正是从详情页返回的场景。
+    pub(crate) fn adopt(self, query: &str) -> bool {
+        let mut changed = false;
+        if let Some(v) = query_value(query, "q") {
+            self.search.set(v);
+            changed = true;
+        }
+        if let Some(v) = query_value(query, "dept") {
+            self.dept.set(v);
+            changed = true;
+        }
+        if let Some(v) = query_value(query, "sort") {
+            self.sort.set(crate::sort::coerce_mode(&v).to_string());
+            changed = true;
+        }
+        for (key, sig) in [
+            ("st", self.only_stopped),
+            ("em", self.only_empty),
+            ("mm", self.only_mismatch),
+        ] {
+            if let Some(v) = query_value(query, key) {
+                sig.set(v == "1");
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 有没有任何筛选生效。「清除筛选」按钮与命中提示都按它判断。
+    pub(crate) fn any_active(self) -> bool {
+        !self.search.get().is_empty()
+            || !self.dept.get().is_empty()
+            || self.only_stopped.get()
+            || self.only_empty.get()
+            || self.only_mismatch.get()
+    }
+
+    /// 把六个筛选键连同页码一次写回地址栏。缺省值写 `None`，即删键。
+    ///
+    /// 传入 `page` 而不是在这里读信号：清筛选、改筛选都是「回到第 1 页」，
+    /// 而翻页是「不改筛选只改页码」——两个调用方对页码的意图不同，让它们各自说清楚。
+    pub(crate) fn write_to_hash(self, page: usize) {
+        let search = self.search.get_untracked();
+        let dept = self.dept.get_untracked();
+        let sort = self.sort.get_untracked();
+        let stopped = self.only_stopped.get_untracked();
+        let empty = self.only_empty.get_untracked();
+        let mismatch = self.only_mismatch.get_untracked();
+        set_query_in_hash(&[
+            ("q", (!search.is_empty()).then_some(search)),
+            ("dept", (!dept.is_empty()).then_some(dept)),
+            ("sort", (sort != crate::sort::MODES[0]).then_some(sort)),
+            ("st", stopped.then(|| "1".to_string())),
+            ("em", empty.then(|| "1".to_string())),
+            ("mm", mismatch.then(|| "1".to_string())),
+            ("p", (page > 1).then(|| page.to_string())),
+        ]);
+    }
+}
 
 pub(crate) fn list_view(
     data: Data,
     route: RwSignal<Route>,
     page: RwSignal<usize>,
+    filters: Filters,
 ) -> impl IntoView {
-    let search = RwSignal::new(String::new());
-    // 详情页点部门标签会带 `#/?dept=…` 过来，初次进入就按它筛好
-    let dept = RwSignal::new(hash_query("dept"));
-    let sort = RwSignal::new("score".to_string());
-    let only_stopped = RwSignal::new(false);
-    let only_empty = RwSignal::new(false);
-    let only_mismatch = RwSignal::new(false);
+    let Filters {
+        search,
+        dept,
+        sort,
+        only_stopped,
+        only_empty,
+        only_mismatch,
+    } = filters;
 
     let mut depts: Vec<String> = data
         .datasets
@@ -290,8 +452,16 @@ pub(crate) fn list_view(
         <section class="filters" aria-label="筛选与排序">
             <input class="search" type="search" placeholder="搜索数据集名称或部门…" aria-label="搜索数据集名称或部门"
                 prop:value=move || search.get()
-                on:input=move |e| { search.set(event_target_value(&e)); page.set(1); } />
-            <select aria-label="按部门筛选" on:change=move |e| { dept.set(event_target_value(&e)); page.set(1); }>
+                on:input=move |e| {
+                        search.set(event_target_value(&e));
+                        page.set(1);
+                        filters.write_to_hash(1);
+                    } />
+            <select aria-label="按部门筛选" on:change=move |e| {
+                dept.set(event_target_value(&e));
+                page.set(1);
+                filters.write_to_hash(1);
+            }>
                 <option value="" selected=move || dept.get().is_empty()>"全部部门"</option>
                 {depts.into_iter().map(|d| {
                     let val = d.clone();
@@ -304,27 +474,41 @@ pub(crate) fn list_view(
                     }
                 }).collect_view()}
             </select>
-            <select aria-label="排序方式" on:change=move |e| { sort.set(event_target_value(&e)); page.set(1); }>
+            <select aria-label="排序方式" on:change=move |e| {
+                sort.set(crate::sort::coerce_mode(&event_target_value(&e)).to_string());
+                page.set(1);
+                filters.write_to_hash(1);
+            }>
                 <option value="score" selected=move || sort.get() == "score">"按问题分"</option>
                 <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
                 <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
             </select>
-            <label class="check"><input type="checkbox" on:change=move |e| { only_stopped.set(event_target_checked(&e)); page.set(1); } />"只看停更"</label>
-            <label class="check"><input type="checkbox" on:change=move |e| { only_empty.set(event_target_checked(&e)); page.set(1); } />"空值 > 30%"</label>
-            <label class="check"><input type="checkbox" on:change=move |e| { only_mismatch.set(event_target_checked(&e)); page.set(1); } />"字段对不上"</label>
+            <label class="check"><input type="checkbox" prop:checked=move || only_stopped.get()
+                on:change=move |e| {
+                    only_stopped.set(event_target_checked(&e));
+                    page.set(1);
+                    filters.write_to_hash(1);
+                } />"只看停更"</label>
+            <label class="check"><input type="checkbox" prop:checked=move || only_empty.get()
+                on:change=move |e| {
+                    only_empty.set(event_target_checked(&e));
+                    page.set(1);
+                    filters.write_to_hash(1);
+                } />"空值 > 30%"</label>
+            <label class="check"><input type="checkbox" prop:checked=move || only_mismatch.get()
+                on:change=move |e| {
+                    only_mismatch.set(event_target_checked(&e));
+                    page.set(1);
+                    filters.write_to_hash(1);
+                } />"字段对不上"</label>
         </section>
 
         {/* 任何筛选生效都报命中数：搜一个词只剩 5 条时，读者需要知道「是筛出来的，不是只有 5 条」。
             部门卡说的「这个部门有多少」是全量，榜单只放前 500 名，两个数不写清楚会被读成藏数据。 */}
         {move || {
-            let q = search.get();
-            let dd = dept.get();
-            let any = !q.is_empty()
-                || !dd.is_empty()
-                || only_stopped.get()
-                || only_empty.get()
-                || only_mismatch.get();
-            any.then(|| {
+            filters.any_active().then(|| {
+                let q = search.get();
+                let dd = dept.get();
                 let n = filtered().len();
                 let listed = rows.get().len();
                 let kw = if q.is_empty() {
@@ -356,6 +540,8 @@ pub(crate) fn list_view(
                             only_empty.set(false);
                             only_mismatch.set(false);
                             page.set(1);
+                            // 排序不算筛选，清筛选不动它——读者选的排法是他自己的偏好。
+                            filters.write_to_hash(1);
                         }>"清除筛选"</button>
                     </p>
                 }
@@ -421,6 +607,45 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 地址栏键 → 筛选字段的映射，逐键钉住。
+    ///
+    /// 这张表写错一个字母，症状是「链接里明明有 `st=1`，打开却没筛」——
+    /// 页面不报错、也不空白，只是筛选静默失效。视图层没法在 native 下测，
+    /// 所以把映射压到 `FilterValues` 这个纯值结构上。
+    #[test]
+    fn filter_values_map_every_url_key() {
+        let v = FilterValues::parse(
+            "q=%E5%85%AC%E5%AE%89&dept=%E5%AE%81%E6%B3%A2&sort=lag&st=1&em=1&mm=1",
+        );
+        assert_eq!(v.search, "公安");
+        assert_eq!(v.dept, "宁波");
+        assert_eq!(v.sort, "lag");
+        assert!(v.only_stopped && v.only_empty && v.only_mismatch);
+
+        // 只有部分键时，其余必须是默认值而不是被上一份污染
+        let v = FilterValues::parse("st=1");
+        assert_eq!(v.search, "");
+        assert_eq!(v.dept, "");
+        assert_eq!(v.sort, "score");
+        assert!(v.only_stopped);
+        assert!(!v.only_empty);
+    }
+
+    /// `sort=xyz` 要回落到默认模式，不是原样保留。
+    ///
+    /// 保留原值的后果不是排错顺序（`sort_rows` 自己也会回落），而是下拉框
+    /// `<option selected=…>` 一个都匹配不上，浏览器显示第一个选项「按问题分」——
+    /// 看着对，但信号里存的是一个不存在的值，下次写回地址栏又会把它带出去。
+    #[test]
+    fn unknown_sort_mode_falls_back_to_the_default() {
+        assert_eq!(FilterValues::parse("sort=xyz").sort, "score");
+        assert_eq!(FilterValues::parse("sort=").sort, "score");
+        assert_eq!(FilterValues::parse("").sort, "score");
+        for m in crate::sort::MODES {
+            assert_eq!(FilterValues::parse(&format!("sort={m}")).sort, m);
+        }
+    }
 
     // 首屏导语必须和 exhibit 同源：无 lag 时绝不冒出「两年没动」这种编造的时效话。
     #[test]

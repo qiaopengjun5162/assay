@@ -329,6 +329,8 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   一次构造、一次 `replaceState`。见 D50。
 - 三个筛选复选框必须同时绑 `prop:checked`：只绑 `on:change` 的话，从 `#/?st=1` 进来
   会「列表筛好了、框却是空的」。部门下拉用 `<option selected>` 早就绕过了同一个坑。
+- 从 URL 读筛选（`Filters::adopt`）会顺带把页码重置到 1——除了 URL 自己写了 `p` 的情况。
+  「换了筛选却停在第 8 页」在只有 3 条的部门上看起来就是坏的。见 D50。
 - `parse_route` 先把 `?query` 整段剥掉再做路径匹配。原来各分支自己 `split('?')`，
   而 `depts` / `proofs` / `checks` 拿的是精确相等——`#/depts?dp=2` 会一路滑到 `Route::List`，
   症状是「点了部门页的下一页，页面跳回榜单」，而链接看着完全正常。

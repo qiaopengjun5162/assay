@@ -36,26 +36,32 @@ fn decode(s: &str) -> String {
 }
 
 pub(crate) fn parse_route(hash: &str) -> Route {
-    let h = hash.trim_start_matches('#');
-    let h = h.trim_start_matches('/');
-    if let Some(rest) = h.strip_prefix("detail/") {
-        return Route::Detail(decode(rest.split('?').next().unwrap_or(rest)));
+    let h = hash.trim_start_matches('#').trim_start_matches('/');
+    // 先把 query 整段剥掉，再拿路径做匹配。
+    //
+    // 原来是各分支自己 `split('?')`，而 `depts` / `proofs` / `checks` 三个分支
+    // 拿的是**精确相等**：`#/depts?dp=2` 不等于 `"depts"`，一路滑到末尾变成
+    // `Route::List`。表现出来的症状是「点了部门页的下一页，页面跳回榜单」——
+    // 而链接本身看着完全正常。剥一次就够，不给下一个分支留同样的坑。
+    let path = h.split('?').next().unwrap_or("");
+    if let Some(rest) = path.strip_prefix("detail/") {
+        return Route::Detail(decode(rest));
     }
-    if let Some(rest) = h.strip_prefix("proof/") {
-        return Route::Proof(decode(rest.split('?').next().unwrap_or(rest)));
+    if let Some(rest) = path.strip_prefix("proof/") {
+        return Route::Proof(decode(rest));
     }
-    if let Some(rest) = h.strip_prefix("dept/") {
+    if let Some(rest) = path.strip_prefix("dept/") {
         // 部门名里有中文和空格，链接里是 encodeURIComponent 过的
-        return Route::Dept(decode(rest.split('?').next().unwrap_or(rest)));
+        return Route::Dept(decode(rest));
     }
-    if h == "checks" {
+    if path == "checks" {
         return Route::Checks;
     }
     // 列表级视图：部门榜 / 证明索引。放在单条路由之后，避免吃掉 detail/dept 前缀。
-    if h == "depts" {
+    if path == "depts" {
         return Route::Depts;
     }
-    if h == "proofs" {
+    if path == "proofs" {
         return Route::Proofs;
     }
     Route::List
@@ -87,6 +93,74 @@ pub(crate) fn hash_query(key: &str) -> String {
             })
         })
         .unwrap_or_default()
+}
+
+/// 从一段 query 里取某个键的页码。**纯函数**，可在 native 下单测。
+///
+/// 只接受 >= 1 的整数：`p=0`、`p=abc`、`p=-1` 都当作「没写」，让调用方退回第 1 页。
+/// 这不是在替 `clamp_page` 干活——页码越界（`p=999`）照样交给它夹到末页，
+/// 这里只区分「有没有一个能用的页码」。
+pub(crate) fn query_page(query: &str, key: &str) -> Option<usize> {
+    query.split('&').find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        if k != key {
+            return None;
+        }
+        v.trim().parse::<usize>().ok().filter(|p| *p >= 1)
+    })
+}
+
+/// 当前 hash 里这个键的页码。`None` = 地址栏没写，调用方用第 1 页。
+pub(crate) fn hash_query_page(key: &str) -> Option<usize> {
+    let hash = web_sys::window()?.location().hash().ok()?;
+    query_page(hash.split_once('?').map(|(_, q)| q).unwrap_or(""), key)
+}
+
+/// 把页码写进地址栏：`#/?p=3`、`#/depts?dp=2`，保留同视图的其他键。
+///
+/// **用 `replaceState` 而不是 `location.hash = …`**，两个理由都不是洁癖：
+/// 改 hash 会触发 `hashchange` → 重新解析路由 → 视图重建，刚滚到标题的位置又丢了；
+/// 而且每翻一页往浏览历史里塞一条，按「后退」只退回上一页，而不是退回上一屏。
+///
+/// `page == 1` 时**删掉**该键而不是写 `p=1`：第 1 页是缺省值，写出来只是噪音，
+/// 而删掉之后「刷新回到第 1 页」与「第 1 页的 URL 不带参数」是同一件事。
+pub(crate) fn set_page_in_hash(key: &str, page: usize) {
+    let Some(w) = web_sys::window() else {
+        return;
+    };
+    let loc = w.location();
+    let hash = loc.hash().unwrap_or_default();
+    let (path, query) = match hash.split_once('?') {
+        Some((p, q)) => (p.to_string(), q.to_string()),
+        None => (hash.clone(), String::new()),
+    };
+    // 同视图的其他键要留着（`#/?dept=x&p=3` 里的 dept 不能因为翻页丢了）。
+    let mut kept: Vec<&str> = query
+        .split('&')
+        .filter(|kv| !kv.is_empty())
+        .filter(|kv| kv.split_once('=').map(|(k, _)| k) != Some(key))
+        .collect();
+    if page > 1 {
+        let kv = format!("{key}={page}");
+        kept.push(&kv);
+        let next = format!("{path}?{}", kept.join("&"));
+        replace_hash(&w, &next);
+        return;
+    }
+    let next = if kept.is_empty() {
+        path
+    } else {
+        format!("{path}?{}", kept.join("&"))
+    };
+    replace_hash(&w, &next);
+}
+
+/// `replaceState` 的薄封装。失败就算了：地址栏没更新不影响这一页渲染，
+/// 不该因为浏览器拒绝改 URL 就让翻页按钮失效。
+fn replace_hash(w: &web_sys::Window, hash: &str) {
+    if let Ok(history) = w.history() {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(hash));
+    }
 }
 
 pub(crate) fn fmt_num(n: u64) -> String {
@@ -141,12 +215,17 @@ pub(crate) fn scroll_to_evidence() {
 /// `anchor` 是翻页后要滚回的容器 id：不滚的话读者点「下一页」会停在**上一页的末尾**，
 /// 一屏之内看不到任何新内容，会以为按钮坏了——这是分页最常见的可感知故障。
 /// `label` 是给读屏用的导航名：三处列表共用同一套按钮，名字不区分等于让人不知道自己在翻哪一页。
+///
+/// `query_key` 是页码在地址栏里的键名（`p` / `dp` / `pp` / `gp`）。翻页时写回地址栏，
+/// 刷新和分享才不会把人送回第 1 页。四个列表各一个键，是因为四份页码各活各的：
+/// 共用一个键的话，在部门索引第 3 页刷新，榜单也会被初始化成第 3 页。
 pub(crate) fn pager_nav(
     total: usize,
     cur: usize,
     page: RwSignal<usize>,
     anchor: &'static str,
     label: &'static str,
+    query_key: &'static str,
 ) -> Option<AnyView> {
     let pages = pager::page_count(total);
     if pages <= 1 {
@@ -155,6 +234,7 @@ pub(crate) fn pager_nav(
     let (start, end) = pager::bounds(total, cur);
     let go = move |p: usize| {
         page.set(p);
+        set_page_in_hash(query_key, p);
         scroll_to_id_after_render(anchor);
     };
     // 首末页的边界先算成 bool：`disabled=cur > 1` 这种写在标签里会让
@@ -413,5 +493,34 @@ mod tests {
     fn single_item_routes_win_over_index_routes() {
         assert_eq!(parse_route("#/dept/foo"), Route::Dept("foo".into()));
         assert_eq!(parse_route("#/proof/foo"), Route::Proof("foo".into()));
+    }
+
+    /// 列表级视图带上 query 之后**必须还是它自己**。
+    ///
+    /// 这是页号进地址栏的前提：`#/depts?dp=2` 曾一路滑到 `Route::List`，
+    /// 症状是「点了部门页的下一页，页面跳回榜单」，而链接看起来完全正常——
+    /// 只有 `depts` / `proofs` / `checks` 三个分支拿精确相等做判断，踩得到。
+    #[test]
+    fn index_routes_survive_a_query_string() {
+        assert_eq!(parse_route("#/depts?dp=2"), Route::Depts);
+        assert_eq!(parse_route("#/proofs?pp=16"), Route::Proofs);
+        assert_eq!(parse_route("#/checks?x=1"), Route::Checks);
+        assert_eq!(parse_route("#/?p=20"), Route::List);
+        assert_eq!(parse_route("#/detail/abc?p=3"), Route::Detail("abc".into()));
+    }
+
+    #[test]
+    fn query_page_reads_only_usable_page_numbers() {
+        assert_eq!(query_page("p=7", "p"), Some(7));
+        assert_eq!(query_page("dept=x&p=7", "p"), Some(7), "多参数里挑自己的");
+        assert_eq!(query_page("dp=3&p=7", "p"), Some(7), "不能把 dp 当成 p");
+        // 没有、写错、越界前置条件：都当「没写」，由调用方决定缺省
+        assert_eq!(query_page("", "p"), None);
+        assert_eq!(query_page("q=7", "p"), None);
+        assert_eq!(query_page("p=abc", "p"), None);
+        assert_eq!(query_page("p=0", "p"), None, "页码从 1 起，0 等于没写");
+        assert_eq!(query_page("p=", "p"), None);
+        // 越界不在这里判：夹取是 pager::clamp_page 的活
+        assert_eq!(query_page("p=999", "p"), Some(999));
     }
 }

@@ -228,6 +228,8 @@ pub fn aggregate(items_path, catalog_path, out_dir) -> Result<Value>;
 
 - 排序并列时按首次出现顺序（复刻 Python `Counter.most_common` / 稳定排序）。
 - 所有比例保留 4 位小数，`round_to` 用格式化实现，与 Python `round` 同口径。
+- `days_between` 调 `util::days_from_civil`——公历算法只有这一份实现，
+  页头时间戳用的是同一个函数（不变量 14 / D60）。
 - 时间戳必须校验时分秒；平台存在 `09:70:21` 这类脏值，Python 会拒绝，Rust 也要拒绝。
 - **`emptyRateP90` 的下标是 `floor(0.9n)`**（`p90_index`），不是相邻秩 `ceil(0.9n)-1`：
   两者只在 n 是 10 的倍数时差一格，而已发布的 `summary.json` 全用前者，

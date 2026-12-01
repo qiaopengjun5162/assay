@@ -160,3 +160,19 @@ witness = [
 ]
 # core 里只能有一个 safe_id 函数定义；前端 attestation 里的算法副本由门禁守。
 unique = ["fn safe_id("]
+
+[[invariant]]
+id = 14
+title = "公历日期算法只有一处实现"
+kind = "auto"
+# 滞后天数决定「超 90 天」命中数与问题分；页头时间戳也靠同一套算法。
+# 两份逐字相同的实现不会编译报错，产物门禁也只看结果集合，看不出算法分叉。
+gates = ["test"]
+witness = [
+  "crates/core/src/util.rs::days_from_civil",
+  "crates/core/src/aggregate.rs::days_between",
+  "crates/core/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
+  "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
+]
+# Hinnant 算法的特征行，全仓只允许出现一次。
+unique = ["let doy = (153 * mp + 2) / 5 + d - 1;"]

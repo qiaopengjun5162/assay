@@ -75,6 +75,11 @@
     `util::safe_id` 一份实现；前端 `report_path` 因刻意不依赖 core 而持一份副本，
     由 `check-safe-id` 守逐字一致。规则分叉时产物照常生成、所有 verify 全绿，
     页面上的报告链接却会静默 404。见 D58。
+14. **公历日期算法只有一处实现**：`util::days_from_civil` 是唯一实现，
+    `civil_from_days`（页头时间戳）与 `aggregate::days_between`（滞后天数）都调它。
+    这套 Hinnant 算法曾在两处逐字复刻，改一处不会编译报错，产物门禁也只看结果集合。
+    `check-invariants` 的 `unique` 禁止第二份，闰年 / 世纪边界有往返测试，
+    `days_between` 有迁移前 golden 值钉住行为。见 D60。
 
 ## 分层边界
 

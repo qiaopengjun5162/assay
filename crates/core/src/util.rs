@@ -92,6 +92,36 @@ mod tests {
         assert_eq!(civil_from_days(z), (2026, 11, 14));
     }
 
+    /// 现在两处日期计算都走这一个算法（不变量 14），它错一天会同时影响
+    /// 页头时间戳和「超 90 天」命中数。原来只有一天往返测试，闰年和世纪边界
+    /// 没人守；这里补齐，且用真实平台数据里的时点。
+    #[test]
+    fn civil_roundtrip_covers_leap_and_century_boundaries() {
+        for date in [
+            (2000, 2, 29), // 400 年整除，真闰日
+            (1900, 2, 28), // 世纪非闰年的 2 月末
+            (2024, 2, 29), // 4 年闰
+            (2025, 7, 30), // 平台脏时间戳 09:70:21 那天，日期本身合法
+            (1970, 1, 1),  // 纪元
+            (2026, 11, 14),
+        ] {
+            assert_eq!(
+                civil_from_days(days_from_civil(date.0, date.1, date.2)),
+                date,
+                "往返失败：{date:?}"
+            );
+        }
+        // 相邻日必须差一天：单独测往返抓不到「整体平移一天」的改动。
+        assert_eq!(
+            days_from_civil(2000, 3, 1) - days_from_civil(2000, 2, 29),
+            1
+        );
+        assert_eq!(
+            days_from_civil(1900, 3, 1) - days_from_civil(1900, 2, 28),
+            1
+        );
+    }
+
     #[test]
     fn safe_id_strips_plus_and_slash() {
         assert_eq!(safe_id("a+b/c=="), "a_b_c__");

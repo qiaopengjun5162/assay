@@ -4,7 +4,8 @@
 
 已上线并冻结快照（2026-11-14 抓取）。站点是静态 WASM，无后端。
 `just check`、`just clippy-wasm`、`just smoke` 全绿；CI 九关与 Pages 两阶段部署可用。
-`AGENTS.md` 的 11 条不变量逐条挂在门禁上（`just check-invariants`：自动 9 / 人工 2，人工条目写清为什么自动化不了）。
+`AGENTS.md` 的不变量逐条挂在门禁上（`just check-invariants` 逐条核对登记、凭据与 `just check`
+的依赖；自动 / 人工各几条以命令输出为准，人工条目写清为什么自动化不了）。
 
 整体完成度（交付口径，不是产品化口径）：`█████████░` 94%
 ——差的是第二平台（要 appKey）与曲线的数据点（要等周报），不是主干。
@@ -37,6 +38,8 @@
 - 浏览器内复核：点按钮取原始字节重算 SHA-256 逐字符比对；复核命令用绝对 URL（`curl` 复制到任意机器能跑）+ 一键复制按钮，4 条纯函数单测进 `just test` 与 CI。
   哈希字节序在 core 只有一处定义（`EVIDENCE_SPLIT`），浏览器 / 命令 / 线上终检三份副本由
   `just check-evidence-marker` 逐字守着，7 场景自测含 6 种破坏（D57）。
+- 报告文件名映射：`util::safe_id` 是唯一规则，前端 `report_path` 副本由
+  `just check-safe-id` 逐字守着，同样是 7 场景自测含 6 种破坏（D58）。
 - 检查项口径对齐：`checks` 表 10 条的命中数与 `summary` 逐项相等
   （整列全空 3,976 / 说明过短 130 / 停更 8,843 / 逾期 2,940 / 空值率 >30% 1,097），
   `schemaMismatch` = 三个 schema 项之和（1,284）。抽表前后 500 行**逐字段零差异**、`summary` 全等。

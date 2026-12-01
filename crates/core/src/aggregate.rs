@@ -25,19 +25,12 @@ pub fn cycle_threshold(cycle: &str) -> Option<i64> {
 }
 
 /// 两个日期之间的天数（a - b），按公历计算，不引入时间库。
+///
+/// 公历→纪元日只有 `util::days_from_civil` 一份实现（不变量 14）。这里原先
+/// 逐字复刻了一遍：两边都在生产路径上（这边算滞后天数，那边算当前时间），
+/// 却没有测试或门禁比较它们——改一处漏一处，滞后天数会安静地偏掉。见 D60。
 pub fn days_between(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
-    days_from_civil(a.0, a.1, a.2) - days_from_civil(b.0, b.1, b.2)
-}
-
-/// Howard Hinnant 的公历→纪元日算法。
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    crate::util::days_from_civil(a.0, a.1, a.2) - crate::util::days_from_civil(b.0, b.1, b.2)
 }
 
 /// 解析 `2025-06-09 08:27:49`（也接受只有日期）。
@@ -567,6 +560,22 @@ mod tests {
         // 极端值也不越界（f64 在 2^53 以内是精确的整数域）
         for n in [1_000_000usize, 10_000_000, 4_000_000_000] {
             assert!(p90_index(n) < n, "n={n} 越界");
+        }
+    }
+
+    /// 迁移前用**当时的 aggregate 算法**打出的基准值。收敛到 util 后必须逐项相等，
+    /// 否则说明「两份逐字相同」的判断错了，或迁移改了行为。见 D60。
+    #[test]
+    fn golden_days_between_survives_util_migration() {
+        let now = (2026, 11, 14); // NOW_YMD，基准日的实测值
+        for (b, want) in [
+            (now, 0),
+            ((2025, 11, 14), 365),
+            ((2000, 2, 29), 9755),   // 闰日
+            ((1900, 2, 28), 46_280), // 世纪非闰
+            ((1970, 1, 1), 20_771),
+        ] {
+            assert_eq!(days_between(now, b), want, "NOW_YMD - {b:?}");
         }
     }
 }

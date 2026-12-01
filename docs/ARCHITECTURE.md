@@ -321,6 +321,14 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   四个键互不干扰，因为四份页码各活各的；`p=1` 时删掉该键，第 1 页就是「不带参数」。
   写回用 `history.replaceState` 而不是改 `location.hash`：后者会触发 `hashchange` →
   重新解析路由 → 视图重建，滚动位置丢，而且每翻一页往历史里塞一条。见 D49。
+- 榜单的筛选与排序也进地址栏：`q`（关键词，编码后写）/ `dept`（部门名）/ `sort`
+  （`score` / `empty` / `lag`，`score` 是缺省不写）/ `st`、`em`、`mm`（三个勾选框，写 `1`）。
+  六个信号同样提到根组件（`board::Filters`），理由和页码一样：视图随路由重建，
+  局部信号一重建就回默认。**URL 里写了的键才覆盖内存值**——从详情页回到干净的 `#/`
+  时读不到，要保住筛选再补写回去。写回走 `shell::merge_query`（纯函数，native 可测），
+  一次构造、一次 `replaceState`。见 D50。
+- 三个筛选复选框必须同时绑 `prop:checked`：只绑 `on:change` 的话，从 `#/?st=1` 进来
+  会「列表筛好了、框却是空的」。部门下拉用 `<option selected>` 早就绕过了同一个坑。
 - `parse_route` 先把 `?query` 整段剥掉再做路径匹配。原来各分支自己 `split('?')`，
   而 `depts` / `proofs` / `checks` 拿的是精确相等——`#/depts?dp=2` 会一路滑到 `Route::List`，
   症状是「点了部门页的下一页，页面跳回榜单」，而链接看着完全正常。

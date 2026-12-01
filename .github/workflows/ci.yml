@@ -359,8 +359,30 @@ jobs:
       # `just typos` 曾经一直是红的：它写在 Justfile 里，但 CI 不跑，本地也没人
       # 顺手跑——`flate2` 被拆成 "flate"、测试里 `ba` 变量被判成 "by"。门禁不进 CI，
       # 就等于没有门禁，只是给读 Justfile 的人一个错误的印象。
+      # 不用 `crate-ci/typos@v1`：它已经标记 deprecated，而且它的下载路径踩过两次
+      # GitHub 的 CDN 缓存问题——302 的 Location 里带着一小时前生成的签名，真正下载时
+      # 直接 `jwt:expired`（HTTP 618）。两次都得人工 rerun，而 rerun 一次就好了，
+      # 说明只是命中了过期的缓存响应。
+      #
+      # 所以自己下载 + 重试，顺手把版本钉死。三次都失败就让这一步红——
+      # 拼写检查不能因为「下载不顺」而静默跳过。
       - name: 拼写检查（typos）
-        uses: crate-ci/typos@v1
+        run: |
+          V=1.50.2
+          URL="https://github.com/crate-ci/typos/releases/download/v$V/typos-v$V-x86_64-unknown-linux-musl.tar.gz"
+          mkdir -p /tmp/typosbin
+          for i in 1 2 3; do
+            if curl -fsSL --max-time 60 -o /tmp/typos.tgz "$URL" \
+               && tar -xzf /tmp/typos.tgz -C /tmp/typosbin; then
+              break
+            fi
+            echo "第 $i 次下载失败，5 秒后重试"
+            rm -f /tmp/typos.tgz
+            sleep 5
+          done
+          test -x /tmp/typosbin/typos || { echo "typos 没下下来" >&2; exit 1; }
+          /tmp/typosbin/typos --version
+          /tmp/typosbin/typos
 
       # core 与前端各有自己的阈值常量（web 不依赖 core，避免把 ureq 拉进 wasm）。
       # 数值漂移不会编译失败，只会让页面和报告给出互相打脸的数字，所以要单独比。

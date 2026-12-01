@@ -138,6 +138,46 @@ jobs:
             docs/audit/latest.md
           retention-days: 30
 
+      # 判定「跑批不可信」（exit 2）时，`漂移判定` 那一步自己 exit 1，job 当场红。
+      #
+      # 红不是通知。这条 cron 一周只跑一次，红着两周没人看是常态——2026-11-23 与
+      # 11-30 连续两次 exit 2，直到 12-01 才被人翻 Actions 发现。而这恰恰是最该被
+      # 看见的一类结论：**源头在变差**，不是代码坏了。
+      #
+      # 所以把结论落到 issue 上：人天天看 issue，不会天天翻 Actions。
+      - name: 交付失败报告（跑批不可信）
+        if: failure() && steps.drift.outputs.code == '2'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          body="$(mktemp)"
+          {
+            echo "本周体检判定为**跑批不可信**，基线没有前进，也没有漂移报告。"
+            echo
+            echo "判据：\`assay drift\` 返回 2——抓取成功率骤降或目录条目骤减（口径见 \`docs/audit/README.md\`）。"
+            echo
+            echo "红灯说的是「这一轮的数据不可信」，**不等于「抓取代码坏了」**："
+            echo "两次红灯时详情失败都是 0 条，是源头不再返回样例数据。"
+            echo
+            echo "- 运行：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- 产物：该运行的 Artifacts（summary.json / items.jsonl / leaderboard.md）"
+            echo
+            echo "处理方式：确认是源头真变了，就按 \`docs/audit/README.md\` 的流程重新确认基线；"
+            echo "否则让红灯留着——为了变绿去改基线，等于把「源头变差」这件事记成「正常」。"
+          } >"$body"
+          # 同一个病连续几周不该开一串 issue：有开着的就补一条评论。
+          num="$(gh issue list --state open --search '跑批不可信 in:title' \
+            --json number --jq '.[0].number // empty')"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file "$body"
+            echo "已把本轮结论追加到 issue #$num"
+          else
+            gh issue create \
+              --title "chore(audit): 周度体检判定「跑批不可信」（$(date -u +%F)）" \
+              --body-file "$body"
+          fi
+
       - name: 选通道（有 PAT 开 PR，没有就开 issue）
         id: route
         if: steps.drift.outputs.code == '1'

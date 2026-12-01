@@ -91,14 +91,8 @@ fn client(cfg: &LlmConfig) -> Result<ureq::Agent> {
 
 pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
     let cfg = LlmConfig::resolve().map_err(Error::Other)?;
-    let mut items = crate::audit::read_items(opts.items_path)?;
-    items.retain(|d| d.has_preview == 1);
-    items.sort_by(|a, b| {
-        crate::scoring::score(b)
-            .partial_cmp(&crate::scoring::score(a))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    items.truncate(opts.top);
+    let all = crate::audit::read_items(opts.items_path)?;
+    let items = crate::scoring::pick_top(&all, opts.top);
 
     let catalog = load_catalog(opts.catalog_path)?;
     let lags: HashMap<String, i64> = catalog
@@ -122,7 +116,7 @@ pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
                 if i >= items.len() {
                     break;
                 }
-                let d = &items[i];
+                let d = items[i];
                 let dept = d
                     .dept
                     .as_deref()

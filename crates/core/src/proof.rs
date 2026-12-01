@@ -50,13 +50,7 @@ fn prove_top_with<F>(
 where
     F: Fn(&Path) -> (bool, String),
 {
-    let mut picked: Vec<&Dataset> = items.iter().filter(|d| d.has_preview == 1).collect();
-    picked.sort_by(|a, b| {
-        crate::scoring::score(b)
-            .partial_cmp(&crate::scoring::score(a))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    picked.truncate(top);
+    let picked = crate::scoring::pick_top(items, top);
 
     let mut blocks = Vec::new();
     let mut theorems = Vec::new();

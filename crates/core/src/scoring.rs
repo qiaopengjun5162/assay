@@ -103,6 +103,26 @@ pub fn score(d: &Dataset) -> f64 {
     round2(s)
 }
 
+/// 从体检结果里挑前 `top` 条做产物：有样例 + 问题分降序。
+///
+/// 证据、报告、证明、AI 解读四处共用这一份口径（不变量 5）。曾经四处各写一遍
+/// `filter` + `sort_by` + `truncate`：改一处的排序细节，另外三处不会编译报错，
+/// 只会安静地给出另一个答案；产物门禁查的是「集合是否一致」，查不到
+/// 「口径是否还是同一套」。见 D59。
+///
+/// `sort_by` 是稳定排序，同分保持 `items` 里的原顺序（即 `items.jsonl` 顺序）；
+/// 非有限分数按相等处理，不让 NaN 破坏排序的传递性。
+pub fn pick_top(items: &[Dataset], top: usize) -> Vec<&Dataset> {
+    let mut picked: Vec<&Dataset> = items.iter().filter(|d| d.has_preview == 1).collect();
+    picked.sort_by(|a, b| {
+        score(b)
+            .partial_cmp(&score(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    picked.truncate(top);
+    picked
+}
+
 /// 保留两位小数。Python 的 round 是「四舍六入五成双」，这里用同样的策略，
 /// 保证同一份输入在两种实现下得到同一个分数。
 pub fn round2(x: f64) -> f64 {
@@ -264,5 +284,67 @@ mod tests {
         assert_eq!(round2(2.5), 2.5);
         assert_eq!(round2(0.125), 0.12);
         assert_eq!(round2(0.135), 0.14);
+    }
+
+    // pick_top 是证据 / 报告 / 证明 / AI 解读四处共用的唯一口径（D59）。
+    // 这些测试盯的是「选择行为」，不碰产物，所以能独立证伪排序或过滤的改动。
+
+    #[test]
+    fn pick_top_filters_sorts_and_truncates() {
+        let mut low = clean();
+        low.id = "low".into();
+        let mut high = clean();
+        high.id = "high".into();
+        high.all_empty_cols = 2; // 问题分更高
+        let mut no_preview = clean();
+        no_preview.id = "no-preview".into();
+        no_preview.has_preview = 0;
+        no_preview.all_empty_cols = 9; // 分最高，但没样例，必须被滤掉
+
+        let items = vec![low, high, no_preview];
+        let picked = pick_top(&items, 1);
+        assert_eq!(picked.len(), 1);
+        assert_eq!(picked[0].id, "high");
+    }
+
+    #[test]
+    fn pick_top_zero_limit_returns_empty() {
+        let items = vec![clean()];
+        assert!(pick_top(&items, 0).is_empty());
+    }
+
+    #[test]
+    fn pick_top_limit_above_len_keeps_all_preview_items() {
+        let mut a = clean();
+        a.id = "a".into();
+        let mut b = clean();
+        b.id = "b".into();
+        let mut no = clean();
+        no.id = "no".into();
+        no.has_preview = 2; // 只有 == 1 才算有样例
+        let items = vec![a, b, no];
+        let picked = pick_top(&items, 99);
+        assert_eq!(
+            picked.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+            vec!["a", "b"]
+        );
+    }
+
+    #[test]
+    fn pick_top_keeps_input_order_for_equal_scores() {
+        // sort_by 是稳定排序；同分保持 items.jsonl 顺序，否则前后几次运行的
+        // 报告顺序会漂，而产物门禁只看集合、看不出顺序变了。
+        let items: Vec<Dataset> = ["first", "second", "third"]
+            .iter()
+            .map(|id| Dataset {
+                id: (*id).into(),
+                ..clean()
+            })
+            .collect();
+        let picked = pick_top(&items, 3);
+        assert_eq!(
+            picked.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+            vec!["first", "second", "third"]
+        );
     }
 }

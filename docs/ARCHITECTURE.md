@@ -256,8 +256,9 @@ pub fn load_explanations(out_dir) -> HashMap<String, String>;
 ```
 
 - 一条数据集一页 Markdown：字段差异、原始样例、证据哈希、通过护栏的 AI 解读。
-- `render_top` 的筛选与 `proof::prove_top` 同口径（`has_preview == 1` + 按 `score` 降序），
-  报告集与证明集因此严格一致；文件名走 `util::safe_id`，前端用同一映射拼链接。
+- `render_top`、证据落盘、证明生成、AI 解读都调用 `scoring::pick_top`
+  （`has_preview == 1` + `score` 降序 + 截前 N），这四份产物因此挑中同一批数据集；
+  文件名走 `util::safe_id`，前端用同一映射拼链接。见 D59。
 - 只收 `status == "pass"` 的解读，与页面同口径。
 
 ### 3.9 `export.rs`

@@ -64,11 +64,19 @@ unique = ["const NOW_YMD"]
 id = 5
 title = "报告、证明、证据同一选择口径"
 kind = "auto"
+# verify-reports 查集合是否一致，查不到「口径是否还是同一套」。
+# 选择规则只有 scoring::pick_top 一份，四处调用；unique 禁止再写第二遍筛选。
 gates = ["verify-reports", "test"]
 witness = [
+  "crates/core/src/scoring.rs::pick_top",
+  "crates/core/src/evidence.rs::capture_top",
   "crates/core/src/single.rs::verify_reports",
+  "crates/core/src/single.rs::render_top_with_evidence",
+  "crates/core/src/proof.rs::prove_top_with",
+  "crates/core/src/explain.rs::explain",
   "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
 ]
+unique = ["filter(|d| d.has_preview == 1)"]
 
 [[invariant]]
 id = 6

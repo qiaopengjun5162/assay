@@ -124,13 +124,7 @@ pub fn render_top_with_evidence(
     dest: &str,
     explanations: &HashMap<String, String>,
 ) -> Result<RenderOutcome> {
-    let mut picked: Vec<&Dataset> = items.iter().filter(|d| d.has_preview == 1).collect();
-    picked.sort_by(|a, b| {
-        score(b)
-            .partial_cmp(&score(a))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    picked.truncate(top);
+    let picked = crate::scoring::pick_top(items, top);
 
     std::fs::create_dir_all(dest)?;
     let mut written = 0;

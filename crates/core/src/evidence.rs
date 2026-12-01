@@ -47,13 +47,7 @@ pub fn capture_top(
     client: &dyn CatalogSource,
     threads: usize,
 ) -> Result<EvidenceOutcome> {
-    let mut picked: Vec<&Dataset> = items.iter().filter(|d| d.has_preview == 1).collect();
-    picked.sort_by(|a, b| {
-        crate::scoring::score(b)
-            .partial_cmp(&crate::scoring::score(a))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    picked.truncate(top);
+    let picked = crate::scoring::pick_top(items, top);
 
     let root = Path::new(out_dir).join("evidence");
     fs::create_dir_all(&root)?;

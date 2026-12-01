@@ -105,11 +105,53 @@ f.onload = async () => {
   try {
     // ① 榜单：搜索 → 清除 → 翻页 → 跳末页 → 进去详情 → 回来页码还在
     if (!await until(() => rows(doc).length === 25, '榜单首屏')) { done(); return; }
+    // 样式表必须真的生效。trunk 给 <link> 挂了 SRI（integrity），手工改过 dist 里的
+    // css 就会哈希对不上、整份表被浏览器拒载——页面变成无样式，但所有按类名查 DOM
+    // 的断言照样全过。踩过一次：为了做负向验证改了 dist 的 css，结果量出来的是正文字体，
+    // 得出一堆相反的结论。
+    ck('样式表已加载', doc.styleSheets.length > 0 &&
+       w.getComputedStyle(doc.body).backgroundColor !== 'rgba(0, 0, 0, 0)',
+       'styleSheets=' + doc.styleSheets.length +
+       ' body bg=' + w.getComputedStyle(doc.body).backgroundColor);
     ck('榜单首屏 25 行 / 20 页', rows(doc).length === 25 && txt(doc).includes('共 500 条'), txt(doc));
     // live region 只能验「在不在」，播报行为要真机读屏才能确认。但删掉之后
     // 视觉上毫无变化——只有用读屏的人会发现，所以至少把它钉住。
     ck('分页计数是 live region',
        doc.querySelector('.pager-count[role="status"]') !== null, 'pager-count');
+
+    // 环形图中心那行数字必须整套落在环的洞里。
+    // axe 只把它报成 incomplete（环是 <path>，它算不出数字底下是什么颜色），所以这条
+    // 只能自己量：按同一套字体把文字在 canvas 上重画一遍，取真实墨迹的最远半径，
+    // 再跟 path 里的内半径比。越界的后果是深色字压在深色扇区上——墨色 #14161a 叠在
+    // 六种扇区色上只有 2.71–3.43，连大字号要求的 3:1 都不到。18px 时就是这个状态，
+    // 当时没人发现，因为 axe 给的是 incomplete 而不是 violation。
+    {
+      const num = doc.querySelector('.donut-num');
+      const arc = doc.querySelector('.donut path');
+      if (!num || !arc) {
+        ck('环形图中心数字不压扇区', false, '找不到 .donut-num 或扇区 path');
+      } else {
+        const st = w.getComputedStyle(num);
+        const cv = doc.createElement('canvas'); cv.width = cv.height = 120;
+        const g = cv.getContext('2d');
+        g.font = st.fontStyle + ' ' + st.fontWeight + ' ' + st.fontSize + ' ' + st.fontFamily;
+        g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#000';
+        g.fillText(num.textContent, 60, 56);
+        const px = g.getImageData(0, 0, 120, 120).data;
+        let ink = 0;
+        for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++) {
+          if (px[(y * 120 + x) * 4 + 3] > 40) {
+            ink = Math.max(ink, Math.hypot(x + 0.5 - 60, y + 0.5 - 60));
+          }
+        }
+        // 内半径从 path 的圆弧命令里读（`A r_out r_out …` 之后是 `A r_in r_in …`），
+        // 不写死数字：改了几何这里自动跟上。
+        const radii = [...arc.getAttribute('d').matchAll(/A\s+([\d.]+)\s+([\d.]+)/g)].map(m => +m[2]);
+        const rIn = radii.length ? Math.min(...radii) : NaN;
+        ck('环形图中心数字不压扇区', ink > 0 && ink < rIn,
+           '「' + num.textContent + '」墨迹最远 ' + ink.toFixed(2) + ' / 内半径 ' + rIn);
+      }
+    }
 
     const input = doc.querySelector('input.search');
     input.value = '统计局';

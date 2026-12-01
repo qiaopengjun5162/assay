@@ -229,7 +229,10 @@ main:focus { outline: none; }
 .dsub { color: var(--muted); font-size: 12px; margin: 0 0 12px; line-height: 1.45; }
 .donut-row { display: flex; align-items: center; gap: 14px; }
 .donut { width: 120px; height: 120px; flex: 0 0 120px; }
-.donut-num { font: 700 18px var(--mono); fill: var(--ink); }
+/* 中心数字的字号与环形内半径是一对约束：墨迹必须整套落在洞里（见 dashboard.rs 的
+ * DONUT_R_IN）。18px 时墨迹最远到圆心 35.56，会压到扇区上，对比度只剩 2.71–3.43。
+ * 改成 16px → 墨迹 31.57 < 内半径 36，留 4.43 的余量。改字号前先跑 scripts/verify-ui.sh。 */
+.donut-num { font: 700 16px var(--mono); fill: var(--ink); }
 .donut-cap { font-size: 10px; fill: var(--muted); }
 .legend { list-style: none; margin: 0; padding: 0; font-size: 12px; flex: 1; min-width: 0; }
 .legend li { display: flex; align-items: center; gap: 6px; margin: 3px 0; color: var(--ink-2); }

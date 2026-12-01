@@ -111,10 +111,59 @@ f.onload = async () => {
     const narrowed = rows(doc).length;
     ck('搜索框筛出更少行并显示命中数', narrowed > 0 && narrowed < 25 && !!doc.querySelector('.filter-note'),
        '筛出 ' + narrowed + ' 行');
+    // 筛选进地址栏：把「搜什么」写进去，发给同事对方打开才是同一份名单。
+    // 断言解码后的原文，而不是 `%E7%BB%9F…`——编码是对的、但编错了字符时，
+    // 只比编码串会看不出来。
+    ck('搜索词写进了地址栏', decodeURIComponent(w.location.hash).includes('q=统计局'), w.location.hash);
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);
     ck('清除筛选恢复 25 行', rows(doc).length === 25, txt(doc));
+    ck('清空搜索后地址栏也干净了', !/[?&]q=/.test(w.location.hash), w.location.hash);
+
+    // 排序也进地址栏。排序不改行数，只看下拉框与 URL 对不对得上。
+    const sortSel = doc.querySelector('select[aria-label="排序方式"]');
+    sortSel.value = 'lag';
+    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(400);
+    ck('排序写进地址栏', /[?&]sort=lag\b/.test(w.location.hash), w.location.hash);
+    sortSel.value = 'score';
+    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(400);
+    ck('默认排序不写进地址栏', !/[?&]sort=/.test(w.location.hash), w.location.hash);
+
+    // 勾选框 → 地址栏 → 全新导航回来，三个复选框的状态要跟着 URL 走。
+    // 少了 prop:checked 这一步，症状是「链接里明明写着 st=1，列表也筛了，
+    // 但勾选框是空的」——读者会以为自己点错了。
+    const cbs = [...doc.querySelectorAll('.check input[type="checkbox"]')];
+    cbs[0].click(); await sleep(400);
+    ck('勾只看停更写进地址栏', /[?&]st=1\b/.test(w.location.hash), w.location.hash);
+    ck('勾只看停更后列表被筛', !!doc.querySelector('.filter-note'), txt(doc));
+    w.location.hash = '#/?st=1&em=1'; await sleep(600);
+    const cbs2 = [...doc.querySelectorAll('.check input[type="checkbox"]')];
+    ck('带筛选的链接勾上了对应复选框',
+       cbs2[0].checked && cbs2[1].checked && !cbs2[2].checked,
+       cbs2.map(x => x.checked).join(',') + ' hash=' + w.location.hash);
+    // 注意断的是「总条数变少」，不是「首页行数变少」：筛完还剩 359 条时
+    // 首页照样是 25 行，按行数断会红得莫名其妙。
+    const note = (doc.querySelector('.filter-note') || {}).textContent || '';
+    const hit = parseInt(((note.match(/筛出\s*([\d,]+)\s*条/) || [0, '0'])[1]).replace(/,/g, ''), 10);
+    ck('带筛选的链接命中的总数变少', hit > 0 && hit < 500, hit + ' 条 | ' + note);
+
+    // 筛选状态下进详情再回来：列表和勾选框都得在，地址栏也要把筛选写回去。
+    rows(doc)[0].click(); await sleep(600);
+    ck('筛选状态下点进详情', !!doc.querySelector('.detail-title'),
+       doc.querySelector('h1')?.textContent || '?');
+    w.location.hash = '#/'; await sleep(600);
+    ck('详情返回后筛选还在', !!doc.querySelector('.filter-note'), txt(doc));
+    ck('详情返回后筛选写回地址栏',
+       /[?&]st=1\b/.test(w.location.hash) && /[?&]em=1\b/.test(w.location.hash), w.location.hash);
+
+    const clearBtn = [...doc.querySelectorAll('button.linkbtn')].find(x => x.textContent.includes('清除筛选'));
+    clearBtn.click(); await sleep(400);
+    ck('清除筛选把地址栏里的筛选键也清了',
+       !/[?&](q|dept|st|em|mm)=/.test(w.location.hash), w.location.hash);
+    ck('清除筛选后恢复 25 行', rows(doc).length === 25, rows(doc).length + ' 行');
 
     await click(doc, '下一页');
     ck('榜单点下一页', txt(doc).includes('第 26-50 条') && nums(doc)[0] === '26',

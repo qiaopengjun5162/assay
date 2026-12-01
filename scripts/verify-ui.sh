@@ -49,10 +49,13 @@ fi
 
 TMP="$(mktemp -d)"
 SRV_PID=""
+SRV2_PID=""
 SERVE_DIR="$DIST"
 cleanup() {
   [[ -n "$SRV_PID" ]] && kill "$SRV_PID" 2>/dev/null
   [[ -n "$SRV_PID" ]] && wait "$SRV_PID" 2>/dev/null
+  [[ -n "$SRV2_PID" ]] && kill "$SRV2_PID" 2>/dev/null
+  [[ -n "$SRV2_PID" ]] && wait "$SRV2_PID" 2>/dev/null
   rm -f "$SERVE_DIR/$PROBE" "$DIST/$PROBE"
   rm -rf "$TMP"
 }
@@ -356,6 +359,38 @@ fi
 if ! echo "$DOM" | grep -q '^RESULT=PASS$' || ! echo "$DOM" | grep -q '^===== DONE$'; then
   echo
   echo "❌ 有真实入口没按预期响应，别只信单测和 axe。" >&2
+  exit 1
+fi
+
+# ── 负向：站点缺 data.json 时必须报错 ────────────────────────────────────
+#
+# 正向测试跑的站点永远有 data.json，所以「取不到时报不报错」只能靠负向验证。
+# 原来的写法是 `if let Ok(resp) = … { if let Ok(d) = … { … } }`：请求失败、404、
+# JSON 结构不对，三种情况全都安静地什么都不做，页面永远停在骨架屏——用户分不出
+# 「还在加载」和「已经失败」，只能一直等。见 D51。
+#
+# 这里复制一份没有 data.json 的站点，单独起一个服务：不动 dist，跑挂了也不会
+# 把正常的构建产物弄坏。
+NOSITE="$TMP/nosite"
+mkdir -p "$NOSITE"
+cp "$DIST/index.html" "$NOSITE/"
+cp "$DIST"/*.js "$DIST"/*.wasm "$DIST"/*.css "$NOSITE/" 2>/dev/null || true
+PORT2="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+python3 -m http.server "$PORT2" --bind 127.0.0.1 --directory "$NOSITE" >"$TMP/server2.log" 2>&1 &
+SRV2_PID=$!
+for _ in $(seq 40); do
+  curl -s --max-time 2 -o /dev/null "http://127.0.0.1:$PORT2/index.html" && break
+  sleep 0.25
+done
+DOM404="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
+  --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:$PORT2/index.html" 2>/dev/null)"
+
+echo
+echo "── 负向：站点缺 data.json ─────────────┐"
+if echo "$DOM404" | grep -q "展板数据没能载入" && echo "$DOM404" | grep -q "重试"; then
+  echo "  OK   报出了错误并给了重试按钮，不是一直转圈"
+else
+  echo "  FAIL 缺 data.json 时页面没有报错——又退回静默卡死了" >&2
   exit 1
 fi
 

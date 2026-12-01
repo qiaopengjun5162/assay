@@ -20,14 +20,14 @@ CI 九关、axe 五视图 `violations=0` 全绿。陈小天《无服务器统一
 **已确认根因：** 自动化验的是「函数返回值 / DOM 是否渲染」，不是「用户按下按钮后页面是否
 变成预期」。`a11y.sh` 只扫描不点击，`verify-live.sh` 只 curl 静态资源——两类盲区叠在一起。
 
-**修复：** `scripts/verify-ui.sh` 用无头 Chrome 在 iframe 里逐条点 18 项真实入口，
-断言全部读页面文本；`--selftest` 用假站点证明会红；`--live` 比线上文案指纹与
+**修复：** `scripts/verify-ui.sh` 用无头 Chrome 在 iframe 里逐条点开每一条真实入口，
+断言全部读页面文本（断言条数随功能增加，不在这里记数——写死的数字必然过期）；`--selftest` 用假站点证明会红；`--live` 比线上文案指纹与
 `data.json` 字节哈希。验收后再用 `just verify-ui -- --live` 把线上也串起来。
 
 **防复发：** 改前端交互后 `just web && just verify-ui`；发版清单里写明必跑。
 不进 CI（无 Chrome）。见 `docs/DECISIONS.md` D42。
 
-**证据：** 首次补齐三处分页后，18 项入口全过；假站点自测 `RESULT=FAIL(1)`；
+**证据：** 首次补齐三处分页后全部入口过；假站点自测 `RESULT=FAIL(1)`；
 线上文案指纹 14 项与本地一致、`data.json` 与仓库逐字节一致。
 
 ### 模型会在 0 字节文档上编出「数据条数：382」

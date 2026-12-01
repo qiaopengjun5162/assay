@@ -97,13 +97,29 @@ pub fn App() -> impl IntoView {
         cb.forget();
     }
 
-    leptos::task::spawn_local(async move {
-        if let Ok(resp) = gloo_net::http::Request::get("data.json").send().await {
-            if let Ok(d) = resp.json::<Data>().await {
-                data.set(Some(d));
+    // 站点自己的展板数据拉不下来时的错误。与 `load_error`（用户上传的文件坏了）
+    // 分开：一个是「这个站点部署有问题」，一个是「你选的文件有问题」，下一步动作不同。
+    let boot_error = RwSignal::new(String::new());
+
+    // 拉一份本站展板数据。三处共用：首次进入、错误态的「重试」、「恢复展板」。
+    //
+    // 失败**只**写 boot_error，绝不半途清空已有的 data——旧数据被清掉、新的又没进来，
+    // 页面就卡在骨架屏上，而用户看不出是「还在加载」还是「已经失败」。
+    let load_site = move || {
+        leptos::task::spawn_local(async move {
+            match fetch_data().await {
+                Ok(d) => {
+                    data.set(Some(d));
+                    source_label.set("本站展板数据".into());
+                    boot_error.set(String::new());
+                    load_error.set(String::new());
+                }
+                Err(e) => boot_error.set(e),
             }
-        }
-    });
+        });
+    };
+    // 首次进入就拉一次。
+    load_site();
 
     // 载入用户自己 export 的 data.json：读文件 → 纯函数解析校验 → 替换信号。
     // 错误只写进 load_error，绝不半途改 data——否则旧数据被清空、新的又没进来，
@@ -136,21 +152,8 @@ pub fn App() -> impl IntoView {
         });
     };
 
-    // 「恢复本站展板」：重新拉 data.json，把标签与错误一起复位。
-    let on_reset = move || {
-        let data = data;
-        let source_label = source_label;
-        let load_error = load_error;
-        leptos::task::spawn_local(async move {
-            if let Ok(resp) = gloo_net::http::Request::get("data.json").send().await {
-                if let Ok(d) = resp.json::<Data>().await {
-                    data.set(Some(d));
-                    source_label.set("本站展板数据".into());
-                    load_error.set(String::new());
-                }
-            }
-        });
-    };
+    // 「恢复本站展板」就是再拉一次，和首次进入、错误态的重试是同一条路径。
+    let on_reset = load_site;
 
     view! {
         <div class="wrap">
@@ -207,18 +210,46 @@ pub fn App() -> impl IntoView {
                 </div>
             })}
             {move || match (data.get(), route.get()) {
-                (None, _) => view! {
-                    <div class="skeleton" role="status" aria-label="正在加载榜单">
-                        <div class="sk-line sk-title"></div>
-                        <div class="sk-line sk-lede"></div>
-                        <div class="sk-card"></div>
-                        <div class="sk-grid">
-                            <div class="sk-stat"></div><div class="sk-stat"></div>
-                            <div class="sk-stat"></div><div class="sk-stat"></div>
-                        </div>
-                        <p class="hint">"正在加载榜单…"</p>
-                    </div>
-                }.into_any(),
+                (None, _) => {
+                    // 取不到 data.json 时**必须**说清楚。原来的写法是
+                    // `if let Ok(resp) = … { if let Ok(d) = … { … } }`：请求失败、
+                    // 404、JSON 结构不对，三种情况全都安静地什么都不做，页面永远停在
+                    // 上面的骨架屏。用户分不出「还在加载」和「已经失败」，只能一直等。
+                    let err = boot_error.get();
+                    if err.is_empty() {
+                        view! {
+                            <div class="skeleton" role="status" aria-label="正在加载榜单">
+                                <div class="sk-line sk-title"></div>
+                                <div class="sk-line sk-lede"></div>
+                                <div class="sk-card"></div>
+                                <div class="sk-grid">
+                                    <div class="sk-stat"></div><div class="sk-stat"></div>
+                                    <div class="sk-stat"></div><div class="sk-stat"></div>
+                                </div>
+                                <p class="hint">"正在加载榜单…"</p>
+                            </div>
+                        }
+                        .into_any()
+                    } else {
+                        view! {
+                            <section class="panel" role="alert">
+                                <h2>"展板数据没能载入"</h2>
+                                <p class="hint"><code>"data.json"</code>" · "{err}</p>
+                                <p class="hint">
+                                    "榜单、图表、判定规则都来自站点根目录的 "
+                                    <code>"data.json"</code>
+                                    "。取不到它，这里就没有内容可显示——这不是「还在加载」，是真的失败了。"
+                                    "读到这段说明要么站点部署缺了这个文件，要么此刻网络取不到它。"
+                                </p>
+                                <p class="verify">
+                                    <button type="button" class="btn btn-primary"
+                                        on:click=move |_| load_site()>"重试"</button>
+                                </p>
+                            </section>
+                        }
+                        .into_any()
+                    }
+                },
                 (Some(d), Route::List) => list_view(d, route, page, filters).into_any(),
                 (Some(d), Route::Detail(id)) => detail_view(d, &id, route).into_any(),
                 (Some(d), Route::Proof(id)) => proof_view(d, &id, route).into_any(),
@@ -237,4 +268,28 @@ pub fn App() -> impl IntoView {
             })}
         </div>
     }
+}
+
+/// 取站点根目录的展板数据。
+///
+/// 三种失败分开报，因为下一步动作完全不同：
+///
+/// - 请求发不出去（断网 / `file://` 打开时的跨域限制）→ 换个环境或重试
+/// - 服务器返回非 2xx（多半是 404，部署漏了 `data.json`）→ 得去看部署
+/// - 拿到了内容但不是展板数据（比如 404 被渲染成一个 HTML 错误页）→ 同上去看部署
+///
+/// 全都写成「加载失败」等于没说：用户既不知道能不能靠重试解决，也不知道该找谁。
+async fn fetch_data() -> Result<Data, String> {
+    let resp = gloo_net::http::Request::get("data.json")
+        .send()
+        .await
+        .map_err(|e| format!("请求没发出去（网络或跨域限制）：{e}"))?;
+    // `json()` 会吃掉 resp，状态码得先取出来。
+    let status = resp.status();
+    if !resp.ok() {
+        return Err(format!("服务器返回 HTTP {status}"));
+    }
+    resp.json::<Data>()
+        .await
+        .map_err(|e| format!("返回的不是一份展板数据：{e}"))
 }

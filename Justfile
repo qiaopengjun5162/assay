@@ -59,6 +59,11 @@ check-evidence-marker:
     ./scripts/check-evidence-marker.sh --selftest
     ./scripts/check-evidence-marker.sh
 
+# 报告文件名映射跨端一致：core 的 safe_id 是权威，前端 report_path 是副本
+check-safe-id:
+    ./scripts/check-safe-id.sh --selftest
+    ./scripts/check-safe-id.sh
+
 # 文档写死的「当前版本」必须等于 .release-please-version（先自测证明规则会红）
 check-doc-facts:
     ./scripts/check-doc-facts.sh --selftest
@@ -175,7 +180,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
     echo "全部通过"
 
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）

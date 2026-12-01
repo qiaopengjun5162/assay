@@ -189,6 +189,8 @@ pub fn hex(bytes: &[u8]) -> String;
 - 前端重算、印给评委的命令、线上终检各持一份字面量副本，由
   `scripts/check-evidence-marker.sh` 守它们与 core 逐字一致（进 `just check`，见 D57）。
 - 目录名 = `safe_id(id)`：只保留字母数字与 `- _`，长度 ≤ 64。
+  唯一定义在 `util::safe_id`；前端 `model.rs::report_path` 持一份规则副本，
+  由 `scripts/check-safe-id.sh` 守逐字一致（进 `just check`，见 D58）。
 - 线程并发，索引按原顺序落盘。
 - `verify-evidence` 是这个哈希的**逆操作**，进 `just check` 与 CI：改证据里一个字节就红。
   网站详情页把等价命令（`shasum -a 256`）直接印在证据面板上，评委不用装任何东西就能自己验。

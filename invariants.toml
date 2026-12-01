@@ -137,3 +137,18 @@ title = "发布产物与清单一一对应"
 kind = "auto"
 gates = ["verify-bundle"]
 witness = ["crates/core/src/bundle.rs::check", "web/manifest.json"]
+
+[[invariant]]
+id = 13
+title = "文件名映射只有一处规则"
+kind = "auto"
+# verify-reports 只查「报告里印的哈希」对不对；报告链接指向的文件名是否还在，
+# 它看不见。前端 report_path 是规则副本，改 core 时它不会编译失败。
+gates = ["check-safe-id"]
+witness = [
+  "crates/core/src/util.rs::safe_id",
+  "crates/web/src/model.rs::report_path",
+  "scripts/check-safe-id.sh",
+]
+# core 里只能有一个 safe_id 函数定义；前端 attestation 里的算法副本由门禁守。
+unique = ["fn safe_id("]

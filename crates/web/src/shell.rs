@@ -344,7 +344,10 @@ pub(crate) fn pager_nav(
     Some(
         view! {
             <nav class="pager" aria-label=label>
-                <p class="pager-count">
+                {/* 翻页是离散动作，屏幕阅读器用户需要听到「翻到哪了」——视觉用户一眼
+                    就能看到页码，听觉用户只有这一行文字。`polite` 是 `role="status"`
+                    的隐含值，不会打断正在读的内容。 */}
+                <p class="pager-count" role="status">
                     "第 " <b>{format!("{}-{}", fmt_num(start as u64 + 1), fmt_num(end as u64))}</b>
                     " 条，共 " <b>{fmt_num(total as u64)}</b> " 条"
                 </p>

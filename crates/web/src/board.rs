@@ -529,9 +529,15 @@ pub(crate) fn list_view(
                 };
                 view! {
                     <p class="filter-note">
-                        "筛出 " <b>{n.to_string()}</b> " 条（榜上共 "{listed.to_string()}" 条）"
-                        {kw}
-                        {dept_detail}
+                        {/* 只把「命中数」这一段放进 live region。整个 `<p>` 加
+                            `role="status"` 的话，里面的「清除筛选」按钮也会被当成播报
+                            内容——每改一次筛选就多听四个字，而屏幕阅读器用户恰恰是唯一
+                            需要靠这行字知道「筛完还剩几条」的人。 */}
+                        <span role="status">
+                            "筛出 " <b>{n.to_string()}</b> " 条（榜上共 "{listed.to_string()}" 条）"
+                            {kw}
+                            {dept_detail}
+                        </span>
                         " "
                         <button class="linkbtn" on:click=move |_| {
                             search.set(String::new());

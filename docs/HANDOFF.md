@@ -337,8 +337,12 @@ just web && just serve   # 打开 8080，确认榜单 500 行、详情、证明�
 前三项可脚本化，后三项要在浏览器里实测 + 人眼看。
 
 ```bash
-# 1) 五视图都能直达且刷新不白屏
-for h in "" "#/checks" "#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D" \
+# 1) 七个入口的 index 都能取到
+#    ⚠️ 这里只验「服务端认这个路径」，不验白屏——hash 段不会发给服务端，七个 URL
+#    在 curl 眼里是同一个 index.html。真正的白屏检查是无头 Chrome 跑
+#    scripts/verify-ui.sh（CI 已跑，见 D53），别拿这个循环的 200 当「前端没问题」。
+for h in "" "#/checks" "#/depts" "#/proofs" \
+         "#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D" \
          "#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D" \
          "#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80"; do
   curl -s -o /dev/null -w "%{http_code} $h\n" "http://127.0.0.1:8080/$h"
@@ -418,7 +422,7 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 - [ ] `just smoke` 通过
 - [ ] 口径对齐（若改了统计）
 - [ ] `lean` PASS，`verify.txt` 为 PASS
-- [ ] 前端五视图（榜单 / 详情 / 证明 / 判定规则 / 部门）可访问，浏览器返回正常
+- [ ] 前端七视图（榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引）可访问，浏览器返回正常
 - [ ] 窄视口（≈390px）无横向溢出，分享卡片能展开（见上一节）
 - [ ] `just a11y` 七个视图 `violations=0`，`incomplete` 项已人工确认
 - [ ] `just verify-live` 通过：线上 github.io 与仓库冻结版逐字节一致、抽一条证据重算哈希对得上、报告与静态资源非 404（交付前对活站验一次，可传自定义域名验镜像）

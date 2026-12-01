@@ -128,4 +128,5 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 echo
-echo "✅ 七个视图 violations=0，无渲染残留。incomplete 项要人工确认，不能当通过。"
+echo "✅ 七个视图 violations=0，无渲染残留。incomplete 项要人工确认，不能当通过——"
+echo "   四项的实测值见 docs/HANDOFF.md「incomplete 不等于通过」那张表（D54）。"

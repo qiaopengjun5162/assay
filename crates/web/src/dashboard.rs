@@ -35,6 +35,16 @@ const SLICE_COLORS: [&str; 6] = [
     "#b3261e", "#8a5300", "#1f4ed8", "#0b6b3a", "#7a5ab8", "#5f6b7a",
 ];
 
+/// 环形图几何：外半径 52、内半径 36。
+///
+/// 内半径不是随便定的：中心那行数字（`.donut-num`，16px 粗体）的**墨迹**必须整套落在
+/// 洞里。18px 时实测墨迹最远到圆心 35.56，而内半径当时是 32——数字四个角压在扇区上，
+/// 墨色 `#14161a` 叠在六种扇区色上的对比度只有 2.71–3.43，连大字号要求的 3:1 都不到。
+/// axe 对这处只报 `incomplete`（环是 `<path>`，它算不出底下的颜色），所以这条约束
+/// 由 `scripts/verify-ui.sh` 的「环形图中心数字不压扇区」守着，改字号或半径时它会红。
+const DONUT_R_OUT: f64 = 52.0;
+const DONUT_R_IN: f64 = 36.0;
+
 /// 四张概览图：更新周期环形、错位类型条形、部门停更横向条（可点筛选）、滞后分布直方图。
 /// 所有数据来自 `data.json`，前端不自己造数；图只是把已有聚合画出来。
 #[component]
@@ -58,7 +68,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
         .iter()
         .zip(cycle_bounds.iter())
         .filter_map(|(_, (a, b))| {
-            let d = charts::donut_arc(60.0, 60.0, 52.0, 32.0, *a, *b);
+            let d = charts::donut_arc(60.0, 60.0, DONUT_R_OUT, DONUT_R_IN, *a, *b);
             (!d.is_empty()).then_some(d)
         })
         .collect();

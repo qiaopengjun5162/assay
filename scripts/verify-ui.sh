@@ -106,6 +106,10 @@ f.onload = async () => {
     // ① 榜单：搜索 → 清除 → 翻页 → 跳末页 → 进去详情 → 回来页码还在
     if (!await until(() => rows(doc).length === 25, '榜单首屏')) { done(); return; }
     ck('榜单首屏 25 行 / 20 页', rows(doc).length === 25 && txt(doc).includes('共 500 条'), txt(doc));
+    // live region 只能验「在不在」，播报行为要真机读屏才能确认。但删掉之后
+    // 视觉上毫无变化——只有用读屏的人会发现，所以至少把它钉住。
+    ck('分页计数是 live region',
+       doc.querySelector('.pager-count[role="status"]') !== null, 'pager-count');
 
     const input = doc.querySelector('input.search');
     input.value = '统计局';
@@ -117,6 +121,9 @@ f.onload = async () => {
     // 筛选进地址栏：把「搜什么」写进去，发给同事对方打开才是同一份名单。
     // 断言解码后的原文，而不是 `%E7%BB%9F…`——编码是对的、但编错了字符时，
     // 只比编码串会看不出来。
+    ck('筛选命中数是 live region',
+       doc.querySelector('.filter-note [role="status"]') !== null,
+       doc.querySelector('.filter-note')?.textContent || '无 filter-note');
     ck('搜索词写进了地址栏', decodeURIComponent(w.location.hash).includes('q=统计局'), w.location.hash);
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));

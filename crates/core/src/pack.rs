@@ -98,7 +98,8 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
             .iter()
             .map(|i| json!({ "path": i.name, "bytes": i.bytes, "sha256": i.sha256 }))
             .collect::<Vec<_>>(),
-        // 组合指纹：H(detail ‖ "\n--split--\n" ‖ preview)，与 evidence.json 同口径。
+        // 组合指纹：H(detail ‖ EVIDENCE_SPLIT ‖ preview)，与 evidence.json 同口径。
+        // 分隔符的唯一定义在 evidence.rs::EVIDENCE_SPLIT（D57）。
         // 它证明「这两个响应属于同一次抓取」，单文件哈希证明不了这件事。
         "entries": entries,
         "verify": "shasum -a 256 -c MANIFEST.sha256",
@@ -283,7 +284,7 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 
 - **单文件哈希**（`MANIFEST.sha256`）：证明「这个文件没被改」。
 - **组合指纹**（`MANIFEST.json` 的 `entries[].sha256`）：证明「同一条数据的
-  detail 与 preview 来自同一次抓取」，算法是 `SHA-256(detail ‖ "\n--split--\n" ‖ preview)`。
+  detail 与 preview 来自同一次抓取」，算法以 `evidence.rs::EVIDENCE_SPLIT` 为唯一分隔符定义（D57）。
   单文件哈希证明不了这件事——把别人家的两个响应拼在一起，单文件哈希照样全对。
 
 组合指纹的复核需要工具，`assay verify-evidence` 做的就是这个（本项目内部用）。

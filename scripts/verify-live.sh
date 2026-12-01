@@ -107,7 +107,8 @@ PY
   FILES="$(sed -n '2p' "$TMP/pick.tsv")"
   REPORT="$(sed -n '3p' "$TMP/pick.tsv")"
 
-  # 下载证据文件，按 data ‖ \n--split--\n ‖ preview 的顺序拼接（与 verify-evidence 同一字节序）。
+  # 下载证据文件，按 detail ‖ 分隔符 ‖ preview 拼接（与 core 的 EVIDENCE_SPLIT 同字节序）。
+  # 这里的 printf 字面量是副本，由 scripts/check-evidence-marker.sh 守逐字一致（见 D57）。
   cat_files() {
     local i=0
     IFS=$'\t' read -ra arr <<< "$FILES"

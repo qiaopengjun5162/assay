@@ -38,7 +38,9 @@
 
 1. **字段分类只有一处实现**（`scoring::classify`）。复制到别处必分叉。
 2. **证明对象 = 存证对象**：证的是已落盘并算过哈希的 `preview.json`，不是现场重抓的新数据。
-3. **哈希只算原始字节**，走 `api::post_raw`。
+3. **哈希只算原始字节**，走 `api::post_raw`。字节序（detail ‖ 分隔符 ‖ preview）的
+   唯一定义在 `evidence.rs::EVIDENCE_SPLIT`；浏览器重算、复制命令、线上终检三份副本
+   由 `check-evidence-marker` 守逐字一致，见 D57。
 4. **基准日 `NOW_YMD` 是常量**，保证今天跑和明天跑结论相同。
 5. **报告、证明、证据同一选择口径**（`has_preview == 1` + `score` 降序）。**报告集合 ==
    证据集合**（500/500）；**证明是其中的子集**（391，`proof ⊆ evidence`）——差的 109 个

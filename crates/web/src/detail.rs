@@ -385,7 +385,8 @@ enum State {
     Failed(String),
 }
 
-/// 与 `evidence::capture_one` 同一字节顺序：detail ‖ "\n--split--\n" ‖ preview。
+/// 与 core 的 `evidence::EVIDENCE_SPLIT` 同一字节序：detail ‖ 分隔符 ‖ preview。
+/// 下面这个字面量是**副本**，由 `scripts/check-evidence-marker.sh` 守它与 core 逐字一致（D57）。
 ///
 /// 只依赖 `sha2`，不引 `assay-core`——core 拖着 ureq/rustls，进 wasm 不值当。
 async fn recompute(files: &[String]) -> Result<String, String> {

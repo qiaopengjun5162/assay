@@ -17,7 +17,8 @@ pub fn absolute_url(base: &str, file: &str) -> String {
 
 /// 生成一条可复制到任意机器执行的 SHA-256 复核命令。
 ///
-/// 字节顺序必须与 `evidence::capture_one` 一致：detail ‖ "\n--split--\n" ‖ preview。
+/// 字节序必须与 core 的 `evidence::EVIDENCE_SPLIT` 一致：detail ‖ 分隔符 ‖ preview。
+/// 下面的 `printf` 字面量是**副本**，由 `scripts/check-evidence-marker.sh` 守逐字一致（D57）。
 /// 文件格式不对（不足两个路径 / 没有目录）时返回空串，页面不显示空命令。
 pub fn verify_command(base: &str, files: &[String]) -> String {
     if files.len() < 2 {

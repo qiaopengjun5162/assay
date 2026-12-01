@@ -54,6 +54,11 @@ lint-docs-changed:
 check-thresholds:
     ./scripts/check-thresholds.sh
 
+# 证据哈希字节序跨端一致：core 唯一定义，前端重算 / 复制命令 / 线上终检三份副本逐字比对
+check-evidence-marker:
+    ./scripts/check-evidence-marker.sh --selftest
+    ./scripts/check-evidence-marker.sh
+
 # 文档写死的「当前版本」必须等于 .release-please-version（先自测证明规则会红）
 check-doc-facts:
     ./scripts/check-doc-facts.sh --selftest
@@ -170,7 +175,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
     echo "全部通过"
 
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）

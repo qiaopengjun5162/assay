@@ -184,7 +184,10 @@ pub fn hex(bytes: &[u8]) -> String;
 ```
 
 - 每条存 `detail.json`、`preview.json`（原始字节，不做任何转换）。
-- SHA-256 = `sha256(detail || "\n--split--\n" || preview)`。
+- SHA-256 = `sha256(detail || EVIDENCE_SPLIT || preview)`；分隔符的**唯一定义**是
+  `evidence.rs::EVIDENCE_SPLIT`，落盘 / 复核 / 测试都走 `evidence_sha256()`。
+- 前端重算、印给评委的命令、线上终检各持一份字面量副本，由
+  `scripts/check-evidence-marker.sh` 守它们与 core 逐字一致（进 `just check`，见 D57）。
 - 目录名 = `safe_id(id)`：只保留字母数字与 `- _`，长度 ≤ 64。
 - 线程并发，索引按原顺序落盘。
 - `verify-evidence` 是这个哈希的**逆操作**，进 `just check` 与 CI：改证据里一个字节就红。

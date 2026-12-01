@@ -184,6 +184,34 @@ f.onload = async () => {
     ck('带 p=8 的链接直接落到第 8 页', txt(doc).includes('第 176-200 条'),
        txt(doc) + ' hash=' + w.location.hash);
 
+    // 详情页的部门标签是 `#/?dept=…` 的唯一生产点。本轮把 dept 的读取路径从
+    // `hash_query("dept")` 换到了 `Filters`，这条路必须还能走通——它没有单测，
+    // 只靠这一条浏览器断言。
+    w.location.hash = '#/'; await sleep(500);
+    rows(doc)[0].click(); await sleep(600);
+    const deptChip = doc.querySelector('a.chip[title="回榜单，只看这个部门"]');
+    ck('详情页有部门标签', !!deptChip, deptChip ? deptChip.textContent : '无');
+    if (deptChip) {
+      deptChip.click(); await sleep(600);
+      ck('点部门标签跳回榜单并筛好',
+         /[?&]dept=/.test(w.location.hash) && !!doc.querySelector('.filter-note'), w.location.hash);
+      // 换筛选必须回第 1 页。这条曾经挂着：在第 8 页点部门标签，地址栏留下一份
+      // `?dept=X&p=8`，而那个部门可能一共才 3 条——页面被 clamp 到末页，
+      // URL 却写着第 8 页，看着就是坏的。
+      // 只剩几行时压根没有分页条，所以「第 1-N 条」不能当唯一依据：
+      // 没有分页条本身也证明在第 1 页（一页装得下）。
+      ck('换筛选回到第 1 页，不带残留页码',
+         !/[?&]p=/.test(w.location.hash) &&
+           (!doc.querySelector('.pager') || /第 1-[\d,]+ 条/.test(txt(doc))),
+         txt(doc) + ' hash=' + w.location.hash);
+      const dsel = doc.querySelector('select[aria-label="按部门筛选"]');
+      ck('部门下拉跟着选中', !!dsel && dsel.value !== '', '选中=' + (dsel ? dsel.value : '无'));
+      const clear2 = [...doc.querySelectorAll('button.linkbtn')].find(x => x.textContent.includes('清除筛选'));
+      clear2.click(); await sleep(400);
+      ck('部门筛选也能清掉', rows(doc).length === 25 && !/[?&]dept=/.test(w.location.hash),
+         rows(doc).length + ' 行 hash=' + w.location.hash);
+    }
+
     // ② 部门索引：100 页，末页区间带千分位
     if (await route(w, doc, '#/depts', d => d.querySelectorAll('.deptcard').length === 25, '部门索引')) {
       ck('部门索引首页', txt(doc).includes('共 2,500 条'), txt(doc));

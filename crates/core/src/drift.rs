@@ -448,14 +448,10 @@ fn fmt_delta(v: f64, unit: Unit) -> String {
     }
 }
 
+/// 两位小数。全项目只有 [`crate::util::round_to`] 一份实现——这里曾经自带一份
+/// `(x * 100.0).round() / 100.0`，与 `scoring` 的半值取偶在 `0.125` 这类输入上差一位。
 fn round2(x: f64) -> f64 {
-    let r = (x * 100.0).round() / 100.0;
-    // `-0.0` 会让报告里出现 "-0.00pp"，归一成 0.0
-    if r == 0.0 {
-        0.0
-    } else {
-        r
-    }
+    crate::util::round_to(x, 2)
 }
 
 #[cfg(test)]

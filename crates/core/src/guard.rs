@@ -134,8 +134,10 @@ pub fn check(text: &str, facts: &[(&str, String)], max_numbers: usize) -> (bool,
     (true, Vec::new())
 }
 
+/// 两位小数。全项目只有 [`crate::util::round_to`] 一份实现——这里曾经自带一份
+/// `(x * 100.0).round() / 100.0`，与 `scoring` 的半值取偶在 `0.125` 这类输入上差一位。
 fn round2(x: f64) -> f64 {
-    (x * 100.0).round() / 100.0
+    crate::util::round_to(x, 2)
 }
 
 #[cfg(test)]

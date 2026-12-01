@@ -152,7 +152,7 @@ pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
         "guard": "输出中的每个数字必须出现在事实里；最多 3 个数字；不合格重写一次，仍不合格标记 rejected",
         "total": list.len(),
         "passed": passed,
-        "elapsedSec": round1(t0.elapsed().as_secs_f64()),
+        "elapsedSec": crate::util::round_to(t0.elapsed().as_secs_f64(), 1),
         "items": list,
     });
     fs::create_dir_all(opts.out_dir)?;
@@ -365,10 +365,6 @@ fn short(s: &str) -> String {
     s.chars().take(24).collect()
 }
 
-fn round1(x: f64) -> f64 {
-    (x * 10.0).round() / 10.0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn short_and_round1_keep_shape() {
+    fn short_keeps_shape() {
         assert_eq!(
             short("一二三四五六七八九十一二三四"),
             "一二三四五六七八九十一二三四"
@@ -439,8 +435,17 @@ mod tests {
             short("1234567890123456789012345"),
             "123456789012345678901234"
         );
-        assert_eq!(round1(1.24), 1.2);
-        assert_eq!(round1(1.25), 1.3);
+    }
+
+    /// `elapsedSec` 走全项目统一的舍入，因此 `1.25` 得 `1.2` 而不是十进制直觉的 `1.3`
+    /// （半值取偶）。这里曾自写一份 `(x * 10.0).round() / 10.0`，与其余三处语义不同。
+    #[test]
+    fn elapsed_sec_uses_the_shared_rounding() {
+        let r = crate::util::round_to;
+        assert_eq!(r(1.24, 1), 1.2);
+        assert_eq!(r(1.25, 1), 1.2);
+        assert_eq!(r(1.35, 1), 1.4);
+        assert_eq!(r(0.0, 1), 0.0);
     }
 
     #[test]

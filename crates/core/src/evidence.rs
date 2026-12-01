@@ -18,6 +18,27 @@ pub struct EvidenceOutcome {
     pub total: usize,
 }
 
+/// 证据哈希的字节序，全项目**唯一权威定义**：detail ‖ 分隔符 ‖ preview。
+///
+/// 前端不依赖 core（core 带 ureq/rustls，进 wasm 不值当），所以浏览器重算
+/// （`web/src/detail.rs`）、复制给评委的命令（`web/src/verify.rs`）、线上终检
+/// （`scripts/verify-live.sh`）各持一份副本。`scripts/check-evidence-marker.sh`
+/// 守这三份与本常量逐字一致——漂移时浏览器会把 500 条全判成「被动过」，
+/// 而 `verify-evidence` 照样绿。见 D57。
+pub const EVIDENCE_SPLIT: &[u8] = b"\n--split--\n";
+
+/// 对两份**原始响应字节**算证据哈希；哈希不经过 JSON 重新序列化（不变量 3）。
+///
+/// 落盘、复核、测试都调这里。曾经三处各自 `Sha256::new()` + `update`，
+/// 改一处不会编译失败，只会让另外两处安静地给出不同的答案。
+pub fn evidence_sha256(detail: &[u8], preview: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(detail);
+    h.update(EVIDENCE_SPLIT);
+    h.update(preview);
+    hex(&h.finalize())
+}
+
 /// 给问题最多的前 `top` 个数据集各存一份原始响应。
 pub fn capture_top(
     items: &[Dataset],
@@ -87,11 +108,7 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
     fs::write(folder.join("detail.json"), &detail)?;
     fs::write(folder.join("preview.json"), &preview)?;
 
-    let mut h = Sha256::new();
-    h.update(&detail);
-    h.update(b"\n--split--\n");
-    h.update(&preview);
-    let sha = hex(&h.finalize());
+    let sha = evidence_sha256(&detail, &preview);
 
     Ok(EvidenceEntry {
         id: d.id.clone(),
@@ -151,13 +168,7 @@ pub fn verify_index(index_path: &Path, evidence_dir: &Path) -> Result<CheckRepor
             fs::read(dir.join("detail.json")),
             fs::read(dir.join("preview.json")),
         ) {
-            (Ok(detail), Ok(preview)) => {
-                let mut h = Sha256::new();
-                h.update(&detail);
-                h.update(b"\n--split--\n");
-                h.update(&preview);
-                hex(&h.finalize()) != e.sha256
-            }
+            (Ok(detail), Ok(preview)) => evidence_sha256(&detail, &preview) != e.sha256,
             // 缺文件按「不一致」上报，比沉默略过安全
             _ => true,
         };
@@ -218,11 +229,7 @@ mod tests {
             fs::create_dir_all(&folder).unwrap();
             let mut detail = format!(r#"{{"id":"{id}"}}"#).into_bytes();
             let preview = format!(r#"{{"rows":["{id}"]}}"#).into_bytes();
-            let mut h = Sha256::new();
-            h.update(&detail);
-            h.update(b"\n--split--\n");
-            h.update(&preview);
-            let sha = hex(&h.finalize());
+            let sha = evidence_sha256(&detail, &preview);
             if tampered && id == "bbb" {
                 detail.push(b' ');
             }
@@ -241,6 +248,18 @@ mod tests {
 
     fn tmp(name: &str) -> crate::testtmp::TmpDir {
         crate::testtmp::TmpDir::new(&format!("evidence-{name}"))
+    }
+
+    #[test]
+    fn evidence_sha256_pins_the_legacy_byte_order() {
+        // D57：这是迁移前 `detail ‖ b"\n--split--\n" ‖ preview` 对下面两份字节
+        // 算出的值，写死成 golden。改了字节序却没重跑产物时，这里当场红；
+        // 不重写一遍算法，避免测试里又多出第二份分隔符定义。
+        let sha = evidence_sha256(br#"{"id":"a"}"#, br#"{"rows":[1]}"#);
+        assert_eq!(
+            sha,
+            "b7f5ee76b2da07ec6cfd488a454c71722751b04bb71645369b0f128d6cf8778e"
+        );
     }
 
     #[test]
@@ -280,8 +299,6 @@ mod tests {
     fn data_json_nested_entries_are_read() {
         let dir = tmp("nested");
         let (_, root) = fixture(&dir, false);
-        let mut sha = Sha256::new();
-        sha.update(b"");
         let index = dir.join("data.json");
         let ev = entry("ccc", &hex(&Sha256::digest(b"")));
         fs::write(

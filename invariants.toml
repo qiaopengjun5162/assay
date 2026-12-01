@@ -43,8 +43,14 @@ witness = [
 id = 3
 title = "哈希只算原始字节"
 kind = "auto"
-gates = ["verify-evidence"]
-witness = ["crates/core/src/api.rs::post_raw", "crates/core/src/evidence.rs"]
+# verify-evidence 只守「core 算的 == 磁盘上的」；浏览器重算与线上终检是
+# 另外两份实现，各自能对上 core 却互不认识。check-evidence-marker 守四端字面一致。
+gates = ["verify-evidence", "check-evidence-marker"]
+witness = [
+  "crates/core/src/api.rs::post_raw",
+  "crates/core/src/evidence.rs::EVIDENCE_SPLIT",
+  "scripts/check-evidence-marker.sh",
+]
 
 [[invariant]]
 id = 4

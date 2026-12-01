@@ -7,12 +7,29 @@
 use crate::model::Row;
 use std::cmp::Ordering;
 
-/// 按 `<select>` 的 `value` 排序。空串以外的未知值一律按分数排——
+/// `<select>` 的三个 `value`，也是地址栏 `sort=` 唯一认的三个值。
+///
+/// 合法值清单只写这一处：`sort_rows` 按它分派行为，榜单初始化时按它校验 URL。
+/// 分成两份的话，改了这里忘了那里，症状是「下拉框显示按空值率，实际按问题分排」——
+/// 页面上没有任何东西会报错。
+pub const MODES: [&str; 3] = ["score", "empty", "lag"];
+
+/// 把任意字符串收窄成三个合法模式之一，认不出来就是 `score`。
+pub fn coerce_mode(raw: &str) -> &'static str {
+    MODES
+        .iter()
+        .copied()
+        .find(|m| *m == raw)
+        .unwrap_or(MODES[0])
+}
+
+/// 按 `<select>` 的 `value` 排序。未知值先经 `coerce_mode` 收窄成 `score`——
 /// 宁可排错顺序，也不让页面空着。
 pub fn sort_rows(rows: &mut [Row], mode: &str) {
-    match mode {
+    match coerce_mode(mode) {
         "empty" => rows.sort_by(|a, b| desc(a.empty_rate, b.empty_rate)),
         "lag" => rows.sort_by_key(|r| std::cmp::Reverse(r.lag_days.unwrap_or(-1))),
+        // `coerce_mode` 只会返回三个值，前面两支已经吃掉两个，剩下的只能是 `score`
         _ => rows.sort_by(|a, b| desc(a.score, b.score)),
     }
 }

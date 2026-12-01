@@ -3,7 +3,7 @@
 //! 路由走 hash（`#/detail/<id>`），刷新可直达；不引第三方路由库。
 //! 只做组合根：持有全局信号、分派视图。视图实现分别落在 board / dashboard / detail / shell。
 
-use crate::board::list_view;
+use crate::board::{list_view, Filters};
 use crate::dashboard::{checks_page, dept_view, depts_index};
 use crate::detail::{detail_view, proof_view, proofs_index};
 use crate::model::Data;
@@ -37,6 +37,11 @@ pub fn App() -> impl IntoView {
     let proofs_page = RwSignal::new(hash_query_page("pp").unwrap_or(1));
     let dept_page = RwSignal::new(hash_query_page("gp").unwrap_or(1));
 
+    // 榜单的筛选与排序，和页码同一个理由提到根组件（详见 `board::Filters` 的文档）。
+    // 初值同样从地址栏读：`#/?q=公安&st=1` 是「只看停更、含「公安」的那几条」，
+    // 分享出去对方看到的是同一个视图，而不是默认榜单。
+    let filters = Filters::from_hash();
+
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
         use wasm_bindgen::prelude::*;
@@ -44,11 +49,16 @@ pub fn App() -> impl IntoView {
             if let Some(w) = web_sys::window() {
                 let hash = w.location().hash().unwrap_or_default();
                 let r = parse_route(&hash);
+                let q = hash.split_once('?').map(|(_, q)| q).unwrap_or("");
+                // 筛选**先**归位再切路由：反过来的话视图会先用旧筛选渲染一遍，
+                // 再被新筛选刷一次——读者会看到列表闪一下。
+                if r == Route::List {
+                    filters.adopt(q);
+                }
                 route.set(r.clone());
                 // 页码只在这个 hash **写了**该键时才跟：从详情页回到 `#/`（不带
                 // 任何键）时必须保住原页码，那是 D41 特意把信号提到根组件的原因。
                 // 手改地址栏写 `?p=7` 则会走到这里，跟着改。
-                let q = hash.split_once('?').map(|(_, q)| q).unwrap_or("");
                 for (key, sig) in [
                     ("p", page),
                     ("dp", depts_page),
@@ -59,19 +69,15 @@ pub fn App() -> impl IntoView {
                         sig.set(p);
                     }
                 }
-                // 列表视图要把页码**补回**地址栏：从详情页返回时 hash 是干净的
-                // `#/`，而列表还停在第 20 页——少了这一步，读者此刻刷新就又回到
-                // 开头，前面「返回保留页码」也白做。单条视图（detail/proof）不碰。
-                let back = match r {
-                    Route::List => Some(("p", page)),
-                    Route::Depts => Some(("dp", depts_page)),
-                    Route::Proofs => Some(("pp", proofs_page)),
-                    Route::Dept(_) => Some(("gp", dept_page)),
-                    _ => None,
-                };
-                if let Some((key, sig)) = back {
-                    // `replaceState` 不触发 hashchange，所以这里不会自己调自己。
-                    set_page_in_hash(key, sig.get_untracked());
+                // 列表视图要把页码与筛选**补回**地址栏：从详情页返回时 hash 是干净的
+                // `#/`，而列表还停在第 20 页、还筛着 5 条——少了这一步，读者此刻刷新
+                // 就又回到开头，前面「返回保留」也白做。单条视图（detail/proof）不碰。
+                match r {
+                    Route::List => filters.write_to_hash(page.get_untracked()),
+                    Route::Depts => set_page_in_hash("dp", depts_page.get_untracked()),
+                    Route::Proofs => set_page_in_hash("pp", proofs_page.get_untracked()),
+                    Route::Dept(_) => set_page_in_hash("gp", dept_page.get_untracked()),
+                    _ => {}
                 }
             }
         });
@@ -203,7 +209,7 @@ pub fn App() -> impl IntoView {
                         <p class="hint">"正在加载榜单…"</p>
                     </div>
                 }.into_any(),
-                (Some(d), Route::List) => list_view(d, route, page).into_any(),
+                (Some(d), Route::List) => list_view(d, route, page, filters).into_any(),
                 (Some(d), Route::Detail(id)) => detail_view(d, &id, route).into_any(),
                 (Some(d), Route::Proof(id)) => proof_view(d, &id, route).into_any(),
                 (Some(d), Route::Dept(n)) => dept_view(d, &n, route, dept_page).into_any(),

@@ -417,6 +417,22 @@ pub(crate) fn list_view(
 
         <Dashboard data=data.clone() route=route />
 
+        // 新用户引导：使用指南第一节反复强调、但首页此前缺失的一块——
+        // 很多人第一眼问「我自己的数据放哪进去」，这里当场说清「网站是样品间，
+        // 工具才是体检仪」。文案压到纯函数里，由 native 单测锁住口径，见 onboarding_copy。
+        <aside class="panel onboarding">
+            <h2>"第一次来？先分清两件事"</h2>
+            <p>{onboarding_copy().0}</p>
+            <p>{onboarding_copy().1}</p>
+            <p class="onboarding-links">
+                <a href="https://github.com/qiaopengjun5162/assay/blob/main/docs/USER_GUIDE_ZH.md"
+                   target="_blank" rel="noopener">"使用指南：怎么查自己的数据 →"</a>
+                " · "
+                <a href="https://github.com/qiaopengjun5162/assay/releases/latest"
+                   target="_blank" rel="noopener">"下载校验器"</a>
+            </p>
+        </aside>
+
         <ol class="howto">
             <li><b>"① 看榜"</b>"按问题分排序，左边带红条的是停更或字段对不上的。"</li>
             <li><b>"② 点开一条"</b>"六维体检、具体哪几列对不上、AI 解读，都在同一页。"</li>
@@ -610,9 +626,41 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
     }
 }
 
+/// 新用户引导的两段文案（站点 = 样品间，工具 = 体检仪）。
+///
+/// 抽成纯函数是为了能在 native 下单测锁住口径：这个站点的 data.json 是冻结快照，
+/// 页面上没有、也不该有「输入我的数据」的入口。文案一旦写成「上传数据」就是撒谎，
+/// 会把人骗到一个不存在的输入框前。两段分别对应「这页是什么」和「想查自己的怎么办」。
+fn onboarding_copy() -> (&'static str, &'static str) {
+    (
+        "这一页是一次真实体检的冻结快照——看的是「这套方法能查出什么」，这里不能输你自己的数据。",
+        "想查你自己的数据：下载命令行工具在本地跑，结果只在你自己的目录，不改动这份快照。",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 引导文案必须如实说明「网站是快照、工具才是体检仪」：
+    /// 既不能暗示网页能输入数据，也不能漏掉「工具在本地跑」这条出口。
+    #[test]
+    fn onboarding_copy_states_snapshot_and_tool() {
+        let (what, how) = onboarding_copy();
+        assert!(what.contains("冻结快照"), "第一段要说清这是快照");
+        assert!(
+            what.contains("不能输你自己的数据"),
+            "第一段要明说网页没有输入口，别让人找输入框"
+        );
+        assert!(
+            how.contains("下载") && how.contains("本地"),
+            "第二段要给出「下载工具、本地跑」的出口"
+        );
+        assert!(
+            !what.contains("上传") && !how.contains("上传"),
+            "不能出现「上传」——网页不收数据，写了就是撒谎"
+        );
+    }
 
     /// 地址栏键 → 筛选字段的映射，逐键钉住。
     ///

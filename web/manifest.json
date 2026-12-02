@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "digest": "20f29c4750ceb6f03604e9ae33142f7e460fc528a4b0608365b677113eae7df0",
+  "digest": "6e82c2028003131967bebe94168d27a2d6477248280e919388dbd2f6eb529953",
   "entries": [
     {
       "path": "TopProofs.lean",
@@ -9,7 +9,7 @@
     },
     {
       "path": "data.json",
-      "sha256": "a45cf7f50fffa55de96191ce0f82c477e2fdef7c7ae24127bc20ab103cc4f73f",
+      "sha256": "639465de8d7467946fe19f7262a70247954b5e9ec920797368afae9f57c4eb02",
       "bytes": 1114537
     },
     {

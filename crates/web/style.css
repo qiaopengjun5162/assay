@@ -412,6 +412,13 @@ h2.section { font-size: 17px; margin: 26px 0 12px; }
 .panel h3 { margin: 16px 0 6px; font-size: 14px; }
 .panel p { margin: 8px 0; overflow-wrap: anywhere; }
 .panel.mismatch { border-left: 4px solid var(--warn); }
+
+/* 新用户引导：站点是样品间、工具才是体检仪。左侧描边与 warn 卡区分开，
+ * 用强调色表示「这里是给你的下一步动作」，不是问题项。 */
+.onboarding { border-left: 4px solid var(--accent); }
+.onboarding h2 { color: var(--ink); }
+.onboarding p { font-size: 14px; color: var(--ink-2); }
+
 .explain { font-size: 15px; line-height: 1.7; color: var(--ink-2); margin: 0; }
 
 /* 说明文字里会内联 SHA-256（64 字符无空格）。不打断它，整页就会被撑宽

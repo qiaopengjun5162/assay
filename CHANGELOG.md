@@ -3,6 +3,36 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.15](https://github.com/qiaopengjun5162/assay/compare/v0.2.14...v0.2.15) (2026-12-02)
+
+
+### Features
+
+* **web:** 筛选与排序也进地址栏，返回时不再丢 ([#128](https://github.com/qiaopengjun5162/assay/issues/128)) ([b933622](https://github.com/qiaopengjun5162/assay/commit/b9336223c5112eaa42ea70cf57523a021cee6cde))
+* **web:** 页码写进地址栏，刷新和分享不再回到第 1 页 ([#127](https://github.com/qiaopengjun5162/assay/issues/127)) ([e52fa9d](https://github.com/qiaopengjun5162/assay/commit/e52fa9de128943e5bf4995cb90dde8678034e170))
+
+
+### Bug Fixes
+
+* **docs:** 页头拿复核日冒充体检日，日期口径回归 D26 并由门禁守住 ([#143](https://github.com/qiaopengjun5162/assay/issues/143)) ([d5f9504](https://github.com/qiaopengjun5162/assay/commit/d5f95043e6be5c44c4880793d53c758129868aee))
+* **web:** 取不到 data.json 时报错，别让人对着骨架屏一直等 ([#129](https://github.com/qiaopengjun5162/assay/issues/129)) ([a5f19ad](https://github.com/qiaopengjun5162/assay/commit/a5f19ad706d01f727be0dd5cb724111cb9a13dc0))
+* **web:** 环形图中心数字压在扇区上，对比度只有 2.71 ([#135](https://github.com/qiaopengjun5162/assay/issues/135)) ([01332ad](https://github.com/qiaopengjun5162/assay/commit/01332ada41d6f2e9152bdfb08e5e1e21acf23021))
+* **web:** 空值率被判成「只标注」，而它按斜率最多加 3 分 ([#124](https://github.com/qiaopengjun5162/assay/issues/124)) ([6ee3416](https://github.com/qiaopengjun5162/assay/commit/6ee341646b1c7df1daa9ddccc5168c5584710d3a))
+* **web:** 筛选命中数与分页计数改成 live region ([#130](https://github.com/qiaopengjun5162/assay/issues/130)) ([c8368cb](https://github.com/qiaopengjun5162/assay/commit/c8368cb1f8d87e572532b7445e1757fd40ca3bab))
+
+
+### Refactoring
+
+* **aggregate:** 中位数与 P90 的定义写成函数并加测试 ([#123](https://github.com/qiaopengjun5162/assay/issues/123)) ([d99ecba](https://github.com/qiaopengjun5162/assay/commit/d99ecba344ad8b681eba399b7ff7a4b283b48dc5))
+* **cli:** main.rs 按职责拆成 5 个模块，退出码语义集中到 gates ([#122](https://github.com/qiaopengjun5162/assay/issues/122)) ([7830d51](https://github.com/qiaopengjun5162/assay/commit/7830d513a1add1c31d8afe3e70208f736e7ef5d2))
+* **core:** 「抓取成功率」改叫样例覆盖率，它从来没算过抓取 ([#138](https://github.com/qiaopengjun5162/assay/issues/138)) ([9e94f99](https://github.com/qiaopengjun5162/assay/commit/9e94f990f7f7c8f0745d4e2d4d76019eac84ddff))
+* **core:** 公历日期算法收敛到一处，golden 值钉住行为 ([#142](https://github.com/qiaopengjun5162/assay/issues/142)) ([b946ed9](https://github.com/qiaopengjun5162/assay/commit/b946ed98034fb44a51b4c91be226e5ae685b3158))
+* **core:** 哈希字节序收敛到一处，跨端副本由门禁守住 ([#139](https://github.com/qiaopengjun5162/assay/issues/139)) ([2a55bfa](https://github.com/qiaopengjun5162/assay/commit/2a55bfa6f7b8360fdbc113b62662db755f34f085))
+* **core:** 舍入收敛到一处，别再让同一个数有两个答案 ([#137](https://github.com/qiaopengjun5162/assay/issues/137)) ([eaae64c](https://github.com/qiaopengjun5162/assay/commit/eaae64cfe510db293b99f6be19d316d623da5565))
+* **core:** 选择口径收敛到一处，四处调用由不变量守着 ([#141](https://github.com/qiaopengjun5162/assay/issues/141)) ([7f8d911](https://github.com/qiaopengjun5162/assay/commit/7f8d9119f2957c7d9499b88be2ca1df30782f67f))
+* **export:** 三张旁路表收成一个结构，排序与目录加载各留一份 ([#125](https://github.com/qiaopengjun5162/assay/issues/125)) ([3dc01e2](https://github.com/qiaopengjun5162/assay/commit/3dc01e26aacec05007125ecc54548cbdad44cf57))
+* **web:** app.rs 按依赖方向拆成 5 个模块，组合根与视图分离 ([#121](https://github.com/qiaopengjun5162/assay/issues/121)) ([563b927](https://github.com/qiaopengjun5162/assay/commit/563b927def9298df7ed1d7a289c490e3e8a40544))
+
 ## [0.2.14](https://github.com/qiaopengjun5162/assay/compare/v0.2.13...v0.2.14) (2026-11-30)
 
 

@@ -3,6 +3,13 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.16](https://github.com/qiaopengjun5162/assay/compare/v0.2.15...v0.2.16) (2026-12-02)
+
+
+### Features
+
+* **web:** 首页加新用户引导，说清网站是快照、工具才是体检仪 ([#145](https://github.com/qiaopengjun5162/assay/issues/145)) ([5debb03](https://github.com/qiaopengjun5162/assay/commit/5debb03c21653938cc853ac5e3bdcb2e7cfa4bd8))
+
 ## [0.2.15](https://github.com/qiaopengjun5162/assay/compare/v0.2.14...v0.2.15) (2026-12-02)
 
 

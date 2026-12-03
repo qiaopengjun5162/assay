@@ -272,6 +272,7 @@ assay explain --probe
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 分层、数据流、模块契约、不变量
 - [docs/DECISIONS.md](docs/DECISIONS.md) — 关键技术决策与理由
 - [docs/PITCH.md](docs/PITCH.md) — 6 分钟路演稿
+- [docs/DEMO_DAY_CARD_ZH.md](docs/DEMO_DAY_CARD_ZH.md) — 赛前作战卡：上台前 60 秒速查、质疑秒回、五句不能说、应急降级
 - [docs/QA_POSITIONING_ZH.md](docs/QA_POSITIONING_ZH.md) — 对外答疑与定位：常见质疑怎么答、技术概念大白话、边界与路线判断
 - [docs/SUBMISSION.md](docs/SUBMISSION.md) — 一页版提交材料
 - [docs/HANDOFF.md](docs/HANDOFF.md) — 给接手的 AI/开发者的工作规则

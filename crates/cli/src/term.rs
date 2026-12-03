@@ -13,6 +13,7 @@ pub(crate) fn print_checks(
     items_path: &str,
     catalog_path: &str,
     as_json: bool,
+    ruleset: checks::RuleSet,
 ) -> assay_core::Result<()> {
     let items: Vec<assay_core::Dataset> = if Path::new(items_path).is_file() {
         audit::read_items(items_path)?
@@ -28,7 +29,8 @@ pub(crate) fn print_checks(
         Default::default()
     };
 
-    let tally = checks::tally(
+    let tally = checks::tally_for(
+        ruleset,
         items
             .iter()
             .map(|d| checks::Facts::with_catalog(d, update.get(&d.id).map(|s| s.as_str()))),
@@ -36,10 +38,12 @@ pub(crate) fn print_checks(
     let total = items.len();
 
     if as_json {
+        // 规则集标识必须进产物：否则调用方拿到子集计数，却以为是 default 全表。
         let rows: Vec<serde_json::Value> = tally
             .iter()
             .map(|(c, hits)| {
                 serde_json::json!({
+                    "ruleset": ruleset.as_str(),
                     "id": c.id,
                     "title": c.title,
                     "dim": c.dim,
@@ -56,11 +60,16 @@ pub(crate) fn print_checks(
 
     if total == 0 {
         println!(
-            "检查项 {} 条（没找到 {items_path}，只打定义；跑一次 audit 或传 --items 才有命中数）",
+            "规则集 {}：检查项 {} 条（没找到 {items_path}，只打定义；跑一次 audit 或传 --items 才有命中数）",
+            ruleset.as_str(),
             tally.len()
         );
     } else {
-        println!("检查项 {} 条，本批 {total} 条数据的命中数：", tally.len());
+        println!(
+            "规则集 {}：检查项 {} 条，本批 {total} 条数据的命中数：",
+            ruleset.as_str(),
+            tally.len()
+        );
     }
     println!();
     println!(
@@ -93,6 +102,7 @@ pub(crate) fn print_checks(
     println!();
     println!("权重 0 = 只做标注、不影响排序；阈值与权重全部在 crates/core/src/checks.rs，");
     println!("改那里就是改结论，站点上的清单与这里同源。");
+    println!("规则集只挑检查项子集，不改阈值；default 与线上榜单同源。");
     Ok(())
 }
 

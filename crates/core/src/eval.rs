@@ -239,20 +239,43 @@ mod tests {
     #[test]
     fn judge_detects_illegal_number() {
         let bad = "这份数据有42处字段对不上，建议核对声明与实际样例，避免误用。";
-        match judge(bad, &facts()) {
-            Verdict::IllegalNumber(v) => assert_eq!(v, vec!["42".to_string()]),
+        let verdict = judge(bad, &facts());
+        match &verdict {
+            Verdict::IllegalNumber(v) => assert_eq!(v, &vec!["42".to_string()]),
             other => panic!("应为越界数字，实际 {other:?}"),
         }
+        // detail 要把越界数字带出来给人回看。少了这句断言，删掉 detail 的
+        // IllegalNumber 分支测试照样绿——变异门禁实测抓到过这个漏洞。
+        assert_eq!(verdict.detail(), vec!["42".to_string()]);
+    }
+
+    /// detail 是所有类别共用的输出面。逐类钉住返回值，空类别必须真的是空 vec——
+    /// 把整个函数替换成 `vec![]` 或 `vec!["xyzzy"]` 都必须有测试会红。
+    #[test]
+    fn verdict_detail_is_exact_for_every_category() {
+        assert!(Verdict::Pass.detail().is_empty());
+        assert!(Verdict::Empty.detail().is_empty());
+        assert!(Verdict::Truncated.detail().is_empty());
+        assert!(Verdict::MissingFacts.detail().is_empty());
+        assert_eq!(
+            Verdict::IllegalNumber(vec!["42".into()]).detail(),
+            vec!["42"]
+        );
+        assert_eq!(Verdict::TooManyNumbers(4).detail(), vec!["4"]);
     }
 
     #[test]
     fn judge_detects_too_many_numbers() {
         // 四个不同的数字都在事实里，但超过 3 个上限。extract 是集合，重复数字不算。
         let text = "声明4列实际3列，样例5行，空值率66.67%，建议核对后再用。";
-        match judge(text, &facts()) {
-            Verdict::TooManyNumbers(n) => assert_eq!(n, 4),
+        let verdict = judge(text, &facts());
+        match &verdict {
+            Verdict::TooManyNumbers(n) => assert_eq!(*n, 4),
             other => panic!("应为引用超量，实际 {other:?}"),
         }
+        // detail 要把实际引用数带出来给人回看。少了这句断言，删掉 detail 的
+        // TooManyNumbers 分支测试照样绿——变异门禁实测抓到过这个漏洞。
+        assert_eq!(verdict.detail(), vec!["4".to_string()]);
     }
 
     /// 判定顺序：截断优先于护栏。「42 处……」既短又越界，必须判 Truncated，
@@ -299,5 +322,25 @@ mod tests {
         let r = evaluate(&[input("pass", bad)], &map());
         assert_eq!(r.agrees, 0);
         assert!(r.rows[0].verdict == "illegal_number");
+    }
+
+    /// recorded=rejected 但文本是空的，必须判为不一致。
+    /// 生产里 rejected 一定留有被拒文本、空输出是 error——两者混淆会让
+    /// `&&` 改 `||` 后测试照样绿（变异门禁实测抓到过）。
+    #[test]
+    fn evaluate_rejects_empty_text_recorded_as_rejected() {
+        let r = evaluate(&[input("rejected", "")], &map());
+        assert_eq!(r.rows[0].verdict, "empty");
+        assert!(!r.rows[0].agrees, "rejected 记录配空输出是矛盾，必须不一致");
+        assert_eq!(r.agrees, 0);
+    }
+
+    /// 同理，rejected 记录配缺 facts 也不能算一致。
+    #[test]
+    fn evaluate_rejects_missing_facts_recorded_as_rejected() {
+        let mut inputs = vec![input("rejected", GOOD)];
+        inputs[0].id = "not-in-map".into();
+        let r = evaluate(&inputs, &map());
+        assert!(!r.rows[0].agrees);
     }
 }

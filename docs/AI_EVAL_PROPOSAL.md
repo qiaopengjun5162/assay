@@ -87,7 +87,11 @@ id 查不到（例如换了一批数据）算 `Error`，不静默跳过——与
 
 1. **纯函数单测**：六类 verdict 全覆盖；判定顺序（空→完整→护栏）钉住；`--json` 字段稳定。
 2. **一致性单测**：`facts_for` 抽取前后同一输入产出同一 facts；`explain` 现有测试全绿。
-3. **冻结产物零改动**：`verify-evidence` 500/500、`verify-reports` 500/500、`verify-bundle` 一致。
-4. **门禁全绿**：`just check` + `just clippy-wasm`。
-5. **实测**：对入库 500 条解读跑一遍，记录结果与耗时；若与 `explanations.json` 里的 `passed/total`
+3. **变异门禁**：`eval.rs` 纳入 `.cargo/mutants.toml` 的 `examine_globs`（它是判定逻辑，
+   漏掉和 `guard` / `checks` 一样危险）。首轮实测 33 个变异体有 6 条存活，全是测试缺口：
+   `Verdict::detail` 四类返回值没有逐类断言、`agrees_with_recorded` 的 `&&` 边界没有交叉用例。
+   **补测试杀死，不放进白名单**——白名单是给「等价变异 / 只能靠超时」用的，测试缺口不是豁免理由。
+4. **冻结产物零改动**：`verify-evidence` 500/500、`verify-reports` 500/500、`verify-bundle` 一致。
+5. **门禁全绿**：`just check` + `just clippy-wasm`。
+6. **实测**：对入库 500 条解读跑一遍，记录结果与耗时；若与 `explanations.json` 里的 `passed/total`
    一致，写进 QA 文档作为「同一把尺子」的实证。

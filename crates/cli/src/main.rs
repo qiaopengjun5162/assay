@@ -260,6 +260,10 @@ pub(crate) enum Command {
         /// 只输出 JSON（便于喂给别的工具）
         #[arg(long)]
         json: bool,
+        /// 预置规则集：default / hard-facts / completeness。默认 default（与线上榜单同源）。
+        /// 只选检查项子集，不改阈值、不开放自定义表达式（见 docs/RULESET_PRESETS_PROPOSAL.md）。
+        #[arg(long, default_value = "default")]
+        ruleset: String,
     },
 }
 

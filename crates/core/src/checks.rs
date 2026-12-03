@@ -330,15 +330,103 @@ pub fn tally<'a, I>(facts: I) -> Vec<(&'static Check, usize)>
 where
     I: IntoIterator<Item = Facts<'a>>,
 {
-    let mut hits = vec![0usize; ALL.len()];
+    tally_for(RuleSet::Default, facts)
+}
+
+/// 预置规则集：从 `ALL` 里挑一组检查项，用户**选**而不**写**（D30）。
+///
+/// 关键设计约束：
+/// - 只引用 `ALL` 里的 `Check`，不复制定义、不覆盖阈值——`fires()` 仍是唯一判定实现，
+///   title/note 里的「10 字 / 30%」文案永远与常量一致（D47）。
+/// - `Default` 就是现状全表，冻结产物与 4,970 条定理不受影响。
+/// - 不做 `checks.yaml`、不做运行时表达式——那是确定性路径上的新失败面。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleSet {
+    /// 全部 10 条，默认。与 `tally()` 现状字节级一致。
+    Default,
+    /// 只保留机械事实类：字段对不上、全空列、平台不给样例。
+    /// 不含「说明过短」这类主观项，也不含时效性项。
+    HardFacts,
+    /// 只保留完整性 + 规范性：全空列、空值率、说明过短。
+    Completeness,
+}
+
+impl RuleSet {
+    /// 稳定标识，用于 CLI 参数与导出。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::HardFacts => "hard-facts",
+            Self::Completeness => "completeness",
+        }
+    }
+
+    /// 解析 CLI 传入的标识；未知值返回 None（调用方报错，不静默回退到 default）。
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "default" => Some(Self::Default),
+            "hard-facts" => Some(Self::HardFacts),
+            "completeness" => Some(Self::Completeness),
+            _ => None,
+        }
+    }
+
+    /// 本集包含哪些检查项类型。用枚举而非字符串，拼错编译期就挂。
+    fn kinds(self) -> &'static [Kind] {
+        match self {
+            Self::Default => &[
+                Kind::SchemaCount,
+                Kind::SchemaFieldSet,
+                Kind::SchemaNamingOnly,
+                Kind::AllEmptyColumn,
+                Kind::EmptyRateHigh,
+                Kind::StoppedUpdate,
+                Kind::OverdueClaim,
+                Kind::DescTooShort,
+                Kind::NoPreview,
+                Kind::PreviewHeaderOnly,
+            ],
+            Self::HardFacts => &[
+                Kind::SchemaCount,
+                Kind::SchemaFieldSet,
+                Kind::SchemaNamingOnly,
+                Kind::AllEmptyColumn,
+                Kind::NoPreview,
+                Kind::PreviewHeaderOnly,
+            ],
+            Self::Completeness => &[
+                Kind::AllEmptyColumn,
+                Kind::EmptyRateHigh,
+                Kind::DescTooShort,
+            ],
+        }
+    }
+
+    /// 这条检查项是否属于本集。
+    #[must_use]
+    pub fn contains(self, c: &Check) -> bool {
+        self.kinds().contains(&c.kind)
+    }
+}
+
+/// 按规则集统计命中数。判定逻辑与 `tally()` 共用同一个 `fires()`，
+/// 区别只在「统计哪些项」——不存在第二条判定路径。
+pub fn tally_for<'a, I>(ruleset: RuleSet, facts: I) -> Vec<(&'static Check, usize)>
+where
+    I: IntoIterator<Item = Facts<'a>>,
+{
+    let checks: Vec<&'static Check> = ALL.iter().filter(|c| ruleset.contains(c)).collect();
+    let mut hits = vec![0usize; checks.len()];
     for f in facts {
-        for (i, c) in ALL.iter().enumerate() {
+        for (i, c) in checks.iter().enumerate() {
             if fires(c, &f) {
                 hits[i] += 1;
             }
         }
     }
-    ALL.iter().zip(hits).collect()
+    checks.into_iter().zip(hits).collect()
 }
 
 #[cfg(test)]
@@ -562,6 +650,87 @@ mod tests {
         assert_eq!(get("desc-too-short"), 1);
         assert_eq!(get("no-preview"), 0);
         assert_eq!(t.len(), ALL.len());
+    }
+
+    /// `default` 规则集必须与原来的 `ALL` 全表逐项一致——这是冻结产物的红线：
+    /// 新增规则集绝不能悄悄改变线上榜单的命中数。
+    #[test]
+    fn default_ruleset_is_the_whole_table() {
+        let ids: Vec<&str> = ALL
+            .iter()
+            .filter(|c| RuleSet::Default.contains(c))
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, ALL.iter().map(|c| c.id).collect::<Vec<_>>());
+        assert_eq!(RuleSet::Default.as_str(), "default");
+    }
+
+    /// 每个预置集都要非空、不重复；三套的名字稳定且只认白名单。
+    #[test]
+    fn rulesets_are_nonempty_and_parse_strictly() {
+        for rs in [RuleSet::Default, RuleSet::HardFacts, RuleSet::Completeness] {
+            let count = ALL.iter().filter(|c| rs.contains(c)).count();
+            assert!(count > 0, "{} 规则集是空的", rs.as_str());
+        }
+        assert_eq!(RuleSet::parse("hard-facts"), Some(RuleSet::HardFacts));
+        assert_eq!(RuleSet::parse("completeness"), Some(RuleSet::Completeness));
+        assert_eq!(RuleSet::parse(""), None);
+        assert_eq!(RuleSet::parse("HARD-FACTS"), None, "标识区分大小写");
+        assert_eq!(
+            RuleSet::parse("checks.yaml"),
+            None,
+            "不接受任意表达式配置名"
+        );
+    }
+
+    /// 子集只统计选中的项：`hard-facts` 不含「说明过短」，`completeness` 含它。
+    /// 这条锁住"规则集真的改变了统计口径"，而不只是改了个标签。
+    #[test]
+    fn tally_for_only_counts_selected_checks() {
+        let short_desc = Dataset {
+            declared_cols: 3,
+            sample_cols: 3,
+            has_preview: 1,
+            desc_len: 3, // 命中 desc-too-short
+            ..Default::default()
+        };
+        let facts = [Facts::of(&short_desc)];
+
+        let hard = tally_for(RuleSet::HardFacts, facts.iter().copied());
+        assert!(
+            hard.iter().all(|(c, _)| c.id != "desc-too-short"),
+            "hard-facts 不该统计说明过短"
+        );
+
+        let complete = tally_for(RuleSet::Completeness, facts.iter().copied());
+        let hit = complete
+            .iter()
+            .find(|(c, _)| c.id == "desc-too-short")
+            .map(|(_, n)| *n)
+            .unwrap_or(0);
+        assert_eq!(hit, 1, "completeness 应统计到说明过短");
+    }
+
+    /// `tally()` 与 `tally_for(Default, ..)` 必须逐项相等——
+    /// 保证老调用方（export / term）的行为一个字节都没变。
+    #[test]
+    fn tally_and_tally_for_default_agree() {
+        let d = Dataset {
+            declared_cols: 9,
+            sample_cols: 8,
+            has_preview: 1,
+            desc_len: 3,
+            empty_rate: 0.5,
+            all_empty_cols: 1,
+            ..Default::default()
+        };
+        let facts = [Facts::of(&d)];
+        let old = tally(facts.iter().copied());
+        let new = tally_for(RuleSet::Default, facts.iter().copied());
+        assert_eq!(
+            old.iter().map(|(c, n)| (c.id, *n)).collect::<Vec<_>>(),
+            new.iter().map(|(c, n)| (c.id, *n)).collect::<Vec<_>>()
+        );
     }
 
     /// 计分方式、权重、文案三者必须互相说得通。

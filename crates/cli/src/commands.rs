@@ -380,10 +380,18 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             items,
             catalog,
             json,
+            ruleset,
         } => {
+            // 未知规则集必须报错，不能静默回退到 default——否则用户以为换了尺子，
+            // 实际拿到的是老口径，而且不会有任何提示。
+            let ruleset = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
+                assay_core::Error::Other(format!(
+                    "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
+                ))
+            })?;
             let items_path = items.unwrap_or_else(|| format!("{out}/items.jsonl"));
             let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
-            print_checks(&items_path, &catalog_path, json)?;
+            print_checks(&items_path, &catalog_path, json, ruleset)?;
         }
     }
     Ok(())

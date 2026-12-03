@@ -509,9 +509,51 @@ pub(crate) fn SiteFooter(generated_at: String, total: u64, shown: usize) -> impl
     }
 }
 
+/// 判定规则页底部的「边界声明」：把 SUBMISSION.md 的「不声称的部分」放到读者眼前。
+/// 抽成纯函数是为了用单测锁住口径——网页一旦写出「证明数据没问题」就是撒谎。
+pub(crate) fn boundary_notice() -> &'static [(&'static str, &'static str)] {
+    &[
+        (
+            "不评价准确性",
+            "没有权威源可比对，硬评就是编。报告里写「不评价」，不是 0 分。",
+        ),
+        (
+            "样例级",
+            "体检基于表头 + 5 行样例，不是全量 2.26 亿行。样例足以暴露声明与实际的列数不一致。",
+        ),
+        (
+            "不证明数据为真",
+            "证明对象是「从这份快照推出的计数」，快照本身真伪不在范围内。",
+        ),
+        (
+            "不假设商业模式",
+            "先证明有人愿意为可验证的报告付钱，不预先设计收费与账号。",
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 边界声明是产品的诚实底线：四条必须都在，且不得出现「证明数据没问题」这类反向承诺。
+    #[test]
+    fn boundary_notice_states_all_four_limits_without_false_claims() {
+        let notice = boundary_notice();
+        assert_eq!(notice.len(), 4);
+        let joined = notice
+            .iter()
+            .map(|(t, d)| format!("{t}{d}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for key in ["不评价准确性", "样例级", "不证明数据为真", "不假设商业模式"]
+        {
+            assert!(joined.contains(key), "边界声明缺了: {key}");
+        }
+        for lie in ["证明数据没问题", "保证数据为真", "绝对准确"] {
+            assert!(!joined.contains(lie), "边界声明出现了虚假承诺: {lie}");
+        }
+    }
 
     // 部门名里有中文和空格，链接是 encodeURIComponent 过的。
     // 这条路径一旦解析错，页面上会显示一串 %E5%AE%81…，而且不报错。

@@ -3,7 +3,9 @@
 use crate::charts::{self, Bar};
 use crate::model::{Data, Row};
 use crate::pager;
-use crate::shell::{checks_section, fmt_num, pager_nav, row_view, urlencoding, Route};
+use crate::shell::{
+    boundary_notice, checks_section, fmt_num, pager_nav, row_view, urlencoding, Route,
+};
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，
@@ -212,6 +214,21 @@ pub(crate) fn checks_page(data: Data) -> impl IntoView {
         </p>
         <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
         {checks_section(&data.checks, total_checked, shown)}
+        <section class="panel boundary" aria-label="边界声明">
+            <h2>"这份报告不声称什么"</h2>
+            <p class="explain">
+                "尺子的边界和尺子本身一样重要。下面四条是我们刻意不做的事——"
+                "看榜时请连这几条一起看，别把体检结论当成担保。"
+            </p>
+            <dl class="boundary-list">
+                {boundary_notice().iter().map(|(title, detail)| view! {
+                    <div class="boundary-item">
+                        <dt>{title.to_string()}</dt>
+                        <dd>{detail.to_string()}</dd>
+                    </div>
+                }).collect_view()}
+            </dl>
+        </section>
     }
 }
 

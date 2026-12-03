@@ -183,6 +183,11 @@ news-gate *ARGS:
 check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
     echo "全部通过"
 
+# 本地性能基准（可选，不进 check / CI）：先 --save 存基线，改动后 --check 比中位数。
+# 毫秒级负载在 CI 上会随机抖动，所以这是本机自比工具，详见 docs/PERF_BASELINE.md。
+bench *ARGS:
+    bash scripts/bench-local.sh {{ARGS}}
+
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分），但 **CI 的 wasm job 会跑**。
 # 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。

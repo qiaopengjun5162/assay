@@ -87,7 +87,27 @@
 
 **AI 的位置要在图里明确**：只在解释层——模型只看事实字典，把已核对的事实写成白话，每个数字经数字护栏逐个比对，写错重写、再不合格标 `rejected` 不展示。模型碰不到原始数据、不算数、不取数（实测 0 字节详情页上模型会编出"数据条数 382"）。
 
-## 6. 维护约定
+## 6. 外部参照：openai/math（本轮补充）
+
+用户给出 `https://github.com/openai/math/blob/main/CONTENTS.md`，已核对 README 与 `lean/README.md`、`lean/ComparatorChallenges/README.md`。
+
+**事实（只引用仓库自述，不转述其数学结论为既成事实）**：
+
+- 730 篇稿件 / 375 个结果族，由未命名内部模型产出；约 4000 道题，平均每题约 3 小时 ChatGPT Pro 思考算力。
+- README 原话：稿件"best understood as a form of raw research data, rather than polished academic papers"；"Some of the unformalized results could have issues"。
+- 仅约 42% 的顶层结果有 Lean 形式化；`lean/formalization.yaml` 是形式化目录，另给 `comparator` 复核命令（`lake update` → `lake exe cache get` → `lake env comparator ...`）。
+- 仓库把"稿件"和"形式化证明"分开交付，并明确标注哪些未形式化。
+
+**对本项目的用途**：
+
+- 这是"为什么形式化验证 / 为什么 Lean"最有力的外部背书：连生成内容的模型方自己都不让读者直接信稿件，而是给目录、给内核复核命令、给未验证标记。
+- 讲法：不是"我们对比过 Coq/Z3 后选 Lean"，而是"行业里也在用同一套原则——模型输出只能算原始材料，机器可复核的证明才是证据；Lean 提供小内核和纯文本交付物"。
+- 只能引用其**验证实践和数据**，不能把其中数学结论当已证实事实来借势。
+- 与我们的差别要讲清：他们证的是前沿数学定理，我们证的是有限快照上的可数事实（`by decide`），范围窄得多但也确定得多；相同的是"不靠作者背书"。
+
+一句话可用：**"OpenAI 把模型产出的数学稿直接叫『原始研究数据』，730 篇里只有约 42% 做了 Lean 形式化，其余明说可能有问题——连生成者自己都不让人直接信，所以我们把 AI 关在解释层，把每个计数交给机器内核重数。"**
+
+## 7. 维护约定
 
 - 新增质疑应答时先写依据再写话术——没有依据的话术不算依据。
 - 对外口径（定位、话术、边界）改动时，同步检查 `docs/PITCH.md`、`docs/SUBMISSION.md`、`docs/QA_POSITIONING_ZH.md` 是否分叉。

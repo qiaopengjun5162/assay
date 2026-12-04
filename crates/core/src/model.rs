@@ -53,6 +53,13 @@ pub struct Dataset {
     pub area_type: Option<String>,
     #[serde(default)]
     pub declared_cols: usize,
+    /// 「声明」取自哪里，决定 schema 对照是否有意义：
+    /// - `catalog-csv`：外部目录字段清单（独立基准，对照有效）
+    /// - `detail`：平台详情接口的字段定义（如浙江 `columnList`，对照有效）
+    /// - `sample-header`：没有独立声明，退回样例表头（`declared == sample` 恒成立，
+    ///   schema 三条规则此时是重言式，不许当成「一致」）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_source: Option<String>,
     #[serde(default)]
     pub desc_len: usize,
     #[serde(default)]

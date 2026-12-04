@@ -48,7 +48,7 @@ pub(crate) enum Command {
         #[arg(long, default_value_t = 0)]
         limit: usize,
     },
-    /// 聚合榜单，产出 summary.json / leaderboard.md
+    /// 聚合测评结果，产出 summary.json / leaderboard.md
     Report,
     /// 解释层：模型写人话，数字必须过护栏
     Explain {
@@ -119,6 +119,20 @@ pub(crate) enum Command {
         /// 证据根目录，同上
         #[arg(long)]
         evidence_dir: Option<String>,
+    },
+
+    /// 独立字段基准：拿外部目录 CSV 的字段清单当「声明」，与证据里的样例表头对照。
+    /// 旁路增强——不改判定内核、不碰冻结产物；CSV 查不到的条目明确标 notFound，不猜。
+    FieldBaseline {
+        /// 字段基准 CSV（sourceCode + 字段1..字段N）
+        #[arg(long)]
+        csv: String,
+        /// 产物目录（含 items.jsonl 与 evidence/<id>/preview.json）
+        #[arg(long)]
+        out: String,
+        /// 输出 JSON 路径；省略则打到 stdout
+        #[arg(long)]
+        output: Option<String>,
     },
 
     /// 证明门禁：拒绝 sorry/admit，只接受 Lean 内核 PASS
@@ -262,7 +276,7 @@ pub(crate) enum Command {
         /// 只输出 JSON（便于喂给别的工具）
         #[arg(long)]
         json: bool,
-        /// 预置规则集：default / hard-facts / completeness。默认 default（与线上榜单同源）。
+        /// 预置规则集：default / hard-facts / completeness。默认 default（与线上默认同源）。
         /// 只选检查项子集，不改阈值、不开放自定义表达式（见 docs/RULESET_PRESETS_PROPOSAL.md）。
         #[arg(long, default_value = "default")]
         ruleset: String,
@@ -311,6 +325,13 @@ pub(crate) enum Command {
         /// 必须与 --admission 同用。
         #[arg(long)]
         thresholds: Option<String>,
+        /// 外部字段清单 CSV（赛事目录导出，含 `sourceCode,字段1..字段N`）。
+        ///
+        /// 只对 `--source hzdata:` 生效：赛事详情接口没有 `columnList`，
+        /// 不挂这份基准时「声明」取自样例表头，schema 三条规则恒为 0 命中。
+        /// 挂上之后，声明来自外部目录、实际来自样例，对照才成立。
+        #[arg(long)]
+        field_baseline: Option<String>,
     },
 }
 
@@ -327,6 +348,18 @@ fn main() {
 /// 内核（audit/evidence/prove）只认 `&dyn CatalogSource`，所以这里是我们唯一
 /// 需要知道「有哪几种数据源」的地方——换平台时只动这一处。
 pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn CatalogSource>> {
+    make_source_with_baseline(source, None)
+}
+
+/// 同 `make_source`，额外可选挂一份**外部字段清单**（CSV）。
+///
+/// 只对 `hzdata:` 生效：赛事详情接口没有 `columnList`，不挂基准时 schema 三条规则
+/// 恒为 0 命中（声明和实际同源），挂了才有真正的「声明 vs 实际」。
+/// 其他源忽略该参数——它们的声明本来就来自平台自己的字段定义。
+pub(crate) fn make_source_with_baseline(
+    source: Option<&str>,
+    field_baseline: Option<&str>,
+) -> assay_core::Result<Box<dyn CatalogSource>> {
     match source {
         // `news:` 前缀读上游原样导出的条目数组（qunmind 的 PublicNewsItem 形状：
         // snake_case、无 id、Option 字段），id 由 assay 派生，上游不用改结构。
@@ -337,7 +370,15 @@ pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn Ca
             None => match s.strip_prefix("hzdata:") {
                 // `hzdata:` 后的串忽略（可写备注），走赛事受限数据接口适配器。
                 // 与 `news:` 一样显式前缀，不和本地文件路径混淆。
-                Some(_) => Ok(Box::new(HzdataSource::new())),
+                Some(_) => {
+                    let src = HzdataSource::new();
+                    match field_baseline {
+                        Some(csv) => Ok(Box::new(
+                            src.with_declared(assay_core::field_baseline::load(csv)?),
+                        )),
+                        None => Ok(Box::new(src)),
+                    }
+                }
                 None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
             },
         },
@@ -381,11 +422,13 @@ mod tests {
                 no_evidence,
                 admission,
                 thresholds,
+                field_baseline,
             } => {
                 assert_eq!(ruleset, "default");
                 assert_eq!(limit, 0, "默认全量");
                 assert!(!json && !no_evidence, "默认都关闭");
                 assert!(!admission && thresholds.is_none(), "准入默认关闭");
+                assert!(field_baseline.is_none(), "默认不挂外部字段基准");
             }
             _ => panic!("解析成了别的子命令"),
         }
@@ -411,12 +454,14 @@ mod tests {
                 no_evidence,
                 admission,
                 thresholds,
+                field_baseline,
             } => {
                 assert_eq!(ruleset, "hard-facts");
                 assert_eq!(limit, 30, "赛事抽样 limit 应解析");
                 assert!(json && no_evidence);
                 assert!(admission);
                 assert_eq!(thresholds.as_deref(), Some("all-empty-column=1"));
+                assert_eq!(field_baseline, None, "不传基准时不挂基准");
             }
             _ => panic!("解析成了别的子命令"),
         }

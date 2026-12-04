@@ -171,16 +171,17 @@ pub fn dept_object(v: &DeptStat) -> Result<Value> {
     Ok(obj)
 }
 
-/// 榜单标题。
+/// 聚合清单标题。
 ///
-/// 浙江是本项目的原生场景，标题沿用既有叫法（页面、文档、路演稿都对着它）。
-/// 其他数据源**不许顶这个地名**：用 qunmind 的新闻条目跑一遍，榜首却印着
-/// 「浙江开放数据健康榜」，读者第一眼就被误导。缺平台信息时用中性标题，不猜。
+/// 对外口径是「数据集目录 + 事实标记」，不叫榜、不叫问题分。文件名 `leaderboard.md`
+/// 是历史产物名，保留以免断链，但标题必须跟主话一致。
+/// 浙江是本项目的原生场景；其他数据源**不许顶这个地名**：用 qunmind 的新闻条目跑一遍，
+/// 清单标题却印着「浙江」，读者第一眼就被误导。缺平台信息时用中性标题，不猜。
 fn board_title(platform: Option<&str>) -> String {
     match platform {
-        Some(p) if p.contains("浙江") => "浙江开放数据健康榜（问题 Top 50）".to_string(),
-        Some(p) => format!("{p} · 数据体检榜（问题 Top 50）"),
-        None => "数据体检健康榜（问题 Top 50）".to_string(),
+        Some(p) if p.contains("浙江") => "浙江开放数据 · 数据集目录（前 50 条）".to_string(),
+        Some(p) => format!("{p} · 数据集目录（前 50 条）"),
+        None => "数据集目录（前 50 条）".to_string(),
     }
 }
 
@@ -320,6 +321,18 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         "mismatchKinds": json_object(kinds.most_common(usize::MAX)),
         "noDescription": items.iter().filter(|i| i.desc_len < crate::checks::DESC_MIN).count(),
         "noColumnList": items.iter().filter(|i| i.declared_cols == 0).count(),
+        // 「声明」从哪来，决定 schema 三条是否有意义。`sampleHeader` 计数 > 0
+        // 就说明这批数据的「一致」是重言式（声明=样例表头本身），不能当结论。
+        "declaredSource": json_object(
+            items
+                .iter()
+                .filter_map(|i| i.declared_source.clone())
+                .fold(OrderedCount::default(), |mut c, s| {
+                    c.add(s);
+                    c
+                })
+                .most_common(usize::MAX),
+        ),
         "stoppedUpdate": stopped.len(),
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         "lagOver90Days": lags.iter().filter(|d| **d > crate::checks::LAG_WARN_DAYS).count(),
@@ -344,6 +357,14 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     });
     let mut md = vec![
         format!("# {}", board_title(platform.as_deref())),
+        String::new(),
+        // 赛制数据协议的硬要求（FINAL_SPEC 第 5 节第 5 条）：来源 + 下载日期 +
+        // 免责声明。以前只写在规格里、产物没有，评委拿到的 Markdown 上查不到。
+        format!(
+            "> 数据来源：{}；下载日期：{}。成果由参赛者完成，不代表平台/主办方立场。",
+            platform.as_deref().unwrap_or("未标注平台"),
+            crate::util::now_iso8601()
+        ),
         String::new(),
         format!(
             "体检范围：{n} 个数据集；有样例：{}；样例级平均空值率：{:.1}%；字段不一致：{}；停更标注：{}；超 90 天未更新：{}",
@@ -433,20 +454,20 @@ fn json_object(entries: Vec<(String, usize)>) -> Value {
 mod tests {
     use super::*;
 
-    /// 榜单标题不能把「浙江」硬编码到别的数据源头上。
+    /// 清单标题不能把「浙江」硬编码到别的数据源头上。
     ///
-    /// 用 qunmind 的新闻条目跑一遍，榜首印着「浙江开放数据健康榜」——数据是新闻，
+    /// 用 qunmind 的新闻条目跑一遍，标题印着「浙江开放数据……」——数据是新闻，
     /// 地名却是浙江。这是最容易被忽略的误导：标题没人当数据处理，也就没人校验。
     #[test]
     fn board_title_never_claims_zhejiang_for_other_platforms() {
         assert_eq!(
             board_title(Some("浙江省公共数据开放平台")),
-            "浙江开放数据健康榜（问题 Top 50）",
+            "浙江开放数据 · 数据集目录（前 50 条）",
             "浙江场景沿用既有叫法"
         );
         assert_eq!(
             board_title(Some("公众号日报（qunmind 条目）")),
-            "公众号日报（qunmind 条目） · 数据体检榜（问题 Top 50）"
+            "公众号日报（qunmind 条目） · 数据集目录（前 50 条）"
         );
         assert!(
             !board_title(Some("公众号日报（qunmind 条目）")).contains("浙江"),
@@ -454,7 +475,7 @@ mod tests {
         );
         assert_eq!(
             board_title(None),
-            "数据体检健康榜（问题 Top 50）",
+            "数据集目录（前 50 条）",
             "缺少平台信息时用中性标题，不猜"
         );
     }

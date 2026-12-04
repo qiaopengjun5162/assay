@@ -23,13 +23,14 @@ use std::path::{Path, PathBuf};
 ///
 /// `provenance.json`（确权卡 + 合规表）是比赛版新增产物，旧跑批目录没有：
 /// 存在就纳入封条，缺失则跳过，不破坏历史包的可重现性。
-const ROOT_FILES: [&str; 6] = [
+const ROOT_FILES: [&str; 7] = [
     "summary.json",
     "evidence.json",
     "proofs.json",
     "TopProofs.lean",
     "provenance.json",
     "admission.json",
+    "field_baseline.json",
 ];
 
 pub struct PackOptions<'a> {
@@ -67,10 +68,13 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
     for f in ROOT_FILES {
         let p = out.join(f);
         // TopProofs.lean（没跑 prove 时）、provenance.json（旧跑批）、
-        // admission.json（默认不开准入）是可选产物，其余三个是硬要求。
-        // 可选文件存在就纳入封条，不降低新产物的可追溯性。
+        // admission.json（默认不开准入）、field_baseline.json（没挂外部字段清单）
+        // 是可选产物，其余是硬要求。可选文件存在就纳入封条，不降低新产物的可追溯性。
         if !p.is_file() {
-            if f == "TopProofs.lean" || f == "provenance.json" || f == "admission.json" {
+            if matches!(
+                f,
+                "TopProofs.lean" | "provenance.json" | "admission.json" | "field_baseline.json"
+            ) {
                 continue;
             }
             return Err(Error::Other(format!(

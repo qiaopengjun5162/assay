@@ -343,6 +343,7 @@ mod tests {
             data_size: None,
             area_type: None,
             declared_cols: 6,
+            declared_source: Some("detail".into()),
             desc_len: 100,
             has_preview: 1,
             sample_cols: 6,

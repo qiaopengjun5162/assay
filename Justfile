@@ -280,6 +280,11 @@ export limit="500" dest="web/data.json" history="history/summary.json":
 export-split limit="500" dest="web/data.json" shards="24":
     cargo run --release -p assay -- --out {{out}} export --limit {{limit}} --dest {{dest}} --split --shards {{shards}}
 
+# 7c) 独立字段基准：外部 CSV 字段清单 vs 证据里的样例表头（旁路，不改判定内核）
+#     CSV 路径需显式传入——它是赛事目录的导出，不进仓库。
+field-baseline csv out output="":
+    cargo run --release -q -p assay -- field-baseline --csv {{csv}} --out {{out}} {{ if output == "" { "" } else { "--output " + output } }}
+
 # 8) 构建 WASM 前端（trunk → crates/web/dist）
 web:
     cd crates/web && trunk build --release

@@ -50,10 +50,36 @@ pub trait CatalogSource: Send + Sync {
     /// 借用 `&self` 而不是 `'static`：平台名可能来自运行时（配置文件 / fixture），
     /// 适配器按值持有即可，不必为对齐签名而永久泄漏内存。
     fn platform(&self) -> &str;
+    /// 证据包 `evidence.json` 里标注的接口路径。必须写适配器真实调用的接口，
+    /// 不能沿用某一平台的默认值——否则产物会谎报来源（12-05 修的 hzdata 错误）。
+    /// 默认留给老适配器（浙江平台），新适配器一律显式覆盖。
+    fn api_label(&self) -> &'static str {
+        "/dopServer/dataCatalog/{catalogDetail,catalogDataPreview}"
+    }
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)>;
     fn catalog_all(&self, threads: usize) -> Result<Vec<CatalogRecord>>;
     /// 声明的字段、是否有样例、说明字数。
     fn meta(&self, id: &str) -> Result<DatasetMeta>;
+    /// 外部目录给出的**独立**字段清单（可选，默认没有）。
+    ///
+    /// 为什么单列一个方法：`meta().columns` 是平台详情接口自己的声明，浙江平台
+    /// 有真的 `columnList`，但赛事 hzdata 详情**没有**，只能取样例表头——那样
+    /// 「声明」和「实际」同源，`schema-*` 三条规则恒真、永远 0 命中。
+    /// 拿到外部目录字段清单的适配器返回它，对照才重新有意义。
+    ///
+    /// 返回 None 时调用方必须回退到 `meta().columns`，并在产物里标明
+    /// 「声明来自样例表头」，不许把重言式当成「一致」。
+    fn declared_fields(&self, _id: &str) -> Option<Vec<String>> {
+        None
+    }
+    /// 拿不到独立字段清单时，`meta().columns` 实际是什么。
+    ///
+    /// 用来在产物里如实标注「声明从哪来」：浙江平台是详情接口的 `columnList`，
+    /// 赛事 hzdata 是样例表头本身。后者会让 schema 对照退化成重言式，
+    /// 产物必须能自证这一点，不能让读者把「一致」当结论。
+    fn declared_origin(&self) -> &'static str {
+        "detail"
+    }
     /// 样例表格，**第一行是表头**。
     fn rows(&self, id: &str, size: usize) -> Result<Vec<Vec<String>>>;
     /// 从**已存证的原始字节**里解析出同一张表。

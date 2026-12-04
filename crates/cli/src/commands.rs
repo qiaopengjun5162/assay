@@ -7,11 +7,13 @@ use crate::gates::{
     bundle_manifest, check_proofs, tamper, verify_bundle, verify_evidence, verify_reports,
 };
 use crate::make_source;
+use crate::make_source_with_baseline;
 use crate::serve::serve;
 use crate::term::print_checks;
 use crate::{Cli, Command};
 use assay_core::{
-    aggregate, audit, drift, eval, evidence, explain, export, history, pack, proof, provenance,
+    aggregate, audit, drift, eval, evidence, explain, export, field_baseline, history, pack, proof,
+    provenance,
 };
 use std::path::Path;
 /// 全部子命令的编排入口。
@@ -46,11 +48,24 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             no_evidence,
             admission,
             thresholds,
+            field_baseline,
         } => {
             if thresholds.is_some() && !admission {
                 return Err(assay_core::Error::Other(
                     "--thresholds 必须和 --admission 一起用".into(),
                 ));
+            }
+            if let Some(csv) = field_baseline.as_deref() {
+                if !source.as_deref().is_some_and(|s| s.starts_with("hzdata:")) {
+                    return Err(assay_core::Error::Other(
+                        "--field-baseline 目前只对 --source hzdata: 生效".into(),
+                    ));
+                }
+                if !std::path::Path::new(csv).is_file() {
+                    return Err(assay_core::Error::Other(format!(
+                        "字段基准 CSV 不存在: {csv}"
+                    )));
+                }
             }
             // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
             // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
@@ -59,7 +74,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
                 ))
             })?;
-            let client = make_source(source.as_deref())?;
+            let client = make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
             let o = audit::audit(
                 &audit::AuditOptions {
                     threads: 4,
@@ -89,6 +104,21 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 json,
                 rs,
             )?;
+            // 独立字段基准：声明取自外部目录 CSV，实际取自样例表头。
+            // 产物和规则命中是同一批事实，读者可以拿 CSV 自己复核。
+            if let Some(csv) = field_baseline.as_deref() {
+                let items =
+                    audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
+                let rep = field_baseline::report_from_items(csv, &items)?;
+                std::fs::write(
+                    Path::new(&out).join("field_baseline.json"),
+                    serde_json::to_vec_pretty(&rep)?,
+                )?;
+                println!(
+                    "   字段基准：对照 {} 条，一致 {}，不一致 {}（无样例 {}，CSV 查不到 {}）",
+                    rep.compared, rep.agreeing, rep.disagreeing, rep.skipped, rep.not_found
+                );
+            }
             if !no_evidence {
                 let items =
                     audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
@@ -332,6 +362,54 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     println!("已写出 {path}（{} 字节）", md.len());
                 }
                 None => print!("{md}"),
+            }
+        }
+        Command::FieldBaseline { csv, out, output } => {
+            use assay_core::hzdata_source::preview_rows;
+            use assay_core::{field_baseline, raw_table};
+            use std::fs;
+            use std::path::Path;
+
+            // 样例表头从证据的原始 preview.json 读——与封条同一份字节，不重新抓网。
+            let mut rows: Vec<(String, String, Vec<String>)> = Vec::new();
+            let items_path = Path::new(&out).join("items.jsonl");
+            let body = fs::read_to_string(&items_path).map_err(|e| {
+                assay_core::Error::Other(format!("读不到 {}: {e}", items_path.display()))
+            })?;
+            for line in body.lines() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let item: serde_json::Value = serde_json::from_str(line)?;
+                let id = item["id"].as_str().unwrap_or("").to_string();
+                let name = item["name"].as_str().unwrap_or("").to_string();
+                let preview_path = Path::new(&out)
+                    .join("evidence")
+                    .join(assay_core::util::safe_id(&id))
+                    .join("preview.json");
+                let raw = fs::read(&preview_path)?;
+                let v: serde_json::Value = serde_json::from_slice(&raw)?;
+                // hzdata 存的是原始响应，走与判定同一个 preview_rows；
+                // 旧源（浙江 / fixture / news）存的是 raw_table 格式，按Columns读。
+                let table = if v.get("resource").is_some() {
+                    preview_rows(&v)
+                } else {
+                    raw_table::parse(&raw, "preview")?
+                };
+                let header = table.first().cloned().unwrap_or_default();
+                rows.push((id, name, header));
+            }
+            let report = field_baseline::compare(&csv, &rows)?;
+            let json = serde_json::to_string_pretty(&report)?;
+            match output {
+                Some(p) => {
+                    fs::write(&p, format!("{json}\n"))?;
+                    println!(
+                        "字段基准：对照 {} 条 / 对不上 {} 条 / CSV 未找到 {} 条 → {}",
+                        report.compared, report.disagreeing, report.not_found, p
+                    );
+                }
+                None => println!("{json}"),
             }
         }
         Command::CheckProofs { files } => {

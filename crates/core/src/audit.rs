@@ -154,7 +154,19 @@ fn audit_one(
             return d;
         }
     };
-    let cols = meta.columns;
+    let cols = match client.declared_fields(&rec.id) {
+        Some(fields) if !fields.is_empty() => {
+            d.declared_source = Some("catalog-csv".to_string());
+            fields
+        }
+        // 没有独立声明时的回退：声明取自详情接口。对浙江平台是真实 `columnList`；
+        // 对赛事接口就是样例表头本身——产物里必须如实标成 `sample-header`，
+        // 否则「声明 vs 实际」会被读成有效对照。
+        _ => {
+            d.declared_source = Some(client.declared_origin().to_string());
+            meta.columns.clone()
+        }
+    };
     d.declared_cols = cols.len();
     d.has_preview = if meta.has_preview { 1 } else { 0 };
     d.desc_len = meta.description_len;

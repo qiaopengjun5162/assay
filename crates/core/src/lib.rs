@@ -18,6 +18,7 @@ pub mod eval;
 pub mod evidence;
 pub mod explain;
 pub mod export;
+pub mod field_baseline;
 pub mod fixture_source;
 pub mod guard;
 pub mod history;

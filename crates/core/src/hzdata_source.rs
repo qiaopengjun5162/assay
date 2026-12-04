@@ -40,6 +40,12 @@ const PER_PAGE: usize = 100;
 /// 赛事受限数据接口数据源。
 pub struct HzdataSource {
     agent: ureq::Agent,
+    /// 外部目录导出的字段清单（`sourceCode → 字段名`）。
+    ///
+    /// 赛事详情接口没有 `columnList`，`meta()` 只能取样例表头当声明，导致
+    /// 「声明 vs 实际」退化成重言式。CSV 给了就用它当独立声明；没给就保持
+    /// 旧行为（并在产物里标明声明来自样例表头）。
+    declared: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 impl Default for HzdataSource {
@@ -54,7 +60,22 @@ impl HzdataSource {
             .timeout(TIMEOUT)
             .user_agent("Mozilla/5.0 assay/0.2")
             .build();
-        Self { agent }
+        Self {
+            agent,
+            declared: None,
+        }
+    }
+
+    /// 挂上外部字段清单：`sourceCode → 字段名`。
+    ///
+    /// 只影响「声明」取自哪里，不改判定逻辑——`fires_core` 仍然是同一个纯函数。
+    #[must_use]
+    pub fn with_declared(
+        mut self,
+        declared: std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Self {
+        self.declared = Some(declared);
+        self
     }
 
     /// GET 原始响应字节。失败重试 3 次，避免现场网络抖动误判整批失败。
@@ -112,6 +133,10 @@ impl CatalogSource for HzdataSource {
         "赛事受限开放数据（hzdata）"
     }
 
+    fn api_label(&self) -> &'static str {
+        "https://hzdata.coze.site/api/tables?page=N&size=100, /api/tables/{sourceCode}"
+    }
+
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
         HzdataSource::catalog_page(self, current)
     }
@@ -122,6 +147,14 @@ impl CatalogSource for HzdataSource {
 
     fn meta(&self, id: &str) -> Result<DatasetMeta> {
         Ok(meta_from_detail(&self.detail_json(id)?))
+    }
+
+    fn declared_fields(&self, id: &str) -> Option<Vec<String>> {
+        self.declared.as_ref()?.get(id).cloned()
+    }
+
+    fn declared_origin(&self) -> &'static str {
+        "sample-header"
     }
 
     fn rows(&self, id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
@@ -234,7 +267,7 @@ fn meta_from_detail(v: &Value) -> DatasetMeta {
 }
 
 /// 详情响应 → 样例表格，第一行是表头（纯函数，与浙江 `preview_rows` 同契约）。
-fn preview_rows(v: &Value) -> Vec<Vec<String>> {
+pub fn preview_rows(v: &Value) -> Vec<Vec<String>> {
     v["resource"]["preview"]["result"]["data"]
         .as_array()
         .map(|rows| {
@@ -307,6 +340,36 @@ mod tests {
     fn catalog_page_tolerates_missing_pagination() {
         let (total, pages, recs) = parse_catalog_page(&serde_json::json!({}));
         assert_eq!((total, pages, recs.len()), (0, 0, 0));
+    }
+
+    #[test]
+    fn declared_fields_only_present_when_baseline_attached() {
+        // 不挂基准：没有独立声明，产物必须回退到样例表头并如实标注。
+        let bare = HzdataSource::new();
+        assert_eq!(bare.declared_fields("S1"), None);
+        assert_eq!(
+            bare.declared_origin(),
+            "sample-header",
+            "赛事接口没有 columnList，声明只能来自样例表头"
+        );
+
+        // 挂上基准：声明来自外部目录，对照重新有意义。
+        let mut m = std::collections::BTreeMap::new();
+        m.insert(
+            "S1".to_string(),
+            vec!["序号".to_string(), "名称".to_string()],
+        );
+        let with = HzdataSource::new().with_declared(m);
+        assert_eq!(
+            with.declared_fields("S1"),
+            Some(vec!["序号".to_string(), "名称".to_string()])
+        );
+        assert_eq!(with.declared_fields("S2"), None, "CSV 没有的条目不许编");
+        assert_eq!(
+            with.declared_origin(),
+            "sample-header",
+            "origin 描述的是回退路径，不随基准变化"
+        );
     }
 
     #[test]

@@ -10,7 +10,9 @@ use crate::make_source;
 use crate::serve::serve;
 use crate::term::print_checks;
 use crate::{Cli, Command};
-use assay_core::{aggregate, audit, drift, eval, evidence, explain, export, history, pack, proof};
+use assay_core::{
+    aggregate, audit, drift, eval, evidence, explain, export, history, pack, proof, provenance,
+};
 use std::path::Path;
 /// 全部子命令的编排入口。
 ///
@@ -83,8 +85,30 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             if !no_evidence {
                 let items =
                     audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
+                // 产品包第 5、6 项：确权预检卡 + 合规自查表。逐项事实 + 留白，
+                // 不给结论。来源/开放级别的声明按平台标注的事实勾选，
+                // 授权声明默认「未提供」——工具不替人宣称有授权。
+                let decl = provenance::Declarations {
+                    source_declared: true,
+                    open_level_declared: true,
+                    authorization_declared: false,
+                };
+                let prov = provenance::build(&items, &decl)?;
+                let prov_path = Path::new(&out).join("provenance.json");
+                std::fs::write(&prov_path, provenance::to_json(&prov)?)?;
+                println!(
+                    "④ 确权卡/合规表：{} / {} 项（留白 {} 项）",
+                    prov.rights.items.len(),
+                    prov.compliance.items.len(),
+                    prov.rights
+                        .items
+                        .iter()
+                        .chain(prov.compliance.items.iter())
+                        .filter(|i| i.state == provenance::CheckState::Manual)
+                        .count()
+                );
                 let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
-                println!("④ 证据封存：{}/{} 条", ev.captured, ev.total);
+                println!("⑤ 证据封存：{}/{} 条", ev.captured, ev.total);
                 // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，
                 // 在这里会把「尺子」整条命令提前截断，连退出码都表达不了。
                 let report = evidence::verify_index(
@@ -92,7 +116,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     &Path::new(&out).join("evidence"),
                 )?;
                 let bad = report.listed - report.matched;
-                println!("⑤ 封条复核：{} / {} 份一致", report.matched, report.listed);
+                println!("⑥ 封条复核：{} / {} 份一致", report.matched, report.listed);
                 if !report.passed() {
                     return Err(assay_core::Error::Other(format!(
                         "封条复核有 {bad} 份不一致"

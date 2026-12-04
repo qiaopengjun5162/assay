@@ -20,11 +20,15 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// 进包的文件清单。顺序固定 = 打包结果可重现。
-const ROOT_FILES: [&str; 4] = [
+///
+/// `provenance.json`（确权卡 + 合规表）是比赛版新增产物，旧跑批目录没有：
+/// 存在就纳入封条，缺失则跳过，不破坏历史包的可重现性。
+const ROOT_FILES: [&str; 5] = [
     "summary.json",
     "evidence.json",
     "proofs.json",
     "TopProofs.lean",
+    "provenance.json",
 ];
 
 pub struct PackOptions<'a> {
@@ -61,9 +65,10 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
     let mut items: Vec<Item> = Vec::new();
     for f in ROOT_FILES {
         let p = out.join(f);
-        // TopProofs.lean 可能不存在（没跑 prove 时），其余三个是硬要求
+        // TopProofs.lean（没跑 prove 时）与 provenance.json（旧跑批）是可选产物，
+        // 其余三个是硬要求。可选文件存在就纳入封条，不降低新产物的可追溯性。
         if !p.is_file() {
-            if f == "TopProofs.lean" {
+            if f == "TopProofs.lean" || f == "provenance.json" {
                 continue;
             }
             return Err(Error::Other(format!(

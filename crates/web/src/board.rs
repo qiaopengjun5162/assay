@@ -337,7 +337,7 @@ pub(crate) fn list_view(
                     <h2>"指标在变好还是变坏"</h2>
                     <p class="hint">
                         {format!(
-                            "每次跑批记一条，只记原始计数——问题分随权重变，分数进不了这条线。{first} → {last}，共 {} 次跑批。",
+                            "每次跑批记一条，只记原始计数——事实标记随权重变，计数进不了这条线。{first} → {last}，共 {} 次跑批。",
                             pts.len()
                         )}
                     </p>
@@ -434,7 +434,7 @@ pub(crate) fn list_view(
         </aside>
 
         <ol class="howto">
-            <li><b>"① 看榜"</b>"按问题分排序，左边带红条的是停更或字段对不上的。"</li>
+            <li><b>"① 看目录"</b>"按事实标记排序，左边带红条的是停更或字段对不上的。"</li>
             <li><b>"② 点开一条"</b>"六维体检、具体哪几列对不上、AI 解读，都在同一页。"</li>
             <li><b>"③ 自己验"</b>"点按钮当场重算 SHA-256；也可以把命令复制到自己终端跑。"</li>
         </ol>
@@ -495,7 +495,7 @@ pub(crate) fn list_view(
                 page.set(1);
                 filters.write_to_hash(1);
             }>
-                <option value="score" selected=move || sort.get() == "score">"按问题分"</option>
+                <option value="score" selected=move || sort.get() == "score">"按事实标记"</option>
                 <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
                 <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
             </select>
@@ -550,7 +550,7 @@ pub(crate) fn list_view(
                             内容——每改一次筛选就多听四个字，而屏幕阅读器用户恰恰是唯一
                             需要靠这行字知道「筛完还剩几条」的人。 */}
                         <span role="status">
-                            "筛出 " <b>{n.to_string()}</b> " 条（榜上共 "{listed.to_string()}" 条）"
+                            "筛出 " <b>{n.to_string()}</b> " 条（目录共 "{listed.to_string()}" 条）"
                             {kw}
                             {dept_detail}
                         </span>
@@ -587,7 +587,7 @@ pub(crate) fn list_view(
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows_view}</section>
-                {pager_nav(total, cur, page, "board", "榜单分页", "p")}
+                {pager_nav(total, cur, page, "board", "目录分页", "p")}
             }
         }}
         {checks_view}
@@ -638,7 +638,7 @@ fn onboarding_copy() -> (&'static str, &'static str) {
     (
         concat!(
             "这一页是一次真实体检的冻结快照，看的是「这套方法能查出什么」。",
-            "你也可以载入自己用工具导出的 data.json 看榜，但那是看结果——本站的证据包不跟着换。"
+            "你也可以载入自己用工具导出的 data.json 看目录，但那是看结果——本站的证据包不跟着换。"
         ),
         "要查自己的数据：下载命令行工具在本地跑，从原始数据算出结果、验证据链，产物只在你自己的目录。",
     )

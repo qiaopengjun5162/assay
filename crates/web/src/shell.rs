@@ -411,15 +411,15 @@ pub(crate) fn checks_section(
         <section class="checks" id="checks">
             <h2>"我们查了这 "{checks.len()}" 条，阈值全在这里"</h2>
             <p class="hint">
-                "榜单上每个数字都出自这张表。命中数的分母是全量 "{fmt_num(total_checked)}
-                " 条，不是榜单只展示的前 "{shown.to_string()}" 条。"
-                "「问题分」是命中后加在排序分上的分值，「只标注」的项不进分数——"
+                "目录里每个数字都出自这张表。命中数的分母是全量 "{fmt_num(total_checked)}
+                " 条，不是目录只展示的前 "{shown.to_string()}" 条。"
+                "「事实标记」是命中项加权得到的排序键，只用来把事实排先后，不是评分——"
                 "不参与排序就该明说，而不是让人猜。"
             </p>
             <div class="tablewrap">
                 <table class="checktable">
                     <thead>
-                        <tr><th>"维度"</th><th>"检查项"</th><th>"命中"</th><th>"问题分"</th></tr>
+                        <tr><th>"维度"</th><th>"检查项"</th><th>"命中"</th><th>"权重"</th></tr>
                     </thead>
                     <tbody>{rows_view}</tbody>
                 </table>
@@ -468,7 +468,7 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
             <span class="num">{i + 1}</span>
             <div class="main">
                 <div class="name">{r.name.clone()}</div>
-                <div class="meta">{r.dept.clone()} " · " {r.cycle_label()} " · 问题分 " {format!("{:.1}", r.score)}</div>
+                <div class="meta">{r.dept.clone()} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}</div>
             </div>
             <div class="chips">
                 {chips.into_iter().map(|(c, t)| view! { <span class=c>{t}</span> }).collect_view()}

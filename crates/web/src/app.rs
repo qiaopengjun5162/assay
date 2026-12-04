@@ -172,7 +172,7 @@ pub fn App() -> impl IntoView {
                 <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
                 <div class="top-meta">{move || source_label.get()}</div>
                 <nav class="top-nav" aria-label="主导航">
-                    <a href="#/" on:click=move |_| { route.set(Route::List); }>"榜单"</a>
+                    <a href="#/" on:click=move |_| { route.set(Route::List); }>"数据集目录"</a>
                     <a href="#/depts" on:click=move |_| { route.set(Route::Depts); }>"部门"</a>
                     <a href="#/proofs" on:click=move |_| { route.set(Route::Proofs); }>"证明"</a>
                     <a href="#/checks" on:click=move |_| { route.set(Route::Checks); }>"判定规则"</a>
@@ -204,7 +204,7 @@ pub fn App() -> impl IntoView {
             {move || (source_label.get() != "本站展板数据").then(|| view! {
                 <div class="load-notice" role="status">
                     <strong>"正在看你载入的数据。"</strong>
-                    "榜单、图表和判定规则都来自你选的 data.json；但「证据包」和「在浏览器里重算」"
+                    "目录、图表和判定规则都来自你选的 data.json；但「证据包」和「在浏览器里重算」"
                     "读取的是本站展板的原始文件，不对应你这批数据。要验自己的证据链，"
                     "请在本机用 " <code>"assay verify-evidence"</code> "（用法见用户指南）。"
                 </div>
@@ -218,7 +218,7 @@ pub fn App() -> impl IntoView {
                     let err = boot_error.get();
                     if err.is_empty() {
                         view! {
-                            <div class="skeleton" role="status" aria-label="正在加载榜单">
+                            <div class="skeleton" role="status" aria-label="正在加载数据集目录">
                                 <div class="sk-line sk-title"></div>
                                 <div class="sk-line sk-lede"></div>
                                 <div class="sk-card"></div>
@@ -226,7 +226,7 @@ pub fn App() -> impl IntoView {
                                     <div class="sk-stat"></div><div class="sk-stat"></div>
                                     <div class="sk-stat"></div><div class="sk-stat"></div>
                                 </div>
-                                <p class="hint">"正在加载榜单…"</p>
+                                <p class="hint">"正在加载数据集目录…"</p>
                             </div>
                         }
                         .into_any()
@@ -236,7 +236,7 @@ pub fn App() -> impl IntoView {
                                 <h2>"展板数据没能载入"</h2>
                                 <p class="hint"><code>"data.json"</code>" · "{err}</p>
                                 <p class="hint">
-                                    "榜单、图表、判定规则都来自站点根目录的 "
+                                    "目录、图表、判定规则都来自站点根目录的 "
                                     <code>"data.json"</code>
                                     "。取不到它，这里就没有内容可显示——这不是「还在加载」，是真的失败了。"
                                     "读到这段说明要么站点部署缺了这个文件，要么此刻网络取不到它。"

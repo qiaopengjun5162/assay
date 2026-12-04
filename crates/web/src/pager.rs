@@ -136,7 +136,7 @@ mod tests {
         // 行首序号靠 start，切片靠同一个 start：两处必须同源。
         let items: Vec<usize> = (0..500).collect();
         let (start, here) = slice(&items, 2);
-        assert_eq!(start, 25, "第 2 页首行的全局名次是 26，下标是 25");
+        assert_eq!(start, 25, "第 2 页首行的全局序号是 26，下标是 25");
         assert_eq!(here.len(), PAGE_SIZE);
         assert_eq!(here[0], 25, "切片首元素必须就是 start 那个");
         // 末页短于整页，且不从别处补

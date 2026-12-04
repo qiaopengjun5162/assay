@@ -206,19 +206,19 @@ pub(crate) fn checks_page(data: Data) -> impl IntoView {
     let total_checked = data.checks.first().map(|c| c.of).unwrap_or(0);
     let shown = data.datasets.len();
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"榜单"</a>" / 判定规则"</nav>
+        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 判定规则"</nav>
         <h1 class="detail-title">"判定规则：每条结论的出处"</h1>
         <p class="lede">
             "这里列出全部检查项、阈值、命中数和它在排序里的权重。"
-            "榜单上任何一条，都能在这张表里找到它为什么被排在那儿。"
+            "目录里任何一条，都能在这张表里找到它命中了哪些检查项。"
         </p>
-        <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
+        <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
         {checks_section(&data.checks, total_checked, shown)}
         <section class="panel boundary" aria-label="边界声明">
             <h2>"这份报告不声称什么"</h2>
             <p class="explain">
                 "尺子的边界和尺子本身一样重要。下面四条是我们刻意不做的事——"
-                "看榜时请连这几条一起看，别把体检结论当成担保。"
+                "看目录时请连这几条一起看，别把体检结论当成担保。"
             </p>
             <dl class="boundary-list">
                 {boundary_notice().iter().map(|(title, detail)| view! {
@@ -252,13 +252,13 @@ pub(crate) fn depts_index(
     });
     let count = names.len();
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"榜单"</a>" / 全部部门"</nav>
+        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 全部部门"</nav>
         <h1 class="detail-title">"全部部门"</h1>
         <p class="lede">
             "共 "{fmt_num(count as u64)}" 个部门，按停更数据集数量排序。"
             "点部门看它的全量体检数字——这里统计覆盖全部数据集，不只是榜上前 500 名。"
         </p>
-        <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
+        <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
         {move || {
             let cur = pager::clamp_page(page.get(), count);
             let (_, here) = pager::slice(&names, cur);
@@ -312,12 +312,12 @@ pub(crate) fn dept_view(
     let Some(d) = data.summary.by_dept.get(name).cloned() else {
         return view! {
             <nav class="crumb" aria-label="面包屑">
-                <a href="#/" on:click=move |_| route.set(Route::List)>"榜单"</a>" / 部门"
+                <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 部门"
             </nav>
             <section class="panel">
                 <h1 class="detail-title">"找不到这个部门"</h1>
-                <p class="hint">"部门名要和数据集登记的一致。回榜单用下拉框选，链接一定对。"</p>
-                <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
+                <p class="hint">"部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。"</p>
+                <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
             </section>
         }
         .into_any();
@@ -369,7 +369,7 @@ pub(crate) fn dept_view(
 
     view! {
         <nav class="crumb" aria-label="面包屑">
-            <a href="#/" on:click=move |_| route.set(Route::List)>"榜单"</a>" / 部门"
+            <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 部门"
         </nav>
         <h1 class="detail-title">{name.to_string()}</h1>
         <p class="kicker">
@@ -392,7 +392,7 @@ pub(crate) fn dept_view(
             </div>
             <div class="stat">
                 <div class="num">{fmt_num(rank as u64)}</div>
-                <div class="lbl">{format!("停更排名（共 {} 个部门）", fmt_num(total_depts as u64))}</div>
+                <div class="lbl">{format!("停更数量（共 {} 个部门）", fmt_num(total_depts as u64))}</div>
             </div>
         </section>
 
@@ -400,20 +400,20 @@ pub(crate) fn dept_view(
             "这些是全量统计（"{fmt_num(audited)}" 个数据集都查过）。下面只列"
             <b>"榜上前 500 名"</b>"里属于这个部门的 "<b>{shown.to_string()}</b>" 条；"
             {(!name.is_empty() && hidden > 0).then(|| format!(
-                "另外 {hidden} 条没进榜——榜只发布前 500 名，没进榜不代表没问题，只代表问题分没排进前 500。"
+                "另外 {hidden} 条未列入——目录只发布前 500 条，未列入不代表没问题，只代表事实标记没排进前 500。"
             ))}
-            " 排名并列时按部门名定先后。"
+            " 标记相同时按部门名定先后。"
         </p>
 
         {if shown == 0 {
             view! {
                 <section class="panel">
-                    <h2>"这个部门的榜单条目"</h2>
+                    <h2>"这个部门的目录条目"</h2>
                     <p class="hint">
                         "该部门的 "{fmt_num(d.n)}" 个数据集都不在前 500 名内，所以这里没有可列的条目。"
-                        "这不等于它们没问题：榜单只发布前 500 名。"
+                        "这不等于它们没问题：目录只发布前 500 条。"
                     </p>
-                    <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
+                    <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
                 </section>
             }
             .into_any()
@@ -433,12 +433,12 @@ pub(crate) fn dept_view(
                             <h2 class="section">"榜上前 500 名里的这个部门"</h2>
                             {rows_view}
                         </section>
-                        {pager_nav(shown, cur, page, "board", "部门榜单分页", "gp")}
+                        {pager_nav(shown, cur, page, "board", "部门目录分页", "gp")}
                     }
                 }}
                 <p class="verify">
-                    <a class="btn" href=dept_href.clone()>"在榜单里只看这 "{shown.to_string()}" 条"</a>
-                    <a class="btn" href="#/">"← 回榜单"</a>
+                    <a class="btn" href=dept_href.clone()>"在目录里只看这 "{shown.to_string()}" 条"</a>
+                    <a class="btn" href="#/">"← 回目录"</a>
                 </p>
             }
             .into_any()

@@ -24,7 +24,7 @@ pub(crate) fn proofs_index(
         .collect();
     let count = proven.len();
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"榜单"</a>" / 机器证明"</nav>
+        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 机器证明"</nav>
         <h1 class="detail-title">"机器证明索引"</h1>
         <p class="lede">
             "榜上有 "{fmt_num(count as u64)}" 条数据集的数值结论由 Lean 4 内核复核过。"
@@ -33,7 +33,7 @@ pub(crate) fn proofs_index(
         <p class="hint">
             "这里只列能证的条目。其余数据集要么排在证明覆盖之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。"
         </p>
-        <p class="verify"><a class="btn" href="#/">"← 回榜单"</a></p>
+        <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
         {move || {
             let cur = pager::clamp_page(page.get(), count);
             let (_, here) = pager::slice(&proven, cur);
@@ -134,13 +134,13 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     let report_href = r.report_path();
 
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/" on:click=move |_| route.set(Route::List)>"榜单"</a>" / 数据集详情"</nav>
+        <nav class="crumb" aria-label="面包屑"><a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 数据集详情"</nav>
         <h1 class="detail-title">{r.name.clone()}</h1>
         <div class="meta-chips">
             <a class="chip" href=format!("#/?dept={}", urlencoding(&r.dept))
-               title="回榜单，只看这个部门">{r.dept.clone()}</a>
+               title="回目录，只看这个部门">{r.dept.clone()}</a>
             <span class="chip">{r.open_type.clone().unwrap_or_default()}</span>
-            <span class="chip" title="问题分只用于把问题排先后，不是科学评分，也不代表数据真假">"问题分 " {format!("{:.1}", r.score)}</span>
+            <span class="chip" title="事实标记只用于把事实排先后，不是评分，也不代表数据真假">"事实标记 " {format!("{:.1}", r.score)}</span>
             {r.update_time.clone().map(|t| view! { <span class="chip">"最近更新 " {t}</span> })}
             {r.overdue.then(|| view! { <span class="chip bad">"超过声明更新周期"</span> })}
             {r.proof.is_some().then(|| view! { <span class="chip ok">"已生成证明"</span> })}
@@ -149,7 +149,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         <div class=format!("verdict{}", if bad { " bad" } else { "" })>
             <b>{verdict}</b>
             {(!why.is_empty()).then(|| view! { <span>"：" {why.clone()}</span> })}
-            " · 问题分只用于排序，不是科学指标。准确性不在评价范围内。"
+            " · 事实标记只用于排序，不是评分。准确性不在评价范围内。"
             <p class="verify">
                 <button class="btn btn-primary" on:click=move |_| scroll_to_evidence()>"↓ 跳到证据，当场重算"</button>
                 <ShareLinkButton />
@@ -457,7 +457,7 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl I
     let report_href = r.report_path();
     view! {
         <nav class="crumb" aria-label="面包屑">
-            <a href="#/" on:click=move |_| route.set(Route::List)>"榜单"</a>" / "
+            <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / "
             <a href=format!("#/detail/{}", urlencoding(&back_id))
                on:click=move |_| route.set(Route::Detail(back_id.clone()))>"详情"</a>" / 证明"
         </nav>
@@ -477,7 +477,7 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl I
         <section class="panel">
             <h2>"内核复核明细"</h2>
             <table class="kv">
-                <tr><th>"榜单序号"</th><td>{format!("第 {} 位", p.index + 1)}</td></tr>
+                <tr><th>"目录序号"</th><td>{format!("第 {} 条", p.index + 1)}</td></tr>
                 <tr><th>"样例规模"</th><td>{format!("{} 行 × {} 列", p.rows, p.cols)}</td></tr>
                 <tr><th>"定理数量"</th><td>{format!("{} 条", p.cols)}</td></tr>
                 <tr><th>"快照 SHA-256"</th><td>{p.sha256.clone()}</td></tr>

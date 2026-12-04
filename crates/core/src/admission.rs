@@ -52,7 +52,7 @@ pub fn ruleset_fingerprint(ruleset: RuleSet) -> String {
     crate::evidence::hex(&h.finalize())
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdmissionConfig {
     /// 是否开启。默认 false——尺子默认只出事实。
@@ -61,16 +61,6 @@ pub struct AdmissionConfig {
     pub thresholds_from_caller: bool,
     /// 每项：命中数 ≥ 阈值 → 该项不过。调用方可只给部分项，其余用演示阈值补齐。
     pub thresholds: BTreeMap<String, usize>,
-}
-
-impl Default for AdmissionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            thresholds_from_caller: false,
-            thresholds: BTreeMap::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,7 +153,8 @@ pub fn evaluate(
     }))
 }
 
-const DISCLAIMER: &str = "非尺子结论，不构成合规或权属认定；仅按调用方指定阈值对单份数据逐项提示，不打分、不排名。";
+const DISCLAIMER: &str =
+    "非尺子结论，不构成合规或权属认定；仅按调用方指定阈值对单份数据逐项提示，不打分、不排名。";
 
 /// 确定性 JSON（可进封条）。
 pub fn to_json(r: &AdmissionResult) -> Result<Vec<u8>> {
@@ -183,18 +174,19 @@ pub fn parse_thresholds(s: &str, ruleset: RuleSet) -> Result<BTreeMap<String, us
         if pair.is_empty() {
             continue;
         }
-        let (id, n) = pair.split_once('=').ok_or_else(|| {
-            Error::Other(format!("阈值格式错：'{pair}'，应为 id=N"))
-        })?;
+        let (id, n) = pair
+            .split_once('=')
+            .ok_or_else(|| Error::Other(format!("阈值格式错：'{pair}'，应为 id=N")))?;
         if !known.contains(id) {
             return Err(Error::Other(format!(
                 "未知检查项 '{id}'，可选：{}",
                 known.into_iter().collect::<Vec<_>>().join(" / ")
             )));
         }
-        let n: usize = n.trim().parse().map_err(|_| {
-            Error::Other(format!("阈值必须是非负整数：'{n}'"))
-        })?;
+        let n: usize = n
+            .trim()
+            .parse()
+            .map_err(|_| Error::Other(format!("阈值必须是非负整数：'{n}'")))?;
         out.insert(id.to_string(), n);
     }
     Ok(out)
@@ -213,8 +205,10 @@ mod tests {
 
     #[test]
     fn marks_demo_threshold_when_caller_did_not_supply() {
-        let mut cfg = AdmissionConfig::default();
-        cfg.enabled = true;
+        let cfg = AdmissionConfig {
+            enabled: true,
+            ..Default::default()
+        };
         let r = evaluate(&cfg, RuleSet::Default, &BTreeMap::new())
             .unwrap()
             .unwrap();
@@ -226,20 +220,16 @@ mod tests {
 
     #[test]
     fn hits_at_or_above_threshold_block() {
-        let mut cfg = AdmissionConfig::default();
-        cfg.enabled = true;
-        cfg.thresholds_from_caller = true;
+        let cfg = AdmissionConfig {
+            enabled: true,
+            thresholds_from_caller: true,
+            ..Default::default()
+        };
         let mut hits = BTreeMap::new();
         hits.insert("all-empty-column".to_string(), 1);
-        let r = evaluate(&cfg, RuleSet::Default, &hits)
-            .unwrap()
-            .unwrap();
+        let r = evaluate(&cfg, RuleSet::Default, &hits).unwrap().unwrap();
         assert_eq!(r.threshold_source, "caller");
-        let item = r
-            .items
-            .iter()
-            .find(|i| i.id == "all-empty-column")
-            .unwrap();
+        let item = r.items.iter().find(|i| i.id == "all-empty-column").unwrap();
         assert_eq!(item.hits, 1);
         assert_eq!(item.threshold, 1);
         assert_eq!(item.verdict, Verdict::Block, "命中数 ≥ 阈值 → 不过");
@@ -248,20 +238,15 @@ mod tests {
 
     #[test]
     fn caller_threshold_is_used() {
-        let mut cfg = AdmissionConfig::default();
-        cfg.enabled = true;
-        cfg.thresholds_from_caller = true;
-        cfg.thresholds.insert("all-empty-column".into(), 2);
+        let cfg = AdmissionConfig {
+            enabled: true,
+            thresholds_from_caller: true,
+            thresholds: BTreeMap::from([("all-empty-column".to_string(), 2)]),
+        };
         let mut hits = BTreeMap::new();
         hits.insert("all-empty-column".to_string(), 1);
-        let r = evaluate(&cfg, RuleSet::Default, &hits)
-            .unwrap()
-            .unwrap();
-        let item = r
-            .items
-            .iter()
-            .find(|i| i.id == "all-empty-column")
-            .unwrap();
+        let r = evaluate(&cfg, RuleSet::Default, &hits).unwrap().unwrap();
+        let item = r.items.iter().find(|i| i.id == "all-empty-column").unwrap();
         assert_eq!(item.threshold, 2);
         assert_eq!(item.verdict, Verdict::Pass, "1 < 2 → 达到该阈值");
     }
@@ -284,8 +269,10 @@ mod tests {
 
     #[test]
     fn output_is_deterministic_for_sealing() {
-        let mut cfg = AdmissionConfig::default();
-        cfg.enabled = true;
+        let cfg = AdmissionConfig {
+            enabled: true,
+            ..Default::default()
+        };
         let hits = BTreeMap::new();
         let a = to_json(&evaluate(&cfg, RuleSet::Default, &hits).unwrap().unwrap()).unwrap();
         let b = to_json(&evaluate(&cfg, RuleSet::Default, &hits).unwrap().unwrap()).unwrap();

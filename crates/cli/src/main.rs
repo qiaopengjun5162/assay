@@ -265,6 +265,25 @@ pub(crate) enum Command {
         #[arg(long, default_value = "default")]
         ruleset: String,
     },
+    /// AI 解读评测台：拿已有解读文本，用生产的同一把尺子重判
+    ///
+    /// 不调模型、不触网、不读 key。默认读 <--out>/explanations.json，
+    /// 从 items + catalog 重建事实字典，逐条判空/截断/数字越界/引用超量。
+    /// 只输出分析，不设 CI 硬门禁（见 docs/AI_EVAL_PROPOSAL.md）。
+    Eval {
+        /// explanations.json；省略则用 <--out>/explanations.json
+        #[arg(long)]
+        file: Option<String>,
+        /// items.jsonl；省略则用 <--out>/items.jsonl
+        #[arg(long)]
+        items: Option<String>,
+        /// 目录快照（滞后天数要用）；省略则用 <--out>/catalog_snapshot.json
+        #[arg(long)]
+        catalog: Option<String>,
+        /// 只输出 JSON（供脚本消费）
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() {

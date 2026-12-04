@@ -26,6 +26,7 @@ examine_globs = [
   "crates/core/src/history.rs", # 历史曲线只记计数（不变量 11）
   "crates/core/src/matrix.rs",  # 矩阵解析边界
   "crates/core/src/bundle.rs",  # 产物清单的双向闭包判定（不变量 12）
+  "crates/core/src/eval.rs",    # AI 解读评测台：分型与判定顺序，评错的代价和普通判定一样高
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。

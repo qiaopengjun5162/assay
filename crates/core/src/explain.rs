@@ -17,6 +17,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
+/// 一条解读最多能引用几个数字。生产护栏与评测台共用，杜绝两处阈值漂移。
+pub const MAX_EXPLANATION_NUMBERS: usize = 3;
+/// 一条解读至少多少字才算写完整。同上。
+pub const MIN_EXPLANATION_CHARS: usize = 15;
+
 const SYSTEM: &str = "你是数据质量报告的解释员，写给要用这份数据的人看。规则：\
 1) 只能依据给定事实，不得引入外部知识，不推测原因；\
 2) 不得出现事实之外的数字；全文最多引用 3 个数字，能不用就不用；\
@@ -117,15 +122,7 @@ pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
                     break;
                 }
                 let d = items[i];
-                let dept = d
-                    .dept
-                    .as_deref()
-                    .unwrap_or("")
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("")
-                    .to_string();
-                let facts = dataset_facts(d, lags.get(&d.id).copied(), &dept);
+                let facts = facts_for(d, &lags);
                 let rec = run_one(d, &facts, &cfg);
                 results.lock().unwrap()[i] = Some(rec);
             });
@@ -166,12 +163,31 @@ fn run_one(d: &Dataset, facts: &[(&'static str, String)], cfg: &LlmConfig) -> Ex
     run_one_with(d, facts, cfg, call_model)
 }
 
+/// 解释层能看到的事实字典：部门只取路径最后一段，滞后天数按 id 查表。
+///
+/// `explain`（生产）与 `eval`（评测台）都走这一处，保证评测用的尺子和生成时
+/// 模型看到的是同一份。别在评测台里另写一遍部门截取——差一个 `/` 的切法，
+/// 失败分布就和线上对不上。见 `docs/AI_EVAL_PROPOSAL.md` §3.1。
+pub fn facts_for(d: &Dataset, lags: &HashMap<String, i64>) -> Vec<(&'static str, String)> {
+    let dept = d
+        .dept
+        .as_deref()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    dataset_facts(d, lags.get(&d.id).copied(), &dept)
+}
+
 /// 一版文本算不算写完整了：有句读结尾，且不少于 15 字。
 ///
 /// 从 `run_one` 里抽出来单测。跑批里出现过模型返回半截话，这个判定一退化，
-/// 页面就会展示半句话，而现有测试一条都不会红。
-fn is_complete(text: &str) -> bool {
-    text.trim_end().ends_with(['。', '！', '？', '”']) && text.trim().chars().count() >= 15
+/// 页面就会展示半句话，而现有测试一条都不会红。评测台也用这一处判截断，
+/// 保持「同一把尺子」。
+pub fn is_complete(text: &str) -> bool {
+    text.trim_end().ends_with(['。', '！', '？', '”'])
+        && text.trim().chars().count() >= MIN_EXPLANATION_CHARS
 }
 
 /// 护栏循环。模型调用通过 `call` 注入，测试用脚本替代网络。
@@ -224,7 +240,7 @@ where
             last_text = text;
             continue;
         }
-        let (ok, bad) = check(&text, facts, 3);
+        let (ok, bad) = check(&text, facts, MAX_EXPLANATION_NUMBERS);
         if ok {
             println!("  PASS {}  {} 字", short(&d.name), text.chars().count());
             let numbers: Vec<String> = extract(&text).into_iter().collect();
@@ -454,6 +470,23 @@ mod tests {
 
     /// 半截返回和过短返回都得挡住。这是唯一一处「文本够不够格」的判定，
     /// 500 条跑批里出现过模型只吐半句，页面展示过一次截断文本。
+    /// `facts_for` 是生产与评测台共用的一把尺子：部门取路径最后一段、滞后天数按 id 查表。
+    /// 这两条一旦漂移，评测出的失败分布就和线上解读对不上。
+    #[test]
+    fn facts_for_uses_last_dept_segment_and_lag_lookup() {
+        let mut d = sample();
+        d.dept = Some("浙江省/宁波市/余姚市".into());
+        let mut lags = HashMap::new();
+        lags.insert("test-id".into(), 123);
+        let m: HashMap<&str, String> = facts_for(&d, &lags).into_iter().collect();
+        assert_eq!(m["部门"], "余姚市");
+        assert_eq!(m["距上次更新天数"], "123");
+
+        // 查不到滞后天数时整个键要缺席，不能填空串（否则护栏把「未知」当「值 0」）。
+        let none: HashMap<&str, String> = facts_for(&d, &HashMap::new()).into_iter().collect();
+        assert!(!none.contains_key("距上次更新天数"));
+    }
+
     #[test]
     fn is_complete_requires_punctuation_and_minimum_length() {
         assert!(is_complete("这份数据的字段说明不完整，建议补齐后再使用。"));

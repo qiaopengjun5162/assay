@@ -672,6 +672,7 @@ mod tests {
             let count = ALL.iter().filter(|c| rs.contains(c)).count();
             assert!(count > 0, "{} 规则集是空的", rs.as_str());
         }
+        assert_eq!(RuleSet::parse("default"), Some(RuleSet::Default));
         assert_eq!(RuleSet::parse("hard-facts"), Some(RuleSet::HardFacts));
         assert_eq!(RuleSet::parse("completeness"), Some(RuleSet::Completeness));
         assert_eq!(RuleSet::parse(""), None);

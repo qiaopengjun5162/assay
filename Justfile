@@ -220,6 +220,15 @@ history date="":
 checks:
     cargo run --release -p assay -- --out {{out}} checks
 
+# AI 解读评测台：拿已有解读文本，用生产的同一把尺子重判（不调模型、不触网）。
+# 刻意不进 `check` 门禁：通过率随模型/提示词/样本批次变化，设硬阈值只会制造假红。
+# 加 --json 供脚本消费：just eval-json
+eval:
+    cargo run --release -p assay -- --out {{out}} eval
+
+eval-json:
+    cargo run --release -p assay -- --out {{out}} eval --json
+
 # 周度漂移对比：拿基线比本轮 summary.json（0 正常 / 1 漂移 / 2 跑批不可信）
 drift:
     cargo run --release -p assay -- drift --current {{out}}/summary.json

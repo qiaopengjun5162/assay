@@ -1,0 +1,346 @@
+//! AI 解读评测台：拿已有文本，用生产的同一把尺子重判。
+//!
+//! 定位见 `docs/AI_EVAL_PROPOSAL.md`：不是让 AI 算结果再对比，而是拿 AI 当被测对象，
+//! 用 `explain` / `guard` 那把尺子量它。本模块是**纯函数层**——不读文件、不调模型、
+//! 不触网、不碰冻结产物；IO 留给 CLI。
+//!
+//! 判定顺序与生产 `explain::run_one_with` 严格一致：空 → 截断 → 数字护栏。
+//! 顺序写反会把「截断且越界」算成不同类别，失败分布就对不上线上。
+//! 阈值不在这里定义：`is_complete` 与 `check` 用的是 `explain` 的公开常量。
+
+use crate::explain::{is_complete, MAX_EXPLANATION_NUMBERS};
+use crate::guard::{check, extract, facts_text};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+
+/// id → 该数据集解释层能看到的事实字典。由 CLI 从 items + catalog 构建。
+pub type FactsMap = HashMap<String, Vec<(&'static str, String)>>;
+
+/// 一条待评测的解读：从 `explanations.json` 的 item 映射而来。
+#[derive(Debug, Clone)]
+pub struct EvalInput {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    /// 生产时记录的 status：`pass` / `rejected` / `error`。
+    pub status: String,
+}
+
+/// 重判结论。六类，与生产可能落到的结果一一对应。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Empty,
+    Truncated,
+    IllegalNumber(Vec<String>),
+    TooManyNumbers(usize),
+    /// id 在 facts 里查不到：换了一批数据，或解释来自别处。严格报错，不静默跳过。
+    MissingFacts,
+}
+
+impl Verdict {
+    /// 稳定的英文类别名，作 JSON 字段与统计 key，不随文案改动而变。
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Verdict::Pass => "pass",
+            Verdict::Empty => "empty",
+            Verdict::Truncated => "truncated",
+            Verdict::IllegalNumber(_) => "illegal_number",
+            Verdict::TooManyNumbers(_) => "too_many_numbers",
+            Verdict::MissingFacts => "missing_facts",
+        }
+    }
+
+    /// 明细：越界数字 / 实际引用数 / 缺 facts 无明细。供人回看，不参与判定。
+    pub fn detail(&self) -> Vec<String> {
+        match self {
+            Verdict::IllegalNumber(v) => v.clone(),
+            Verdict::TooManyNumbers(n) => vec![n.to_string()],
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn is_pass(&self) -> bool {
+        matches!(self, Verdict::Pass)
+    }
+}
+
+/// 单条判定。判定权完全在 `is_complete` 与 `check`，这里只把结果分型。
+///
+/// 越界与超量的区分只用 `guard::extract` 做**原因解释**——`check` 已经给出了
+/// 合格与否，抽取只是把 bad 列表翻译成人能看懂的类别，不构成第二套判定。
+pub fn judge(text: &str, facts: &[(&'static str, String)]) -> Verdict {
+    if text.trim().is_empty() {
+        return Verdict::Empty;
+    }
+    if !is_complete(text) {
+        return Verdict::Truncated;
+    }
+    let (ok, _bad) = check(text, facts, MAX_EXPLANATION_NUMBERS);
+    if ok {
+        return Verdict::Pass;
+    }
+    let allowed = extract(&facts_text(facts));
+    let used = extract(text);
+    let out: Vec<String> = used.difference(&allowed).cloned().collect();
+    if !out.is_empty() {
+        Verdict::IllegalNumber(out)
+    } else {
+        Verdict::TooManyNumbers(used.len())
+    }
+}
+
+/// 一条评测结果。serde 直接序列化，CLI 的 `--json` 输出稳定。
+#[derive(Debug, Clone, Serialize)]
+pub struct EvalRow {
+    pub id: String,
+    pub name: String,
+    /// 生产记录的 status。
+    pub recorded: String,
+    /// 重判类别名（见 `Verdict::reason`）。
+    pub verdict: String,
+    /// 越界数字或实际引用数。
+    pub detail: Vec<String>,
+    /// 重判结论是否与生产记录一致。
+    pub agrees: bool,
+}
+
+/// 一批评测的汇总。
+#[derive(Debug, Clone, Serialize)]
+pub struct EvalReport {
+    pub total: usize,
+    /// 重判为 pass 的条数。
+    pub pass: usize,
+    /// 重判为不合格（截断 / 越界 / 超量）的条数。
+    pub rejected: usize,
+    /// 重判为空输出的条数（对应生产的传输失败）。
+    pub error: usize,
+    /// 缺 facts 的条数。
+    pub missing_facts: usize,
+    /// 各类别计数，key 见 `Verdict::reason`。
+    pub by_reason: BTreeMap<String, usize>,
+    /// 重判与生产记录一致的条数。
+    pub agrees: usize,
+    pub rows: Vec<EvalRow>,
+}
+
+/// 重判与生产 status 是否一致。
+///
+/// - `pass` 必须重判 Pass；
+/// - `rejected` 必须重判为不合格且有文本（空文本归 `error`）；
+/// - `error` 必须重判 Empty（传输失败时生产没留下可展示文本）。
+fn agrees_with_recorded(recorded: &str, verdict: &Verdict) -> bool {
+    match recorded {
+        "pass" => verdict.is_pass(),
+        "rejected" => {
+            !verdict.is_pass() && !matches!(verdict, Verdict::Empty | Verdict::MissingFacts)
+        }
+        "error" => matches!(verdict, Verdict::Empty),
+        // 未知 status 不算一致，避免把上游变化悄悄吞掉。
+        _ => false,
+    }
+}
+
+/// 批量评测。纯函数：只读 inputs 与 facts，不产生副作用。
+pub fn evaluate(inputs: &[EvalInput], facts: &FactsMap) -> EvalReport {
+    let mut by_reason: BTreeMap<String, usize> = BTreeMap::new();
+    let mut pass = 0;
+    let mut rejected = 0;
+    let mut error = 0;
+    let mut missing_facts = 0;
+    let mut agrees = 0;
+    let mut rows = Vec::with_capacity(inputs.len());
+
+    for input in inputs {
+        let verdict = match facts.get(&input.id) {
+            Some(f) => judge(&input.text, f),
+            None => Verdict::MissingFacts,
+        };
+        *by_reason.entry(verdict.reason().to_string()).or_insert(0) += 1;
+        if verdict.is_pass() {
+            pass += 1;
+        } else if matches!(verdict, Verdict::MissingFacts) {
+            missing_facts += 1;
+        } else if matches!(verdict, Verdict::Empty) {
+            error += 1;
+        } else {
+            rejected += 1;
+        }
+        let row_agrees = agrees_with_recorded(&input.status, &verdict);
+        if row_agrees {
+            agrees += 1;
+        }
+        rows.push(EvalRow {
+            id: input.id.clone(),
+            name: input.name.clone(),
+            recorded: input.status.clone(),
+            verdict: verdict.reason().to_string(),
+            detail: verdict.detail(),
+            agrees: row_agrees,
+        });
+    }
+
+    EvalReport {
+        total: inputs.len(),
+        pass,
+        rejected,
+        error,
+        missing_facts,
+        by_reason,
+        agrees,
+        rows,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts() -> Vec<(&'static str, String)> {
+        vec![
+            ("样例空值率", "66.67%".into()),
+            ("声明列数", "4".into()),
+            ("实际样例列数", "3".into()),
+            ("样例行数", "5".into()),
+            ("数据集", "示例数据".into()),
+        ]
+    }
+
+    fn input(status: &str, text: &str) -> EvalInput {
+        EvalInput {
+            id: "d1".into(),
+            name: "示例".into(),
+            text: text.into(),
+            status: status.into(),
+        }
+    }
+
+    fn map() -> FactsMap {
+        let mut m = FactsMap::new();
+        m.insert("d1".into(), facts());
+        m
+    }
+
+    const GOOD: &str = "这份数据的字段说明不够完整，建议补齐后再对外发布，避免使用者误判。";
+
+    #[test]
+    fn judge_passes_clean_text() {
+        assert_eq!(judge(GOOD, &facts()), Verdict::Pass);
+    }
+
+    #[test]
+    fn judge_detects_empty_and_truncated() {
+        assert_eq!(judge("", &facts()), Verdict::Empty);
+        assert_eq!(judge("   ", &facts()), Verdict::Empty);
+        // 标点结尾但不足 15 字 → 截断。
+        assert_eq!(judge("太短。", &facts()), Verdict::Truncated);
+    }
+
+    #[test]
+    fn judge_detects_illegal_number() {
+        let bad = "这份数据有42处字段对不上，建议核对声明与实际样例，避免误用。";
+        let verdict = judge(bad, &facts());
+        match &verdict {
+            Verdict::IllegalNumber(v) => assert_eq!(v, &vec!["42".to_string()]),
+            other => panic!("应为越界数字，实际 {other:?}"),
+        }
+        // detail 要把越界数字带出来给人回看。少了这句断言，删掉 detail 的
+        // IllegalNumber 分支测试照样绿——变异门禁实测抓到过这个漏洞。
+        assert_eq!(verdict.detail(), vec!["42".to_string()]);
+    }
+
+    /// detail 是所有类别共用的输出面。逐类钉住返回值，空类别必须真的是空 vec——
+    /// 把整个函数替换成 `vec![]` 或 `vec!["xyzzy"]` 都必须有测试会红。
+    #[test]
+    fn verdict_detail_is_exact_for_every_category() {
+        assert!(Verdict::Pass.detail().is_empty());
+        assert!(Verdict::Empty.detail().is_empty());
+        assert!(Verdict::Truncated.detail().is_empty());
+        assert!(Verdict::MissingFacts.detail().is_empty());
+        assert_eq!(
+            Verdict::IllegalNumber(vec!["42".into()]).detail(),
+            vec!["42"]
+        );
+        assert_eq!(Verdict::TooManyNumbers(4).detail(), vec!["4"]);
+    }
+
+    #[test]
+    fn judge_detects_too_many_numbers() {
+        // 四个不同的数字都在事实里，但超过 3 个上限。extract 是集合，重复数字不算。
+        let text = "声明4列实际3列，样例5行，空值率66.67%，建议核对后再用。";
+        let verdict = judge(text, &facts());
+        match &verdict {
+            Verdict::TooManyNumbers(n) => assert_eq!(*n, 4),
+            other => panic!("应为引用超量，实际 {other:?}"),
+        }
+        // detail 要把实际引用数带出来给人回看。少了这句断言，删掉 detail 的
+        // TooManyNumbers 分支测试照样绿——变异门禁实测抓到过这个漏洞。
+        assert_eq!(verdict.detail(), vec!["4".to_string()]);
+    }
+
+    /// 判定顺序：截断优先于护栏。「42 处……」既短又越界，必须判 Truncated，
+    /// 否则失败分布与生产不一致（生产先 is_complete 再 check）。
+    #[test]
+    fn judge_checks_truncation_before_guard() {
+        let text = "有42处。";
+        assert_eq!(judge(text, &facts()), Verdict::Truncated);
+    }
+
+    #[test]
+    fn evaluate_counts_by_reason_and_agreement() {
+        let bad = "这份数据有42处字段对不上，建议核对声明与实际样例，避免误用。";
+        let inputs = vec![
+            input("pass", GOOD),
+            input("rejected", bad),
+            input("error", ""),
+        ];
+        let r = evaluate(&inputs, &map());
+        assert_eq!(r.total, 3);
+        assert_eq!(r.pass, 1);
+        assert_eq!(r.rejected, 1);
+        assert_eq!(r.error, 1, "空输出单列 error 档，不算 rejected");
+        assert_eq!(r.missing_facts, 0);
+        assert_eq!(r.agrees, 3);
+        assert_eq!(r.by_reason["pass"], 1);
+        assert_eq!(r.by_reason["illegal_number"], 1);
+        assert_eq!(r.by_reason["empty"], 1);
+    }
+
+    #[test]
+    fn evaluate_flags_missing_facts_and_disagreement() {
+        let mut inputs = vec![input("pass", GOOD)];
+        inputs[0].id = "not-in-map".into();
+        let r = evaluate(&inputs, &map());
+        assert_eq!(r.missing_facts, 1);
+        assert_eq!(r.agrees, 0, "pass 却查不到 facts，必须判为不一致");
+        assert_eq!(r.rows[0].verdict, "missing_facts");
+    }
+
+    #[test]
+    fn evaluate_detects_recorded_pass_that_now_fails() {
+        let bad = "这份数据有42处字段对不上，建议核对声明与实际样例，避免误用。";
+        let r = evaluate(&[input("pass", bad)], &map());
+        assert_eq!(r.agrees, 0);
+        assert!(r.rows[0].verdict == "illegal_number");
+    }
+
+    /// recorded=rejected 但文本是空的，必须判为不一致。
+    /// 生产里 rejected 一定留有被拒文本、空输出是 error——两者混淆会让
+    /// `&&` 改 `||` 后测试照样绿（变异门禁实测抓到过）。
+    #[test]
+    fn evaluate_rejects_empty_text_recorded_as_rejected() {
+        let r = evaluate(&[input("rejected", "")], &map());
+        assert_eq!(r.rows[0].verdict, "empty");
+        assert!(!r.rows[0].agrees, "rejected 记录配空输出是矛盾，必须不一致");
+        assert_eq!(r.agrees, 0);
+    }
+
+    /// 同理，rejected 记录配缺 facts 也不能算一致。
+    #[test]
+    fn evaluate_rejects_missing_facts_recorded_as_rejected() {
+        let mut inputs = vec![input("rejected", GOOD)];
+        inputs[0].id = "not-in-map".into();
+        let r = evaluate(&inputs, &map());
+        assert!(!r.rows[0].agrees);
+    }
+}

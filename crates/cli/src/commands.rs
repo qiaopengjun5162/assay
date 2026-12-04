@@ -10,7 +10,7 @@ use crate::make_source;
 use crate::serve::serve;
 use crate::term::print_checks;
 use crate::{Cli, Command};
-use assay_core::{aggregate, audit, drift, evidence, explain, export, history, pack, proof};
+use assay_core::{aggregate, audit, drift, eval, evidence, explain, export, history, pack, proof};
 use std::path::Path;
 /// 全部子命令的编排入口。
 ///
@@ -393,8 +393,132 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
             print_checks(&items_path, &catalog_path, json, ruleset)?;
         }
+        Command::Eval {
+            file,
+            items,
+            catalog,
+            json,
+        } => {
+            let file = file.unwrap_or_else(|| format!("{out}/explanations.json"));
+            let items_path = items.unwrap_or_else(|| format!("{out}/items.jsonl"));
+            let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
+            let report = run_eval(&file, &items_path, &catalog_path)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print_eval_summary(&report);
+            }
+        }
     }
     Ok(())
+}
+
+/// 构建评测台的事实字典：id → 解释层能看到的事实。
+///
+/// 完全复用生产路径的函数——`load_catalog` / `lag_days`（aggregate）与 `facts_for`（explain），
+/// 不在 CLI 里另写一遍部门截取或滞后计算。差一点，评测出的失败分布就和线上对不上。
+fn build_eval_facts(items_path: &str, catalog_path: &str) -> assay_core::Result<eval::FactsMap> {
+    let all = audit::read_items(items_path)?;
+    // load_catalog 对「文件不存在 / 坏 JSON」都静默返回空 vec——生产的 explain 能容忍
+    // （只是少一列滞后），但评测台不行：滞后天数缺失会让事实字典和生产不一致，
+    // 评测结果悄悄偏掉却没有任何提示。这里显式挡住。
+    if !std::path::Path::new(catalog_path).exists() {
+        return Err(assay_core::Error::Other(format!(
+            "评测台需要目录快照来重建滞后天数，但找不到 {catalog_path}"
+        )));
+    }
+    let catalog = aggregate::load_catalog(catalog_path)?;
+    if catalog.is_empty() {
+        return Err(assay_core::Error::Other(format!(
+            "{catalog_path} 解析出 0 条目录记录，无法重建事实字典"
+        )));
+    }
+    let lags: std::collections::HashMap<String, i64> = catalog
+        .iter()
+        .filter_map(|r| {
+            r.update_time
+                .as_deref()
+                .and_then(aggregate::lag_days)
+                .map(|d| (r.id.clone(), d))
+        })
+        .collect();
+    Ok(all
+        .into_iter()
+        .map(|d| (d.id.clone(), explain::facts_for(&d, &lags)))
+        .collect())
+}
+
+/// 读 explanations.json → 用同一把尺子重判 → 汇总。
+fn run_eval(
+    file: &str,
+    items_path: &str,
+    catalog_path: &str,
+) -> assay_core::Result<eval::EvalReport> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| assay_core::Error::Other(format!("读不到 {file}：{e}")))?;
+    let v: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| assay_core::Error::Other(format!("{file} 不是合法 JSON：{e}")))?;
+    let items = v
+        .get("items")
+        .and_then(|x| x.as_array())
+        .ok_or_else(|| assay_core::Error::Other(format!("{file} 缺少 items 数组")))?;
+    let inputs: Vec<eval::EvalInput> = items
+        .iter()
+        .map(|it| eval::EvalInput {
+            id: it
+                .get("id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            name: it
+                .get("name")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            text: it
+                .get("text")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            status: it
+                .get("status")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+        })
+        .collect();
+    let facts = build_eval_facts(items_path, catalog_path)?;
+    Ok(eval::evaluate(&inputs, &facts))
+}
+
+/// 人话摘要：先给总数与一致率，再列失败分布。
+fn print_eval_summary(r: &eval::EvalReport) {
+    println!(
+        "AI 评测：{} 条，重判通过 {} / 不合格 {} / 空 {} / 缺 facts {}",
+        r.total, r.pass, r.rejected, r.error, r.missing_facts
+    );
+    println!(
+        "与生产记录一致：{} / {}（{:.1}%）",
+        r.agrees,
+        r.total,
+        if r.total == 0 {
+            0.0
+        } else {
+            r.agrees as f64 * 100.0 / r.total as f64
+        }
+    );
+    println!("失败分布：");
+    for (reason, n) in &r.by_reason {
+        println!("  {reason:<18} {n}");
+    }
+    // 把不一致的条目点出来，方便回看是尺子变了还是产物变了。
+    let mismatches: Vec<&eval::EvalRow> = r.rows.iter().filter(|row| !row.agrees).collect();
+    if !mismatches.is_empty() {
+        println!("不一致条目（前 10）：");
+        for row in mismatches.iter().take(10) {
+            println!("  {}  记录={} 重判={}", row.id, row.recorded, row.verdict);
+        }
+    }
 }
 
 /// 读 summary.json。基线既可能是纯指标切片，也可能是完整跑批快照，
@@ -447,5 +571,127 @@ fn date_of_run(current: &str) -> assay_core::Result<String> {
              补跑旧快照时用 --date YYYY-MM-DD 指定，不要用「今天」。",
             run.display()
         ))),
+    }
+}
+
+#[cfg(test)]
+mod eval_tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "assay-eval-{tag}-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    /// items.jsonl 一行：一个干净数据集。
+    fn write_items(dir: &Path, id: &str) {
+        let one = serde_json::json!({
+            "id": id,
+            "name": "测试数据集",
+            "declaredColumns": ["a", "b"],
+            "declaredCols": 4,
+            "sampleCols": 3,
+            "sampleRows": 5,
+            "emptyRate": 0.1256,
+            "allEmptyCols": 1,
+            "descLen": 20,
+            "updateCycle": "7",
+        });
+        fs::write(dir.join("items.jsonl"), format!("{one}\n")).unwrap();
+    }
+
+    fn write_catalog(dir: &Path, id: &str) {
+        let cat = serde_json::json!([{
+            "id": id,
+            "sourceName": "测试",
+            "privateDept": "浙江省/测试局",
+            "updateTime": "2025-01-01 08:00:00",
+        }]);
+        fs::write(dir.join("catalog.json"), cat.to_string()).unwrap();
+    }
+
+    fn write_explanations(dir: &Path, id: &str, text: &str, status: &str) {
+        let v = serde_json::json!({
+            "total": 1,
+            "passed": if status == "pass" { 1 } else { 0 },
+            "items": [{"id": id, "name": "测试数据集", "text": text, "status": status}],
+        });
+        fs::write(dir.join("explanations.json"), v.to_string()).unwrap();
+    }
+
+    const GOOD: &str = "这份数据的字段说明不够完整，建议补齐后再对外发布，避免使用者误判。";
+
+    /// 端到端：IO 编排正确，干净解读重判 pass 且与生产一致。
+    #[test]
+    fn run_eval_maps_and_rejudges_clean_explanation() {
+        let dir = tmp_dir("clean");
+        let id = "d1";
+        write_items(&dir, id);
+        write_catalog(&dir, id);
+        write_explanations(&dir, id, GOOD, "pass");
+        let r = run_eval(
+            &dir.join("explanations.json").to_string_lossy(),
+            &dir.join("items.jsonl").to_string_lossy(),
+            &dir.join("catalog.json").to_string_lossy(),
+        )
+        .unwrap();
+        assert_eq!(r.total, 1);
+        assert_eq!(r.pass, 1);
+        assert_eq!(r.agrees, 1);
+        assert_eq!(r.rows[0].id, id);
+        assert!(r.rows[0].agrees);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 注入越界数字：重判 illegal_number，与记录的 pass 不一致。
+    #[test]
+    fn run_eval_catches_fabricated_number() {
+        let dir = tmp_dir("bad");
+        let id = "d1";
+        write_items(&dir, id);
+        write_catalog(&dir, id);
+        write_explanations(
+            &dir,
+            id,
+            "这份数据有382条记录，声明四列实际只有三列，建议核对后再用。",
+            "pass",
+        );
+        let r = run_eval(
+            &dir.join("explanations.json").to_string_lossy(),
+            &dir.join("items.jsonl").to_string_lossy(),
+            &dir.join("catalog.json").to_string_lossy(),
+        )
+        .unwrap();
+        assert_eq!(r.rows[0].verdict, "illegal_number");
+        assert_eq!(r.rows[0].detail, vec!["382".to_string()]);
+        assert!(!r.rows[0].agrees);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// catalog 缺失必须报错，不能静默产出偏掉的事实字典。
+    #[test]
+    fn run_eval_rejects_missing_catalog() {
+        let dir = tmp_dir("nocat");
+        let id = "d1";
+        write_items(&dir, id);
+        write_explanations(&dir, id, GOOD, "pass");
+        let err = run_eval(
+            &dir.join("explanations.json").to_string_lossy(),
+            &dir.join("items.jsonl").to_string_lossy(),
+            &dir.join("catalog-missing.json").to_string_lossy(),
+        )
+        .expect_err("缺 catalog 必须报错");
+        assert!(err.to_string().contains("目录快照"), "{err}");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

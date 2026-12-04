@@ -13,8 +13,6 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 use std::time::Instant;
 
 /// 一条解读最多能引用几个数字。生产护栏与评测台共用，杜绝两处阈值漂移。
@@ -110,31 +108,16 @@ pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
         })
         .collect();
 
-    let cursor = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<Explanation>>> = Mutex::new(vec![None; items.len()]);
     let t0 = Instant::now();
 
-    std::thread::scope(|s| {
-        for _ in 0..opts.threads.max(1) {
-            s.spawn(|| loop {
-                let i = cursor.fetch_add(1, Ordering::SeqCst);
-                if i >= items.len() {
-                    break;
-                }
-                let d = items[i];
-                let facts = facts_for(d, &lags);
-                let rec = run_one(d, &facts, &cfg);
-                results.lock().unwrap()[i] = Some(rec);
-            });
-        }
-    });
-
-    let list: Vec<Explanation> = results
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .flatten()
-        .collect();
+    let list: Vec<Explanation> = crate::util::parallel_fill(0, items.len(), opts.threads, |i| {
+        let d = items[i];
+        let facts = facts_for(d, &lags);
+        Some(run_one(d, &facts, &cfg))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let passed = list.iter().filter(|e| e.status == "pass").count();
     let index = json!({
         "generatedAt": now_iso8601(),
@@ -379,6 +362,7 @@ fn short(s: &str) -> String {
 mod tests {
     use super::*;
     use crate::config::{LlmConfig, Protocol, Source};
+    use std::sync::Mutex;
 
     fn cfg(base: &str) -> LlmConfig {
         LlmConfig {

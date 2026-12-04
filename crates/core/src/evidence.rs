@@ -64,8 +64,8 @@ pub fn capture_top(
     .collect();
     let index = serde_json::json!({
         "capturedAt": now_iso8601(),
-        "source": "浙江省公共数据开放平台接口原始响应（确定性抓取，不经模型）",
-        "api": ["/dataCatalog/catalogDetail/{id}", "/dataCatalog/catalogDataPreview/{id}"],
+        "source": format!("{}接口原始响应（确定性抓取，不经模型）", client.platform()),
+        "api": client.api_label(),
         "total": picked.len(),
         "captured": entries.len(),
         "items": entries,
@@ -201,6 +201,60 @@ fn entries(value: &serde_json::Value) -> Vec<EvidenceEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 来源标注必须跟适配器走，不能写死某一平台（12-05 修的 hzdata 谎报来源）。
+    /// 空批次不会调用取数方法，正好只验索引头部的来源字段。
+    struct LabelOnlySource(&'static str, &'static str);
+    impl CatalogSource for LabelOnlySource {
+        fn platform(&self) -> &str {
+            self.0
+        }
+        fn api_label(&self) -> &'static str {
+            self.1
+        }
+        fn catalog_page(&self, _: usize) -> Result<(usize, usize, Vec<crate::CatalogRecord>)> {
+            unreachable!()
+        }
+        fn catalog_all(&self, _: usize) -> Result<Vec<crate::CatalogRecord>> {
+            unreachable!()
+        }
+        fn meta(&self, _: &str) -> Result<crate::api::DatasetMeta> {
+            unreachable!()
+        }
+        fn rows(&self, _: &str, _: usize) -> Result<Vec<Vec<String>>> {
+            unreachable!()
+        }
+        fn rows_from_raw(&self, _: &[u8]) -> Result<Vec<Vec<String>>> {
+            unreachable!()
+        }
+        fn detail_raw(&self, _: &str) -> Result<Vec<u8>> {
+            unreachable!()
+        }
+        fn preview_raw(&self, _: &str, _: usize) -> Result<Vec<u8>> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn evidence_source_comes_from_adapter_not_hardcoded() {
+        let dir = tmp("source-label");
+        let mut src = LabelOnlySource(
+            "赛事受限开放数据（hzdata）",
+            "https://hzdata.coze.site/api/tables",
+        );
+        capture_top(&[], 10, dir.to_str().unwrap(), &src, 1).unwrap();
+        src.0 = "另一个平台";
+        src.1 = "https://example.org/api/other";
+        capture_top(&[], 10, dir.to_str().unwrap(), &src, 1).unwrap();
+        // 第二次已经覆盖，索引里必须是第二个适配器的话——不是写死的浙江。
+        let index: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("evidence.json")).unwrap()).unwrap();
+        assert_eq!(
+            index["source"],
+            "另一个平台接口原始响应（确定性抓取，不经模型）"
+        );
+        assert_eq!(index["api"], "https://example.org/api/other");
+    }
 
     fn entry(id: &str, sha: &str) -> serde_json::Value {
         serde_json::json!({

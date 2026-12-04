@@ -163,6 +163,10 @@ impl CatalogSource for FixtureSource {
         &self.platform
     }
 
+    fn api_label(&self) -> &'static str {
+        "本地 fixture（非在线接口）"
+    }
+
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
         const PER_PAGE: usize = 100;
         let total = self.catalog.len();

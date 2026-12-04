@@ -197,6 +197,10 @@ impl CatalogSource for NewsSource {
         PLATFORM
     }
 
+    fn api_label(&self) -> &'static str {
+        "本地 news 条目（qunmind 公众号日报，非公开平台接口）"
+    }
+
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
         const PER_PAGE: usize = 100;
         let total = self.catalog.len();

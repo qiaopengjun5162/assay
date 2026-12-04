@@ -241,7 +241,7 @@ f.onload = async () => {
     // 只靠这一条浏览器断言。
     w.location.hash = '#/'; await sleep(500);
     rows(doc)[0].click(); await sleep(600);
-    const deptChip = doc.querySelector('a.chip[title="回榜单，只看这个部门"]');
+    const deptChip = doc.querySelector('a.chip[title="回目录，只看这个部门"]');
     ck('详情页有部门标签', !!deptChip, deptChip ? deptChip.textContent : '无');
     if (deptChip) {
       deptChip.click(); await sleep(600);

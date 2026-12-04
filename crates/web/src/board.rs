@@ -387,13 +387,13 @@ pub(crate) fn list_view(
     view! {
         <section class="hero">
             <p class="kicker">
-                "浙江 · "{fmt_num(s.audited)}" 个数据集全查（"{fmt_num(s.with_preview)}" 个拿到样例）· 体检于 "
+                "数验 Assay · "{fmt_num(s.audited)}" 个数据集（"{fmt_num(s.with_preview)}" 个拿到样例）· 体检于 "
                 <span class="nw">{data.generated_at.clone()}</span>
             </p>
-            <h1>"政府开放数据「货不对板」榜"</h1>
+            <h1>"面向 AI 的高质量数据集测评工具"</h1>
             <p class="lede">
                 {hero_claim}
-                "有问题的排成榜，每条结论你都能自己验——不用信我。"
+                "不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。"
             </p>
         </section>
         {exhibit_view}
@@ -622,7 +622,7 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
             }
             format!("{}。", parts.join("，"))
         }
-        None => "有问题的开放数据集，我们排成了榜。".to_string(),
+        None => "这里给出的是一次数据集测评。".to_string(),
     }
 }
 
@@ -767,6 +767,6 @@ mod tests {
 
     #[test]
     fn hero_claim_handles_no_exhibit() {
-        assert_eq!(hero_claim_text(None), "有问题的开放数据集，我们排成了榜。");
+        assert_eq!(hero_claim_text(None), "这里给出的是一次数据集测评。");
     }
 }

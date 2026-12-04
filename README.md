@@ -3,12 +3,14 @@
 [![CI](https://github.com/qiaopengjun5162/assay/actions/workflows/ci.yml/badge.svg)](https://github.com/qiaopengjun5162/assay/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> ## 政府开放数据「货不对板」榜
+> ## 面向 AI 的高质量数据集测评工具
 >
-> 浙江 24,322 个数据集全查了一遍：页面写着 7 个字段，实际给你 92 列，其中 46 列整列是空的；平台自己标了停更。
-> 有问题的排成榜，每条结论你都能自己验——不用信我。
+> 给浙江 24,322 个数据集做了一次测评：页面写着 7 个字段，实际给你 92 列，其中 46 列整列是空的；平台自己标了停更。
+> 不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。
 
-**打开榜单 → https://qiaopengjun5162.github.io/assay/**　不用注册、不用装东西。
+名字里的「验」是**你自己能验**，不是我替你判真伪。
+
+**打开测评结果 → https://qiaopengjun5162.github.io/assay/**　不用注册、不用装东西。
 本地跑：`just serve` → http://127.0.0.1:8080
 
 📖 **第一次来？** 看 [使用指南](docs/USER_GUIDE_ZH.md)——网站怎么看、怎么用自己的数据跑同一套检查、结果怎么读。
@@ -51,7 +53,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 这类问题人工抽查覆盖不了，也不能让模型「读一遍页面」判断——实测模型会在 0 字节的文档上
 编出「数据条数：382」。
 
-所以这里只做三件事：**全查、排名、留证。**
+所以这里只做一件事：**回答「它说的和它给的是不是一回事」，而且每条你自己能验。**
 
 ## 三个数字
 
@@ -91,7 +93,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 **一个 Rust 工作区**：采集、规则、证明生成、静态导出都在 Rust；前端是 Leptos + WASM；
 验证器是 Lean 4 内核；模型只在「写人话解释」这一层出现，且输出受数字护栏约束。
 
-比赛：第五元素 · 杭州 2026 AI × 数据创新赛｜赛道 02 AI 基础设施与可信数据
+比赛：第五元素 · 杭州 2026 AI × 数据创新赛｜赛道 03 AI 基础设施与可信数据
 
 ## 现状
 
@@ -103,7 +105,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 | Lean 证明 | 完成：500 名里 391 个可证数据集、4,970 条定理，内核 PASS，全部基于已存证快照 |
 | 单数据集报告 | 完成：500 份 Markdown，页面上可直接下载 |
 | AI 解释层 | 完成：**500 条**解读（榜上全部），数字护栏 500/500 通过；首轮越界数字自动重写 |
-| 前端 | 完成：Leptos + WASM，榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引七视图，刷新可直达，手机可直接看 |
+| 前端 | 完成：Leptos + WASM，数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引七视图，刷新可直达，手机可直接看 |
 | 工程门禁 | 完成：fmt(Rust+TOML) / clippy / nextest / cargo-deny / lean / 密钥扫描 / 文档 lint |
 | 周度巡检 | 完成：每周一全量体检，指标漂移自动开 PR（基线 + 报告），并往 `history/summary.json` 追加一条指标 |
 | 语言构成 | Rust 全量（CLI / 库 / WASM 前端），Python 已移除；线上为 WASM 版 |
@@ -255,8 +257,8 @@ assay explain --probe
 |---|---|
 | `out-full/items.jsonl` | 24,322 条体检明细（不进 git，可重建） |
 | `out-full/summary.json` | 聚合结论 + 2,500 个部门维度 |
-| `out-full/leaderboard.md` | 问题 Top 50 |
-| `out-full/leaderboard_dept.md` | 部门榜 Top 25 |
+| `out-full/leaderboard.md` | 数据集目录前 50 条（文件名沿用历史产物名） |
+| `out-full/leaderboard_dept.md` | 按部门分组的目录前 25 条 |
 | `out-full/explanations.json` | 500 条 AI 解读 + 护栏结果 |
 | `out-full/evidence.json` | 500 份证据包索引（含 SHA-256） |
 | `out-full/proofs.json` | 391 个可证数据集的定理元信息 |

@@ -13,7 +13,9 @@ mod serve;
 mod term;
 
 use assay_core::api::{CatalogSource, Client};
-use assay_core::{fixture_source::FixtureSource, news_source::NewsSource};
+use assay_core::{
+    fixture_source::FixtureSource, hzdata_source::HzdataSource, news_source::NewsSource,
+};
 use clap::{Parser, Subcommand};
 use std::path::Path;
 
@@ -28,8 +30,8 @@ pub(crate) struct Cli {
     #[arg(long, global = true, default_value = "out-full")]
     out: String,
 
-    /// 数据源：本地 JSON fixture 路径。省略则用内置浙江平台客户端。
-    /// 给路径即走离线适配器（不触网），用于复用演示与接自有数据。
+    /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口。
+    /// 省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
     #[arg(long, global = true)]
     source: Option<String>,
 
@@ -292,6 +294,10 @@ pub(crate) enum Command {
         /// 预置规则集：default / hard-facts / completeness
         #[arg(long, default_value = "default")]
         ruleset: String,
+        /// 只体检前 N 条详情（0 = 全量）。赛事接口 23,897 条全量拉详情不现实，
+        /// 现场用 --limit 抽样；目录快照仍全量落盘。
+        #[arg(long, default_value_t = 0)]
+        limit: usize,
         /// 检查项只输出 JSON
         #[arg(long)]
         json: bool,
@@ -321,7 +327,12 @@ pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn Ca
         // 能给出更准确的报错，也不会改变现有 fixture 的行为。
         Some(s) => match s.strip_prefix("news:") {
             Some(path) => Ok(Box::new(NewsSource::open(Path::new(path))?)),
-            None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+            None => match s.strip_prefix("hzdata:") {
+                // `hzdata:` 后的串忽略（可写备注），走赛事受限数据接口适配器。
+                // 与 `news:` 一样显式前缀，不和本地文件路径混淆。
+                Some(_) => Ok(Box::new(HzdataSource::new())),
+                None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+            },
         },
         None => Ok(Box::new(Client::new())),
     }
@@ -358,10 +369,12 @@ mod tests {
         match cli.command {
             Command::Check {
                 ruleset,
+                limit,
                 json,
                 no_evidence,
             } => {
                 assert_eq!(ruleset, "default");
+                assert_eq!(limit, 0, "默认全量");
                 assert!(!json && !no_evidence, "默认都关闭");
             }
             _ => panic!("解析成了别的子命令"),
@@ -371,6 +384,8 @@ mod tests {
             "check",
             "--ruleset",
             "hard-facts",
+            "--limit",
+            "30",
             "--json",
             "--no-evidence",
         ])
@@ -378,10 +393,12 @@ mod tests {
         match cli.command {
             Command::Check {
                 ruleset,
+                limit,
                 json,
                 no_evidence,
             } => {
                 assert_eq!(ruleset, "hard-facts");
+                assert_eq!(limit, 30, "赛事抽样 limit 应解析");
                 assert!(json && no_evidence);
             }
             _ => panic!("解析成了别的子命令"),
@@ -449,6 +466,17 @@ mod tests {
             src.platform()
         );
         std::fs::remove_file(&p).unwrap();
+    }
+
+    /// `hzdata:` 前缀必须切到赛事适配器，不触网（构造不发起请求）。
+    #[test]
+    fn make_source_switches_to_hzdata_prefix() {
+        let src = make_source(Some("hzdata:")).expect("hzdata: 前缀应走赛事适配器");
+        assert!(
+            src.platform().contains("hzdata"),
+            "应切到 HzdataSource，实际 platform={}",
+            src.platform()
+        );
     }
 
     /// 裸数组不带 `news:` 前缀仍走 fixture，并明确报错——两种格式不能混，

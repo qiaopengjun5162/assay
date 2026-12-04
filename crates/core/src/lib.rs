@@ -20,6 +20,7 @@ pub mod export;
 pub mod fixture_source;
 pub mod guard;
 pub mod history;
+pub mod hzdata_source;
 pub mod lean;
 pub mod matrix;
 pub mod model;

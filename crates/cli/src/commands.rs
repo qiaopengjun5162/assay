@@ -39,6 +39,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
         }
         Command::Check {
             ruleset,
+            limit,
             json,
             no_evidence,
         } => {
@@ -53,7 +54,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let o = audit::audit(
                 &audit::AuditOptions {
                     threads: 4,
-                    limit: 0,
+                    limit,
                     out_dir: out.clone(),
                 },
                 client.as_ref(),

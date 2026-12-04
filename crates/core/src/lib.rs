@@ -26,6 +26,7 @@ pub mod model;
 pub mod news_source;
 pub mod pack;
 pub mod proof;
+pub mod raw_table;
 pub mod scoring;
 pub mod single;
 pub mod util;

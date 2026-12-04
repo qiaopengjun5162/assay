@@ -175,33 +175,10 @@ impl CatalogSource for FixtureSource {
     }
 
     /// 从已存证的原始字节解析表格——证明必须针对快照，不能重新读 fixture。
-    /// `preview_raw` 存的就是 `{"columns":[...],"rows":[[...]]}`，和这里对称。
+    /// `preview_raw` 存的就是 `{"columns":[...],"rows":[[...]]}`，和这里对称；
+    /// 编解码统一走 [`crate::raw_table`]，与新闻源共用同一份格式契约。
     fn rows_from_raw(&self, raw: &[u8]) -> Result<Vec<Vec<String>>> {
-        let v: Value = serde_json::from_slice(raw)
-            .map_err(|e| Error::Other(format!("fixture 快照不是合法 JSON: {e}")))?;
-        let header = v["columns"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| c.as_str().unwrap_or("").to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut out = vec![header];
-        if let Some(rows) = v["rows"].as_array() {
-            for r in rows {
-                out.push(
-                    r.as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|c| c.as_str().unwrap_or("").to_string())
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                );
-            }
-        }
-        Ok(out)
+        crate::raw_table::parse(raw, "fixture")
     }
 
     fn detail_raw(&self, id: &str) -> Result<Vec<u8>> {
@@ -209,18 +186,7 @@ impl CatalogSource for FixtureSource {
     }
 
     fn preview_raw(&self, id: &str, _size: usize) -> Result<Vec<u8>> {
-        let table = self.table(self.item(id)?);
-        // rows 必须是「行的数组」：table[1] 是单行（Vec<String>），要再包一层，
-        // 否则 rows_from_raw 会把每个单元格当成一行，快照就散架了（单测抓到过）。
-        let body = match table.get(1) {
-            Some(row) => vec![row.clone()],
-            None => Vec::new(),
-        };
-        let v = serde_json::json!({
-            "columns": table.first().cloned().unwrap_or_default(),
-            "rows": body,
-        });
-        Ok(serde_json::to_vec(&v)?)
+        crate::raw_table::encode(&self.table(self.item(id)?))
     }
 }
 

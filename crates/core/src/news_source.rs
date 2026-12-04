@@ -40,7 +40,6 @@ use crate::api::{CatalogSource, DatasetMeta};
 use crate::model::CatalogRecord;
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
@@ -244,32 +243,9 @@ impl CatalogSource for NewsSource {
     }
 
     /// 从已存证的原始字节解析表格——证明必须针对快照，不能重新读上游。
+    /// 格式与 `fixture_source` 共用 [`crate::raw_table`]，两源不能各写一份。
     fn rows_from_raw(&self, raw: &[u8]) -> Result<Vec<Vec<String>>> {
-        let v: Value = serde_json::from_slice(raw)
-            .map_err(|e| Error::Other(format!("新闻条目快照不是合法 JSON: {e}")))?;
-        let header = v["columns"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| c.as_str().unwrap_or("").to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut out = vec![header];
-        if let Some(rows) = v["rows"].as_array() {
-            for r in rows {
-                out.push(
-                    r.as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|c| c.as_str().unwrap_or("").to_string())
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                );
-            }
-        }
-        Ok(out)
+        crate::raw_table::parse(raw, "新闻条目")
     }
 
     fn detail_raw(&self, id: &str) -> Result<Vec<u8>> {
@@ -277,18 +253,7 @@ impl CatalogSource for NewsSource {
     }
 
     fn preview_raw(&self, id: &str, _size: usize) -> Result<Vec<u8>> {
-        let table = self.table(self.item(id)?);
-        // rows 必须是「行的数组」：table[1] 是单行，要再包一层，
-        // 否则 rows_from_raw 会把每个单元格当成一行。
-        let body = match table.get(1) {
-            Some(row) => vec![row.clone()],
-            None => Vec::new(),
-        };
-        let v = serde_json::json!({
-            "columns": table.first().cloned().unwrap_or_default(),
-            "rows": body,
-        });
-        Ok(serde_json::to_vec(&v)?)
+        crate::raw_table::encode(&self.table(self.item(id)?))
     }
 }
 

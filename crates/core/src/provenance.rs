@@ -102,7 +102,9 @@ const DISCLAIMER: &str =
 pub fn build(datasets: &[Dataset], decl: &Declarations) -> Result<Provenance> {
     let n = datasets.len();
     let with_source = decl.source_declared
-        && datasets.iter().any(|d| d.dept.as_deref().is_some_and(|s| !s.is_empty()));
+        && datasets
+            .iter()
+            .any(|d| d.dept.as_deref().is_some_and(|s| !s.is_empty()));
     let with_open_level = decl.open_level_declared
         && datasets
             .iter()
@@ -144,8 +146,15 @@ pub fn build(datasets: &[Dataset], decl: &Declarations) -> Result<Provenance> {
                 "样例字段与声明字段是否一致",
                 fmt(&format!(
                     "本批 {n} 条中，{}条声明列数与样例列数一致（逐字段相同性{}）",
-                    datasets.iter().filter(|d| d.sample_cols == d.declared_cols).count(),
-                    if identical_fields { "在列数层面成立" } else { "在列数层面不成立" }
+                    datasets
+                        .iter()
+                        .filter(|d| d.sample_cols == d.declared_cols)
+                        .count(),
+                    if identical_fields {
+                        "在列数层面成立"
+                    } else {
+                        "在列数层面不成立"
+                    }
                 )),
                 CheckState::Checked,
                 "A",
@@ -157,7 +166,10 @@ pub fn build(datasets: &[Dataset], decl: &Declarations) -> Result<Provenance> {
                 fmt(&format!(
                     "本批 {} 条中，{}条出现声明字段与样例字段不一致",
                     n,
-                    datasets.iter().filter(|d| !d.missing_fields.is_empty() || !d.extra_fields.is_empty()).count()
+                    datasets
+                        .iter()
+                        .filter(|d| !d.missing_fields.is_empty() || !d.extra_fields.is_empty())
+                        .count()
                 )),
                 CheckState::Checked,
                 "A",
@@ -294,7 +306,11 @@ fn item(
 }
 
 fn yes_no(v: bool) -> &'static str {
-    if v { "有" } else { "无" }
+    if v {
+        "有"
+    } else {
+        "无"
+    }
 }
 
 /// 只为让语句通顺：把事实串包一层「机器查到：」。
@@ -366,7 +382,10 @@ mod tests {
                 .chain(p.compliance.items.iter())
                 .find(|i| i.id == *id)
                 .unwrap();
-            assert!(item.fact.contains("无法判断") || item.fact.contains("无法"), "{id}");
+            assert!(
+                item.fact.contains("无法判断") || item.fact.contains("无法"),
+                "{id}"
+            );
             assert!(!item.basis.is_empty(), "每项留白都要给依据链: {id}");
         }
     }

@@ -80,8 +80,7 @@ impl HzdataSource {
 
     fn get_json(&self, path: &str) -> Result<Value> {
         let raw = self.get_raw(path)?;
-        serde_json::from_slice(&raw)
-            .map_err(|e| Error::Other(format!("{path} 不是合法 JSON: {e}")))
+        serde_json::from_slice(&raw).map_err(|e| Error::Other(format!("{path} 不是合法 JSON: {e}")))
     }
 
     /// B 入口：目录分页（`current` 从 1 起）。
@@ -294,7 +293,10 @@ mod tests {
         assert_eq!(recs.len(), 1, "缺 sourceCode 的脏记录跳过，不整页作废");
         assert_eq!(recs[0].id, "S330000TAB0220210528000532");
         assert_eq!(recs[0].source_name, "数字政府-出口通关时长信息");
-        assert_eq!(recs[0].private_dept.as_deref(), Some("省政府机构/省政府办公厅"));
+        assert_eq!(
+            recs[0].private_dept.as_deref(),
+            Some("省政府机构/省政府办公厅")
+        );
         assert_eq!(recs[0].open_type.as_deref(), Some("B"));
         assert_eq!(recs[0].update_cycle.as_deref(), Some("-1"));
         assert_eq!(recs[0].region_id.as_deref(), Some("浙江省"));
@@ -313,8 +315,8 @@ mod tests {
             id: "x".into(),
             ..Default::default()
         }];
-        let err =
-            assemble_catalog_pages(vec![Some(one.clone()), None, Some(one.clone())], 3).unwrap_err();
+        let err = assemble_catalog_pages(vec![Some(one.clone()), None, Some(one.clone())], 3)
+            .unwrap_err();
         assert!(err.to_string().contains("第 2 页"));
         assert!(assemble_catalog_pages(vec![Some(one)], 1).is_ok());
     }
@@ -363,7 +365,9 @@ mod tests {
         assert!(pages > 0 && !recs.is_empty());
         let table = src.rows(&recs[0].id, 10).unwrap();
         assert!(table.len() >= 2, "详情至少表头 + 1 行");
-        let from_raw = src.rows_from_raw(&src.preview_raw(&recs[0].id, 10).unwrap()).unwrap();
+        let from_raw = src
+            .rows_from_raw(&src.preview_raw(&recs[0].id, 10).unwrap())
+            .unwrap();
         assert_eq!(table, from_raw, "实时表格与存证快照必须同源");
     }
 }

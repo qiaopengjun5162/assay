@@ -200,7 +200,8 @@ mod tests {
             ["姓名","身份证号","手机号","安装地址","备注"],
             ["张三","330106199001011234","13900000000","杭州市西湖区","设备 ok"],
             ["李四","","","","无"]
-        ]}}}}"#.as_bytes();
+        ]}}}}"#
+            .as_bytes();
         let (out, report) = redact_bytes(raw).unwrap();
         let s = String::from_utf8(out).unwrap();
         assert!(s.contains(NAME_PLACEHOLDER), "{s}");
@@ -222,11 +223,15 @@ mod tests {
         let raw = r#"{"data":[
             ["设备编号","报警通知号码","统一社会信用代码","备注"],
             ["zjfire_984835512014696448","19999999999","91330283595359441D","联系 13812345678"]
-        ]}"#.as_bytes();
+        ]}"#
+        .as_bytes();
         let (out, report) = redact_bytes(raw).unwrap();
         let s = String::from_utf8(out).unwrap();
         assert!(s.contains("19999999999"), "报警号占位不能当手机号脱: {s}");
-        assert!(s.contains("984835512014696448"), "设备ID不能当身份证脱: {s}");
+        assert!(
+            s.contains("984835512014696448"),
+            "设备ID不能当身份证脱: {s}"
+        );
         assert!(s.contains("91330283595359441D"), "信用代码不能脱: {s}");
         assert!(s.contains("13812345678"), "非敏感列里的数字不碰: {s}");
         assert!(!report.redacted);

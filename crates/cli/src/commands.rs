@@ -126,10 +126,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                             None => std::collections::BTreeMap::new(),
                         },
                     };
-                    let selected: Vec<_> = checks::ALL
-                        .iter()
-                        .filter(|c| rs.contains(c))
-                        .collect();
+                    let selected: Vec<_> = checks::ALL.iter().filter(|c| rs.contains(c)).collect();
                     let mut results = Vec::with_capacity(items.len());
                     for d in &items {
                         let facts = checks::Facts::of(d);
@@ -146,7 +143,11 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     println!(
                         "   准入提示（非尺子结论）：{} 份，阈值来源 {}",
                         results.len(),
-                        if thresholds.is_some() { "调用方" } else { "演示" }
+                        if thresholds.is_some() {
+                            "调用方"
+                        } else {
+                            "演示"
+                        }
                     );
                 }
                 let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;

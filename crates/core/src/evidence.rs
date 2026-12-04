@@ -10,8 +10,6 @@ use crate::Result;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 pub struct EvidenceOutcome {
     pub captured: usize,
@@ -51,31 +49,19 @@ pub fn capture_top(
 
     let root = Path::new(out_dir).join("evidence");
     fs::create_dir_all(&root)?;
-    let cursor = AtomicUsize::new(0);
-    let entries: Mutex<Vec<Option<EvidenceEntry>>> = Mutex::new(vec![None; picked.len()]);
-
-    std::thread::scope(|s| {
-        for _ in 0..threads.max(1) {
-            s.spawn(|| loop {
-                let i = cursor.fetch_add(1, Ordering::SeqCst);
-                if i >= picked.len() {
-                    break;
-                }
-                let d = picked[i];
-                match capture_one(d, &root, client) {
-                    Ok(e) => entries.lock().unwrap()[i] = Some(e),
-                    Err(err) => eprintln!("  ERR {}: {err}", d.name),
-                }
-            });
+    let entries: Vec<EvidenceEntry> = crate::util::parallel_fill(0, picked.len(), threads, |i| {
+        let d = picked[i];
+        match capture_one(d, &root, client) {
+            Ok(e) => Some(e),
+            Err(err) => {
+                eprintln!("  ERR {}: {err}", d.name);
+                None
+            }
         }
-    });
-
-    let entries: Vec<EvidenceEntry> = entries
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .flatten()
-        .collect();
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let index = serde_json::json!({
         "capturedAt": now_iso8601(),
         "source": "浙江省公共数据开放平台接口原始响应（确定性抓取，不经模型）",

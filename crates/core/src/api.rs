@@ -148,30 +148,19 @@ impl Client {
     /// 全量目录，按原顺序返回。任何一页没抓到就整批报错，不返回「看着完整」的缺页目录。
     pub fn catalog_all(&self, threads: usize) -> Result<Vec<CatalogRecord>> {
         let (total, pages, first) = self.catalog_page(1)?;
-        let mut slots: Vec<Option<Vec<CatalogRecord>>> = vec![None; pages];
+        // 首页已在上面抓取；从下标 1 起并行补 [2, pages]，槽位 0 留给首页。
+        // 抓失败就让槽位空着，由 assemble_catalog_pages 统一判缺页。
+        // 不要在这里 if let Ok 吞掉：产物里 catalog_total 取的是实抓条数，
+        // 少一整页也不会和首页声明的 total 对不上，verify-evidence /
+        // verify-reports 验的是已落盘的东西自洽，发现不了这种缺口。
+        // 闭包参数 p 是槽位下标（1 起），实际页码是 p + 1。
+        let mut slots = crate::util::parallel_fill(1, pages, threads, |p| {
+            self.catalog_page(p + 1).ok().map(|(_, _, recs)| recs)
+        });
         if pages > 0 {
             slots[0] = Some(first);
         }
-        let next = std::sync::atomic::AtomicUsize::new(2);
-        let slots = std::sync::Mutex::new(slots);
-        std::thread::scope(|s| {
-            for _ in 0..threads.max(1) {
-                s.spawn(|| loop {
-                    let p = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    if p > pages {
-                        break;
-                    }
-                    // 抓失败就让槽位空着，由 assemble_catalog_pages 统一判缺页。
-                    // 不要在这里 if let Ok 吞掉：产物里 catalog_total 取的是实抓条数，
-                    // 少一整页也不会和首页声明的 total 对不上，verify-evidence /
-                    // verify-reports 验的是已落盘的东西自洽，发现不了这种缺口。
-                    if let Ok((_, _, recs)) = self.catalog_page(p) {
-                        slots.lock().unwrap()[p - 1] = Some(recs);
-                    }
-                });
-            }
-        });
-        assemble_catalog_pages(slots.into_inner().unwrap(), total)
+        assemble_catalog_pages(slots, total)
     }
 
     pub fn detail(&self, id: &str) -> Result<Value> {

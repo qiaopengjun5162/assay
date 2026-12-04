@@ -17,7 +17,6 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 use std::time::Instant;
 
 pub struct AuditOptions {
@@ -84,43 +83,35 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     }
 
     let t1 = Instant::now();
-    let results: Mutex<Vec<Option<Dataset>>> = Mutex::new(vec![None; picked.len()]);
-    let cursor = AtomicUsize::new(done_before);
     let done = AtomicUsize::new(0);
     let failed = AtomicUsize::new(0);
 
-    std::thread::scope(|s| {
-        for _ in 0..opts.threads.max(1) {
-            s.spawn(|| loop {
-                let i = cursor.fetch_add(1, Ordering::SeqCst);
-                if i >= picked.len() {
-                    break;
-                }
-                let rec = &picked[i];
-                let ds = audit_one(rec, i, client, &failed);
-                results.lock().unwrap()[i] = Some(ds);
+    let rows: Vec<Dataset> =
+        crate::util::parallel_fill(done_before, picked.len(), opts.threads, |i| {
+            let rec = &picked[i];
+            let ds = audit_one(rec, i, client, &failed);
 
-                let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                if n.is_multiple_of(500) {
-                    let rate = n as f64 / t1.elapsed().as_secs_f64().max(1.0);
-                    let remain = (picked.len().saturating_sub(n)) as f64 / rate.max(0.01) / 60.0;
-                    println!(
-                        "  进度 {n}/{} ({:.1}%) {rate:.1} 条/秒 预计剩余 {remain:.1} 分钟",
-                        picked.len(),
-                        n as f64 / picked.len().max(1) as f64 * 100.0
-                    );
-                }
-            });
-        }
-    });
-
-    let rows = results.into_inner().unwrap();
+            let n = done.fetch_add(1, Ordering::SeqCst) + 1;
+            if n.is_multiple_of(500) {
+                let rate = n as f64 / t1.elapsed().as_secs_f64().max(1.0);
+                let remain = (picked.len().saturating_sub(n)) as f64 / rate.max(0.01) / 60.0;
+                println!(
+                    "  进度 {n}/{} ({:.1}%) {rate:.1} 条/秒 预计剩余 {remain:.1} 分钟",
+                    picked.len(),
+                    n as f64 / picked.len().max(1) as f64 * 100.0
+                );
+            }
+            Some(ds)
+        })
+        .into_iter()
+        .flatten()
+        .collect();
     let mut file = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&jsonl_path)?;
     let mut written = 0usize;
-    for ds in rows.into_iter().flatten() {
+    for ds in rows {
         writeln!(file, "{}", serde_json::to_string(&ds)?)?;
         written += 1;
     }

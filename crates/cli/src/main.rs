@@ -304,6 +304,13 @@ pub(crate) enum Command {
         /// 跳过证据封存与复核（只想快速看结论时）
         #[arg(long)]
         no_evidence: bool,
+        /// 开启准入模式（应用层判断，非尺子结论）。默认关闭。
+        #[arg(long)]
+        admission: bool,
+        /// 准入阈值：id=N[,id=N...]，如 all-empty-column=1。不给则用演示阈值。
+        /// 必须与 --admission 同用。
+        #[arg(long)]
+        thresholds: Option<String>,
     },
 }
 
@@ -372,10 +379,13 @@ mod tests {
                 limit,
                 json,
                 no_evidence,
+                admission,
+                thresholds,
             } => {
                 assert_eq!(ruleset, "default");
                 assert_eq!(limit, 0, "默认全量");
                 assert!(!json && !no_evidence, "默认都关闭");
+                assert!(!admission && thresholds.is_none(), "准入默认关闭");
             }
             _ => panic!("解析成了别的子命令"),
         }
@@ -388,6 +398,9 @@ mod tests {
             "30",
             "--json",
             "--no-evidence",
+            "--admission",
+            "--thresholds",
+            "all-empty-column=1",
         ])
         .expect("带 flag 的 check 应能解析");
         match cli.command {
@@ -396,10 +409,14 @@ mod tests {
                 limit,
                 json,
                 no_evidence,
+                admission,
+                thresholds,
             } => {
                 assert_eq!(ruleset, "hard-facts");
                 assert_eq!(limit, 30, "赛事抽样 limit 应解析");
                 assert!(json && no_evidence);
+                assert!(admission);
+                assert_eq!(thresholds.as_deref(), Some("all-empty-column=1"));
             }
             _ => panic!("解析成了别的子命令"),
         }

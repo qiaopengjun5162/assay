@@ -44,7 +44,14 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             limit,
             json,
             no_evidence,
+            admission,
+            thresholds,
         } => {
+            if thresholds.is_some() && !admission {
+                return Err(assay_core::Error::Other(
+                    "--thresholds 必须和 --admission 一起用".into(),
+                ));
+            }
             // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
             // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
             let rs = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
@@ -107,6 +114,41 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                         .filter(|i| i.state == provenance::CheckState::Manual)
                         .count()
                 );
+                // 准入模式（应用层，默认关）：调用方阈值 → 逐份提示，非尺子结论。
+                if admission {
+                    use assay_core::admission;
+                    use assay_core::checks;
+                    let cfg = admission::AdmissionConfig {
+                        enabled: true,
+                        thresholds_from_caller: thresholds.is_some(),
+                        thresholds: match thresholds.as_deref() {
+                            Some(s) => admission::parse_thresholds(s, rs)?,
+                            None => std::collections::BTreeMap::new(),
+                        },
+                    };
+                    let selected: Vec<_> = checks::ALL
+                        .iter()
+                        .filter(|c| rs.contains(c))
+                        .collect();
+                    let mut results = Vec::with_capacity(items.len());
+                    for d in &items {
+                        let facts = checks::Facts::of(d);
+                        let hits: std::collections::BTreeMap<String, usize> = selected
+                            .iter()
+                            .map(|c| (c.id.to_string(), usize::from(checks::fires(c, &facts))))
+                            .collect();
+                        if let Some(r) = admission::evaluate(&cfg, rs, &hits)? {
+                            results.push(r);
+                        }
+                    }
+                    let adm_path = Path::new(&out).join("admission.json");
+                    std::fs::write(&adm_path, serde_json::to_vec_pretty(&results)?)?;
+                    println!(
+                        "   准入提示（非尺子结论）：{} 份，阈值来源 {}",
+                        results.len(),
+                        if thresholds.is_some() { "调用方" } else { "演示" }
+                    );
+                }
                 let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
                 println!("⑤ 证据封存：{}/{} 条", ev.captured, ev.total);
                 // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，

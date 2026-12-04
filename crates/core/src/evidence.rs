@@ -83,8 +83,17 @@ pub fn capture_top(
 fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<EvidenceEntry> {
     let folder = root.join(safe_id(&d.id));
     fs::create_dir_all(&folder)?;
-    let detail = client.detail_raw(&d.id)?;
-    let preview = client.preview_raw(&d.id, 10)?;
+    let raw_detail = client.detail_raw(&d.id)?;
+    let raw_preview = client.preview_raw(&d.id, 10)?;
+    // 落盘前脱敏（数据使用协议硬约束）：哈希算的是脱敏后字节，
+    // 浏览器/CLI 复核的是脱敏后快照。两者都写进证据包，规则版本可查。
+    let (detail, mut rd) = crate::redact::redact_bytes(&raw_detail)?;
+    let (preview, rp) = crate::redact::redact_bytes(&raw_preview)?;
+    rd.phones += rp.phones;
+    rd.id_cards += rp.id_cards;
+    rd.names += rp.names;
+    rd.addresses += rp.addresses;
+    rd.redacted = rd.redacted || rp.redacted;
     fs::write(folder.join("detail.json"), &detail)?;
     fs::write(folder.join("preview.json"), &preview)?;
 
@@ -101,6 +110,7 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
             format!("evidence/{}/detail.json", safe_id(&d.id)),
             format!("evidence/{}/preview.json", safe_id(&d.id)),
         ],
+        redaction: rd.redacted.then_some(rd),
     })
 }
 

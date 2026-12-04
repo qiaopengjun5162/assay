@@ -30,6 +30,7 @@ pub mod pack;
 pub mod proof;
 pub mod provenance;
 pub mod raw_table;
+pub mod redact;
 pub mod scoring;
 pub mod single;
 pub mod util;

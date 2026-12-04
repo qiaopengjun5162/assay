@@ -128,6 +128,10 @@ pub struct EvidenceEntry {
     pub preview_bytes: usize,
     pub sha256: String,
     pub files: Vec<String>,
+    /// 落盘前脱敏报告（规则版本 + 各类命中数）。无 PII 时省略；
+    /// 旧 evidence.json 没有这个字段也照样能读（default）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redaction: Option<crate::redact::RedactReport>,
 }
 
 /// 解释层条目。

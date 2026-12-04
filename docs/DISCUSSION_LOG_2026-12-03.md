@@ -184,3 +184,272 @@
 
 至此视频 B 档 4 条全部闭合：性能基线（#157）、预置规则集（#159）、第二适配器（早有）、
 AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
+
+## 10. 补记（2026-12-04）：两条线与 SHA-256 定位澄清
+
+用户按「规则判定 / 形式化验证 + 哈希」两条线理解项目，追问「哈希之后怎么用」。核对源码后确认两处需校正：
+
+- **Lean 不验证规则结论**：`proof.rs::prove_top_with` 用 `load_rows` 优先读 `evidence/<id>/preview.json`，
+  生成 `count_empty_theorem` 这类有限事实命题，由 Lean 内核 `by decide` 穷举。证明的是
+  「这份快照里第 c 列恰好有 N 个空格」及「证明对象来自已落盘快照」，**不是**「规则判得对不对」。
+- **SHA-256 不是第二条线末尾的附属动作**：`evidence_sha256(detail, preview) =
+  H(detail ‖ "\n--split--\n" ‖ preview)` 在 `capture_one` 落盘时就写入 `evidence.json` / `web/data.json`，
+  给两条线**共用**的原始字节盖封条。
+
+三种哈希不要混：
+
+1. 证据哈希（组合字节）→ `verify_index` / `verify-evidence` 重算比对；
+2. 报告里印的 `detail.json` / `preview.json` 两个单文件哈希 → `single::verify_reports`
+   用来确认「报告与证据同一批抓取」（不是拿错 `--out` 补出来的）；
+3. `proofs.json` 的 `fingerprint(rows)`（规范化表格再哈希）→ 证明 Lean 证的是已落盘那份 `preview.json`，
+   不是现场重抓的数据。
+
+哈希的用法只有一句话：**落盘时算一次存下来，日后重读同样字节再算一次，两个号相同才放行**。
+`verify-evidence` 500/500、`verify-reports` 500/500、网页详情页按钮本地重算、
+`MANIFEST.sha256` + `bundle` 批次哈希 `6e82c2028003`，都是同一次「再算」的不同入口。
+哈希不是备份，是比对号；`evidence_sha256` 是唯一权威定义（D57）。
+
+对外讲法（大白话）：同一批原料，厨师按菜谱打分出结论，质检员数格子出证明，
+封条号只负责证明「两次看到的是同一袋」。
+
+### 10.1 实例：同一个数据集的三份产物（回应用户追问「证明依据是不是结论」）
+
+取 `data.json` 第 0 名「少数民族行政村信息」`HuZoVx_QGmxtyEgbHu_Ulw==`：
+
+- **结论**（`web/reports/HuZoVx_QGmxtyEgbHu_Ulw__.md:10-18`）：列数不一致（声明 4 / 样例 3）、
+  空值率 66.67%、整列为空 2 列、字段说明 198 字、问题分 9.00、缺「更新时间」。
+- **证明**（`web/TopProofs.lean`）：`def rows_0 := [[0,1,1],...]`（5 行，1 表示空），
+  `theorem empty_0_0 : countEmpty rows_0 0 = 0 := by decide`。
+  证明命题里**没有**问题分、没有「更新时间」、也没有 66.67%（后者只在注释里）。
+- **数字来源**：`proof.rs:78` 的 `per_col_empties(body, ncols)[c]` 从 `preview.json`
+  解析出的表格直接数出来；`proof.rs:164-166` 优先读 `evidence/<id>/preview.json` 快照。
+  所以是**同源、各自独立计算**，不是「先有结论再由结论生成证明」。
+  诚实边界：选哪些数据集来证用的是分数排序（`pick_top`），这一步依赖结论的排序；
+  但每个定理内的数字不来自结论。
+- 报告里的 66.67% 与证明里的「第 1、2 列各 5 空、第 0 列 0 空」互相印证（10/15），
+  印证不等于推导。
+
+### 10.2 实例：封条之后发生了什么（现场实测 2026-12-04）
+
+- 落盘时：报告第 31-32 行印两个单文件哈希；`data.json` 存组合哈希 `0edd12c6…f041d6`。
+- 复核时（本轮实际执行）：
+  `assay verify-evidence web/data.json web/evidence` → `== 500 / 500 份一致`，rc=0；
+  `assay verify-reports web/data.json web/reports web/evidence` → `== 500 / 500 份一致`，rc=0。
+- 反向验证：把 `web/evidence` 复制到 `/tmp`，只给该数据集 `detail.json` 末尾加一个空格，
+  再跑同一命令 → `FAIL 少数民族行政村信息 缺文件或哈希不符`、`== 499 / 500 份一致`。
+  JSON 仍合法、文件仍在，只有字节变了就被抓出。临时副本已清理，冻结产物未改动。
+
+一句话：**封条不是动作的终点，是未来某次比对的起点。**
+
+### 10.3 补白（用户反复追问后的措辞校准）
+
+- **不要说「形式化验证验证结论」**。正确说法：两条线**互不校验**，程序里没有这条箭头。
+  规则线是 10 条检查项（`data.json` 的 `checks`），证明线只有「数每列空格」一件事
+  （`lean.rs::count_empty_theorem`）。门禁 `gates.rs::check_proofs` 只查两件事：
+  不许出现 `sorry/admit`，以及 Lean 内核退出码为 0；**它从不读报告结论**。
+  66.67% 与 `0+5+5=10 / 15` 的「对上」是读者肉眼核对，不是机器互校。
+- **「索引」翻成大白话就是账本**：`web/data.json` 的每条 `datasets[].evidence` 记
+  「谁 / 去哪两个文件找 / 文件多大 / 何时抓的 / 这两个文件合起来的号」。
+  例如少数民族行政村信息那条：`id`、`files`、`detailBytes`、`previewBytes`、`fetchedAt`、
+  `sha256=0edd12c6…f041d6`。账本不存原始数据，只存「抽屉号 + 封条号」。
+- **封条之后的全部动作**：抓数据时算号写进账本 → 平时什么都不发生 →
+  有人跑 `assay verify-evidence web/data.json web/evidence` 时，程序照账本逐个开抽屉、
+  重算号、与账本上的号比；全同打 `500/500 一致`，有一个不同打 `FAIL <名字>`。
+  第二条命令 `verify-reports` 比的是报告里印的两个单文件哈希。网页按钮是同一动作的前端版。
+
+### 10.4 能力边界（必须主动讲，别等用户追问）
+
+用户追问「不以相同标准做事，那以什么标准对比」——正确答案是：**没有对比，也没有对比标准**。
+唯一共同的是**同一份原始字节**，那是数据来源，不是校验标准。
+
+- 体检类比：医生按标准写诊断（规则线），化验单给出各项数值（证明线）。
+  化验单不「验证」诊断，诊断也不是从化验单自动推出来的；两者来自同一次抽血。
+  真正做「比对」的是血样管条码与化验单条码（哈希），保证没换样本。
+- 诚实边界：**没有证明「问题分 9.00 是对的」，也没有证明 10 条规则的权重合理**。
+  证明只覆盖有限快照上可数的事实（每列空格数）。`gates.rs::check_proofs` 只查
+  `sorry/admit` 与 Lean 退出码，从不读报告结论。之前用「形式化验证」容易被听成
+  「验证了结论正确」，对外要改说「把可数事实交给内核重数，不靠作者背书」。
+- 价值仍在：读者可以不信打分，但能自己跑一遍内核数事实；两份产物并排放，读者自行判断打分有无依据。
+- `docs/QA_POSITIONING_ZH.md` 第 173、264 行现有表述未越界（只讲「为什么形式化验证 / 为什么 Lean」），
+  不需要改；若将来新增话术，须避免写成「证明结论正确」。
+
+### 10.5 规则变化 / 数据变化时证明的有效性（用户追问）
+
+按三种情况分开答，别混成一句：
+
+1. **不同数据集命中不同检查项**：证明不受影响。它对每个数据集都只做同一件事——数每列空格，
+   不挑规则、不读问题分。当前 4,970 条定理覆盖 391 个数据集；另 109 个只有表头无数据行，
+   刻意不出证明（见 `QA_POSITIONING_ZH.md:173`）。
+2. **规则本身改了（权重 / 新增检查项）**：证明**仍然有效但覆盖变窄**。它证的事实没变，
+   所以不会变成假证明；但新规则若引入「更新时间」「说明长度」等新事实，
+   那些事实不在证明范围内——属于**有遗漏，不是失效**。必须诚别说「证明只覆盖可数事实」。
+3. **原始数据变了（重新抓取，preview.json 字节不同）**：证明**失效且必须重生成**。
+   有门禁会抓：`crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes`
+   按产物自己的 `evidence.files` 找 `preview.json`，用 `proof::fingerprint` 重算并与
+   `datasets[].proof.sha256` 比对，对不上就红；`proof_fingerprint_changes_with_one_cell`
+   保证改一格指纹就变。该测试在 `just check` 的 `test` 步骤里（Justfile:183），CI 同样覆盖。
+   注意 `gates.rs::check_proofs` 本身只看 `sorry/admit` 与 Lean 退出码，抓不到这类漂移——
+   两条防线分工不同，别混说。
+
+### 10.6 用户的关键质疑：证明不覆盖规则，项目是不是有大 bug？
+
+**结论先说**：不是「代码写错」的 bug，是**真实的能力缺口**——而且此前话术把它遮住了，
+用户的失望合理。不能再用「形式化验证」统称整条链路。
+
+四层保障的真实强度（对外必须分层讲）：
+
+| 层 | 保障 | 强度 |
+|---|---|---|
+| 字节是不是同一批 | SHA-256 重算比对 | 强，机器判定 |
+| 每列几个空格 | Lean 内核 `by decide` | 强，但只覆盖这一类事实 |
+| 规则代码算得对不对 | `checks.rs` 21 个单测 + `.cargo/mutants.toml` 变异门禁 + `fires()` 单一出口 | **中，只是测试，没抓到错 ≠ 不可能错** |
+| 规则标准是否合理 | 人判断 | 无，机器永远证不了 |
+
+变异测试配置开头的实测记录（2026-11-29）：`scoring::score` 的 43 个变异体曾存活 7 个
+（`+=`→`*=`、`>`→`>=` 等测试全绿），说明「测试通过」确实不等于「判定正确」；
+后来补测试杀死，但这类风险只能靠测试压低，不能消除。
+
+**用户选择：C 真形式化规则**（2026-12-04 13:08）。A/B 未选。动手前按 checkpoint 先对齐方案：
+
+- purpose：补上「规则判定只靠测试」的缺口，给判定标准一份机器可复核的规格。
+- goal：Lean 覆盖 10 条规则 + 问题分算法；对 500 份入库数据验算命中数与分数和已发布产物一致；进 CI 门禁。
+- approach：① `fires()` 的 10 个分支写成 Lean 纯函数，阈值由 `checks.rs` 唯一常量表生成防漂移；
+  复杂的 `classify` / `overdue` 建模为显式输入事实，不在 Lean 里重写字符串解析。
+  ② 从 `web/data.json` 导出事实生成 Lean 数据块，写定理「规格命中数 == 已发布 `checks[].hits`」。
+  ③ 新增 `just check-rules` 与 CI 步骤，并把新文件登记进变异测试白名单。
+- **边界必须先讲清**：这是「规格 vs 产物」在 500 个真实输入上的机器验算，
+  不是「证明 Rust 实现对所有输入等价」；后者需引入 Rust 形式化验证工具链，代价大得多。
+
+### 10.7 工具链评估（2026-12-04，用户二次选择「要实现级等价」）
+
+本机：`rustc/cargo 1.100.0`、`z3` 已装；Verus / Creusot / Kani / why3 / cvc5 均未装。
+
+| 工具 | 2026 现状 | 适不适合本项目 |
+|---|---|---|
+| **Verus** | 活跃；CMU/MSR 维护，AWS Nitro 使用；规格写在 Rust 里，Z3 后台，可证全输入 | **首选**。同语言、无需另写 Lean 规格；但要求把判定核心重构成纯函数，且浮点数支持弱 |
+| Creusot | 0.13.0（2026-07），VerifyThis 2026 第一名；Pearlite 规格 + Why3(SMT) | 能力够，但需 opam/OCaml + Why3，安装链最重 |
+| Kani | 0.68.0（2026-09），CBMC 有界模型检查，nightly 固定 | 默认**有界**，不满足「所有输入」；可作补充找反例 |
+| Aeneas/Charon | safe Rust → Lean 4 函数模型 | 理论最贴合「Lean 里证 Rust」，但生态与改造成本最高 |
+
+**硬障碍（必须正面处理，不能绕）**：
+1. `fires()` 现在混了两类逻辑——7 个简单数值/枚举分支，以及 `classify(f.d)`、
+   `STOPPED_CYCLES.contains`、`overdue()` 三个字符串解析分支。后者要证全输入等价，
+   等于连字符串规范化一起形式化，成本高一个量级。
+2. `empty_rate: f64` 与 `0.3` 比较，Verus 对浮点支持弱。需把决策改成整数 basis point
+   （如 0..10000，阈值 3000），展示用的 `empty_rate` 保留但不再参与判定。
+3. 本机未装 Verus；Apple Silicon 的预编译包证据只见到 verusfmt / 某 fork runtime，
+   stock Verus 能否直接装上需实测，可能要改用 Linux CI 跑验证。
+
+**建议第一里程碑**（待用户确认）：把 `fires()` 抽成纯函数 `fires_core(Kind, PureFacts) -> bool`，
+生产代码改为薄包装调用它；用 Verus 证明 `fires_core` 对**所有**输入符合规格；
+字符串分类与超期判断先作为外部事实输入，明确标注为「假设部分」，不冒充全链路已证。
+
+### 10.8 第一里程碑已做：抽纯（2026-12-04，未碰 Verus 安装）
+
+用户选择「先把代码抽纯」。`crates/core/src/checks.rs` 实际改动：
+
+- 新增 `PureFacts`：全整数 / 布尔，无字符串、无浮点、无引用、无 IO。
+  字段：`schema_kind`、`all_empty_cols`、`empty_rate_high`、`desc_len`、`has_preview`、
+  `sample_rows`、`stopped`、`overdue`。
+- 新增 `PureFacts::from_facts()`：唯一的取事实入口，**保留原有 f64 比较与文本分类**
+  （`empty_rate > 0.3`、`STOPPED_CYCLES.contains`、`Facts::overdue`），行为逐位不变。
+- 新增 `fires_core(kind, &PureFacts) -> bool`：10 个分支与旧 `fires()` 一一对应，
+  成为以后 Verus 的唯一证明对象。`fires()` 变成薄包装。
+- `tally_for()` 与 `schema_mismatch()` 改为每条数据集只取一次 `PureFacts`，
+  再逐项调 `fires_core`——避免把原本 1 次的日期解析放大成 10 次。
+- **刻意没有把空值率改成整数 basis point**：那会引入 0.3 边界的舍入语义变化，
+  属于判定变更，不能夹在「纯重构」里悄悄做。留到 Verus 阶段单独决策。
+
+行为不变的三重证据：
+1. 测试里保留 `legacy_core()`（旧 match 原样），穷举 640 组 `PureFacts` × 10 个 Kind，
+   逐项断言新旧一致；新增 `from_facts_keeps_legacy_expressions()` 覆盖 0.3 边界与 has_preview 0/非 0。
+2. `cargo test -p assay-core`：236 + 7 + 1 全绿；`cargo clippy -p assay-core --all-targets -- -D warnings` 通过。
+3. 冻结产物复核仍 500/500 + 500/500；`git status` 只多改了 `checks.rs` 与本日志，未重新生成任何产物。
+
+变异测试实测（2026-12-04，21 分钟，461 个变异体；`-f` 被 `.cargo/mutants.toml` 的
+`examine_globs` 覆盖，实际跑了整张白名单）：**407 caught / 33 unviable / 8 timeout / 13 missed**。
+本轮改动的 `checks.rs` 变异体**全部被抓**（含新增 `fires_core` 的 `==`→`!=`、`>`→`>=`、
+`&&`→`||`、`!` 删除，以及 `PureFacts::from_facts` 的 0.3 边界与 `!=` 变异）；
+13 个 missed 全在本次未改的 `drift.rs`(2)、`guard.rs`(2)、`history.rs`(1)、`proof.rs`(8)，
+属既有缺口，不归这次重构。下一步才是 Verus 的安装 / CI 决策。
+
+### 10.9 第五元素赛（2026-12-04~08）赛道选择与方案
+
+用户给了三份赛事材料（赛制 PDF / 受限开放数据筛选 HTML / tables_catalog_fields.csv），
+并明确「选定一个赛道，做精一个项目」。**用户选择赛道三「AI 基础设施与可信数据」**。
+
+关键发现（改变了方案方向）：
+- `docs/SUBMISSION.md:3` 已经写明本项目就是为「第五元素 AI × 数据创新赛（2026-12-04~08）」
+  准备的，赛道正是三。既有 PITCH.md / DEMO_DAY_CARD_ZH.md 是 2026-11 赛前底座的说明。
+- 赛制 PDF 第 4 页写「不建议拿之前早已做好或参与过其他黑客松的项目直接参赛」——不能原样搬旧快照。
+- `docs/SUBMISSION.md:82-97` 有一个**公开的未完成项**：第二个真实平台接入，「卡在数据授权，不是代码」。
+  赛事提供的 `hzdata.coze.site` 恰好是免登录、带预览表格、有使用协议的真实受限数据源。
+  **本次赛事真正的新工作 = 把赛前承诺但做不到的第二平台接入现场补上**，不是编新故事。
+
+实测（2026-12-04）：
+- `GET https://hzdata.coze.site/api/tables?page=1&size=100` → total 23,897，size 被服务端钳制为 100。
+- `GET /api/tables/{sourceCode}` → `resource.preview.result.data` 是表头 + 样例行（实测 6 列 × 6 行），
+  `sourceInfo` 59 个字段含 `updateTime` / `description` / `instruction` / `dataCount` / `openType`。
+- 结论：`CatalogSource` 六方法都能实现，引擎可真跑；`raw_table` 编解码直接复用。
+- 赛事数据与旧 500 条同源不同批（旧来自 data.zjzwfw.gov.cn），必须重抓重算，不搬旧产物。
+
+方案已写入 `docs/FIFTH_ELEMENT_PLAN_2026-12-04.md`：新增 `hzdata_source.rs`（core 零改动）、
+`--source hzdata` CLI 分支、新目录 `competition/hzdata-2026-12-04/` 独立产物、先 300 条冒烟再全量。
+
+**用户要求先读协议，代码未动。** 已读完 `赛事数据使用协议`（飞书，11/30 修改，正文 8 条），
+结论写进方案第 5 节。核心约束：用途限赛事内、须注明来源「浙江省数据开放平台」与下载日期、
+不得识别自然人、受限数据原始文件不得无差别公开传播、抓取不得干扰平台。
+实测两个 B 类样例：`新生儿人员信息` 含姓名/证件号/电话（多已打码但也有部分姓名与出生日期），
+`残疾人新增就业信息` 一次抽样中业务流水号列肉眼可见疑似 18 位身份证号（换采样后正则未命中，
+按最保守口径处理）。→ 方案修正为三条实现约束：落盘前 PII 脱敏再算哈希、B 类原始样例不进公开下载区、
+冒烟选样避开敏感数据集。**脱敏是适配器层的事，不能等产物出来再擦。**
+
+
+## 11. 尺子落地第一步：真实开放数据集跑通（2026-12-04 晚）
+
+**背景**：用户给的真实数据源是浙江公共平台「市归集_AI摄像头信息」（`6qd_iu5TE26TThQaLD1zmA==`，
+openType A 开放）。实测内置客户端三端点可取，详情给 7 字段，预览给 5 行真实样例
+（表头 + 4 行），未下载受限明细、无个人信息。用户明确：开放数据直接取真实值，非开放才 mock。
+
+**发现的技术约束**：`fixture_source` 的 `table()` 按「新闻条目 = 数据集」设计，一个 item 只产出
+表头 + 1 行值，无法表达真实数据集的「表头 + N 行样例」。更严重的是 `raw_table::encode`
+只取 `table[1]` 一行、丢掉其余行，而 `parse` 保留全部行——两边不对称，正是该模块注释警告的
+「静态快照与实际体检表格不是同一份」的静默失真。
+
+**改动（三处，行为有真修复）**：
+1. `fixture_source::table()`：item 可选带 `rows`（完整样例表），合法则原样返回，否则退回单行语义。
+   加 2 个测试：多行逐格保留 + 编解码往返；坏 `rows` 退回单行。
+2. `raw_table::encode()`：从「只存 table[1]」改为「存 table[1..] 全部行」，与 `parse` 对称。
+   `parse_ignores_extra_table_rows` 测试改为 `parse_keeps_all_table_rows`；新增 `encode_keeps_every_data_row`。
+   旧产物快照本就单行，不受影响（已用 500/500 + 500/500 实测确认）。
+3. 新增 `fixtures/zj-open-camera.json`（真实开放数据集）+ `scripts/ruler-demo.sh`（一条命令跑全链路）。
+
+**实测结果**：`bash scripts/ruler-demo.sh` → audit 1 条 failed=0；报告 schemaMismatch=0；
+检查项命中 `stopped-update`（updateCycle=999，平台确实标停更）、`desc-too-short`（字段说明短）——
+真实结论，非造数；证据包 1/1，封条复核 1/1 一致；样例 7 字段 / 7 列 / 4 行 / 空值率 0。
+`cargo test -p assay-core` 全绿、clippy 严格模式通过；冻结产物 `verify-evidence` 500/500、
+`verify-reports` 500/500 不变。`checks.rs` 抽纯改动仍在原工作区，未丢。
+
+**边界**：这是「尺子」第一步，只证明换一份真实数据仍能跑同一套内核；尚未做 CLI `check` 子命令、
+Lean 规则规格、两套话术与提交材料。全量 `just check`（含 mutants）后台运行中。
+
+## 11.1 CLI 尺子入口 `assay check`（2026-12-04 晚，续）
+
+用户要的是「别人拿自己的数据一条命令跑」。补上单一入口：
+- `crates/cli/src/main.rs`：新增 `Check` 子命令（`--ruleset` / `--json` / `--no-evidence`）。
+- `crates/cli/src/commands.rs`：`Check` 分支编排 audit→aggregate→print_checks→evidence→verify，
+  判定全在 core、这里只接力路径；封条复核用纯函数 `evidence::verify_index`
+  （不能调 `gates::verify_evidence`，后者会 `process::exit` 提前截断）。
+- 单测 `check_subcommand_parses_with_defaults_and_flags` 锁住解析；`cargo test -p assay` 10 项全绿，
+  全工作区 clippy 严格模式通过。
+- `scripts/ruler-demo.sh` 改为一条 `assay check` 命令；`Justfile` 加 `just ruler-demo` 入口。
+- 实测：`assay --out <tmp> --source fixtures/zj-open-camera.json check` →
+  ①体检 1/1 ②聚合 ③10 条检查项 ④封存 1/1 ⑤复核 1/1 全绿，RC=0。
+
+**「尺子」现状**：换数据源只改 `--source` 指向同形状 fixture（真实数据集或 AI mock 均可），
+内核零改动；产物隔离在 `--out`，不碰 web/ 冻结快照。
+
+**变异测试验证**（全白名单 461 体，18 分钟）：`raw_table.rs` 7 个变异体 **7/7 全被抓**——
+新增的 `encode_keeps_every_data_row` / `parse_keeps_all_table_rows` 守住了「多行不丢」这条新契约；
+`checks.rs` 56 体（47 抓 + 9 不可存活）**0 漏网**。总计 407 抓 / 13 漏 / 33 不可存活 / 8 超时，
+13 个漏网全在未改的 guard/history/proof/drift，是既有缺口，非本轮引入。

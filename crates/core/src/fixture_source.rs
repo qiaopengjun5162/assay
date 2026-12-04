@@ -101,11 +101,35 @@ impl FixtureSource {
         })
     }
 
-    /// 一条条目 → 样例表格：第一行是「实际非空」的字段，第二行是值。
+    /// 一条条目 → 样例表格。两种形状，共用同一把尺子：
     ///
-    /// 关键点：表头**不是**声明字段全集，而是条目真正给了的字段。
+    /// 1. item 带 `rows`（`[[表头],[行1],...]`，真实数据集的完整样例）：优先原样返回。
+    ///    这才能表达「声明 7 字段、样例 5 行」这类真实数据结构——旧的单行语义做不到。
+    /// 2. 旧的新闻条目：第一行是「实际非空」的字段，第二行是值。
+    ///
+    /// 关键点：表头**不是**声明字段全集，而是样例真正给了的字段。
     /// 这样 audit 算 `missingFields` 时才能发现「模板说有、实际没给」。
     fn table(&self, item: &Value) -> Vec<Vec<String>> {
+        // 真实数据集：item 自带完整样例表。格式不合法时退回单行语义，
+        // 不让一份坏 fixture 把整条链路打断（audit 会把空表记成无样例）。
+        if let Some(rows) = item.get("rows").and_then(|v| v.as_array()) {
+            if !rows.is_empty() && rows.iter().all(|r| r.is_array()) {
+                return rows
+                    .iter()
+                    .map(|row| {
+                        row.as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|c| match c {
+                                Value::String(s) => s.clone(),
+                                Value::Null => String::new(),
+                                other => other.to_string(),
+                            })
+                            .collect()
+                    })
+                    .collect();
+            }
+        }
         let mut header = Vec::new();
         let mut values = Vec::new();
         for col in &self.declared {
@@ -252,6 +276,50 @@ mod tests {
             .rows_from_raw(&src.preview_raw("n2", 10).unwrap())
             .unwrap();
         assert_eq!(fresh, from_raw, "证明针对的快照必须与实时表格一致");
+    }
+
+    #[test]
+    fn multi_row_sample_keeps_every_row_and_header() {
+        // 真实数据集形状：声明 7 字段，样例表带表头 + 4 行数据。
+        // 尺子必须逐格保留——旧的单行语义会把 4 行压成 1 行，空值率/整列空全失真。
+        let body = r#"{
+            "platform": "浙江省公共数据开放平台",
+            "declaredColumns": ["经度", "纬度", "编号", "AI摄像名称"],
+            "cycle": "999",
+            "items": [{
+                "id": "cam-1",
+                "title": "市归集_AI摄像头信息",
+                "rows": [
+                    ["经度", "纬度", "编号", "AI摄像名称"],
+                    ["120.21", "30.21", "39", "建设河缤纷街北"],
+                    ["120.22", "30.20", "", "风情河滨和路南"],
+                    ["120.23", "30.20", "29", ""]
+                ]
+            }]
+        }"#;
+        let src = FixtureSource::open(&write_fixture("multirow", body)).unwrap();
+        let table = src.rows("cam-1", 10).unwrap();
+        assert_eq!(table.len(), 4, "表头 1 行 + 数据 3 行，一行都不能丢");
+        assert_eq!(table[0].len(), 4, "表头 4 列");
+        assert_eq!(table[2][2], "", "空值要保留成空串，供空值率统计");
+        // 编解码往返必须与实时表格一致，证据/证明才针对同一快照
+        let from_raw = src
+            .rows_from_raw(&src.preview_raw("cam-1", 10).unwrap())
+            .unwrap();
+        assert_eq!(table, from_raw, "多行快照必须能原样往返");
+    }
+
+    #[test]
+    fn malformed_rows_falls_back_to_single_row() {
+        // rows 形状不合法时退回旧语义，不让一份坏 fixture 打断整条链路。
+        let body = r#"{
+            "platform": "测试",
+            "declaredColumns": ["a", "b"],
+            "items": [{"id": "x", "a": "v", "rows": ["not", "a", "table"]}]
+        }"#;
+        let src = FixtureSource::open(&write_fixture("badrows", body)).unwrap();
+        let table = src.rows("x", 10).unwrap();
+        assert_eq!(table, vec![vec!["a"], vec!["v"]], "退回单行语义");
     }
 
     #[test]

@@ -196,6 +196,49 @@ impl<'a> Facts<'a> {
     }
 }
 
+/// 判定核心的**纯事实**：没有字符串、浮点、引用与 IO，只有整数和布尔。
+///
+/// 为什么要单独抽出来：`fires()` 原本把「从 Dataset 取事实」和「按规则判定」
+/// 搅在一个 match 里，形式化验证只能连字符串解析一起证，成本高一个量级。
+/// 抽出来后 `fires_core` 是纯函数，交给 Verus 证明「对所有输入符合规格」；
+/// 取事实的薄壳仍保留原有 f64 比较与文本分类，**行为逐位不变**。
+///
+/// 注意：这里刻意不把 `empty_rate` 转成整数 basis point。转换会引入
+/// 0.3 边界的舍入语义变化；要改判定表示必须单独决策并补边界测试，
+/// 不能夹在「纯重构」里悄悄做。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PureFacts {
+    pub schema_kind: SchemaKind,
+    pub all_empty_cols: usize,
+    /// 由薄壳用原来的 `empty_rate > EMPTY_RATE_HIGH` 算出。
+    pub empty_rate_high: bool,
+    pub desc_len: usize,
+    /// 由 `d.has_preview != 0` 算出。
+    pub has_preview: bool,
+    pub sample_rows: usize,
+    /// 由 `STOPPED_CYCLES.contains(&d.cycle_str().as_str())` 算出。
+    pub stopped: bool,
+    /// 由 `Facts::overdue()` 算出。
+    pub overdue: bool,
+}
+
+impl PureFacts {
+    /// 唯一的取事实入口。字符串解析与浮点比较只发生在这里。
+    #[must_use]
+    pub fn from_facts(f: &Facts<'_>) -> Self {
+        Self {
+            schema_kind: classify(f.d),
+            all_empty_cols: f.d.all_empty_cols,
+            empty_rate_high: f.d.empty_rate > EMPTY_RATE_HIGH,
+            desc_len: f.d.desc_len,
+            has_preview: f.d.has_preview != 0,
+            sample_rows: f.d.sample_rows,
+            stopped: crate::scoring::STOPPED_CYCLES.contains(&f.d.cycle_str().as_str()),
+            overdue: f.overdue(),
+        }
+    }
+}
+
 /// 全表。顺序 = 评分时的相加顺序，改动会让浮点末位变化（最后统一 `round2`，
 /// 但别赌它一定盖得住），所以新增项请加在末尾。
 pub const ALL: &[Check] = &[
@@ -299,6 +342,7 @@ pub const ALL: &[Check] = &[
 /// `matches!`，`SchemaKind::is_mismatch()` 里另一个两选一的版本。后者没人调用，
 /// 但数字是 1,256，前者 1,284，谁先被拿去用谁就把统计搞错。
 pub fn schema_mismatch(f: &Facts) -> bool {
+    let pf = PureFacts::from_facts(f);
     ALL.iter()
         .filter(|c| {
             matches!(
@@ -306,23 +350,35 @@ pub fn schema_mismatch(f: &Facts) -> bool {
                 Kind::SchemaCount | Kind::SchemaFieldSet | Kind::SchemaNamingOnly
             )
         })
-        .any(|c| fires(c, f))
+        .any(|c| fires_core(c.kind, &pf))
+}
+
+/// 判定核心：只吃 `PureFacts`，不含任何字符串或浮点。
+///
+/// 这是以后 Verus 的证明对象——签名窄、输入有限、可穷举。
+/// 分支与重构前的 `fires()` 一一对应，顺序不变。
+#[must_use]
+pub fn fires_core(kind: Kind, f: &PureFacts) -> bool {
+    match kind {
+        Kind::SchemaCount => f.schema_kind == SchemaKind::ColumnCount,
+        Kind::SchemaFieldSet => f.schema_kind == SchemaKind::FieldSet,
+        Kind::SchemaNamingOnly => f.schema_kind == SchemaKind::NamingOnly,
+        Kind::AllEmptyColumn => f.all_empty_cols > 0,
+        Kind::EmptyRateHigh => f.empty_rate_high,
+        Kind::StoppedUpdate => f.stopped,
+        Kind::OverdueClaim => f.overdue,
+        Kind::DescTooShort => f.desc_len < DESC_MIN,
+        Kind::NoPreview => !f.has_preview,
+        Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
+    }
 }
 
 /// 这条检查在给定数据上是否命中。
+///
+/// 取事实与判定分开：`from_facts` 保留原有文本 / 浮点语义，
+/// `fires_core` 是唯一的判定出口。
 pub fn fires(c: &Check, f: &Facts) -> bool {
-    match c.kind {
-        Kind::SchemaCount => classify(f.d) == SchemaKind::ColumnCount,
-        Kind::SchemaFieldSet => classify(f.d) == SchemaKind::FieldSet,
-        Kind::SchemaNamingOnly => classify(f.d) == SchemaKind::NamingOnly,
-        Kind::AllEmptyColumn => f.d.all_empty_cols > 0,
-        Kind::EmptyRateHigh => f.d.empty_rate > EMPTY_RATE_HIGH,
-        Kind::StoppedUpdate => crate::scoring::STOPPED_CYCLES.contains(&f.d.cycle_str().as_str()),
-        Kind::OverdueClaim => f.overdue(),
-        Kind::DescTooShort => f.d.desc_len < DESC_MIN,
-        Kind::NoPreview => f.d.has_preview == 0,
-        Kind::PreviewHeaderOnly => f.d.has_preview != 0 && f.d.sample_rows == 0,
-    }
+    fires_core(c.kind, &PureFacts::from_facts(f))
 }
 
 /// 每条检查在整个批次上命中了多少条。返回顺序与 `ALL` 一致。
@@ -411,8 +467,8 @@ impl RuleSet {
     }
 }
 
-/// 按规则集统计命中数。判定逻辑与 `tally()` 共用同一个 `fires()`，
-/// 区别只在「统计哪些项」——不存在第二条判定路径。
+/// 按规则集统计命中数。每条数据集只取一次事实，然后逐项调用 `fires_core`，
+/// 与单条判定共用同一个核心——不存在第二条判定路径。
 pub fn tally_for<'a, I>(ruleset: RuleSet, facts: I) -> Vec<(&'static Check, usize)>
 where
     I: IntoIterator<Item = Facts<'a>>,
@@ -420,8 +476,9 @@ where
     let checks: Vec<&'static Check> = ALL.iter().filter(|c| ruleset.contains(c)).collect();
     let mut hits = vec![0usize; checks.len()];
     for f in facts {
+        let pf = PureFacts::from_facts(&f);
         for (i, c) in checks.iter().enumerate() {
-            if fires(c, &f) {
+            if fires_core(c.kind, &pf) {
                 hits[i] += 1;
             }
         }
@@ -441,6 +498,103 @@ mod tests {
             has_preview: 1,
             desc_len: 40,
             ..Default::default()
+        }
+    }
+
+    /// 重构前 `fires()` 的分支，原样留在测试里当参照物。
+    /// 它和 `fires_core` 若对任何输入给出不同答案，就说明抽纯时改了行为。
+    fn legacy_core(kind: Kind, f: &PureFacts) -> bool {
+        match kind {
+            Kind::SchemaCount => f.schema_kind == SchemaKind::ColumnCount,
+            Kind::SchemaFieldSet => f.schema_kind == SchemaKind::FieldSet,
+            Kind::SchemaNamingOnly => f.schema_kind == SchemaKind::NamingOnly,
+            Kind::AllEmptyColumn => f.all_empty_cols > 0,
+            Kind::EmptyRateHigh => f.empty_rate_high,
+            Kind::StoppedUpdate => f.stopped,
+            Kind::OverdueClaim => f.overdue,
+            Kind::DescTooShort => f.desc_len < DESC_MIN,
+            Kind::NoPreview => !f.has_preview,
+            Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
+        }
+    }
+
+    /// 抽纯不能改行为：枚举所有事实组合，逐个 Kind 与旧分支比对。
+    #[test]
+    fn pure_core_matches_legacy_branches() {
+        let kinds = [
+            SchemaKind::Consistent,
+            SchemaKind::ColumnCount,
+            SchemaKind::FieldSet,
+            SchemaKind::NamingOnly,
+            SchemaKind::NoSample,
+        ];
+        let bools = [false, true];
+        let mut cases = 0usize;
+        for schema_kind in kinds {
+            for empty_rate_high in bools {
+                for stopped in bools {
+                    for overdue in bools {
+                        for has_preview in bools {
+                            for all_empty_cols in [0, 1] {
+                                for desc_len in [DESC_MIN - 1, DESC_MIN] {
+                                    for sample_rows in [0, 1] {
+                                        let pf = PureFacts {
+                                            schema_kind,
+                                            all_empty_cols,
+                                            empty_rate_high,
+                                            desc_len,
+                                            has_preview,
+                                            sample_rows,
+                                            stopped,
+                                            overdue,
+                                        };
+                                        for c in ALL {
+                                            assert_eq!(
+                                                fires_core(c.kind, &pf),
+                                                legacy_core(c.kind, &pf),
+                                                "{} 在 {pf:?} 上行为变了",
+                                                c.id
+                                            );
+                                            cases += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 5 * 16 * 2 * 2 * 2 * 10);
+    }
+
+    /// 薄壳取事实必须逐字沿用旧表达式，特别是 0.3 边界与 has_preview 的 0/非 0。
+    #[test]
+    fn from_facts_keeps_legacy_expressions() {
+        for empty_rate in [0.0, 0.3, 0.30001, 1.0] {
+            for has_preview in [0, 1] {
+                let d = Dataset {
+                    desc_len: 9,
+                    has_preview,
+                    empty_rate,
+                    all_empty_cols: 1,
+                    declared_cols: 3,
+                    sample_cols: 2,
+                    update_cycle: Some(serde_json::json!("每月")),
+                    ..Default::default()
+                };
+                let f = Facts::of(&d);
+                let pf = PureFacts::from_facts(&f);
+                assert_eq!(pf.empty_rate_high, empty_rate > EMPTY_RATE_HIGH);
+                assert_eq!(pf.has_preview, has_preview != 0);
+                assert_eq!(pf.desc_len, d.desc_len);
+                assert_eq!(pf.all_empty_cols, d.all_empty_cols);
+                assert_eq!(
+                    pf.stopped,
+                    crate::scoring::STOPPED_CYCLES.contains(&d.cycle_str().as_str())
+                );
+                assert_eq!(pf.overdue, f.overdue());
+            }
         }
     }
 

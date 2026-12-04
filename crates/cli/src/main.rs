@@ -284,6 +284,21 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// 尺子：一条命令拿任意数据源跑完体检→聚合→检查项→封存→复核
+    ///
+    /// `--source` 指向本地 fixture（真实数据集或 AI mock 均可），省略则用内置浙江客户端。
+    /// 全程只用 core 的既有判定，不另写一套；产物写 <--out>，不碰 web/ 冻结快照。
+    Check {
+        /// 预置规则集：default / hard-facts / completeness
+        #[arg(long, default_value = "default")]
+        ruleset: String,
+        /// 检查项只输出 JSON
+        #[arg(long)]
+        json: bool,
+        /// 跳过证据封存与复核（只想快速看结论时）
+        #[arg(long)]
+        no_evidence: bool,
+    },
 }
 
 fn main() {
@@ -331,6 +346,46 @@ mod tests {
         ));
         std::fs::write(&p, body).unwrap();
         p
+    }
+
+    /// `check` 是「尺子」对外的单一入口：一条命令串起体检→聚合→检查项→封存→复核。
+    /// 这条测试锁住它能被解析、且默认选项与显式选项都成立——漏接子命令的话
+    /// 现场 demo 会直接失败，core 单测全绿也发现不了。
+    #[test]
+    fn check_subcommand_parses_with_defaults_and_flags() {
+        let base = vec!["assay", "check"];
+        let cli = Cli::try_parse_from(base.clone()).expect("check 应能解析");
+        match cli.command {
+            Command::Check {
+                ruleset,
+                json,
+                no_evidence,
+            } => {
+                assert_eq!(ruleset, "default");
+                assert!(!json && !no_evidence, "默认都关闭");
+            }
+            _ => panic!("解析成了别的子命令"),
+        }
+        let cli = Cli::try_parse_from([
+            "assay",
+            "check",
+            "--ruleset",
+            "hard-facts",
+            "--json",
+            "--no-evidence",
+        ])
+        .expect("带 flag 的 check 应能解析");
+        match cli.command {
+            Command::Check {
+                ruleset,
+                json,
+                no_evidence,
+            } => {
+                assert_eq!(ruleset, "hard-facts");
+                assert!(json && no_evidence);
+            }
+            _ => panic!("解析成了别的子命令"),
+        }
     }
 
     /// --source 是赛后接真实业务的唯一入口，但 CLI 层此前零测试：

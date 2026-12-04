@@ -37,6 +37,68 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 o.audited, o.failed, o.elapsed_secs
             );
         }
+        Command::Check {
+            ruleset,
+            json,
+            no_evidence,
+        } => {
+            // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
+            // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
+            let rs = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
+                assay_core::Error::Other(format!(
+                    "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
+                ))
+            })?;
+            let client = make_source(source.as_deref())?;
+            let o = audit::audit(
+                &audit::AuditOptions {
+                    threads: 4,
+                    limit: 0,
+                    out_dir: out.clone(),
+                },
+                client.as_ref(),
+            )?;
+            println!("① 体检：audited={} failed={}", o.audited, o.failed);
+            let summary = aggregate::aggregate(
+                &Path::new(&out).join("items.jsonl").to_string_lossy(),
+                &Path::new(&out)
+                    .join("catalog_snapshot.json")
+                    .to_string_lossy(),
+                &out,
+            )?;
+            println!(
+                "② 聚合：withPreview={} schemaMismatch={}",
+                summary["withPreview"], summary["schemaMismatch"]
+            );
+            println!("③ 检查项（规则集 {}）：", rs.as_str());
+            print_checks(
+                &Path::new(&out).join("items.jsonl").to_string_lossy(),
+                &Path::new(&out)
+                    .join("catalog_snapshot.json")
+                    .to_string_lossy(),
+                json,
+                rs,
+            )?;
+            if !no_evidence {
+                let items =
+                    audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
+                let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
+                println!("④ 证据封存：{}/{} 条", ev.captured, ev.total);
+                // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，
+                // 在这里会把「尺子」整条命令提前截断，连退出码都表达不了。
+                let report = evidence::verify_index(
+                    &Path::new(&out).join("evidence.json"),
+                    &Path::new(&out).join("evidence"),
+                )?;
+                let bad = report.listed - report.matched;
+                println!("⑤ 封条复核：{} / {} 份一致", report.matched, report.listed);
+                if !report.passed() {
+                    return Err(assay_core::Error::Other(format!(
+                        "封条复核有 {bad} 份不一致"
+                    )));
+                }
+            }
+        }
         Command::Report => {
             let summary = aggregate::aggregate(
                 &Path::new(&out).join("items.jsonl").to_string_lossy(),

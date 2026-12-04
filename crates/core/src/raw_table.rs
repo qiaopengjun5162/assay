@@ -6,8 +6,9 @@
 //! 以前这两处各写一遍，改一边忘另一边就会让 proof 静默失真。这里只留一份实现。
 //!
 //! 格式纪律（两源共用，改动必须同步反映在单测里）：
-//! - `columns` 取表格第一行，`rows` 取第二行并**再包一层数组**（否则一个单元格
-//!   会被当成一行）；没有第二行时 `rows` 为空数组。
+//! - `columns` 取表格第一行，`rows` 取第二行起**所有数据行**（每行自成一个数组）；
+//!   没有数据行时 `rows` 为空数组。新闻条目只有一行，真实数据集可有多行，
+//!   编解码一视同仁——只存一行会让多行样例的空值率/证明静默失真。
 //! - 解析时非字符串单元格归 `""`，缺 `columns` / `rows` 归空——上游脏数据是常态，
 //!   不能因为一格形状不对就整份快照读不出来。
 
@@ -45,16 +46,14 @@ pub fn parse(raw: &[u8], label: &str) -> Result<Vec<Vec<String>>> {
     Ok(out)
 }
 
-/// 把样例表格编成存证快照。只取 `table[0]` 作表头、`table[1]` 作唯一数据行，
-/// 与 `parse` 对称；多出的行会被丢掉（样例表本来就只有表头 + 一行值）。
+/// 把样例表格编成存证快照。`table[0]` 作表头，其余行全部存进 `rows`，与 `parse` 对称。
+/// 新闻条目只有一行，真实数据集有多行——不能只存一行，否则证据/证明针对的快照
+/// 会和实际体检的表格不是同一份。
 pub fn encode(table: &[Vec<String>]) -> Result<Vec<u8>> {
-    let body = match table.get(1) {
-        Some(row) => vec![row.clone()],
-        None => Vec::new(),
-    };
+    let rows: Vec<Vec<String>> = table.iter().skip(1).cloned().collect();
     let v = serde_json::json!({
         "columns": table.first().cloned().unwrap_or_default(),
-        "rows": body,
+        "rows": rows,
     });
     Ok(serde_json::to_vec(&v)?)
 }
@@ -87,6 +86,22 @@ mod tests {
         let v: Value = serde_json::from_slice(&raw).unwrap();
         assert_eq!(v["rows"].as_array().unwrap().len(), 1);
         assert_eq!(v["rows"][0].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn encode_keeps_every_data_row() {
+        // 真实数据集：表头 + 4 行。一行都不能丢，证据快照才等于体检表格。
+        let t = vec![
+            vec!["h".into()],
+            vec!["v1".into()],
+            vec!["v2".into()],
+            vec!["v3".into()],
+            vec!["v4".into()],
+        ];
+        let raw = encode(&t).unwrap();
+        assert_eq!(parse(&raw, "测试源").unwrap(), t, "多行必须原样往返");
+        let v: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(v["rows"].as_array().unwrap().len(), 4);
     }
 
     #[test]
@@ -142,12 +157,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_ignores_extra_table_rows() {
-        // encode 只存第二行；parse 不会读到被丢掉的第三行。
-        let raw = encode(&[vec!["h".into()], vec!["v1".into()], vec!["v2".into()]]).unwrap();
-        assert_eq!(
-            parse(&raw, "测试源").unwrap(),
-            vec![vec!["h".to_string()], vec!["v1".to_string()]]
-        );
+    fn parse_keeps_all_table_rows() {
+        // encode 存所有数据行；parse 全部读回（旧版只存第二行，多行样例会静默丢行）。
+        let t = vec![vec!["h".into()], vec!["v1".into()], vec!["v2".into()]];
+        let raw = encode(&t).unwrap();
+        assert_eq!(parse(&raw, "测试源").unwrap(), t);
     }
 }

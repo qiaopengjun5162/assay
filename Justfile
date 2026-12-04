@@ -164,6 +164,11 @@ verify-live-negative:
 reuse-demo:
     bash scripts/reuse-demo.sh
 
+# 尺子演示：真实开放数据集一条命令跑完体检→聚合→检查项→封存→复核
+# 不进 check：能力演示，产物写临时目录，不碰冻结快照。
+ruler-demo:
+    bash scripts/ruler-demo.sh
+
 # 复用演示（新闻源）：直接吃 qunmind 的 PublicNewsItem 形状（snake_case / 无 id），
 # id 由 assay 派生，上游不用改结构。不进 check：能力演示，产物写临时目录。
 reuse-news:

@@ -56,3 +56,6 @@ dist/
 
 # AI 协作工具的工作目录（含会话记忆，属本地数据不入库）
 .workbuddy/
+
+# 幻灯片工具临时日志（commands.jsonl / slidep.log，随时可再生）
+.slidep/

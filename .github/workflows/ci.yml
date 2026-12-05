@@ -258,16 +258,26 @@ jobs:
   # 别的一律照跑——这里用**排除法**而不是列举「哪些算代码」，列举漏一项就是悄悄
   # 把门禁关掉；而排除法漏的那一项只会让它多跑一次。
   #
-  # 基线怎么取（2026-12-06 修正）：**看这次合并自己改了什么**，不看事件里那个 base。
-  # 实跑教训：合并 #185 后那一轮，`event=pull_request` 且 `pull_request.base.sha` 还停在
-  # PR 创建时的 trunk（不含几分钟前刚合的 #187），于是 `base..HEAD` 把 #187 的 `ci.yml`
-  # 也算进改动 → 判成「要跑」，哪怕这次合并只动了 3 个文档。正确的基线是 HEAD 的第一个
-  # 父提交，三种形态都对得上：
-  #   · squash 合并提交：只有 1 个父，第 1 个父就是合并前的 trunk；
-  #   · merge 合并提交：第 1 个父就是合并前的 trunk；
-  #   · PR 的 merge ref：第 1 个父就是 base。
-  # `push` 事件另外优先用 `event.before`：一次推多个提交时它才是全量口径。
-  # 两条都拿不到（首次 push、没有父提交、force push 后 before 已不是祖先）→ 按「要跑」处理。
+  # 基线怎么取（2026-12-06 二次修正）：**先认出「本次推送的那个提交」，再看它自己改了什么。**
+  # 两次实跑教训：
+  #   ① `pull_request.base.sha` 可能停在 PR 创建时的 trunk，于是 `base..HEAD` 把别人几分钟前
+  #      刚合进来的改动也算成本次改动；
+  #   ② 更根本的一条：`pull_request` 事件检出的**不是**被推的那个提交，而是 merge ref
+  #      （父1 = base、父2 = 被推的 head）。所以连「HEAD 的第一个父提交」也不对——主干
+  #      `refactor/raw-table` 上开着 #163(-> main)，它的 merge ref 第一父是 `main`，于是每次
+  #      往主干合一个纯文档 PR 都判出「166 个改动 / 110 个非文档」→ 白跑 75 分钟。
+  #      证据：run 47552357274 的 changes 日志 `基线：HEAD^1 (ce86eb4)；改动 166 个文件`，
+  #      而那次合并（de840db）自己只改了 3 个文档。
+  # 现在的取法：
+  #   · 判据提交 = `pull_request` 事件下的 `HEAD^2`（merge ref 的第二个父 = 被推的 head）；
+  #     其它事件（push / workflow_dispatch）就是 `HEAD`；
+  #   · 基线优先 `event.before`（仅 `push`），且必须是被推提交的祖先；
+  #   · 兜底用判据提交的第一个父提交——squash / merge 合并提交、以及 PR head 的最新一个
+  #     提交，它们的第一父都正好是「本次改动之前」的状态；
+  #   · 都拿不到 → 按「要跑」处理：判不出来不等于放行。
+  # 已知口径边界：一次 push 含多个提交时，这里只覆盖**最后一个**提交。主干只走 squash
+  # （每轮一个提交），所以主干上的判定是准的；feature 分支多提交 push 若「最后一个提交是
+  # 纯文档、更早的提交改了代码」，这一轮会跳过——那份代码在合入主干那一轮仍会照跑。
   changes:
     name: changes · 这次改动要不要跑变异
     runs-on: ubuntu-latest
@@ -282,6 +292,12 @@ jobs:
         id: diff
         run: |
           set -euo pipefail
+          # 本次推送的是哪个提交：pull_request 事件检出的是 merge ref，HEAD 不是被推的那个。
+          target="HEAD"
+          parent_count=$(git rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "$parent_count" -eq 3 ]; then
+            target="HEAD^2"
+          fi
           files=""
           base=""
           if [ "${{ github.event_name }}" = "push" ]; then
@@ -289,29 +305,31 @@ jobs:
             if [ -n "$before" ] \
                && [ "$before" != "0000000000000000000000000000000000000000" ] \
                && git cat-file -e "${before}^{commit}" 2>/dev/null \
-               && git merge-base --is-ancestor "$before" HEAD 2>/dev/null; then
+               && git merge-base --is-ancestor "$before" "$target" 2>/dev/null; then
               base="event.before ($before)"
-              files=$(git diff --name-only "$before" HEAD)
+              files=$(git diff --name-only "$before" "$target")
             fi
           fi
           if [ -z "$base" ]; then
-            if git rev-parse --verify -q 'HEAD^1' >/dev/null; then
-              base="HEAD^1 ($(git rev-parse --short HEAD^1))"
-              files=$(git diff --name-only HEAD^1 HEAD)
+            if git rev-parse --verify -q "${target}^1" >/dev/null; then
+              base="${target}^1 ($(git rev-parse --short "${target}^1"))"
+              files=$(git diff --name-only "${target}^1" "$target")
             else
-              echo "判不出基线（没有第一个父提交），按「要跑」处理。"
+              echo "判不出基线（判据提交没有父提交），按「要跑」处理。"
               echo "mutants=true" >> "$GITHUB_OUTPUT"
-              echo "判不出基线（没有第一个父提交），按「要跑」处理。" >> "$GITHUB_STEP_SUMMARY"
+              echo "判不出基线（判据提交没有父提交），按「要跑」处理。" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
           total=$(printf '%s\n' "$files" | grep -vc '^$' || true)
           non_doc=$(printf '%s\n' "$files" \
             | grep -vE '^(docs/|tasks/)' | grep -vE '\.md$' | grep -v '^$' || true)
+          echo "判据提交：$(git rev-parse --short "$target") $(git log -1 --format=%s "$target")"
           echo "基线：$base；改动 $total 个文件"
           if [ -n "$non_doc" ]; then
             echo "mutants=true" >> "$GITHUB_OUTPUT"
             echo "非文档改动 $(printf '%s\n' "$non_doc" | wc -l | tr -d ' ') 个，变异门禁照跑：" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "$non_doc" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::变异门禁照跑（存在非文档改动）"
           else
             echo "mutants=false" >> "$GITHUB_OUTPUT"

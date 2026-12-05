@@ -525,3 +525,31 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **证据：** `6b4b636` 的提交含 15 行 fmt/clippy 修复；修复后
 `cargo test -p assay-core --lib` 396 单测绿、`cargo clippy -p assay-core --all-targets
 --all-features --tests -- -D warnings` 绿、`just check` 全链绿。
+
+### 适配器实现了却没进契约测试名单，就等于没过门禁
+
+**现象：** 两个 AI 各写了一份深圳适配器：A 版 683 行、`feat/shenzhen-catalog`；
+B 版 870 行、`feat/rule-parity`。B 版单测还更多（16 vs 14），有 stub HTTP 服务器测重试、
+形状错误、分页参数，看着更扎实。但 A 版把深圳接进了 `tests/source_contract.rs`
+（4→5 个源），B 版**根本没接进去**（grep 不到 `sz`/`SzSource`/深圳，仍是 4 个源）。
+
+**根因：** B 版的 `detail_request` / `preview_request` 走的是 trait 默认 `None`，而
+`api.rs` 明文规定这两个方法只为测试桩默认，生产适配器必须实现，`source_contract.rs`
+逐源检查、缺一个就红。B 版没进名单，那套检查（证据出处、字节同源、坏字节报错等十条）
+**一次都没跑到它头上**——代码看着完整，实际逃逸了项目最关键的适配器门禁。
+单测数量和门禁覆盖是两回事：前者测自己想测的，后者测项目要求所有源必须满足的。
+
+**修法：** 合并时以 A 版为底（契约已接），把 B 版的 stub 服务器测试和 `with_base()`
+注入迁过去，别丢。两版还有环境变量名分叉（`SZ_APPKEY` vs `SZ_APP_KEY`）、
+"有 key 后要不要逐条体检"给出相反行为——这类口径要回决策条目定，不能由两个 worker 各写各的。
+
+**防复发：** 新增任何适配器/数据源，先问「它进 `source_contract.rs` 的 `sources()` 了吗」，
+没进就是没接门禁。review 适配器 PR 时第一条看名单，不要先数单测——
+单测多恰恰会掩盖门禁没覆盖这件事。
+
+**可执行复核：** `git show <分支>:crates/core/tests/source_contract.rs | grep -i sz`；
+`api.rs` 的 trait 注释；`docs/audit/SHENZHEN_FORK_ANALYSIS.md`（PR #166，含逐项对比与数字来源）。
+
+**证据：** A 版 `sources()` 实测 5 源（fixture/news/zj/hzdata/sz）、B 版 4 源；
+两版 `shenzhen_source.rs` 分别 683 / 870 行、`#[test]` 14 / 16 个。
+初稿用 `grep -c 'case()'` 误写成"7 源 vs 5 源"，回源码定点复核才改正。

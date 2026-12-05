@@ -424,6 +424,8 @@ GET /v1/datasets/{ext_id}/history
 | `evidence.json` | evidence | export / proof | **哈希敏感** |
 | `proofs.json` | proof | export | **哈希敏感** |
 | `TopProofs.lean` | proof | lean | 可重生成 |
+| `proofs/<safe_id>.lean` | proof | lean（单数据集复核） | 可重生成；**合并入口仍是 `TopProofs.lean`** |
+| `proofs/index.json` | proof | check-proofs 目录模式 / 人 | 可重生成 |
 | `reports/<safe_id>.md` | single | 浏览器 / Pages | 可重生成 |
 | `web/data.json` | export | 前端 | 可重生成 |
 | `web/manifest.json` | bundle-manifest | verify-bundle / 人 | **批次身份**：产物变一个字节它就变 |
@@ -438,6 +440,20 @@ GET /v1/datasets/{ext_id}/history
 （732KB）；全量索引 `index.json` 是 **7.3MB**（每行 276 字节），详情分片合计 **12MB**。
 共用一份单文件意味着首屏要拉 19MB，分层后首屏只拉索引（gzip 后约 1.5MB），
 详情按片 500KB 懒加载。
+
+**证明分片为什么不取代合并入口（T022）**：`proofs/<safe_id>.lean` 让人只挑一个
+数据集单独 `lean` 一遍，不必先啃 5,000 条定理的合并文件。但它不能成为唯一的交付
+形式——「这批证了什么」必须有一个**单文件**能回答，否则「证了 391 个」就退化成
+「目录里有 391 个文件，你自己数」。于是两条约束同时成立：
+
+- 分片保留**全局编号** `k`（`def rows_7` 与 `theorem empty_7_0` 同在一份分片里），
+  所以分片是合并入口的字节子集，定理名逐字对得上，不做任何重映射；
+- 落盘之后按**磁盘字节**比较「分片定理多重集 == 合并入口定理多重集」，不等就写
+  `FAIL` 并不跑 Lean——这是生成缺陷，不是数据问题，不能让它混进 `verify.txt`。
+
+分片不进审计包：合并入口已含全部定理，分片是派生便捷件，多打一遍只会让包翻倍。
+上一批遗留在 `proofs/` 的 `.lean` 会在本次生成前清掉——否则「30 份全通过」会被
+读成「上一批的 500 份也还证着」。
 
 **但分层解决不了历史**：每周存一份全量是 19MB，只存索引也要 7.3MB，一年 380MB 进 git。
 「时间序列」这件事静态托管天生装不下——它是后续引入查询后端的硬理由，

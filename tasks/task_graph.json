@@ -338,7 +338,7 @@
       "area": "proof",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "证明输出分片",
       "why": "单文件几千条定理，人工复核只能整体信或整体疑，没法定位到一条数据集",
       "files": [

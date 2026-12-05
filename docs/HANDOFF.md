@@ -76,6 +76,11 @@
 合并顺序（冲突面从小到大）：`#164 #165 #166 #168` → `#167 #170` → `#175` → `#172`
 → `#171`+`#174` → `#169` 里那两条决策。
 
+这条顺序今天按原样实跑过一次（本地 `rehearsal/first-wave`，未推）：11 条分支全部合进来，
+冲突只落在下表那几处，底下那三件重算的事做完后 `just check` **40/40**
+（209.7 秒，620 个用例，任务图 97/100，决策 95 条 D90–D97）。
+换句话说，这不是一张计划表，是一份已经走通的记录。
+
 冲突固定解法（照抄，别临场想）：
 
 | 冲突 | 解法 |
@@ -84,8 +89,9 @@
 | `crates/cli/src/main.rs` | 取 A 版接线 |
 | `docs/DECISIONS.md` | 两份新条目并存，编号**顺延**到对方最大值之后，正文按降序排 |
 | `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
-| `.cargo/mutants.toml` | 同一文件只登记一次：留 `aigc.rs` + `shenzhen_source.rs` 两行 |
+| `.cargo/mutants.toml` | 同一文件只登记一次：留 `aigc.rs` + `shenzhen_source.rs` 两行；加完跑 `taplo fmt` |
 | `docs/ENGINEERING_LESSONS_ZH.md` | 两侧都在末尾追加条目，取并集（谁的先写看合并顺序，不必统一） |
+| `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md` | 两侧都是新增小节（「风险前置」vs「根因优先」），取并集 |
 | `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
 
 上面第 4–6 行不是我猜的，是在 `probe/mutants`（`#171`×`#172`）与 `probe/budgets`
@@ -106,11 +112,17 @@
    `div.row` 包一层 `ul` 就静默匹配到 0 个，失败信息还会写成「页面没渲染出来」。
    今天首行到底长什么样，由 `verify-ui.sh` 末尾那段**结构自检**单独断言，两件事不要混。
 3. **删完冲突标记立刻跑 `just lint-docs`**：标记行本身充当过空行，只删标记会让
-   `###` 标题贴上上一段的末尾字，MD022 当场红。今天这个坑踩了三次
+   `###` 标题贴上上一段的末尾字，MD022 当场红。今天这个坑踩了三次。
+4. **合完有三件事必须重算，不跑就一定红**：`task-graph.py --sync`（两张生成页）、
+   `decisions-index.py --write`（索引表）、`taplo fmt .cargo/mutants.toml`
+   （新增条目会让整列注释重新对齐，不重排就停在 `fmt-check`）。
+   另外 `check-claims` 要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，
+   新工作树里 `ln -s` 一下即可——那不是合并的问题，是环境缺件。
 
 **编号纪律**：同一天里，我那两条决策的编号顺延了三次（90/91 → 92/93 → 94/95
-→ 95/96），写这句时对方已经占到 D95——所以合并时还要再顺延一次。结论：别在
-建分支时抢号，把「顺延」当成合并步骤的一部分，比反复改稿便宜。
+→ 95/96），实跑时又顺延到 **D96/D97**（对方已经占了 D95）——连同正文
+一起改号、再 `decisions-index.py --write` 重算索引，共四步，每步都可能改错。结论：
+别在建分支时抢号，把「顺延」当成合并步骤的一部分，比反复改稿便宜。
 
 ## 2. 已完成 / 待办
 

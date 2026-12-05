@@ -186,6 +186,34 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     })
 }
 
+/// 声明从哪来：外部目录 > 详情接口 > 样例表头。
+///
+/// 返回 `(字段清单, 来源)`，调用方只负责把来源写进产物。做成纯函数是为了能
+/// 直接断言优先级——藏在 `audit_one` 里的 `match` 只有跑网络才验得到。
+///
+/// 三条规则：
+/// 1. 外部目录给了非空清单 → 这是独立基准，最可信，用它；
+/// 2. 否则退回详情接口的 `meta.columns`，来源照实标（浙江是 `detail`，
+///    赛事接口是 `sample-header`——后者是重言式，产物必须能自证）；
+/// 3. 适配器把「回退来源」报成 `catalog-csv` 是自相矛盾：回退路径根本拿不到
+///    外部目录。这时按**最弱**的一条算（`sample-header`），宁可低估对照强度，
+///    也不许给自己贴一个没发生过的独立基准。
+#[must_use]
+pub fn pick_declaration(
+    baseline: Option<Vec<String>>,
+    fallback: &[String],
+    fallback_origin: DeclaredOrigin,
+) -> (Vec<String>, DeclaredOrigin) {
+    if let Some(fields) = baseline.filter(|f| !f.is_empty()) {
+        return (fields, DeclaredOrigin::CatalogCsv);
+    }
+    let origin = match fallback_origin {
+        DeclaredOrigin::CatalogCsv => DeclaredOrigin::SampleHeader,
+        other => other,
+    };
+    (fallback.to_vec(), origin)
+}
+
 fn audit_one(
     rec: &CatalogRecord,
     index: usize,
@@ -212,19 +240,15 @@ fn audit_one(
             return d;
         }
     };
-    let cols = match client.declared_fields(&rec.id) {
-        Some(fields) if !fields.is_empty() => {
-            d.declared_source = Some(DeclaredOrigin::CatalogCsv.as_str().to_string());
-            fields
-        }
-        // 没有独立声明时的回退：声明取自详情接口。对浙江平台是真实 `columnList`；
-        // 对赛事接口就是样例表头本身——产物里必须如实标成 `sample-header`，
-        // 否则「声明 vs 实际」会被读成有效对照。
-        _ => {
-            d.declared_source = Some(client.declared_origin().as_str().to_string());
-            meta.columns.clone()
-        }
-    };
+    // 三处都可能给「声明」，优先级写死在一处：外部目录 > 详情接口 > 样例表头。
+    // 不写死就会随调用顺序变——同一批数据前后两次跑出不同的 declaredSource，
+    // 而那个字段正是读者判断「有没有得比」的唯一依据。
+    let (cols, origin) = pick_declaration(
+        client.declared_fields(&rec.id),
+        &meta.columns,
+        client.declared_origin(),
+    );
+    d.declared_source = Some(origin.as_str().to_string());
     d.declared_cols = cols.len();
     d.has_preview = if meta.has_preview { 1 } else { 0 };
     d.desc_len = meta.description_len;
@@ -277,4 +301,152 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>> {
         .filter(|l| !l.trim().is_empty())
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::DatasetMeta;
+
+    /// 三处同时有值必须取外部目录——它是唯一独立基准。
+    #[test]
+    fn catalog_wins_over_detail_and_sample() {
+        let (cols, origin) = pick_declaration(
+            Some(vec!["序号".into(), "名称".into()]),
+            &["序号".into(), "名称".into(), "备注".into()],
+            DeclaredOrigin::Detail,
+        );
+        assert_eq!(origin, DeclaredOrigin::CatalogCsv);
+        assert_eq!(cols, vec!["序号", "名称"], "必须用目录那份，不许merge");
+
+        // 详情接口也是独立声明，但优先级低于外部目录。
+        let (_, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::Detail);
+        assert_eq!(origin, DeclaredOrigin::Detail);
+    }
+
+    /// 缺一级降一级：没有目录清单就用详情，两者都没有才落到样例表头。
+    #[test]
+    fn missing_a_level_drops_a_level() {
+        let (cols, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::Detail);
+        assert_eq!(
+            (cols, origin),
+            (vec!["序号".to_string()], DeclaredOrigin::Detail)
+        );
+
+        let (cols, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::SampleHeader);
+        assert_eq!(cols, vec!["序号"]);
+        assert_eq!(origin, DeclaredOrigin::SampleHeader);
+    }
+
+    /// 空清单等于没有声明：不能因为 `Some(vec![])` 就宣布拿到了独立基准。
+    #[test]
+    fn an_empty_baseline_is_no_baseline() {
+        let (cols, origin) =
+            pick_declaration(Some(vec![]), &["序号".into()], DeclaredOrigin::Detail);
+        assert_eq!(cols, vec!["序号"]);
+        assert_eq!(
+            origin,
+            DeclaredOrigin::Detail,
+            "空清单被当成独立基准，schema 对照会被读成有效"
+        );
+    }
+
+    /// 适配器把回退来源报成 `catalog-csv` 属于自相矛盾，按最弱的算。
+    #[test]
+    fn a_fallback_claiming_to_be_a_catalog_is_downgraded() {
+        let (_, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::CatalogCsv);
+        assert_eq!(
+            origin,
+            DeclaredOrigin::SampleHeader,
+            "回退路径不可能拿到外部目录，报 catalog-csv 必须降级"
+        );
+    }
+
+    /// 一个只会回固定答案的桩：用来把优先级钉在 `audit_one` 这个真实入口上。
+    struct Stub {
+        baseline: Option<Vec<String>>,
+        origin: DeclaredOrigin,
+        meta: DatasetMeta,
+    }
+
+    impl CatalogSource for Stub {
+        fn platform(&self) -> &str {
+            "stub"
+        }
+        fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((0, 0, vec![]))
+        }
+        fn catalog_all(&self, _threads: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(vec![])
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            Ok(self.meta.clone())
+        }
+        fn declared_fields(&self, _id: &str) -> Option<Vec<String>> {
+            self.baseline.clone()
+        }
+        fn declared_origin(&self) -> DeclaredOrigin {
+            self.origin
+        }
+        fn rows(&self, _id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![
+                vec!["序号".into(), "名称".into()],
+                vec!["1".into(), "甲".into()],
+            ])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            self.rows("x", 10)
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    fn stub_meta() -> DatasetMeta {
+        DatasetMeta {
+            columns: vec!["序号".into(), "名称".into()],
+            has_preview: true,
+            description_len: 42,
+        }
+    }
+
+    fn audit_with(baseline: Option<Vec<String>>, origin: DeclaredOrigin) -> Dataset {
+        let src = Stub {
+            baseline,
+            origin,
+            meta: stub_meta(),
+        };
+        let rec = CatalogRecord {
+            id: "S1".into(),
+            source_name: "数据集甲".into(),
+            ..Default::default()
+        };
+        audit_one(&rec, 0, &src, &AtomicUsize::new(0))
+    }
+
+    /// 真实入口也要走同一条优先级：`declaredSource` 是产物里唯一能自证的东西，
+    /// 只在纯函数上正确、产物上写错，等于没修。
+    #[test]
+    fn audit_one_records_the_chosen_source() {
+        let d = audit_with(
+            Some(vec!["序号".into(), "名称".into()]),
+            DeclaredOrigin::SampleHeader,
+        );
+        assert_eq!(d.declared_source.as_deref(), Some("catalog-csv"));
+        assert_eq!(d.declared_cols, 2);
+        assert!(d.missing_fields.is_empty() && d.extra_fields.is_empty());
+
+        let d = audit_with(None, DeclaredOrigin::SampleHeader);
+        assert_eq!(
+            d.declared_source.as_deref(),
+            Some("sample-header"),
+            "没有独立声明却标成 catalog-csv，重言式会被当结论"
+        );
+
+        let d = audit_with(None, DeclaredOrigin::Detail);
+        assert_eq!(d.declared_source.as_deref(), Some("detail"));
+    }
 }

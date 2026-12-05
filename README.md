@@ -174,7 +174,7 @@ just pack 2026-11-18  # 审计包：打成交付用单文件（含 shasum 清单
 
 `out-full/` 不入库（全量明细 8.7MB），换目录跑批用变量覆盖：`just out=out-smoke audit 8 200`。
 
-**审计包**（`just pack <日期> [commit]`）产出 `dist/assay-audit-<日期>.tar.gz`，包内自带
+**审计包**（`just pack <日期> [commit] [gpg-key]`）产出 `dist/assay-audit-<日期>.tar.gz`，包内自带
 `VERIFY.md` 与标准 `MANIFEST.sha256`。对方解压后一条命令验完全部文件，不需要装本工具。
 **对外交付时把 commit 带上**（`just pack 2026-11-18 $(git rev-parse --short HEAD)`），
 清单里的 `commit` 字段就钉住了这包对应哪版代码；不传也能打，只是追溯信息留空：
@@ -183,6 +183,17 @@ just pack 2026-11-18  # 审计包：打成交付用单文件（含 shasum 清单
 tar xzf assay-audit-2026-11-18.tar.gz && cd assay-audit-2026-11-18
 shasum -a 256 -c MANIFEST.sha256
 ```
+
+**哈希证明「没被改」，证明不了「谁给的」。** 要来源保证，给第三个参数传 GPG 密钥：
+
+```bash
+just pack 2026-11-18 $(git rev-parse --short HEAD) "$(git config user.email)"
+```
+
+产物是同目录的 `dist/assay-audit-<日期>.tar.gz.asc`，对方 `gpg --verify <.asc> <.tar.gz>`
+看到 `Good signature` 才说明这包出自那把密钥。**两个文件要一起发**——只发包不 `.asc`，等于没签。
+不传密钥时包内 `MANIFEST.json` 的 `signature.state` 写的是 `unsigned`，`VERIFY.md` 里也明写
+「本包未签发」，不会让人把「哈希全绿」误当成「来源可信」。
 
 同样输入两次打包字节一致，所以包本身可以当批次指纹；`dist/` 因此不入库。
 

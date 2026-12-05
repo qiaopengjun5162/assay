@@ -436,6 +436,7 @@ GET /v1/datasets/{ext_id}/history
 | `baseline/summary.json` | drift（`--write-baseline`） | drift | **对照系，只随 PR 合并前进** |
 | `docs/audit/latest.md` | drift（`--md-out`） | 周度巡检 PR 正文 | 可重生成 |
 | `dist/assay-audit-<日期>.tar.gz` | pack | 交付给买方 / 评审 | **可重现：同输入字节一致**，含 `MANIFEST.sha256` |
+| `dist/assay-audit-<日期>.tar.gz.asc` | pack `--sign` | 与包一起交付 | detached 签名（包外）；缺它就只有「没被改」这一层 |
 
 **为什么要有 `--split`（2026-11-18 实测）**：全量 24,322 条下，`data.json` 只带 500 条
 （732KB）；全量索引 `index.json` 是 **7.3MB**（每行 276 字节），详情分片合计 **12MB**。
@@ -495,8 +496,19 @@ GET /v1/datasets/{ext_id}/history
   证明「同一条数据的两个响应来自同一次抓取」。单文件哈希证明不了这件事——把别人家的
   两个响应拼在一起，单文件哈希照样全对。
 
+这两级都只回答「**没被改**」，答不了「**谁给的**」——任何人都能重新打一个同样自洽的包，
+哈希照样全对。所以 `pack --sign <GPG 密钥>` 会对整包做 detached 签名，产物是同目录的
+`dist/assay-audit-<日期>.tar.gz.asc`；不签名时，包内 `MANIFEST.json` 的 `signature.state`
+写 `unsigned`、`VERIFY.md` 里明写「本包未签发」，不让人把「哈希全绿」误当成「来源可信」。
+
+签名在**包外**是必须的：签完再改包就破坏签名，所以签名文件不可能装进包里，包里写的
+只是一份声明（`signature.sigFile` 指哪个文件、`gpg --verify` 怎么跑）。校验侧对应地
+是 `verify-release.sh --package` 的第 ④ 层：同目录有 `.asc` 就验，交付前可用
+`--require-signature` 把「没有签名」判成红。
+
 包是**可重现**的：mtime/uid/gid 全固定 0，文件顺序排序，两次打包字节一致
 （实测 `c6f4c23b…`）。所以包哈希本身也能当批次指纹，不入库也不会丢信息。
+加了签名不影响这一点：`.asc` 是对包字节的签名，同样的包 + 同样的密钥签名结果稳定。
 
 ## 5. 不变量（改动时最容易踩坏）
 

@@ -17,6 +17,84 @@ use assay_core::{
 };
 use std::path::Path;
 
+/// 用 GPG 对整包做 detached 签名。
+///
+/// 为什么不自己写 PGP：签名这件事的细节（私钥、口令、密钥环格式）不该由本工具
+/// 重新实现一遍；交给系统 gpg，用户也不需要学新的东西。
+///
+/// 契约来自 `pack::Signer`：签名文件必须叫 `<包文件>.asc`。写到别处会被 core 判错，
+/// 因为包内 `signature.sigFile` 写的就是这个文件名——不一致等于包在撒谎。
+struct GpgSigner<'a> {
+    key: &'a str,
+}
+
+impl pack::Signer for GpgSigner<'_> {
+    fn sign(&self, package: &Path) -> assay_core::Result<pack::SignedPackage> {
+        let sig_path = std::path::PathBuf::from(format!("{}.asc", package.display()));
+        let done = std::process::Command::new("gpg")
+            .args([
+                "--batch",
+                "--yes",
+                "--detach-sign",
+                "--armor",
+                "--local-user",
+            ])
+            .arg(self.key)
+            .arg("--output")
+            .arg(&sig_path)
+            .arg(package)
+            .output();
+        let done = match done {
+            Ok(o) => o,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(assay_core::Error::Other(
+                    "找不到 gpg：装它（macOS: brew install gnupg），或去掉 --sign —— \
+                     包内会明写「未签发」，不会假装签过"
+                        .into(),
+                ))
+            }
+            Err(e) => return Err(assay_core::Error::Other(format!("调 gpg 失败：{e}"))),
+        };
+        if !done.status.success() {
+            // gpg 的 stderr 常是多行；一行一条地摊平，别让错误信息自己变成一坨。
+            let stderr = String::from_utf8_lossy(&done.stderr)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join("；");
+            return Err(assay_core::Error::Other(format!(
+                "gpg 签名失败（密钥 {}）：{stderr}",
+                self.key
+            )));
+        }
+        Ok(pack::SignedPackage {
+            sig_path,
+            // 指纹只打日志、不进包（签完再改包就破坏签名）。取不到就退回用户给的标识。
+            key: fingerprint(self.key).unwrap_or_else(|| self.key.to_string()),
+        })
+    }
+}
+
+/// 从 `gpg --list-keys` 的机器可读输出里取第一枚指纹。
+///
+/// 为什么要指纹而不是名字：名字可以重名、可以伪造，指纹是密钥本身的哈希。
+/// 取不到不算错——签名已经成了，只是日志里少一个更精确的标识。
+fn fingerprint(key: &str) -> Option<String> {
+    let out = std::process::Command::new("gpg")
+        .args(["--batch", "--with-colons", "--list-keys", key])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find(|l| l.starts_with("fpr:"))
+        .and_then(|l| l.split(':').nth(9))
+        .map(|s| s.to_string())
+}
+
 /// `check --json` 的阶段事件收集器：一条命令 = **一个** JSON 文档，每阶段一条事件。
 ///
 /// 为什么不是每阶段打一行 NDJSON：调用方要的是「这次体检整体什么结果」，
@@ -820,6 +898,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             dest,
             captured_at,
             commit,
+            sign,
         } => {
             // 基准日只有一个来源：`--captured-at` 或产物自己的 run.json。
             // 两者都没有就报错，不拿「今天」顶上——包名会写着一个它没采过的日期。
@@ -828,11 +907,13 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 None => captured_date_of(&out)?,
             };
             let dest = dest.unwrap_or_else(|| format!("dist/assay-audit-{captured_at}.tar.gz"));
+            let signer = sign.as_deref().map(|key| GpgSigner { key });
             let o = pack::pack(&pack::PackOptions {
                 out_dir: &out,
                 dest: &dest,
                 captured_at: &captured_at,
                 commit: commit.as_deref(),
+                signer: signer.as_ref().map(|s| s as &dyn pack::Signer),
             })?;
             println!("审计包 → {dest}");
             println!(
@@ -844,6 +925,21 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             );
             // 直接把验证命令打出来：交付时这一行就是要转给对方的话。
             println!("  验：tar xzf {dest} && cd assay-audit-{captured_at} && shasum -a 256 -c MANIFEST.sha256");
+            match &o.signed {
+                Some(s) => {
+                    println!(
+                        "  签发：{}（密钥 {}）",
+                        s.sig_path.display(),
+                        if s.key.is_empty() { "-" } else { &s.key }
+                    );
+                    println!("  验签：gpg --verify {} {dest}", s.sig_path.display());
+                    println!("  把两个文件一起发给对方——只发包、不发 .asc，等于没签。");
+                }
+                None => {
+                    println!("  未签发：包内已写明这一点（哈希证明「没被改」，不证明「谁给的」）");
+                    println!("  要来源保证：重跑加 `--sign <GPG 密钥>`");
+                }
+            }
         }
         Command::Serve { dir, port } => serve(&dir, port)?,
         Command::Checks {

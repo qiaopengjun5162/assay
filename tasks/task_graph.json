@@ -434,7 +434,7 @@
       "area": "proof",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "审计包签发",
       "why": "包能被改而没人知道是谁出的；签发是把「谁给的」和「给了什么」绑在一起",
       "files": [

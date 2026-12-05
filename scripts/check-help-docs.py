@@ -82,7 +82,11 @@ CARGO_RUN = re.compile(r"cargo\s+run\b.*?\s(?:-p|--package)\s+assay\s+--\s+")
 #: 只有行首代码行才算的话，大部分命令会被误判成「文档没提」。
 #: 选项判定仍用窄扫描（INVOCATION），因为 `cargo build --release`
 #: 那种误报的代价更高。
-ASSAY_WORD = re.compile(r"(?<![\w-])assay\b")
+#:
+#: `(?![-\w])` 挡的是产物名：`assay-audit-2026-11-18.tar.gz` 里的 `assay`
+#: 不是命令调用。少了这一条，那种写法后面的第一个小写词（示例里是 `gpg`）
+#: 会被当成子命令——一次假红，而且只在加了 `.asc` 后缀之后才冒出来。
+ASSAY_WORD = re.compile(r"(?<![\w-])assay\b(?![-\w])")
 
 #: 文档里 `assay` 之后紧跟这些东西时，不是一条可执行示例（是一条说明）。
 NOT_A_COMMAND = {"--help", "-h", "--version", "-V"}
@@ -444,6 +448,11 @@ _hidden:
             "正例：`Justfile` 与 `justfile` 两个名字都读得到",
             read_both_justfile_names(),
             {("Justfile", 1), ("justfile", 1)},
+        ),
+        (
+            "正例：产物名 assay-audit-… 不算命令（后面的 gpg 也不该被子命令捡走）",
+            check("产物在 `dist/assay-audit-2026-11-18.tar.gz.asc`，对方 gpg --verify a b\n").doc_subcommands,
+            set(),
         ),
     ]
 

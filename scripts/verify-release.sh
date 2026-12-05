@@ -21,11 +21,14 @@ EXPECTED=$(( ${#PLATFORMS[@]} * 2 ))
 # 只验了仓库里冻结的 `web/data.json` + `web/evidence`——那是我们自己机器上的产物，
 # 不是对方手里那个包。包里的 MANIFEST.json / MANIFEST.sha256 从来没人验过。
 #
-# 验什么（三层，缺一层都能造假）：
+# 验什么（四层，缺一层都能造假）：
 #   ① 每个文件与 MANIFEST.sha256 逐字节一致（单文件哈希）；
 #   ② 文件集合双向闭包：清单里有而包里没有 → 缺；包里有而清单没列 → 孤儿；
 #   ③ MANIFEST.json 的 entries 与 evidence/ 目录一一对应，且它列的文件真实存在。
+#   ④ 谁给的：同目录的 `<包>.asc` 存在就用 gpg 验 detached 签名。
 # 第 ③ 层管的是「结构」：只有第 ① 层，把两条别人的响应拼进同一个目录也照样全对。
+# 第 ④ 层管的是「来源」：前三层全绿也只说明包自洽——任何人都能重新打一个自洽的包。
+#   签名文件在包外（签完再改包就废了），所以这一层看的是 dist/ 里那个 .asc。
 verify_package() {
   local pkg="$1" work top rc=0
   if [[ ! -f "$pkg" ]]; then
@@ -156,6 +159,30 @@ if bad:
 print(f"  ✓ {len(entries)} 条证据与 evidence/ 下 {len(dirs)} 个目录一一对应；文件全部存在")
 PY
 
+  # ④ 谁给的。前三层都只回答「包没被改」，答不了「谁做的」——任何人都能
+  # 重新打一个同样自洽的包，哈希照样全对。签名文件在包外（签完再改包就废了），
+  # 所以这一层看的是 `dist/xxx.tar.gz.asc` 在不在、对不对得上。
+  echo "── ④ 谁给的（detached 签名）"
+  local sig="$pkg.asc"
+  if [[ -f "$sig" ]]; then
+    if command -v gpg >/dev/null 2>&1; then
+      if gpg --verify "$sig" "$pkg" >"$work/gpg.log" 2>&1; then
+        printf '  ✓ 验签通过：%s\n' "$(sed -n 's/^gpg: *using .* key //p' "$work/gpg.log" | head -1)"
+      else
+        echo "  ✗ 验签失败：.asc 与这个包对不上（包被改过，或 .asc 来自另一个包）：" >&2
+        tail -3 "$work/gpg.log" | sed 's/^/    /' >&2
+        rc=1
+      fi
+    else
+      echo "  ? 本机没有 gpg，跳过验签（包随附了 $(basename "$sig")，换台装了 gpg 的机器验）"
+    fi
+  elif [[ "${REQUIRE_SIGNATURE:-0}" == "1" ]]; then
+    echo "  ✗ 要求签名，但找不到 $sig —— 这一层等于没有" >&2
+    rc=1
+  else
+    echo "  ~ 未随附签名：这包能证明「没被改」，证明不了「谁给的」（要来源保证就加 --require-signature）"
+  fi
+
   if [[ "$rc" -eq 0 ]]; then
     echo "✅ 这个包可以交出去：字节对得上、清单闭合、结构自洽。"
   else
@@ -163,7 +190,6 @@ PY
   fi
   return "$rc"
 }
-
 # 构造一个最小可验的包，用来证明上面三层真的会红。
 package_selftest() {
   local tmp rc=0 code
@@ -222,10 +248,32 @@ PY
 
   build "$tmp/pkg-ok"
   if verify_package "$tmp/pkg-ok.tar.gz" >"$tmp/ok.log" 2>&1; then
-    echo "  ✓ 正例：完整包通过（三层都过）"
+    echo "  ✓ 正例：完整包通过（前三层都过）"
   else
     echo "  ✗ 正例被误杀，输出如下：" >&2
     sed 's/^/      /' "$tmp/ok.log" | tail -8 >&2
+    rc=1
+  fi
+
+  # ④ 的两条：没签名要明写但不判红；要求签名时没 .asc 要判红。
+  # 「随附了 .asc 但包被改」这条不在这里测——那需要本机有一把私钥，
+  # 自测不该挑机器条件，交给交付前用真包手动验一次。
+  if verify_package "$tmp/pkg-ok.tar.gz" >"$tmp/nosig.log" 2>&1 \
+    && grep -q "未随附签名" "$tmp/nosig.log"; then
+    echo "  ✓ 无签名：不判红，但明写「未随附签名」（否则哈希全绿会被当成来源可信）"
+  else
+    echo "  ✗ 无签名时没说清：读者会把「没被改」当成「谁给的」" >&2
+    sed 's/^/      /' "$tmp/nosig.log" | tail -6 >&2
+    rc=1
+  fi
+
+  ( export REQUIRE_SIGNATURE=1; verify_package "$tmp/pkg-ok.tar.gz" ) >"$tmp/reqsig.log" 2>&1
+  code=$?
+  if [[ "$code" -eq 1 ]] && grep -q "要求签名" "$tmp/reqsig.log"; then
+    echo "  ✓ --require-signature：没有 .asc 就判红"
+  else
+    echo "  ✗ 要求签名时没判红（rc=$code，期望 1）" >&2
+    sed 's/^/      /' "$tmp/reqsig.log" | tail -6 >&2
     rc=1
   fi
 
@@ -260,12 +308,20 @@ PY
     rc=1
   fi
 
-  [[ "$rc" -eq 0 ]] && echo "自测通过：三层都会红，也不会误杀完整包。"
+  [[ "$rc" -eq 0 ]] && echo "自测通过：前四层该红的都红，也不会误杀完整包。"
   return "$rc"
 }
 
 if [[ "${1:-}" == "--package" ]]; then
-  verify_package "${2:-}"
+  shift
+  pkg="${1:-}"
+  shift || true
+  # `--require-signature`：交付前对自家产物的要求——没有 .asc 就判红。
+  # 对外人默认不要求：不是所有交付都做过签名，硬判红会让人干脆不跑这道检查。
+  if [[ "${1:-}" == "--require-signature" ]]; then
+    REQUIRE_SIGNATURE=1
+  fi
+  verify_package "$pkg"
   exit $?
 fi
 if [[ "${1:-}" == "--package-selftest" ]]; then

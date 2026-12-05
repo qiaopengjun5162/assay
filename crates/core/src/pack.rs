@@ -42,6 +42,28 @@ pub struct PackOptions<'a> {
     /// 体检基准日 `YYYY-MM-DD`，写进 MANIFEST 与包内目录名
     pub captured_at: &'a str,
     pub commit: Option<&'a str>,
+    /// 可选签名器。给了就对**打好的包文件**做 detached 签名；没给就在包内明示「未签发」。
+    pub signer: Option<&'a dyn Signer>,
+}
+
+/// 对整包做 detached 签名的能力。
+///
+/// 为什么抽成 trait 而不是在这里直接调 `gpg`：core 的单测不该要求机器上装了 gpg，
+/// 更不该碰真实私钥。CLI 侧实现一个真调 gpg 的，测试侧实现一个「只写一个文件、
+/// 返回固定指纹」的假签名器——两边验的是同一件事：**包内声明与实际产物一致**。
+///
+/// 约定（这条是契约，不是建议）：签名文件必须是 `<包文件>.asc`。
+/// 包内 `signature.sigFile` 写的就是这个名字，签名器写到别处会被判错。
+pub trait Signer {
+    fn sign(&self, package: &Path) -> Result<SignedPackage>;
+}
+
+/// 一次签名产出的东西。`key` 是人能读的指纹/密钥标识，只打日志，不进包
+/// （签完再改包就破坏签名，所以它只能在包外出现）。
+#[derive(Debug)]
+pub struct SignedPackage {
+    pub sig_path: PathBuf,
+    pub key: String,
 }
 
 #[derive(Debug)]
@@ -50,6 +72,8 @@ pub struct PackOutcome {
     pub evidence_entries: usize,
     pub bytes_raw: u64,
     pub bytes_packed: u64,
+    /// 有签名时是签名结果；没有就是 `None`，包里也写着「未签发」。
+    pub signed: Option<SignedPackage>,
 }
 
 struct Item {
@@ -135,6 +159,8 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
         "scopeNote": "证据为样例级（受证据生成数量限制），指标来自目录全量元数据；\
                       两者在 README 与页面文案中都按此口径表述。",
         "evidenceEntries": entries.len(),
+        // 谁给的 ≠ 没被改过。这两件事分开放，读者才不会把「哈希全对」当成「来源可信」。
+        "signature": signature_json(opts.signer.is_some(), opts.dest),
         "files": items
             .iter()
             .map(|i| json!({ "path": i.name, "bytes": i.bytes, "sha256": i.sha256 }))
@@ -151,6 +177,7 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
         entries.len(),
         items.len() + 3,
         opts.commit,
+        &signature_section(opts.signer.is_some(), opts.dest),
     )?;
 
     // MANIFEST.sha256 覆盖 MANIFEST.json 自身，形成完整链：改任何一个字节都对不上。
@@ -190,13 +217,120 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
     let enc = tar.into_inner()?;
     enc.finish()?.flush()?;
 
+    // 签名在对整包做完之后。失败就把包删掉——留一个「看起来交付过、其实没签」的
+    // 半成品，比直接失败危险得多：下一个人会把它当成已签名的包发出去。
+    let signed = match opts.signer {
+        None => None,
+        Some(signer) => {
+            let package = Path::new(opts.dest);
+            match signer.sign(package) {
+                Ok(done) => {
+                    // 包里写的是 `<包文件>.asc`；签名器写到别处，包内声明就成了空话。
+                    let want = sig_file_name(opts.dest);
+                    let got = done
+                        .sig_path
+                        .file_name()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    if got != want {
+                        let _ = fs::remove_file(package);
+                        return Err(Error::Other(format!(
+                            "签名文件必须叫 {want}，实际写到 {got}——包内声明与实际产物对不上"
+                        )));
+                    }
+                    Some(done)
+                }
+                Err(e) => {
+                    let _ = fs::remove_file(package);
+                    return Err(e);
+                }
+            }
+        }
+    };
+
     let bytes_packed = fs::metadata(opts.dest)?.len();
     Ok(PackOutcome {
         files: items.len() + 3,
         evidence_entries: entries.len(),
         bytes_raw: raw,
         bytes_packed,
+        signed,
     })
+}
+
+/// 包内 `signature` 段：把「谁给的」和「没被改」拆成两句话说。
+///
+/// 没签名时**必须**明示未签发。不写这一句，读者看到 `MANIFEST.sha256` 全绿，
+/// 很容易顺推成「这包可信」——哈希只证明自洽，任何人都能重新打一个同样自洽的包。
+fn signature_json(will_sign: bool, dest: &str) -> Value {
+    if will_sign {
+        json!({
+            "state": "detached",
+            "sigFile": sig_file_name(dest),
+            "scope": "签名对象是整个 tar.gz，不是包内某个文件——所以签名在包外，\
+                      包里写这份声明只是告诉你该去要哪个文件。",
+            "verify": format!(
+                "gpg --verify {} {}",
+                sig_file_name(dest),
+                package_file_name(dest)
+            ),
+        })
+    } else {
+        json!({
+            "state": "unsigned",
+            "note": "未签发：本包能证明「包内没被改」（MANIFEST.sha256），\
+                     但不能证明「谁给的」。要来源保证，请让交付方对包文件做 detached 签名。",
+            "howTo": "gpg --detach-sign --armor <包文件>；验证方跑 gpg --verify <包文件>.asc <包文件>",
+        })
+    }
+}
+
+/// 包内 VERIFY.md 里的一节，说清「这一包到底签没签」。
+fn signature_section(will_sign: bool, dest: &str) -> String {
+    if will_sign {
+        format!(
+            r#"**本包随附 detached 签名**：`{sig}`（与本包同目录）。
+
+签名对象是**整个 tar.gz**，不是包内某个文件——签完再改包就破坏签名，
+所以签名文件只能放在包外，包里写的只是这份声明。验证：
+
+```bash
+gpg --verify {sig} {pkg}
+```
+
+看到 `Good signature` 才说明「这个包确实出自那个密钥的持有人」。
+**缺少 `{sig}` 时，签名这一层等于没有**——此时只有 `MANIFEST.sha256` 那一层的保证。
+"#,
+            sig = sig_file_name(dest),
+            pkg = package_file_name(dest)
+        )
+    } else {
+        r#"**本包未签发。**
+
+`MANIFEST.sha256` 全绿只证明「包内没有任何一个字节被改过」，**证明不了「这包是谁做的」**：
+任何人都能重新打一个同样自洽的包，哈希照样全对。
+
+要来源保证，请交付方补一次 detached 签名：
+
+```bash
+gpg --detach-sign --armor assay-audit-<日期>.tar.gz        # 交付方
+gpg --verify assay-audit-<日期>.tar.gz.asc assay-audit-<日期>.tar.gz   # 你
+```
+"#
+        .to_string()
+    }
+}
+
+/// 签名文件的文件名（不含目录）：`<包文件名>.asc`。这是 `Signer` 的契约。
+fn sig_file_name(dest: &str) -> String {
+    format!("{}.asc", package_file_name(dest))
+}
+
+fn package_file_name(dest: &str) -> String {
+    Path::new(dest)
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| dest.to_string())
 }
 
 fn measure(path: &Path, name: &str) -> Result<Item> {
@@ -340,6 +474,7 @@ fn verify_doc(
     entries: usize,
     files: usize,
     commit: Option<&str>,
+    signature: &str,
 ) -> Result<String> {
     let commit_line = commit
         .map(|c| format!("- 产生产物的 commit：`{c}`\n"))
@@ -368,6 +503,10 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 ```
 
 全部 `OK` 说明包内没有任何一个字节被改过。**这一步不需要装我们的软件。**
+
+## 谁给的：签名
+
+{signature}
 
 ## 两级校验的区别
 
@@ -496,6 +635,7 @@ mod tests {
                 dest: &dest,
                 captured_at: "2026-11-18",
                 commit: Some("abc1234"),
+                signer: None,
             })
             .unwrap()
         };
@@ -583,6 +723,7 @@ mod tests {
             dest: &dest,
             captured_at: "2026-11-18",
             commit: None,
+            signer: None,
         })
         .unwrap();
         fs::read(dir.join(name)).unwrap()
@@ -675,11 +816,182 @@ mod tests {
             dest: &dest,
             captured_at: "2026-11-18",
             commit: None,
+            signer: None,
         })
         .unwrap_err();
         assert!(
             err.to_string().contains("evidence.json"),
             "报错要说清缺哪个：{err}"
+        );
+    }
+
+    /// 一个最小可打包的产物目录（summary + evidence 索引 + 一份证据 + 证明）。
+    fn site(name: &str) -> crate::testtmp::TmpDir {
+        let dir = crate::testtmp::TmpDir::new(name);
+        fs::create_dir_all(dir.join("evidence/abc__")).unwrap();
+        fs::write(dir.join("summary.json"), br#"{"audited":1}"#).unwrap();
+        fs::write(
+            dir.join("evidence.json"),
+            r#"{"items":[{"id":"abc==","name":"样例","sha256":"deadbeef","files":["evidence/abc__/detail.json"]}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        fs::write(dir.join("proofs.json"), b"[]").unwrap();
+        fs::write(dir.join("evidence/abc__/detail.json"), b"{}").unwrap();
+        fs::write(dir.join("evidence/abc__/preview.json"), b"{}").unwrap();
+        dir
+    }
+
+    /// 解包成 (包内相对路径, 字节)。签名相关断言全靠它读包内文件。
+    fn unpack(dest: &Path) -> Vec<(String, Vec<u8>)> {
+        let bytes = fs::read(dest).unwrap();
+        let dec = flate2::read::GzDecoder::new(&bytes[..]);
+        let mut ar = tar::Archive::new(dec);
+        let mut out = Vec::new();
+        for e in ar.entries().unwrap() {
+            let mut e = e.unwrap();
+            let path = e.path().unwrap().to_string_lossy().to_string();
+            let mut buf = Vec::new();
+            e.read_to_end(&mut buf).unwrap();
+            out.push((path, buf));
+        }
+        out
+    }
+
+    fn file_in_package(dest: &Path, suffix: &str) -> String {
+        let found = unpack(dest);
+        let (_, body) = found
+            .iter()
+            .find(|(p, _)| p.ends_with(suffix))
+            .unwrap_or_else(|| panic!("包里没有 {suffix}"));
+        String::from_utf8(body.clone()).unwrap()
+    }
+
+    /// 假签名器：写一个文件、返回固定指纹，不碰 gpg、不碰私钥。
+    /// `path` 为 `None` 时按契约写 `<包文件>.asc`；`fail` 用来验「失败要删包」。
+    struct FakeSigner {
+        path: Option<PathBuf>,
+        fail: bool,
+    }
+
+    impl Signer for FakeSigner {
+        fn sign(&self, package: &Path) -> Result<SignedPackage> {
+            if self.fail {
+                return Err(Error::Other("假签名器：故意失败".into()));
+            }
+            let sig = match &self.path {
+                Some(p) => p.clone(),
+                None => PathBuf::from(format!("{}.asc", package.display())),
+            };
+            fs::write(&sig, b"-----BEGIN PGP SIGNATURE-----\n")?;
+            Ok(SignedPackage {
+                sig_path: sig,
+                key: "DEADBEEFDEADBEEF".into(),
+            })
+        }
+    }
+
+    fn pack_with(
+        dir: &crate::testtmp::TmpDir,
+        name: &str,
+        signer: Option<&dyn Signer>,
+    ) -> Result<PackOutcome> {
+        let dest = dir.join(name).to_string_lossy().to_string();
+        pack(&PackOptions {
+            out_dir: dir.to_str().unwrap(),
+            dest: &dest,
+            captured_at: "2026-11-18",
+            commit: None,
+            signer,
+        })
+    }
+
+    #[test]
+    fn unsigned_pack_says_so_in_both_the_manifest_and_the_verifier_doc() {
+        let dir = site("pack-unsigned");
+        let dest = dir.join("u.tar.gz");
+        let o = pack_with(&dir, "u.tar.gz", None).unwrap();
+        assert!(o.signed.is_none());
+
+        let manifest: Value =
+            serde_json::from_str(&file_in_package(&dest, "MANIFEST.json")).unwrap();
+        assert_eq!(manifest["signature"]["state"], "unsigned");
+        let note = manifest["signature"]["note"].as_str().unwrap();
+        assert!(note.contains("未签发"), "未签发必须写出来：{note}");
+        assert!(
+            note.contains("谁给的"),
+            "要说清它证明不了「谁给的」，否则读者会把哈希全绿当成来源可信：{note}"
+        );
+
+        let doc = file_in_package(&dest, "VERIFY.md");
+        assert!(doc.contains("本包未签发"), "VERIFY.md 也要写明");
+        assert!(
+            doc.contains("gpg --detach-sign"),
+            "未签发时得告诉对方怎么补签名"
+        );
+    }
+
+    #[test]
+    fn a_signed_pack_points_at_the_asc_sitting_next_to_it() {
+        let dir = site("pack-signed");
+        let dest = dir.join("s.tar.gz");
+        let signer = FakeSigner {
+            path: None,
+            fail: false,
+        };
+        let o = pack_with(&dir, "s.tar.gz", Some(&signer)).unwrap();
+        let signed = o.signed.expect("签名成功后 outcome 必须带出来");
+        assert_eq!(signed.sig_path.file_name().unwrap(), "s.tar.gz.asc");
+        assert!(signed.sig_path.exists(), "签名文件要真的落盘");
+
+        let manifest: Value =
+            serde_json::from_str(&file_in_package(&dest, "MANIFEST.json")).unwrap();
+        assert_eq!(manifest["signature"]["state"], "detached");
+        assert_eq!(manifest["signature"]["sigFile"], "s.tar.gz.asc");
+        assert_eq!(
+            manifest["signature"]["verify"], "gpg --verify s.tar.gz.asc s.tar.gz",
+            "包内给出的验证命令必须能照抄"
+        );
+
+        let doc = file_in_package(&dest, "VERIFY.md");
+        assert!(doc.contains("随附 detached 签名"));
+        assert!(
+            doc.contains("缺少 `s.tar.gz.asc` 时"),
+            "要说清「少了 .asc 就等于没签」，不然包里写着随附签名会被当成已验过"
+        );
+    }
+
+    #[test]
+    fn a_signer_writing_somewhere_else_is_rejected_and_leaves_no_package() {
+        let dir = site("pack-wrong-sig-name");
+        let stray = dir.join("elsewhere.asc");
+        let signer = FakeSigner {
+            path: Some(stray),
+            fail: false,
+        };
+        let err = pack_with(&dir, "w.tar.gz", Some(&signer)).unwrap_err();
+        assert!(
+            err.to_string().contains("必须叫"),
+            "要说清契约是 <包文件>.asc：{err}"
+        );
+        assert!(
+            !dir.join("w.tar.gz").exists(),
+            "包内声明与实际签名对不上时，不能留着包——它与声明不符"
+        );
+    }
+
+    #[test]
+    fn a_failing_signer_deletes_the_package_instead_of_leaving_a_half_truth() {
+        let dir = site("pack-sign-fail");
+        let signer = FakeSigner {
+            path: None,
+            fail: true,
+        };
+        let err = pack_with(&dir, "f.tar.gz", Some(&signer)).unwrap_err();
+        assert!(err.to_string().contains("故意失败"), "{err}");
+        assert!(
+            !dir.join("f.tar.gz").exists(),
+            "签名失败却留下一个看着像成品、实际没签的包，比直接失败更危险"
         );
     }
 }

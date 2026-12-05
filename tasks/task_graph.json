@@ -1299,7 +1299,7 @@
       "area": "docs",
       "kind": "doc",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "术语表",
       "why": "「榜单/目录」「判定/评分」「证明/验证」混用会让读者以为我们在说别的东西",
       "files": [
@@ -1313,7 +1313,7 @@
       "area": "docs",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "合规七要素对照代码",
       "why": "合规说明写的七件事，要能在代码里指到具体实现，否则只是作文",
       "files": [

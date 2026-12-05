@@ -116,7 +116,9 @@ where
     )?;
 
     let mut md = vec![
-        format!("# 榜单前 {} 名的机器可复核证明", meta.len()),
+        // 标题会随 proofs.md 发给读者。「榜单」在我们的术语里是被禁的
+        // 说法（带回排名语义），产物正文一律用「数据集目录」。
+        format!("# 数据集目录前 {} 名的机器可复核证明", meta.len()),
         String::new(),
         format!(
             "运行 `lean TopProofs.lean` 的结果：**{}**",

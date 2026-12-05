@@ -249,6 +249,12 @@ pub struct Explanation {
     pub numbers: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub illegal: Vec<String>,
+    /// 生成合成内容的**内容编号**（`sha256:<64 hex>`，算的是正文去首尾空白后的字节）。
+    ///
+    /// 标识办法要求隐式标识能说清「这是哪一段」。空值的含义是「这条没有正文」或
+    /// 「旧产物」——旧产物反序列化时缺这个字段，不该因此读崩。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content_id: String,
 }
 
 /// 部门维度的聚合结果。

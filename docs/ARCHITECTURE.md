@@ -307,6 +307,25 @@ pub fn load_explanations(out_dir) -> HashMap<String, String>;
   文件名走 `util::safe_id`，前端用同一映射拼链接。见 D59。
 - 只收 `status == "pass"` 的解读，与页面同口径。
 
+### 3.8a `aigc.rs`
+
+```rust
+pub fn content_id_of(text: &str) -> String;   // sha256:<64 hex>
+pub fn label_block(label: &Label) -> String;  // Markdown HTML 注释块
+pub fn parse_label(md: &str) -> Option<Label>;
+pub fn verify(text: &str, label: &Label) -> Result<(), String>;
+```
+
+- 生成合成内容的**隐式标识**（《人工智能生成合成内容标识办法》2025-09-01 施行）：
+  显式标识是「## AI 解读」这个标题，隐式标识是正文后面的注释块
+  （`kind` / `provider` / `content-id`），渲染时看不见、源文件里在。
+- **内容编号用正文的 SHA-256，不用流水号**：流水号只能证明「我发过一条」，
+  证明不了「你手上这条就是我发的那条」。算的是去首尾空白后的正文——复制一段话时
+  首尾空白不可控，算进去会让「原样复制」也验不过。
+- 只有真的含 AI 正文的报告才盖章。给确定性算出来的数字盖「AI 生成」章是虚假标识，
+  比不标更糟（`report_without_ai_text_has_no_label` 钉住这一条）。
+- 解释层每条 `pass` 的正文在 `explain.rs` 里补 `content_id`，与落盘的那份正文同源。
+
 ### 3.9 `export.rs`
 
 ```rust

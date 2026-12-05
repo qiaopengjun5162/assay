@@ -8,6 +8,7 @@
 
 pub mod admission;
 pub mod aggregate;
+pub mod aigc;
 pub mod api;
 pub mod audit;
 pub mod bundle;

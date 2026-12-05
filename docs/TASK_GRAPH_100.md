@@ -37,27 +37,25 @@
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 93 |
-| 待办 | 7 |
+| 已完成 | 95 |
+| 待办 | 5 |
 | 受外部条件阻塞 | 4 |
-| 完成率 | 93% |
+| 完成率 | 95% |
 | 波次深度 | 6 |
 | 规模分布 | 小 61 / 中 37 / 大 2 |
 
-### 可派单的剩余任务（3 项，按波次）
+### 可派单的剩余任务（2 项，按波次）
 
 同一波的可以同时派给不同 Agent（`files` 已校验两两不相交）。每行 `files` 就是它的所有权边界：**只碰这些文件**，碰别的就是撞车。
 
 | 波次 | ID | 任务 | 规模 | 碰哪些文件 | 验收 |
 |---|---|---|---|---|---|
-| 2 | T002 | resId 斜杠规范化 | 小 | `shenzhen_source.rs` | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
 | 4 | T019 | 声明式检查的算子边界 | 中 | `DECISIONS.md` | 列出可声明算子（标量比较）与不可声明（三选一/派生量）并各附一个反例 |
 | 6 | T098 | 规则变更影响面报告 | 中 | `eval.rs` | 给定新旧规则集，输出受影响条目清单与结论变化计数 |
 
 按波派单（只输出未完成的，可直接贴进另一个 Agent 的 prompt）：
 
-- 第 1 波 1 项：`python3 scripts/task-graph.py --wave 1`
-- 第 2 波 2 项：`python3 scripts/task-graph.py --wave 2`
+- 第 2 波 1 项：`python3 scripts/task-graph.py --wave 2`
 - 第 3 波 1 项：`python3 scripts/task-graph.py --wave 3`
 - 第 4 波 1 项：`python3 scripts/task-graph.py --wave 4`
 - 第 6 波 2 项：`python3 scripts/task-graph.py --wave 6`
@@ -66,7 +64,7 @@
 
 可派给 Agent 的：T098
 
-卡在外部条件、只能先做准备的：T001 T075 T093
+卡在外部条件、只能先做准备的：T003 T075 T093
 
 一条命令取它们的交货单：`python3 scripts/task-graph.py --packet T098`
 
@@ -89,8 +87,8 @@
 
 | ID | 任务 | 类型 | 规模 | 依赖 | 验收 |
 |---|---|---|---|---|---|
-| T001 | 深圳目录适配器（匿名部分） | 补缺口 | 中 | — | cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果 |
-| T002 | resId 斜杠规范化 | 补缺口 | 小 | T001 | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
+| T001 | ✅ 深圳目录适配器（匿名部分） | 补缺口 | 中 | — | cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果 |
+| T002 | ✅ resId 斜杠规范化 | 补缺口 | 小 | T001 | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
 | T003 | 拼音缩写 vs 中文字段口径决策 | 口径 | 中 | T002 | 新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿 |
 | T004 | ✅ 适配器契约测试套件 | 加固 | 中 | — | cargo nextest run -p assay-core --test source_contract 全绿；新适配器只要加一行注册即可复用 |
 | T005 | ✅ rows_from_raw 与 rows 同源 | 加固 | 小 | — | 同一份快照两种入口得到逐字节相同的 Dataset；故意改一个解析分支测试必须红 |

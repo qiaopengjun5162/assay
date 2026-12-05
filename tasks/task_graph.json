@@ -793,11 +793,11 @@
       "area": "site",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "打印样式",
       "why": "现场有人会打印证据页带走；深色底+懒加载导致打印全白",
       "files": [
-        "crates/web/src/shell.rs"
+        "crates/web/style.css"
       ],
       "accept": "print 媒体下证据页可读、链接可见、无截断；截图核对一张",
       "deps": [

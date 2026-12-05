@@ -601,3 +601,58 @@ footer.site .foot-links a { font-weight: 600; }
   .checktable .c-hit { width: auto; }
   .checktable td, .checktable thead th { padding-left: 10px; padding-right: 10px; }
 }
+
+/* ---------- 打印 ----------
+ * 打印是第三种阅读环境：没有 JS、没有悬停、没有滚动。证据页被打印出来放进
+ * 材料袋时，读者拿到的必须是**完整内容 + 能抄下来的地址**，不是被切掉一半的表格
+ * 和一排点不动的按钮。
+ *
+ * 三条具体的坑：
+ *   1. 屏幕上用 overflow-x:auto 兜住宽表格，纸上是「截断」——多的列直接消失，
+ *      而且看不出来少了。打印时改成可换行，宁可难看也别丢数据。
+ *   2. 站内链接（`#/...`）在纸上点了没用，印出来只是噪音；外链不印出来等于没有。
+ *   3. 粘顶栏、筛选条、分页器在纸上都会重复出现在每页顶部，把正文挤成一条缝。
+ *
+ * 复现（不需要装东西，Chrome 自带）：
+ *   just web && cd crates/web/dist && python3 -m http.server 8811 &
+ *   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+ *     --no-pdf-header-footer --print-to-pdf=/tmp/p.pdf \
+ *     "http://127.0.0.1:8811/#/detail/<任一 id>"
+ *   pdftoppm -png -r 90 /tmp/p.pdf /tmp/p   # 逐页看图，别只看第一页
+ */
+@media print {
+  :root { --ink: #000; --ink-2: #222; --muted: #444; --line: #888; --panel: #fff; --bg: #fff; }
+  /* html 的背景会传播成整页画布：只覆盖 body 的话，纸面还是灰的。 */
+  html, body { background: #fff !important; color: #000; }
+
+  .topbar, .load-own, .filters, .pager, .linkbtn,
+  .onboarding, .howto, .site .foot-links { display: none !important; }
+  /* 按钮印在纸上就是一行点不动的字（「跳到证据」「复制本条链接」）：
+     交互在纸面上不存在，留着的唯一作用是让人以为自己漏了操作。 */
+  button { display: none !important; }
+
+  .tablewrap, .board { overflow: visible !important; border: 0; background: #fff; }
+  .board .row, .panel, section, .kv tr { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  img, svg, canvas { max-width: 100% !important; }
+  /* 代码块在屏幕上是深底浅字（好看），打印出来是一整块黑（费墨、且
+     有些驱动会直接把深底上的浅字渲染成一团）。纸上改成白底黑字边框，
+     并且换成可换行——纸面上没有横向滚动。 */
+  .mono-block, pre.code, pre {
+    background: #fff !important; color: #000 !important;
+    border: 1px solid #888; border-radius: 0;
+    white-space: pre-wrap !important; overflow: visible !important;
+    word-break: break-all;
+  }
+  .chip { background: #fff !important; color: #000 !important; border-color: #888; }
+
+  /* 外链把地址印在文字后面；站内 hash 链接不印，印了也没人能输 */
+  a[href]:not([href^="#"])::after {
+    content: "（" attr(href) "）";
+    font-size: 11px; color: #444; word-break: break-all;
+  }
+  /* 按钮类链接在屏幕上是 nowrap（一排小胶囊），印上地址就会顶出边框：
+     纸面上允许换行，宁可丑也不能让地址跑到框外面去。 */
+  a[href]:not([href^="#"]) { white-space: normal !important; }
+  a { color: #000; text-decoration: underline; }
+}

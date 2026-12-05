@@ -15,23 +15,21 @@
       "area": "facts",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "深圳目录适配器（匿名部分）",
       "why": "第二平台是「抽象是否成立」的唯一外部检验；目录匿名可枚举，只有样例要 key",
       "files": [
         "crates/core/src/shenzhen_source.rs"
       ],
       "accept": "cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果",
-      "deps": [],
-      "external": true,
-      "externalWhy": "样例行要 appKey（提交 web 应用 + 逐个订阅接口），只能账号持有人做；目录部分今天可写"
+      "deps": []
     },
     {
       "id": "T002",
       "area": "facts",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "resId 斜杠规范化",
       "why": "深圳把 resId 里的斜杠直接拼进 URL 会返回 200 + HTML，不报错，形状错误会被当成空样例",
       "files": [

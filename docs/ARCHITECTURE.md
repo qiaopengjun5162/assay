@@ -618,6 +618,13 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   **不要在 `meta`、`rows` 之外把平台原始 JSON 递出去**——那等于让 `audit` 重新认识
   一家平台的结构，抽象就白抽了。`tests/pipeline.rs` 里的 `FixtureSource` 只返回
   字段名和行、完全不带任何平台的 JSON，它跑通就说明下游确实没耦合（D25）。
+  第二个外部平台（深圳，2026-12-05）就是这条边界的外部检验：`shenzhen_source.rs`
+  把 `resId / resTitle / officeName / openLevelName / recordTotal / updateCycle /
+  dataUpdateTime` 归一化成 `CatalogRecord`，`audit` 一行没改；匿名实抓 2,781 条、
+  取数方式与平台自报市级 + 区级计数一致。它的 `meta()` **故意**返回 `Unusable`——
+  目录只给 `openFieldCount`（数量），给不出字段名与说明字数，硬跑会把 2,781 条
+  全判成「说明过短」：抽象没漏，是尺子缺一格（任务图 T003）。
+  证据请求也故意不给：把 `appKey` 写进 `EvidenceRequest` 等于把凭据随产物提交。
 - **加指标**：在 `Dataset` 增加字段 → `audit` 计算 → `aggregate` 统计 → `export` 透出 → 前端展示。
 - **扩证明**：`prove --top N`。实测（2026-11-18，M2 Pro，D23）：
   500 条 → 4,970 定理 / 19.7 s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、

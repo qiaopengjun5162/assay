@@ -71,9 +71,6 @@ BUDGET_S: dict[str, int] = {
     "check-doctest-selftest": 15,
     "check-cli-json": 10,
     "check-cli-json-selftest": 10,
-    "verify-reports": 10,
-    "verify-bundle": 10,
-    "proofs": 10,
     "wasm-offline-selftest": 15,
     "verify-package-selftest": 20,
     "check-readme": 20,
@@ -81,6 +78,11 @@ BUDGET_S: dict[str, int] = {
     "check-mutants": 60,
     # > 10s 实测（× 3）
     "verify-evidence": 90,
+    # 这三项都要逐份读 500 个证据目录 / 1502 条清单，跟 verify-evidence 同一量级：
+    # 实测 45.6–47.5s（2026-12-05，三次全量跑一致），原来给的 10s 一直在报警。
+    "verify-reports": 150,
+    "verify-bundle": 150,
+    "proofs": 150,
     "gate-negative": 90,
     "check-rule-parity": 180,
     "deny": 210,

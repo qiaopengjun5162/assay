@@ -66,6 +66,11 @@ jobs:
           ./scripts/check-unsafe.sh --selftest
           ./scripts/check-unsafe.sh
 
+      # 对方下载回去的是审计包，不是我们的 web 产物。这条在临时目录里造最小包，
+      # 证明「改一个字节」「多一个孤儿文件」都会判红——包自身的验法也要有约束力。
+      - name: 审计包自验的负向自测
+        run: ./scripts/verify-release.sh --package-selftest
+
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 

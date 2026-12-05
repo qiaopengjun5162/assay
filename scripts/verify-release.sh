@@ -16,6 +16,263 @@ REPO="qiaopengjun5162/assay"
 PLATFORMS=(linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64)
 EXPECTED=$(( ${#PLATFORMS[@]} * 2 ))
 
+# ── 审计包自验（离线）────────────────────────────────────────────
+# 为什么单开一条：用户真正下载回去的是 `assay-audit-*.tar.gz`，而以前的「整包验」
+# 只验了仓库里冻结的 `web/data.json` + `web/evidence`——那是我们自己机器上的产物，
+# 不是对方手里那个包。包里的 MANIFEST.json / MANIFEST.sha256 从来没人验过。
+#
+# 验什么（三层，缺一层都能造假）：
+#   ① 每个文件与 MANIFEST.sha256 逐字节一致（单文件哈希）；
+#   ② 文件集合双向闭包：清单里有而包里没有 → 缺；包里有而清单没列 → 孤儿；
+#   ③ MANIFEST.json 的 entries 与 evidence/ 目录一一对应，且它列的文件真实存在。
+# 第 ③ 层管的是「结构」：只有第 ① 层，把两条别人的响应拼进同一个目录也照样全对。
+verify_package() {
+  local pkg="$1" work top rc=0
+  if [[ ! -f "$pkg" ]]; then
+    echo "找不到审计包：$pkg" >&2
+    echo "用法：bash scripts/verify-release.sh --package dist/assay-audit-YYYY-MM-DD.tar.gz" >&2
+    return 2
+  fi
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$work'" RETURN
+
+  # COPYFILE_DISABLE=1：macOS 解包会塞 `._*` 影子文件，那会把 ② 的「孤儿」判定
+  # 搞出一堆误报。包是我们自己的 Rust 代码打的，本身不带这些。
+  if ! COPYFILE_DISABLE=1 tar xzf "$pkg" -C "$work" 2>"$work/tar.log"; then
+    echo "解包失败：$pkg" >&2
+    sed 's/^/  /' "$work/tar.log" >&2
+    return 2
+  fi
+  top="$(find "$work" -mindepth 1 -maxdepth 1 -type d | head -1)"
+  if [[ -z "$top" ]]; then
+    echo "包里没有顶层目录，形状不对：$pkg" >&2
+    return 2
+  fi
+
+  echo "审计包自验：$(basename "$pkg")"
+  echo "  顶层目录 $(basename "$top")"
+
+  echo "── ① 单文件哈希（MANIFEST.sha256）"
+  if ( cd "$top" && shasum -a 256 -c MANIFEST.sha256 >"$work/check.log" 2>&1 ); then
+    printf '  ✓ %s 个文件与清单逐字节一致\n' "$(grep -c ': OK$' "$work/check.log")"
+  else
+    echo "  ✗ 有文件与清单不符（改过、或写盘时被截断）：" >&2
+    grep -v ': OK$' "$work/check.log" | head -8 | sed 's/^/    /' >&2
+    rc=1
+  fi
+
+  echo "── ② 文件集合双向闭包（缺失 / 孤儿）"
+  python3 - "$top" <<'PY' || rc=1
+import os
+import sys
+
+top = sys.argv[1]
+listed = {}
+with open(os.path.join(top, "MANIFEST.sha256"), encoding="utf-8") as fh:
+    for raw in fh:
+        line = raw.rstrip("\n")
+        if not line.strip():
+            continue
+        digest, rel = line.split("  ", 1)
+        listed[rel] = digest
+
+actual = set()
+for dirpath, _, files in os.walk(top):
+    for name in files:
+        rel = os.path.relpath(os.path.join(dirpath, name), top).replace(os.sep, "/")
+        actual.add(rel)
+
+missing = sorted(set(listed) - actual)
+orphan = sorted(actual - set(listed) - {"MANIFEST.sha256"})
+
+if missing or orphan:
+    for rel in missing:
+        print(f"  ✗ 清单里有、包里没有：{rel}")
+    for rel in orphan:
+        print(f"  ✗ 包里有、清单没列（孤儿）：{rel}")
+    print("  这两类都是「清单不能代表这个包」，等价于不可验。")
+    sys.exit(1)
+
+print(f"  ✓ 清单 {len(listed)} 条 == 包里除清单外的 {len(actual) - 1} 个文件")
+PY
+
+  echo "── ③ MANIFEST.json 结构（证据条目 ↔ evidence/ 目录）"
+  python3 - "$top" <<'PY' || rc=1
+import json
+import os
+import sys
+
+top = sys.argv[1]
+path = os.path.join(top, "MANIFEST.json")
+if not os.path.isfile(path):
+    print("  ✗ 包里缺 MANIFEST.json：无法把证据条目与文件对应起来")
+    sys.exit(1)
+try:
+    with open(path, encoding="utf-8") as fh:
+        manifest = json.load(fh)
+except (OSError, ValueError) as exc:
+    print(f"  ✗ MANIFEST.json 读不了：{exc}")
+    sys.exit(1)
+
+entries = manifest.get("entries") or []
+if not entries:
+    print("  ✗ MANIFEST.json 里 entries 是空的——一个没有证据的审计包不该存在")
+    sys.exit(1)
+
+bad = []
+for e in entries:
+    eid = str(e.get("id") or "").strip()
+    if not eid:
+        bad.append("有条目缺 id")
+        continue
+    digest = str(e.get("sha256") or "")
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        bad.append(f"{eid}: 组合指纹不是 64 位小写十六进制")
+    files = e.get("files") or []
+    if not files:
+        bad.append(f"{eid}: 没列任何证据文件")
+    for rel in files:
+        if not os.path.isfile(os.path.join(top, rel)):
+            bad.append(f"{eid}: 列了 {rel}，包里没有")
+
+evdir = os.path.join(top, "evidence")
+dirs = set()
+if os.path.isdir(evdir):
+    dirs = {d for d in os.listdir(evdir) if os.path.isdir(os.path.join(evdir, d))}
+ids = {str(e.get("id") or "") for e in entries}
+
+for eid in sorted(ids - dirs):
+    bad.append(f"entries 里有 {eid}，但 evidence/ 下没有它的目录")
+for eid in sorted(dirs - ids):
+    bad.append(f"evidence/ 下有 {eid}，但 entries 里没有它（孤儿证据目录）")
+
+if bad:
+    for msg in bad[:10]:
+        print(f"  ✗ {msg}")
+    print(f"  {len(bad)} 处结构问题：清单说的和包里的不是同一批证据。")
+    sys.exit(1)
+
+print(f"  ✓ {len(entries)} 条证据与 evidence/ 下 {len(dirs)} 个目录一一对应；文件全部存在")
+PY
+
+  if [[ "$rc" -eq 0 ]]; then
+    echo "✅ 这个包可以交出去：字节对得上、清单闭合、结构自洽。"
+  else
+    echo "❌ 审计包不可信，别发给对方（理由见上）。" >&2
+  fi
+  return "$rc"
+}
+
+# 构造一个最小可验的包，用来证明上面三层真的会红。
+package_selftest() {
+  local tmp rc=0 code
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" RETURN
+
+  build() { # build <目录> [--orphan] [--tamper]
+    local dir="$1" mode="${2:-}"
+    rm -rf "$dir"
+    mkdir -p "$dir/evidence/aaaaaaaa"
+    printf '{"a":1}\n' >"$dir/evidence/aaaaaaaa/detail.json"
+    printf '{"p":1}\n' >"$dir/evidence/aaaaaaaa/preview.json"
+    printf '{"audited":1}\n' >"$dir/summary.json"
+    printf 'theorem t : 1 = 1 := by decide\n' >"$dir/TopProofs.lean"
+    python3 - "$dir" <<'PY'
+import hashlib
+import json
+import os
+import sys
+
+d = sys.argv[1]
+files = ["evidence/aaaaaaaa/detail.json", "evidence/aaaaaaaa/preview.json"]
+combo = hashlib.sha256
+h = combo()
+for rel in files:
+    with open(os.path.join(d, rel), "rb") as fh:
+        h.update(fh.read())
+    h.update(b"\x00SPLIT\x00")
+manifest = {
+    "capturedAt": "2026-01-01",
+    "commit": "deadbee",
+    "entries": [
+        {"id": "aaaaaaaa", "name": "自测样本", "files": files, "sha256": h.hexdigest()}
+    ],
+}
+with open(os.path.join(d, "MANIFEST.json"), "w", encoding="utf-8") as fh:
+    json.dump(manifest, fh, ensure_ascii=False, indent=2)
+    fh.write("\n")
+PY
+    printf '# 自测包\n' >"$dir/VERIFY.md"
+    ( cd "$dir" && shasum -a 256 MANIFEST.json VERIFY.md summary.json TopProofs.lean \
+      evidence/aaaaaaaa/detail.json evidence/aaaaaaaa/preview.json >MANIFEST.sha256 )
+    if [[ "$mode" == "--orphan" ]]; then
+      printf '多余的一份\n' >"$dir/orphan.txt"
+    fi
+    if [[ "$mode" == "--tamper" ]]; then
+      # 改一个字节，但**不**更新清单：这正是「交付后被改过」的形状。
+      printf '{"audited":2}\n' >"$dir/summary.json"
+    fi
+    # 打包也要关掉影子文件，否则 macOS 上 ② 会报一堆 ._ 孤儿。
+    ( cd "$tmp" && COPYFILE_DISABLE=1 tar czf "$dir.tar.gz" "$(basename "$dir")" )
+  }
+
+  echo "审计包自验 · 自测"
+
+  build "$tmp/pkg-ok"
+  if verify_package "$tmp/pkg-ok.tar.gz" >"$tmp/ok.log" 2>&1; then
+    echo "  ✓ 正例：完整包通过（三层都过）"
+  else
+    echo "  ✗ 正例被误杀，输出如下：" >&2
+    sed 's/^/      /' "$tmp/ok.log" | tail -8 >&2
+    rc=1
+  fi
+
+  build "$tmp/pkg-tamper" --tamper
+  verify_package "$tmp/pkg-tamper.tar.gz" >"$tmp/tamper.log" 2>&1
+  code=$?
+  if [[ "$code" -eq 1 ]] && grep -q "summary.json" "$tmp/tamper.log"; then
+    echo "  ✓ 反例：改一个字节后判红，并点名 summary.json"
+  else
+    echo "  ✗ 改字节没被拦住（rc=$code，期望 1 且点名 summary.json）" >&2
+    sed 's/^/      /' "$tmp/tamper.log" | tail -8 >&2
+    rc=1
+  fi
+
+  build "$tmp/pkg-orphan" --orphan
+  verify_package "$tmp/pkg-orphan.tar.gz" >"$tmp/orphan.log" 2>&1
+  code=$?
+  if [[ "$code" -eq 1 ]] && grep -q "orphan.txt" "$tmp/orphan.log"; then
+    echo "  ✓ 反例：多出来的文件被判为孤儿并点名"
+  else
+    echo "  ✗ 孤儿文件没被抓（rc=$code，期望 1 且点名 orphan.txt）" >&2
+    sed 's/^/      /' "$tmp/orphan.log" | tail -8 >&2
+    rc=1
+  fi
+
+  verify_package "$tmp/no-such-package.tar.gz" >"$tmp/missing.log" 2>&1
+  code=$?
+  if [[ "$code" -eq 2 ]] && grep -q "找不到审计包" "$tmp/missing.log"; then
+    echo "  ✓ 缺包：报环境问题（码 2），不当成「验过了」"
+  else
+    echo "  ✗ 缺包时退出码不对（rc=$code，期望 2）" >&2
+    rc=1
+  fi
+
+  [[ "$rc" -eq 0 ]] && echo "自测通过：三层都会红，也不会误杀完整包。"
+  return "$rc"
+}
+
+if [[ "${1:-}" == "--package" ]]; then
+  verify_package "${2:-}"
+  exit $?
+fi
+if [[ "${1:-}" == "--package-selftest" ]]; then
+  package_selftest
+  exit $?
+fi
+
 TAG="${1:-$(gh release view --json tagName --jq .tagName)}"
 if [[ -z "$TAG" ]]; then
   echo "拿不到 tag，检查 gh 登录状态" >&2

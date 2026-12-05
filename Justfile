@@ -140,6 +140,17 @@ verify-bundle:
 gate-negative:
     ./scripts/gate-negative.sh
 
+# 审计包自验（离线，不需要 gh）：对方下载回去的那个包到底可不可信。
+# 三层：单文件哈希 / 文件集合双向闭包（缺 + 孤儿）/ MANIFEST.json 与 evidence 目录一一对应。
+# 用法：just verify-package dist/assay-audit-2026-12-05.tar.gz
+verify-package pkg:
+    bash scripts/verify-release.sh --package {{pkg}}
+
+# 审计包自验的负向自测：完整包 / 改一字节 / 孤儿文件 / 缺包，四种都要有明确反应。
+# 造的是最小包，不碰 dist/ 里的真包。
+verify-package-selftest:
+    bash scripts/verify-release.sh --package-selftest
+
 # 发布终检：把 tag 的全部资产下载回来验签、解压、跑本机二进制（省略 tag 取 latest）
 verify-release tag="":
     ./scripts/verify-release.sh {{tag}}
@@ -185,7 +196,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme verify-package-selftest
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。

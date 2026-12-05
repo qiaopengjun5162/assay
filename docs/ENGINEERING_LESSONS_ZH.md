@@ -478,3 +478,34 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **证据**：`just verify-bundle` 在 `web/` 上实测——加一个孤儿文件 rc=1 并点名，
 给 `TopProofs.lean` 追加一个换行 rc=1 并点名，复原后 rc=0；聚合哈希
 `5aaa375dd352`，登记 1502 项。
+
+### 门禁长期「全绿」可能是它根本没执行到——把本地门禁搬进 CI 会撕开这个口子
+
+**现象：** PR #163（149 文件）卡了一天，CI 三项红：rust 的 fmt、mutants 的
+「aigc.rs 既不在 examine_globs 也不在 EXCLUDED」、wasm 的 verify-ui「榜单首屏等不到
+目标元素」。逐项量化后全是真问题：fmt 是 5 处未格式化；aigc.rs 的 `verify` 判的是
+「文字有没有被改过」，属高代价判定逻辑却没登记进变异门禁；verify-ui 的选择器
+`.board a.row` 从 #118 起就写错——实际 DOM 是 `<div class="row">` 套 `<a class="rowlink">`，
+页面好好渲染 25 行，选择器永远匹配 0 个。首屏一失败就 `done(); return`，
+**后面 45 条真实入口断言（搜索/筛选/翻页/进详情/返回保留页码）一条都没跑到**。
+
+**根因：** verify-ui 原本只是「交付前本地门禁」，不在 CI 里，脚本写错也没人发现。
+把它搬进 CI 才暴露。风险螺旋的第一步不是修，是**量化根因**：区分环境噪声和真缺陷——
+本地 `cargo fmt --check` 和 `bash scripts/verify-ui.sh` 都复现了 CI 的红，
+证明不是 GitHub runner 的问题。
+
+**修法：** 按风险优先级逐项修，一项一个提交：`97a9ea3` 补 rustfmt；
+`24eb811` 把 aigc.rs 纳入 `examine_globs`（判反就是把篡改说成原文，必须受门禁约束）；
+`85cea44` 选择器改 `.board div.row`、点行改点 `a.rowlink`（href 挂在内层 `a` 上，
+点外层 div 不导航）。修完 verify-ui 从 `FAIL(1)` 变 `RESULT=PASS`，45 条全绿，
+负向自测仍绿（假站点被判红）——证明门禁既不再空转、也不是橡皮图章。
+
+**防复发：** ① 把长期没进 CI 的门禁搬进 CI 时，预期它会红——这是**发现存量缺陷**的机会，
+不是要迁就它把它关掉；② 任何「等不到元素就 return」的脚本，等于后面所有断言都没跑，
+写这类提前返回时要让日志明确说「后续 N 条未执行」；③ 选择器必须与渲染源码同源，
+DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复现再判断归属，
+不要在 CI 上红了就改 CI。
+
+**证据：** PR #163 CI run 47516255512 的三项失败日志；本地复现 `FMT_RC=1` /
+`verify-ui RC=1`（修复后 `RC=0`、45 条 OK）；`check-mutants.py --report` 的
+「取样范围」提示消失。修复分支 `fix/ci-unblock`，三个小提交各自只解决一项。

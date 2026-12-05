@@ -79,8 +79,14 @@ async function until(fn, label, tries = 80) {
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-const rows = doc => [...doc.querySelectorAll('.board a.row')];
+// 榜单行的外壳是 `div.row`，里面才是 `a.rowlink` 承载 href（见 shell.rs::row_view）。
+// 别写 `a.row`：T049 把行拆成 div+a 后这个选择器就写错了，页面照常渲染 25 行，
+// 门禁却永远匹配到 0 个，把健康页面判成白屏。verify-ui 长期只是「交付前本地门禁」，
+// 所以一直没被 CI 抓到，直到 #163 把它搬进 CI 才撕开口子。
+const rows = doc => [...doc.querySelectorAll('.board div.row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
+// 点行进详情要落在 a.rowlink 上（href 挂在它身上，点外层 div 不会导航）。
+const clickRow = (doc, i = 0) => { const a = rows(doc)[i]?.querySelector('a.rowlink'); a?.click(); return !!a; };
 async function click(doc, label) {
   const b = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes(label) && !x.disabled);
   if (!b) { ck('点击「' + label + '」', false, '按钮不存在或被禁用'); return false; }
@@ -203,7 +209,7 @@ f.onload = async () => {
     ck('带筛选的链接命中的总数变少', hit > 0 && hit < 500, hit + ' 条 | ' + note);
 
     // 筛选状态下进详情再回来：列表和勾选框都得在，地址栏也要把筛选写回去。
-    rows(doc)[0].click(); await sleep(600);
+    clickRow(doc, 0); await sleep(600);
     ck('筛选状态下点进详情', !!doc.querySelector('.detail-title'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(600);
@@ -223,7 +229,7 @@ f.onload = async () => {
     await jump(doc, 20);
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
     ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
-    rows(doc)[0].click(); await sleep(500);
+    clickRow(doc, 0); await sleep(500);
     ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(500);
@@ -240,7 +246,7 @@ f.onload = async () => {
     // `hash_query("dept")` 换到了 `Filters`，这条路必须还能走通——它没有单测，
     // 只靠这一条浏览器断言。
     w.location.hash = '#/'; await sleep(500);
-    rows(doc)[0].click(); await sleep(600);
+    clickRow(doc, 0); await sleep(600);
     const deptChip = doc.querySelector('a.chip[title="回目录，只看这个部门"]');
     ck('详情页有部门标签', !!deptChip, deptChip ? deptChip.textContent : '无');
     if (deptChip) {
@@ -275,7 +281,7 @@ f.onload = async () => {
     }
 
     // ③ 证明索引：391 条 → 16 页，末页 16 行、序号仍是全局名次
-    if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board a.row').length === 25, '证明索引')) {
+    if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board div.row').length === 25, '证明索引')) {
       ck('证明索引首页', txt(doc).includes('共 391 条') && nums(doc)[0] === '1', txt(doc));
       await jump(doc, 16);
       ck('证明索引末页', rows(doc).length === 16 && nums(doc)[0] === '485' && nums(doc).at(-1) === '500',
@@ -284,7 +290,7 @@ f.onload = async () => {
 
     // ④ 单个部门：本部门榜上行 43 条 → 2 页
     if (await route(w, doc, '#/dept/' + encodeURIComponent('慈溪市'),
-                    d => d.querySelectorAll('.board a.row').length === 25, '部门页')) {
+                    d => d.querySelectorAll('.board div.row').length === 25, '部门页')) {
       ck('部门页首页', txt(doc).includes('共 43 条'), txt(doc));
       await click(doc, '下一页');
       ck('部门页第二页只剩 18 行', rows(doc).length === 18 && txt(doc).includes('第 26-43 条'), txt(doc));
@@ -313,7 +319,7 @@ f.onload = async () => {
     }
 
     // ⑦ 载入自己的 data.json / 恢复展板：真正的文件输入，不是改内部状态
-    if (await route(w, doc, '#/', d => d.querySelectorAll('.board a.row').length === 25, '回到榜单')) {
+    if (await route(w, doc, '#/', d => d.querySelectorAll('.board div.row').length === 25, '回到榜单')) {
       // 用最小合法导出（model.rs 的 parse_uploaded_data 认这个形状），不走 1MB 的
       // 线上 data.json——无头 Chrome 的虚拟时钟会把等待快进，大文件读取来不及完成。
       const res = '{"datasets":[],"total":0}';
@@ -357,6 +363,15 @@ f.onload = async () => {
   } catch (e) {
     ck('探针异常', false, String(e));
   }
+  // 结构自检：T049 把行从 a.row 拆成 div.row > a.rowlink 时，门禁没跟着改，
+  // 页面渲染正常却被判「白屏」，查了很久才发现不是产品坏而是门禁坏。
+  // 这里直接断言真实首页首行的结构；结构再漂移时红在这里，
+  // 一眼看出是「DOM 结构变了」而不是「页面白屏了」。
+  w.location.hash = '#/'; await sleep(500);
+  const firstRow = doc.querySelector('.board div.row');
+  ck('榜单行是 div.row 且内含 a.rowlink',
+     !!firstRow && firstRow.tagName === 'DIV' && !!firstRow.querySelector('a.rowlink'),
+     firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }

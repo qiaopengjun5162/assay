@@ -558,7 +558,7 @@
       "area": "artifacts",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "run.json 记全参数",
       "why": "产物只有结论没有「怎么跑出来的」，复核者无法确定用的是哪套规则、哪个源",
       "files": [

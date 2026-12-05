@@ -216,6 +216,46 @@ impl ScoreRule {
     }
 }
 
+/// 规则表的指纹：**规则变了，这个值就变**。
+///
+/// 为什么要有它：`run.json` 只记 `platform` 与条数，复核者无法判断「这份产物
+/// 是按哪一版规则算的」。阈值、权重、计分方式任何一处变化，同一批数据都会得出
+/// 不同的结论，而产物上看不出区别——这正是「口径悄悄改」最难抓的地方。
+///
+/// 指纹只覆盖**判定相关的字段**（`id` / `dim` / `weight` / `rule` / `note` 里的阈值），
+/// 不覆盖人话标题：改个措辞不该让所有历史产物看起来「换了规则」。
+/// 顺序也算——重排不是等价变化，`ALL` 的顺序会被 `checks` 输出直接继承。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::checks::fingerprint;
+///
+/// let f = fingerprint();
+/// assert_eq!(f.len(), 16, "短指纹，够用且好念");
+/// assert_eq!(f, fingerprint(), "同一份规则表必须稳定");
+/// ```
+#[must_use]
+pub fn fingerprint() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for c in ALL {
+        h.update(c.id.as_bytes());
+        h.update(b"|");
+        h.update(c.dim.as_bytes());
+        h.update(b"|");
+        // 权重是判定的一部分：用定点写法规避开浮点的末位差异。
+        h.update(format!("{:.4}", c.weight).as_bytes());
+        h.update(b"|");
+        h.update(format!("{:?}", c.rule).as_bytes());
+        h.update(b"|");
+        h.update(c.note.as_bytes());
+        h.update(b"\n");
+    }
+    let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    hex[..16].to_string()
+}
+
 /// 一条检查项。字段全是 `'static`，整张表可以编译进二进制、也可以直接序列化。
 #[derive(Debug, Clone, Copy)]
 pub struct Check {

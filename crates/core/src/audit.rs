@@ -393,8 +393,23 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             // 数据源名：聚合阶段的榜单标题要用它，避免换源后标题还印着浙江。
             "platform": client.platform(),
             "catalogTotal": catalog_total,
+            // —— 以下按「怎么跑出来的」补齐（T036）——
+            // 复核者拿到产物要能回答四件事：哪一版程序、哪一版规则、哪个源、
+            // 按什么参数。少一样就得回头问人，而人往往已经不记得了。
             "limit": opts.limit,
             "threads": opts.threads,
+            // `--resume` 会影响这一批包含哪些条目，属于「怎么跑出来的」。
+            "resume": opts.resume,
+            // 按 ID 单取时把清单写进产物：只看条数无法判断查的是不是同一批。
+            // 不单取时写 null——不写空数组，空数组会被读成「查了 0 条」。
+            "ids": opts.ids.clone(),
+            "engine": {
+                "version": env!("CARGO_PKG_VERSION"),
+                // 构建时注入（`build.rs`）：`-dirty` 表示用未提交改动编出来的。
+                "commit": env!("ASSAY_GIT_COMMIT"),
+                // 规则表指纹：阈值 / 权重 / 计分方式任何一处变了，这个值就变。
+                "checks": crate::checks::fingerprint(),
+            },
         });
         write_atomic(
             &run_path,
@@ -1113,5 +1128,119 @@ mod tests {
         let before = fs::read(&jsonl).unwrap();
         assert_eq!(commit_batch(&jsonl, &[]).unwrap(), 0);
         assert_eq!(fs::read(&jsonl).unwrap(), before, "空批次不该改写文件");
+    }
+
+    // ---- T036：run.json 记全「怎么跑出来的」 ----
+
+    /// 一条记录的源：用来跑通一次最小体检，专看 run.json。
+    struct OneRecord;
+
+    impl CatalogSource for OneRecord {
+        fn platform(&self) -> &str {
+            "run-json 测试源"
+        }
+        fn catalog_page(&self, _: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((
+                1,
+                1,
+                vec![CatalogRecord {
+                    id: "r-1".into(),
+                    source_name: "示例".into(),
+                    ..Default::default()
+                }],
+            ))
+        }
+        fn catalog_all(&self, _: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(vec![CatalogRecord {
+                id: "r-1".into(),
+                source_name: "示例".into(),
+                ..Default::default()
+            }])
+        }
+        fn meta(&self, _: &str) -> Result<DatasetMeta> {
+            Ok(DatasetMeta {
+                columns: vec!["序号".into()],
+                has_preview: true,
+                description_len: 4,
+            })
+        }
+        fn rows(&self, _: &str, _: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["序号".into()], vec!["1".into()]])
+        }
+        fn rows_from_raw(&self, _: &[u8]) -> Result<Vec<Vec<String>>> {
+            self.rows("x", 1)
+        }
+        fn detail_raw(&self, _: &str) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _: &str, _: usize) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    #[test]
+    fn run_json_records_how_the_run_was_made() {
+        let dir = crate::testtmp::TmpDir::new("run-json-params");
+        let opts = AuditOptions {
+            threads: 3,
+            limit: 1,
+            out_dir: dir.to_string_lossy().into_owned(),
+            ids: None,
+            resume: false,
+        };
+        audit(&opts, &OneRecord).expect("最小体检要能跑通");
+        let text = fs::read_to_string(dir.join("run.json")).unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+
+        // 缺一项，复核者就得回头问人「这跑的是哪一版、按什么参数」。
+        for k in [
+            "schema",
+            "capturedAt",
+            "platform",
+            "catalogTotal",
+            "limit",
+            "threads",
+            "resume",
+            "ids",
+            "engine",
+        ] {
+            assert!(v.get(k).is_some(), "run.json 缺 {k}：{text}");
+        }
+        assert_eq!(v["limit"], 1);
+        assert_eq!(v["threads"], 3);
+        assert_eq!(v["resume"], false);
+        assert!(
+            v["ids"].is_null(),
+            "不按 ID 单取时写 null；空数组会被读成「查了 0 条」"
+        );
+        assert_eq!(
+            v["engine"]["version"],
+            env!("CARGO_PKG_VERSION"),
+            "版本要能被产物自己说出来"
+        );
+        let commit = v["engine"]["commit"].as_str().unwrap();
+        assert!(!commit.is_empty(), "commit 不许为空：{text}");
+        assert_eq!(
+            v["engine"]["checks"],
+            crate::checks::fingerprint(),
+            "规则指纹必须与当前规则表一致——阈值改了它就该变"
+        );
+    }
+
+    /// 按 ID 单取时，清单本身要进产物：只看条数判断不出查的是不是同一批。
+    #[test]
+    fn run_json_keeps_the_id_list_when_single_fetching() {
+        let dir = crate::testtmp::TmpDir::new("run-json-ids");
+        let opts = AuditOptions {
+            threads: 1,
+            limit: 0,
+            out_dir: dir.to_string_lossy().into_owned(),
+            ids: Some(vec!["r-1".into()]),
+            resume: false,
+        };
+        audit(&opts, &OneRecord).expect("单取要能跑通");
+        let v: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
+        assert_eq!(v["ids"], serde_json::json!(["r-1"]));
     }
 }

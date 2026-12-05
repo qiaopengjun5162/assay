@@ -100,20 +100,31 @@ def budget_of(target: str) -> int:
     return BUDGET_S.get(target, DEFAULT_BUDGET)
 
 
-def verdict(seconds: float, budget: int) -> str:
-    """单项判定：只有「ok」和「超预算」两种，慢不判红。"""
+def verdict(seconds: float, budget: int, rc: int = 0) -> str:
+    """单项判定：先看这道门禁过没过，再说慢不慢。
+
+    这句以前只答「慢不慢」，于是失败的门禁在日志里写成 `ok`，下一行才说「停在 X」。
+    一行红字配一个 ok，读的人会把它当成绿的——门禁的输出把红写成绿，比没门禁更危险。
+    """
+    if rc != 0:
+        return "fail"
     return "ok" if seconds <= budget else "超预算"
 
 
-def render_row(index: int, total: int, target: str, seconds: float, budget: int) -> str:
-    return f"[{index:2d}/{total}] {seconds:7.1f}s / 预算 {budget:4d}s  {verdict(seconds, budget):<7s}{target}"
+def render_row(
+    index: int, total: int, target: str, seconds: float, budget: int, rc: int = 0
+) -> str:
+    return (
+        f"[{index:2d}/{total}] {seconds:7.1f}s / 预算 {budget:4d}s  "
+        f"{verdict(seconds, budget, rc):<7s}{target}"
+    )
 
 
 def summary_markdown(
-    rows: list[tuple[str, float, int]], elapsed: float, budget: int, failed: str | None
+    rows: list[tuple[str, float, int, int]], elapsed: float, budget: int, failed: str | None
 ) -> str:
     """CI 摘要（GitHub Actions 会把它渲染到 job 页面）。"""
-    over = [(t, s, b) for t, s, b in rows if s > b]
+    over = [(t, s, b) for t, s, b, rc in rows if rc == 0 and s > b]
     lines = [
         "### 门禁耗时",
         "",
@@ -123,8 +134,8 @@ def summary_markdown(
         "| # | 门禁 | 耗时 | 预算 | 判定 |",
         "|---|---|---|---|---|",
     ]
-    for i, (t, s, b) in enumerate(rows, 1):
-        lines.append(f"| {i} | `{t}` | {s:.1f}s | {b}s | {verdict(s, b)} |")
+    for i, (t, s, b, rc) in enumerate(rows, 1):
+        lines.append(f"| {i} | `{t}` | {s:.1f}s | {b}s | {verdict(s, b, rc)} |")
     if over:
         lines += ["", "**超预算项：**" + "、".join(f"`{t}` {s:.1f}s/{b}s" for t, s, b in over)]
     if failed:
@@ -150,7 +161,7 @@ def run(gates: list[str]) -> int:
         return 2
     total_budget = sum(budget_of(g) for g in gates)
     print(f"门禁计时：{len(gates)} 项，预算合计 {total_budget}s")
-    rows: list[tuple[str, float, int]] = []
+    rows: list[tuple[str, float, int, int]] = []
     started = time.monotonic()
     failed: str | None = None
     code = 0
@@ -159,15 +170,15 @@ def run(gates: list[str]) -> int:
         rc = subprocess.call(["just", gate], cwd=ROOT)
         spent = time.monotonic() - t0
         b = budget_of(gate)
-        rows.append((gate, spent, b))
-        print(render_row(i, len(gates), gate, spent, b))
+        rows.append((gate, spent, b, rc))
+        print(render_row(i, len(gates), gate, spent, b, rc))
         if spent > b:
             print(f"  ⚠ {gate} 用了 {spent:.1f}s，超过预算 {b}s：要么这次机器慢，要么它真的变重了", file=sys.stderr)
         if rc != 0:
             failed, code = gate, rc
             break
     elapsed = time.monotonic() - started
-    over = [t for t, s, b in rows if s > b]
+    over = [t for t, s, b, rc in rows if rc == 0 and s > b]
     tail = f"停在 {failed}，后续未跑" if failed else "全部通过"
     print(f"总时长 {elapsed:.1f}s / 预算 {total_budget}s；{len(rows)}/{len(gates)} 项；{tail}")
     if over:
@@ -186,10 +197,12 @@ def selftest() -> int:
 
     expect("刚好等于预算算 ok", verdict(10.0, 10), "ok")
     expect("超一点算超预算", verdict(10.4, 10), "超预算")
+    expect("失败的项判 fail", verdict(1.0, 10, 1), "fail")
+    expect("失败且超预算也判 fail", verdict(99.0, 10, 1), "fail")
     expect("没登记的项有默认预算", budget_of("某个新门禁"), DEFAULT_BUDGET)
     expect("登记过的项用登记值", budget_of("test"), BUDGET_S["test"])
 
-    rows = [("fast", 1.0, 10), ("slow", 99.0, 10)]
+    rows = [("fast", 1.0, 10, 0), ("slow", 99.0, 10, 0)]
     md = summary_markdown(rows, 100.0, 20, None)
     if "`slow`" not in md or "超预算项" not in md:
         problems.append("摘要里没点名超预算的项")
@@ -201,12 +214,18 @@ def selftest() -> int:
     row = render_row(1, 2, "x", 3.0, 10)
     if "ok" not in row or "x" not in row:
         problems.append(f"单项行格式不对：{row!r}")
+    red = render_row(2, 2, "x", 3.0, 10, 1)
+    if "fail" not in red or " ok " in red:
+        problems.append(f"失败的门禁没在行内判红：{red!r}")
+    md_red = summary_markdown([("x", 3.0, 10, 1)], 3.0, 20, "x")
+    if "| fail |" not in md_red:
+        problems.append(f"失败的门禁在摘要里没判红：{md_red!r}")
 
     if problems:
         for p in problems:
             print(f"✗ {p}", file=sys.stderr)
         return 1
-    print("gate-timing 自测通过：超预算会报警、停了会点名、总时长进摘要")
+    print("gate-timing 自测通过：失败判红、超预算会报警、停了会点名、总时长进摘要")
     return 0
 
 

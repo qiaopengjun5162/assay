@@ -506,6 +506,6 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复现再判断归属，
 不要在 CI 上红了就改 CI。
 
-**证据：** PR #163 CI run 47516255512 的三项失败日志；本地复现 `FMT_RC=1` /
+**证据：** PR #163 CI run `47516255512` 的三项失败日志；本地复现 `FMT_RC=1` /
 `verify-ui RC=1`（修复后 `RC=0`、45 条 OK）；`check-mutants.py --report` 的
 「取样范围」提示消失。修复分支 `fix/ci-unblock`，三个小提交各自只解决一项。

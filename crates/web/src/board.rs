@@ -213,6 +213,35 @@ pub(crate) fn list_view(
     // 整批的「字段对照是否有效」也要在首屏可见：读者最先问的往往是「这份报告
     // 的字段对照算不算数」。只读 summary 里的 declaredSource 计数，缺了就整块不渲染。
     let compare_validity = crate::shell::compare_validity_text(&s.declared_source);
+    // 「逾期 162 条」没有分母时，读者会把分母补成全部条目。这行把账摊开；
+    // 老产物没这份账就整行不渲染（`timeliness_text` 返回 `None`）。
+    let timeliness = crate::shell::timeliness_text(s.timeliness.as_ref());
+    // `null` 不是 `0`。深圳 2,781 条那批没有任何样例，两个卡片原本会印成
+    // 「0.0% 样例空值率」和「0 天 滞后中位数」——都读作「完美」，而这一批
+    // 一个样例都没有。数值位印 `—`，标签自己说清为什么。
+    let empty_pct = crate::shell::pct_or_dash(s.empty_rate_mean);
+    let empty_pct_label = crate::shell::label_with_hint(
+        "样例级平均空值率",
+        s.empty_rate_mean.is_none(),
+        "本批没有样例",
+    );
+    let lag_median = crate::shell::days_or_dash(s.lag_median_days);
+    let lag_median_label = crate::shell::label_with_hint(
+        "更新滞后中位数（天）",
+        s.lag_median_days.is_none(),
+        "没有可用的更新时间",
+    );
+    // 没有字段清单时，「声明列数与实际不符 0」是 0/0，不是「字段全对」。
+    let mismatch_num = if s.schema_no_basis {
+        "—".to_string()
+    } else {
+        fmt_num(s.schema_mismatch)
+    };
+    let mismatch_label = crate::shell::label_with_hint(
+        "声明列数与实际不符",
+        s.schema_no_basis,
+        "没有字段清单，无法对照",
+    );
 
     let exhibit_view = exhibit.map(|e| {
         let id = e.id.clone();
@@ -387,6 +416,7 @@ pub(crate) fn list_view(
                 "不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。"
             </p>
             {compare_validity.map(|t| view! { <p class="lede note">{t}</p> })}
+            {timeliness.map(|t| view! { <p class="lede note">{t}</p> })}
         </section>
         {exhibit_view}
 
@@ -396,16 +426,12 @@ pub(crate) fn list_view(
                 <div class="lbl">{format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))}</div></div>
             <div class="stat bad"><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
             <div class="stat bad"><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
-            <div class="stat warn"><div class="num">{fmt_num(s.schema_mismatch)}</div><div class="lbl">"声明列数与实际不符"</div></div>
-            <div class="stat"><div class="num">{format!("{:.1}%", s.empty_rate_mean.unwrap_or(0.0) * 100.0)}</div><div class="lbl">"样例级平均空值率"</div></div>
+            <div class="stat warn"><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
             <div class="stat"><div class="num">{fmt_num(s.stopped_update)}</div><div class="lbl">"标注停更"</div></div>
-            <div class="stat"><div class="num">{s.lag_median_days.unwrap_or(0)}</div><div class="lbl">"更新滞后中位数（天）"</div></div>
+            <div class="stat"><div class="num">{empty_pct}</div><div class="lbl">{empty_pct_label}</div></div>
+            <div class="stat"><div class="num">{lag_median}</div><div class="lbl">{lag_median_label}</div></div>
         </section>
-        <p class="coverage">
-            "榜上 "<b>{s.evidence_count}</b>" 条全部有证据包（点开就能自己重算哈希）· 其中 "
-            <b>{s.proof_count}</b>" 条有机器证明 · AI 解读 "<b>{s.explain_count}</b>" 条"
-            <span class="hint">"（剩下那些是平台只给了表头、没有数据行，没有可证的命题）"</span>
-        </p>
+        <p class="coverage">{coverage_text(rows.get().len(), s.evidence_count, s.proof_count, s.explain_count)}</p>
 
         <Dashboard data=data.clone() route=route />
 
@@ -619,6 +645,32 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
     }
 }
 
+/// 覆盖率那句话。**分子与分母都要写清，且「全部」不许靠零分母成立**。
+///
+/// 原来写的是「榜上 {evidenceCount} 条全部有证据包」——用「有证据的条数」当「榜上
+/// 条数」。两个数一致时读起来毫无破绽（冻结快照正是全覆盖），一旦这次导出没带
+/// 证据目录（`evidenceCount = 0`），句子就变成「榜上 0 条全部有证据包」：
+/// 榜上明明有 20 行，读者看到的却是「一条都没有」。后面那句「剩下那些是平台只给了
+/// 表头」更糟——它替 20 条数据编了一个页面并不知道的理由。
+///
+/// 所以：分母固定是「榜上现在显示几条」，覆盖不到就照实说覆盖不到；
+/// 一条证据都没有时不再解释「为什么没有」。
+fn coverage_text(shown: usize, evidence: usize, proof: usize, explain: usize) -> String {
+    let head = if evidence == 0 {
+        format!("榜上 {shown} 条都没有证据包——点开验不了哈希")
+    } else if evidence >= shown {
+        format!("榜上 {shown} 条全部有证据包（点开就能自己重算哈希）")
+    } else {
+        format!("榜上 {shown} 条里 {evidence} 条带证据包（点开就能自己重算哈希）")
+    };
+    let tail = if evidence > 0 {
+        " · 没证据的那几条是平台只给了表头、没有数据行，没有可证的命题"
+    } else {
+        ""
+    };
+    format!("{head} · 其中 {proof} 条有机器证明 · AI 解读 {explain} 条{tail}")
+}
+
 /// 新用户引导的两段文案（站点 = 样品间，工具 = 体检仪）。
 ///
 /// 抽成纯函数是为了能在 native 下单测锁住口径。这里有个必须说准的边界：
@@ -640,6 +692,40 @@ fn onboarding_copy() -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 覆盖率那句话：分母是榜上行数，不是「有证据的条数」。
+    ///
+    /// 素材是深圳那批导出：榜上 20 行、`evidenceCount = 0`。修之前印的是
+    /// 「榜上 0 条全部有证据包」+「剩下那些是平台只给了表头，没有可证的命题」。
+    #[test]
+    fn coverage_sentence_uses_the_board_as_denominator() {
+        // ① 一条证据都没有：说清「都没有」，不许出现「全部有证据包」这种零分母的成立。
+        let none = coverage_text(20, 0, 0, 0);
+        assert!(none.contains("20 条"), "分母是榜上行数：{none}");
+        assert!(
+            !none.contains("全部有证据包"),
+            "零覆盖不许说「全部」：{none}"
+        );
+        assert!(none.contains("验不了哈希"), "{none}");
+        assert!(
+            !none.contains("没有可证的命题"),
+            "页面不知道原因时不许替数据编理由：{none}"
+        );
+
+        // ② 全覆盖：照实说全部。
+        let all = coverage_text(20, 20, 3, 5);
+        assert!(all.contains("20 条全部有证据包"), "{all}");
+        assert!(all.contains("3 条有机器证明"), "{all}");
+        assert!(all.contains("AI 解读 5 条"), "{all}");
+
+        // ③ 部分覆盖：分子写出来，别把「12 条」当「榜上 12 条」。
+        let some = coverage_text(20, 12, 0, 0);
+        assert!(some.contains("20 条里 12 条"), "{some}");
+        assert!(
+            some.contains("没有可证的命题"),
+            "这时候才轮到那句解释：{some}"
+        );
+    }
 
     /// 引导文案必须同时说准三件事，缺一就是误导：
     /// ① 默认是冻结快照；② 网页确实能「载入 data.json 看榜」（顶栏有按钮，不能否认）；

@@ -499,3 +499,154 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **可迁移的判断**：**给机器看的状态和给人看的措辞要分开**。一行里同时出现「失败」和
 `ok`，比没有这行更糟——它训练人去相信自己想看的那半句。凡是「慢/快」「大/小」
 「超没超预算」这类**副判定**占用了主判定的位置，最后都会有人读反。
+
+### 门禁红先排环境：磁盘满会伪装成「编译失败」
+
+**现象：** 全量门禁停在 `proofs`，外层只说 `recipe 'proofs' failed on line 133`。
+往前翻到日志第 2610 行才看见真话：
+`error: failed to write bytecode to .../assay_core-*.rcgu.bc: No space left on device (os error 28)`。
+一个磁盘问题，被 cargo 包装成「编译失败」，再被门禁包装成「证明门禁红」。
+
+**根因：** 同一仓库开了 4 个 worktree，每个一份 `target/`
+（主树 29G + 3.9G + 5.5G + 2.7G ≈ 41G），APFS 只剩 1.5G。cargo 写增量字节码时
+返回 `os error 28`，和代码一个字符的关系都没有。
+
+**修法：** `df -h` 一眼定性；把已经落地、结论已经用完的预演工作树
+`cargo clean`（本例 642.5MiB），macOS 随后回收可清除空间到 13G，原命令立刻通过。
+不需要改任何代码——**先确认「这份红是不是代码的红」**。
+
+**防复发：** ① 门禁失败的输出先往下找第一条 `error:`，别只看最外层那一行 recipe 名；
+② 见到 `os error 28` / `No space left` / `killed`，先查磁盘与内存，再怀疑代码；
+③ 每个 worktree 都是一份独立的 `target/`，开工作树要算进磁盘预算，
+预演类工作树用完就 `cargo clean`（分支留着，产物是再生品）。
+
+**证据：** 同一份代码，`just check` 前两次停在 `proofs`（磁盘 1.5G），
+clean 掉 642.5MiB 后第三次 `40/40 项；全部通过`（620 tests / 6400 行对照 / 500-500）。
+
+### 多 AI 并行：任务图的「可开工」不含实时占用，先探活再领活
+
+**现象：** 任务图显示 T001/T045/T098 都「可开工」，实际每一件都有人正在做：T045 的
+`ci.yml`/`a11y.sh` 在 19:43 被改、T098 的 `eval.rs` 正被写、T001 的 `wt-shenzhen`
+工作树与 `feat/shenzhen-catalog` 分支在 19:49:10 创建——与我建工作树同一秒。
+照任务图直接领活必然撞车，而且两个 AI 已经各写了一份深圳适配器（683 行 vs 870 行），
+分叉后才被发现。
+
+**根因：** 任务图的 `todo` 是**拓扑判断**（依赖完成没有），不含**实时占用**（谁此刻在写哪个
+文件）。这两件事在单 AI 时重合，多 AI 并行时立刻分离。更隐蔽的是状态滞后：代码已提交到
+分支、任务图却还显示未完成，于是「看起来没做」和「其实做完了」同时存在。
+
+**修法：** 领活前先探活三件事：`git status --short`（工作区未提交改动）、
+`git worktree list`（每个工作树 = 一个 AI 的据点，分支名就是「谁在做」的直接证据）、
+目标文件 `stat` 时间戳与当前时间比对。`docs/START_HERE_ZH.md` 和任务图只读来理解全局，
+不用来判断占用。发现工作树已存在就换任务，不要用「我先写、大不了合并」赌。
+
+**防复发：** 每个新会话/每次「继续」都重新探活一遍，别复用上次的结论——
+别人可能在这几分钟里刚提交或刚开新工作树。自己写的代码一律放独立工作树，
+交付分支推远端 + 开 PR，不直接写主工作区。
+
+**证据：** 本轮四个交付（T093/T075/T098/分叉分析）分别在 `assay-cv`/`assay-wh`/
+`assay-impact`/`assay-fork` 四个独立工作树完成，主工作区 HEAD 始终是 `1629a84`、
+`eval.rs` 保持别人原有改动未动；PR #164–#167 各自 1 文件、MERGEABLE。
+
+### 只跑 `cargo test` 会漏掉 clippy 在非 test 编译里才报的未使用导入
+
+**现象：** 一份 `compare_rulesets` 实现自带 7 个单测，`cargo test -p assay-core eval::tests --lib`
+全绿；但 `just check` 里的 clippy 直接红：`use crate::checks::{self, ...}` 中的 `self`
+在非 test 编译中未被使用，`-D warnings` 判失败。
+
+**根因：** `cfg(test)` 改变了引用图。测试模块里的断言用了 `checks::ALL`，
+于是 `cargo test` 编译测试目标时那个 `use` 是"用到"的；而 clippy 检查普通 lib 目标时，
+测试模块根本不存在，同一个导入就变成未使用。**测试全绿只能证明测试目标能编译，
+证明不了非测试目标也能编译。**
+
+**修法：** 顶层改成 `use crate::checks::{fires_core, Facts, PureFacts, RuleSet, ALL}`（去掉
+`self`），测试模块内单独加 `use crate::checks;`，让引用各归其位。
+
+**防复发：** 接手别人"只跑了单测"的改动时，必须自己补跑 `just check`（至少
+`cargo clippy --all-targets -- -D warnings`）。任何**只**在测试里使用的导入/依赖，
+都要放进测试模块的 `use` 里，不要靠顶层导入 + 测试模块的 `use super::*` 间接命中。
+
+**证据：** `6b4b636` 的提交含 15 行 fmt/clippy 修复；修复后
+`cargo test -p assay-core --lib` 396 单测绿、`cargo clippy -p assay-core --all-targets
+--all-features --tests -- -D warnings` 绿、`just check` 全链绿。
+
+### 适配器实现了却没进契约测试名单，就等于没过门禁
+
+**现象：** 两个 AI 各写了一份深圳适配器：A 版 683 行、`feat/shenzhen-catalog`；
+B 版 870 行、`feat/rule-parity`。B 版单测还更多（16 vs 14），有 stub HTTP 服务器测重试、
+形状错误、分页参数，看着更扎实。但 A 版把深圳接进了 `tests/source_contract.rs`
+（4→5 个源），B 版**根本没接进去**（grep 不到 `sz`/`SzSource`/深圳，仍是 4 个源）。
+
+**根因：** B 版的 `detail_request` / `preview_request` 走的是 trait 默认 `None`，而
+`api.rs` 明文规定这两个方法只为测试桩默认，生产适配器必须实现，`source_contract.rs`
+逐源检查、缺一个就红。B 版没进名单，那套检查（证据出处、字节同源、坏字节报错等十条）
+**一次都没跑到它头上**——代码看着完整，实际逃逸了项目最关键的适配器门禁。
+单测数量和门禁覆盖是两回事：前者测自己想测的，后者测项目要求所有源必须满足的。
+
+**修法：** 合并时以 A 版为底（契约已接），把 B 版的 stub 服务器测试和 `with_base()`
+注入迁过去，别丢。两版还有环境变量名分叉（`SZ_APPKEY` vs `SZ_APP_KEY`）、
+"有 key 后要不要逐条体检"给出相反行为——这类口径要回决策条目定，不能由两个 worker 各写各的。
+
+**防复发：** 新增任何适配器/数据源，先问「它进 `source_contract.rs` 的 `sources()` 了吗」，
+没进就是没接门禁。review 适配器 PR 时第一条看名单，不要先数单测——
+单测多恰恰会掩盖门禁没覆盖这件事。
+
+**可执行复核：** `git show <分支>:crates/core/tests/source_contract.rs | grep -i sz`；
+`api.rs` 的 trait 注释；`docs/audit/SHENZHEN_FORK_ANALYSIS.md`（PR #166，含逐项对比与数字来源）。
+
+**证据：** A 版 `sources()` 实测 5 源（fixture/news/zj/hzdata/sz）、B 版 4 源；
+两版 `shenzhen_source.rs` 分别 683 / 870 行、`#[test]` 14 / 16 个。
+初稿用 `grep -c 'case()'` 误写成"7 源 vs 5 源"，回源码定点复核才改正。
+
+### git 走代理卡在 HTTP/2 framing：清沙盒代理 + 强制 HTTP/1.1
+
+**现象：** `git ls-remote` / `git push` 全失败：走本机 7890 报
+`LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443`，
+走沙盒默认代理 `52124` 和直连都是超时（`RC=124`）。Clash 控制面 socket 不可达，
+`lsof` 看不到 7890 的监听进程（沙盒把网络层隔开了）。但同一时刻 `gh api` 能正常访问仓库。
+
+**根因：** 两层叠加。一是沙盒注入的 `HTTP_PROXY/HTTPS_PROXY` 指向 `52124`，
+它不支持 GitHub，覆盖了手动设置；二是 HTTP/2 通过代理时连接被掐断（framing error），
+`gh` 的 API 通道走不同网络栈所以没事。**不是权限问题、不是 token 问题**——
+误判成凭据问题会白白折腾认证。
+
+**修法：** 先清掉沙盒注入的全部代理变量，再显式指定本机代理，并强制 HTTP/1.1：
+
+```bash
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+    HTTPS_PROXY=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 \
+    git -c http.version=HTTP/1.1 push origin <分支>
+```
+
+**防复发：** Git 操作失败先看错误文本里的协议层：`SSL_ERROR_SYSCALL` / `HTTP2 framing`
+是传输层，`401/403` 才是凭据层。本仓库的 CI 也因同样原因必须置空 `RUSTFLAGS`（见
+`docs/ENGINEERING_LESSONS_ZH.md` 的 `target-cpu=native` 条目）——
+**环境类故障先怀疑代理和协议版本，不要先怀疑代码或权限。**
+
+**证据：** 同一条命令加 `http.version=HTTP/1.1` 前 `ls-remote` 返回 0 行、后返回 53 行；
+4 个分支随后全部 `[new branch]` 推送成功，远端 SHA 与本地逐字一致。
+
+### 用 `--jq` 取值判断「存在与否」，错误对象会被当成存在
+
+**现象：** 查远端是否已有同名分支，写的是
+`gh api /repos/.../branches/$b --jq '.name'`，拿到输出就判「已存在」；
+结果 4 条分支全被判成"远端已存在"，差点放弃推送或改成覆盖式的危险操作。
+
+**根因：** 分支不存在时 API 返回的是 404 错误对象 `{"message":"Branch not found","status":404}`，
+它不是分支对象，但 `--jq '.name'` 对任何对象求值都会成功（缺字段返回 `null`，
+非空字符串），于是 `[ -n "$r" ]` 恒真。**命令退出码被 `2>/dev/null` 和管道吞掉，
+jq 的 `null` 输出又看起来像"有结果"**——工具"没报错"不等于"查到了你要的东西"。
+
+**修法：** 判断存在性不要只取一个字段，要校验返回值的**形状**：
+用 `/git/ref/heads/<分支>` 取 `.object.sha`，再用 `[[ "$sha" =~ ^[0-9a-f]{40}$ ]]`
+确认是 40 位十六进制；或者直接看 `gh` 的退出码（404 会非 0，别把它重定向掉）。
+凡是「有则返回值、无则报错」的查询，都要显式处理报错分支，不能假设输出即结果。
+
+**防复发：** 写脚本判断远端/API 资源存在性时，先拿一个**确定不存在**的名字试一次，
+看脚本会不会误判成存在。这是这类 bug 最快的自检——比读 API 文档还快。
+同样适用于 `grep` 计数：本轮另一处把 `grep -c 'case()'` 当成契约源数，数出
+"7 源 vs 5 源"，实际是 5 vs 4。**取数和判空都要回到数据源定点核对。**
+
+**证据：** 同一批 4 条分支，用 `/branches/$b --jq '.name'` 全判"已存在"，
+改用 `/git/ref/heads/$b` + 40 位 hex 校验后全判"不存在"，随后 `git push` 返回
+`[new branch]` × 4，证实第二次判断正确。

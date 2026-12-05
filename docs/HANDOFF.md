@@ -23,7 +23,7 @@
 - `just check` **39 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
   证据·报告·证明·产物清单四道复核 / **每道门禁的负向自测** / 不变量对齐 / 架构边界 /
   文档口径六类（links · style · help-docs · readme · cli-json · terms · claims）。
-  具体条数与配方名以 `just --list` 和 Justfile 的 `check:` 行为准，**别抄进文档**。
+  具体条数与配方名以 Justfile 的 `gates` 变量为准（`check` 只是把它交给计时脚本），**别抄进文档**。
   （2026-11-20 这里写的是「fmt / clippy / 单测」三项，早已不是；日期见文首。）
 - `just clippy-wasm` 全绿
 - 口径对齐：用旧 `out-full/items.jsonl` 重算，`summary.json` 标量与 **2,500 个部门全部一致**
@@ -348,7 +348,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 ## 3. 必跑命令
 
 ```bash
-just check        # 39 项（`check:` 行数一遍就是 39）：fmt(Rust+TOML) + clippy + nextest + doctest
+just check        # 39 项（Justfile 的 `gates` 变量数一遍就是 39），逐项打印耗时与预算
                   # + cargo-deny + typos + 证据/报告/证明/产物清单复核 + 每道门禁的负向自测
                   # + 不变量对齐 + 架构边界 + 文档口径（链接/风格/帮助文档/README/CLI JSON/术语/数字出处），必须全绿
 just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐

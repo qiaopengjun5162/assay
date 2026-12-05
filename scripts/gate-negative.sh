@@ -91,14 +91,22 @@ justfile_path() {
   return 1
 }
 
-# justfile 里 `check:` 的依赖列表（支持行尾反斜杠续行）。
+# 门禁清单。写在 Justfile 的 `gates := "..."` 里（`check` 只是把它交给计时脚本），
+# 所以这里先读变量；读不到再退回旧的 `check:` 依赖写法（兼容行尾反斜杠续行）。
 justfile_check_deps() {
   python3 - "$(justfile_path)" <<'PY'
+import re
 import sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+var = re.search(r'^gates[ \t]*:=[ \t]*"([^"]+)"', text, re.M)
+if var:
+    print("\n".join(var.group(1).split()))
+    raise SystemExit(0)
 
 deps: list[str] = []
 collecting = False
-for raw in open(sys.argv[1], encoding="utf-8").read().splitlines():
+for raw in text.splitlines():
     if raw.startswith("check:"):
         collecting = True
         body = raw[len("check:"):]

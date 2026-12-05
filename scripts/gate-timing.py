@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""逐项计时跑 `just check` 的各道门禁，打印耗时并对超预算的项报警。
+
+为什么需要这个：门禁一变慢，人就会开始绕过它——先是「这次先不跑完整的」，
+然后是「本地的门禁不用当真，CI 会跑」。而这种绕过在提交记录里看不出来。
+所以时长必须是**每次跑都看得见的数字**，而不是某次 calibration 留下的传说。
+
+做法：`just check` 不再用依赖语法（依赖语法没法逐项计时），改成把门禁清单
+（Justfile 里的 `gates := "..."` 变量）作为参数交给本脚本，由本脚本挨个
+`just <目标>` 跑并计时。清单仍然只有一份，就在 Justfile 里；
+`scripts/gate-negative.sh` 与 `scripts/check-invariants.sh` 都从同一个变量读。
+
+预算怎么来的：首次全量实测的耗时 × 3（向上取整到便于阅读的数）。
+留三倍余量是因为门禁时长受机器冷热、增量/全量编译影响很大；
+预算的作用是抓「数量级变化」，不是抓「慢了 10%」。
+
+退出码：0 = 全部门禁通过（超预算只警告，不判红——慢不等于错）；
+        其他 = 某道门禁的退出码（停在它那里，后续不再跑）。
+
+用法：
+  python3 scripts/gate-timing.py "fmt-check clippy test"   # 逐项计时
+  python3 scripts/gate-timing.py --selftest                # 负向自测
+  python3 scripts/gate-timing.py --plan "fmt-check test"   # 只看清单与预算
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# 每项预算（秒）。键是 just 配方名；没登记的项用 DEFAULT_BUDGET。
+#
+# 数值 = 2026-12-05 本机全量实测 × 3（向上取整到便于阅读的数），且不低于 10s。
+# 实测那轮 clippy / test 被另一个分支的半成品编译错误挡住，没量到真实值，
+# 这两项按「冷缓存、增量编译不了」的经验给 300s / 300s——它们本来也该是
+# 唯一会超过一分钟的门禁。改预算要有理由：先看 CI 摘要里的实测列，别凭手感调。
+BUDGET_S: dict[str, int] = {
+    # < 1s 实测：给 10s 下限，扛住冷启动与磁盘抖动
+    "typos": 10,
+    "check-thresholds": 10,
+    "check-evidence-marker": 10,
+    "check-safe-id": 10,
+    "check-decisions-selftest": 10,
+    "check-decisions": 10,
+    "check-invariants": 10,
+    "check-invariants-selftest": 10,
+    "check-style-selftest": 10,
+    "check-style": 10,
+    "check-help-docs-selftest": 10,
+    "check-help-docs": 10,
+    "check-terms-selftest": 10,
+    "check-terms": 10,
+    "check-claims-selftest": 10,
+    "check-claims": 10,
+    "task-graph": 10,
+    "check-links": 10,
+    "offline-selftest": 10,
+    "clean-out-selftest": 10,
+    "clean-out": 10,
+    "check-unsafe": 10,
+    "check-decisions-index": 10,
+    # 1–10s 实测（× 3）
+    "check-doc-facts": 15,
+    "check-arch": 15,
+    "check-doctest": 15,
+    "check-doctest-selftest": 15,
+    "check-cli-json": 10,
+    "check-cli-json-selftest": 10,
+    "verify-reports": 10,
+    "verify-bundle": 10,
+    "proofs": 10,
+    "wasm-offline-selftest": 15,
+    "verify-package-selftest": 20,
+    "check-readme": 20,
+    "check-readme-selftest": 30,
+    "check-mutants": 60,
+    # > 10s 实测（× 3）
+    "verify-evidence": 90,
+    "gate-negative": 90,
+    "deny": 210,
+    "lint-docs": 60,
+    "fmt-check": 30,
+    "bundle": 60,
+    # 没量到真实值（见上面注释）
+    "clippy": 300,
+    "clippy-wasm": 300,
+    "test": 300,
+}
+# 没登记的项按这个算：宁可宽一点，别让新门禁第一天就天天报警。
+DEFAULT_BUDGET = 120
+
+
+def budget_of(target: str) -> int:
+    return BUDGET_S.get(target, DEFAULT_BUDGET)
+
+
+def verdict(seconds: float, budget: int) -> str:
+    """单项判定：只有「ok」和「超预算」两种，慢不判红。"""
+    return "ok" if seconds <= budget else "超预算"
+
+
+def render_row(index: int, total: int, target: str, seconds: float, budget: int) -> str:
+    return f"[{index:2d}/{total}] {seconds:7.1f}s / 预算 {budget:4d}s  {verdict(seconds, budget):<7s}{target}"
+
+
+def summary_markdown(
+    rows: list[tuple[str, float, int]], elapsed: float, budget: int, failed: str | None
+) -> str:
+    """CI 摘要（GitHub Actions 会把它渲染到 job 页面）。"""
+    over = [(t, s, b) for t, s, b in rows if s > b]
+    lines = [
+        "### 门禁耗时",
+        "",
+        f"共 {len(rows)} 项，总时长 **{elapsed:.1f}s**，预算 {budget}s"
+        f"（{'超预算' if elapsed > budget else '在预算内'}）。",
+        "",
+        "| # | 门禁 | 耗时 | 预算 | 判定 |",
+        "|---|---|---|---|---|",
+    ]
+    for i, (t, s, b) in enumerate(rows, 1):
+        lines.append(f"| {i} | `{t}` | {s:.1f}s | {b}s | {verdict(s, b)} |")
+    if over:
+        lines += ["", "**超预算项：**" + "、".join(f"`{t}` {s:.1f}s/{b}s" for t, s, b in over)]
+    if failed:
+        lines += ["", f"**停在 `{failed}`**，后续门禁未跑。"]
+    return "\n".join(lines) + "\n"
+
+
+def write_step_summary(text: str) -> None:
+    """只在 CI 里写；本地跑不产生任何文件。"""
+    dest = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not dest:
+        return
+    try:
+        with open(dest, "a", encoding="utf-8") as fh:
+            fh.write(text)
+    except OSError as exc:  # 摘要写不进去不该让门禁结果失真
+        print(f"  （写 CI 摘要失败：{exc}）", file=sys.stderr)
+
+
+def run(gates: list[str]) -> int:
+    if not gates:
+        print("没有门禁可跑：check 清单为空。空清单上的「全部通过」是假绿。", file=sys.stderr)
+        return 2
+    total_budget = sum(budget_of(g) for g in gates)
+    print(f"门禁计时：{len(gates)} 项，预算合计 {total_budget}s")
+    rows: list[tuple[str, float, int]] = []
+    started = time.monotonic()
+    failed: str | None = None
+    code = 0
+    for i, gate in enumerate(gates, 1):
+        t0 = time.monotonic()
+        rc = subprocess.call(["just", gate], cwd=ROOT)
+        spent = time.monotonic() - t0
+        b = budget_of(gate)
+        rows.append((gate, spent, b))
+        print(render_row(i, len(gates), gate, spent, b))
+        if spent > b:
+            print(f"  ⚠ {gate} 用了 {spent:.1f}s，超过预算 {b}s：要么这次机器慢，要么它真的变重了", file=sys.stderr)
+        if rc != 0:
+            failed, code = gate, rc
+            break
+    elapsed = time.monotonic() - started
+    over = [t for t, s, b in rows if s > b]
+    tail = f"停在 {failed}，后续未跑" if failed else "全部通过"
+    print(f"总时长 {elapsed:.1f}s / 预算 {total_budget}s；{len(rows)}/{len(gates)} 项；{tail}")
+    if over:
+        print(f"超预算：{'、'.join(over)}（慢不判红，但要在 CI 摘要里看得见）", file=sys.stderr)
+    write_step_summary(summary_markdown(rows, elapsed, total_budget, failed))
+    return code
+
+
+def selftest() -> int:
+    """负向自测：把「超预算必须说出来」「停了必须点名」变成可判定的断言。"""
+    problems: list[str] = []
+
+    def expect(name: str, got, want) -> None:
+        if got != want:
+            problems.append(f"{name}：期望 {want!r}，实际 {got!r}")
+
+    expect("刚好等于预算算 ok", verdict(10.0, 10), "ok")
+    expect("超一点算超预算", verdict(10.4, 10), "超预算")
+    expect("没登记的项有默认预算", budget_of("某个新门禁"), DEFAULT_BUDGET)
+    expect("登记过的项用登记值", budget_of("test"), BUDGET_S["test"])
+
+    rows = [("fast", 1.0, 10), ("slow", 99.0, 10)]
+    md = summary_markdown(rows, 100.0, 20, None)
+    if "`slow`" not in md or "超预算项" not in md:
+        problems.append("摘要里没点名超预算的项")
+    if "**50.0s**" not in md and "100.0s" not in md:
+        problems.append("摘要里没有总时长")
+    md_fail = summary_markdown(rows[:1], 1.0, 20, "slow")
+    if "停在 `slow`" not in md_fail:
+        problems.append("摘要里没写停在哪一项")
+    row = render_row(1, 2, "x", 3.0, 10)
+    if "ok" not in row or "x" not in row:
+        problems.append(f"单项行格式不对：{row!r}")
+
+    if problems:
+        for p in problems:
+            print(f"✗ {p}", file=sys.stderr)
+        return 1
+    print("gate-timing 自测通过：超预算会报警、停了会点名、总时长进摘要")
+    return 0
+
+
+def plan(gates: list[str]) -> int:
+    total = 0
+    for g in gates:
+        b = budget_of(g)
+        total += b
+        print(f"  {g:28s} 预算 {b:4d}s{'（未登记，用默认值）' if g not in BUDGET_S else ''}")
+    print(f"  合计 {total}s，共 {len(gates)} 项")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(__doc__)
+        return 2
+    if argv[0] == "--selftest":
+        return selftest()
+    if argv[0] == "--plan":
+        return plan(_split(argv[1:]))
+    if argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    return run(_split(argv))
+
+
+def _split(args: list[str]) -> list[str]:
+    """既接受 `"a b c"` 一个参数，也接受 `a b c` 多个参数。"""
+    out: list[str] = []
+    for a in args:
+        out.extend(a.split())
+    return out
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

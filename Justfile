@@ -213,8 +213,16 @@ news-check *ARGS:
 news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
-# 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
+# 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
+# 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+
+# 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
+# 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
+# 第一行的自测不算一道门禁（它验的是计时器本身：超预算会报警、停了会点名）。
+check:
+    python3 scripts/gate-timing.py --selftest
+    python3 scripts/gate-timing.py {{gates}}
     echo "全部通过"
 
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。

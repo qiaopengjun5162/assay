@@ -231,3 +231,80 @@ for t in just cargo-nextest cargo-deny taplo typos gh trunk; do
   printf "%s: " "$t"; command -v "$t" >/dev/null && echo ok || echo missing
 done
 ```
+
+## 11. 备份与恢复（2026-12-05 实做一次）
+
+冻结快照和 `dist/` 一旦丢了，演示当天没法重建。这一节把「备什么、怎么恢复、
+恢复完怎么算成功」写成能干完的步骤，并且**真跑过一遍**，耗时照实记。
+
+### 11.1 三个备份单元，只有一个不可再生
+
+| 单元 | 路径 | 体积 | 在 git 里吗 | 丢了怎么办 |
+|---|---|---|---|---|
+| 冻结审计包 | `dist/assay-audit-<日期>.tar.gz` | 1.3 MB（两个包） | **不在**（被 `.gitignore` 的 `dist` 覆盖，`git ls-files dist` 为空） | 只能重新抓数重跑，且要求上游当天还活着——**这是唯一不可再生的** |
+| 仓库本体 | `.git` | 50 MB（`--mirror`） | 它就是 | 能从远端重拉；远端也没了就只能靠镜像 |
+| 单份证据 | `web/evidence/`（1,000 个文件）、`web/reports/` | 随包 | 在 | `git checkout` 就回来 |
+| 原始抓取 | `out-full/` 等 `out-*` | 每次跑批几十 MB | 不在 | 能重打包，但同样依赖当时的字节 |
+
+结论：**真正要备的是 `dist/*.tar.gz`**；其余都能从 git 或重跑得到。
+`out-*` 不备，因为它既大又能扔（`just clean-out`）。
+
+### 11.2 备份命令（三条，别只做第一条）
+
+```bash
+git clone --mirror . /备份/assay.git                    # 2.1s / 50MB
+cp dist/assay-audit-*.tar.gz /备份/                      # 1.3MB
+shasum -a 256 dist/assay-audit-*.tar.gz > /备份/SHA256SUMS
+```
+
+第三行不是仪式：`dist/` 不在 git 里，**没有任何东西会替你发现它被改过或拷坏了**。
+
+### 11.3 从零恢复（实测，三步走完 5 秒）
+
+在一台没有原始工作目录的机器上：
+
+```bash
+git clone /备份/assay.git work && cd work               # 实测 2.4s
+COPYFILE_DISABLE=1 tar xzf /备份/assay-audit-<日期>.tar.gz -C /tmp/drill   # 实测 0.1s
+cd /tmp/drill/assay-audit-<日期> && shasum -a 256 -c MANIFEST.sha256       # 实测 0.11s
+```
+
+第三步的期望输出是 72 行 `OK`、零行不匹配（清单 73 个文件，不列自己）：
+
+```bash
+shasum -a 256 -c MANIFEST.sha256 | grep -c ": OK$"   # 应为 72
+```
+
+**这一步不需要装 Rust、不需要联网**——`shasum` 是 macOS / Linux 自带的。包里
+的 `VERIFY.md` 也写了 PowerShell 版本。
+
+恢复后还能跑与二进制无关的门禁（在克隆出来的 `work/` 里）：
+
+```bash
+python3 scripts/task-graph.py --check      # 实测 0.1s
+bash scripts/check-doc-facts.sh            # 实测 0.3s
+```
+
+### 11.4 「恢复成功」的判据（别用「文件都在」当判据）
+
+1. `shasum -c` 全 `OK`——72/72；
+2. `check-doc-facts` 的结尾**没有**这句警告：
+
+   ```text
+   ⚠ 未与真包对账：本机没有 dist/ 里那一份
+   ```
+
+   这句是**降级不是通过**：计数断言还在（73 文件 / 30 证据 / 30 数据集 / 671 定理），
+   但「文档里的数字 ↔ 真包字节」那一段对账没了。看到它就说明 `dist/` 没恢复到位。
+
+实测记录（2026-12-05，本机，克隆到 `/tmp/restore`）：上面两道门禁 `rc=0`，
+并且**打印了那条警告**——因为演练时只恢复了 git，没恢复 `dist/`。这不是演练失败，
+是演练正好演练出了「只备 git 不够」这件事。
+
+### 11.5 这次演练**没**覆盖的
+
+- **干净编译耗时没测**：`target/` 里有缓存，测出来的不是真数字。给人承诺
+  「恢复要多久」时，把编译单独算，别把 5 秒当成端到端。
+- **只演练了从本地 mirror 恢复**，没演练从 GitHub 远端拉。
+- Lean / Chrome / `gh` 不参与恢复；缺了对应门禁会 `exit 2`，那是环境问题，
+  不是通过（见第 10 节表格）。

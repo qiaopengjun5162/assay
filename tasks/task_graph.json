@@ -1023,11 +1023,12 @@
       "area": "gates",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "门禁时长预算",
       "why": "门禁一慢，人就开始绕过它；时长要可见、超了要提醒",
       "files": [
-        "Justfile"
+        "Justfile",
+        "scripts/gate-timing.py"
       ],
       "accept": "每次跑打印总时长与逐项耗时；超预算打印警告并记进 CI 摘要",
       "deps": [
@@ -1243,7 +1244,7 @@
       "area": "ops",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "备份与恢复演练",
       "why": "冻结快照与 dist 一旦丢失，演示当天没法重建",
       "files": [

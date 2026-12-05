@@ -33,7 +33,7 @@ examine_globs = [
   "crates/core/src/provenance.rs",      # 确权卡/合规表：勾错一项就是把「查到了」说成「没有」，或反之
   "crates/core/src/redact.rs",          # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
   "crates/core/src/diff.rs",            # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
-  "crates/core/src/aigc.rs",            # AI 生成内容的隐式标识：verify 判错就等于放过「正文被改、编号没改」
+  "crates/core/src/aigc.rs",            # AI 生成内容隐式标识：编号算错或标识读错，会把「查到了」说成「没有」，或反向
   "crates/core/src/shenzhen_source.rs", # 深圳目录分页与表格解析：缺页判定被改坏会拿半份目录继续算占比
 ]
 

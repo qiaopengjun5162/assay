@@ -163,9 +163,15 @@ mod tests {
 
     #[test]
     fn malformed_content_id_is_named_as_such() {
-        let label = Label::new(KIND_EXPLANATION, "42");
-        let err = verify(TEXT, &label).unwrap_err();
-        assert!(err.contains("形状不对"), "{err}");
+        // 两条反例各违反一个条件：只测 "42"（前缀错且长度错）抓不住把 `||`
+        // 改成 `&&` 的变异——那时「前缀对、长度错」会被当成形状合法，
+        // 落到下一条检查报「不符」。错误信息必须点名「形状不对」，
+        // 才守得住「说清错在哪」这个承诺（变异测试实测抓到过）。
+        for bad in ["42", "sha256:42"] {
+            let label = Label::new(KIND_EXPLANATION, bad);
+            let err = verify(TEXT, &label).unwrap_err();
+            assert!(err.contains("形状不对"), "编号 {bad} 的错误信息：{err}");
+        }
     }
 
     /// 「前缀对」与「长度对」是两个条件，不能合成一个。

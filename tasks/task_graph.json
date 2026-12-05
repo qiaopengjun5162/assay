@@ -1541,7 +1541,7 @@
       "area": "trust",
       "kind": "verify",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "规则变更影响面报告",
       "why": "改一个阈值会改哪些结论，现在只能靠重跑全部再肉眼比",
       "files": [

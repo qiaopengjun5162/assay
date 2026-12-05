@@ -75,30 +75,23 @@ const ck = (name, ok, detail) => {
 };
 async function until(fn, label, tries = 80) {
   for (let i = 0; i < tries; i++) { if (fn()) return true; await sleep(150); }
-  // 别只报「页面没渲染出来」：2026-12-05 之前九个失败的真正原因是
-  // 选择器还停在旧 DOM 上（`.board a.row` 对 `<div class="row">`），
-  // 而这句话把「选择器过时」和「页面真白屏」混成一句，于是没人去查。
-  ck(label, false, '等不到目标元素——先查选择器是否还与 DOM 同源，再怀疑渲染');
+  ck(label, false, '等不到目标元素，页面没渲染出来');
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-// 列表行是 `<div class="row">`，链接在里面的 `<a class="rowlink">`。
-// 这里曾经写 `.board a.row`——那是 T049 把标签做成链接之前的结构。
-// 结构一改，选择器就匹配不到任何元素，而失败信息是「页面没渲染出来」，
-// 看起来像环境问题，于是三个视图的检查静默失效了很久。
-// 别把选择器写回 `a.row`：行不是链接，链接在行里面。
+// 行容器是 div.row，名字与证明链接是它内部的 a.rowlink（见 shell.rs::row_view）。
+// 曾写成 '.board a.row'：T049 把行拆成 div+a 后，页面渲染正常，这里却一行都找不到，
+// 门禁把健康页面判成白屏。修的时候内联断言也要一起改，否则只会红得更晚。
 const rows = doc => [...doc.querySelectorAll('.board .row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
-// 行本身是 `<div class="row">`，真正能点的是里面的 `.rowlink`。
-// 点 div 不会导航（路由挂在链接的 on:click 上），屏幕上看不出区别，
-// 但下一个断言拿到的是「还在首页」——这就是那三条「点进详情」失败的原因。
-// 选择器改成 `.board .row` 只修了「数得出来」，点还是要点到链接上。
+
+// 点的是行里的链接，不是行本身：路由挂在 .rowlink 的 on:click 上，点 div 屏幕上看不出区别，
+// 下一个断言拿到的却是「还在首页」。找不到链接时直接判红，别静默点空。
 async function openRow(doc, i = 0) {
   const a = rows(doc)[i]?.querySelector('.rowlink');
   if (!a) { ck('第 ' + (i + 1) + ' 行有可点链接', false, '没有 .rowlink'); return false; }
   a.click(); await sleep(600); return true;
 }
-
 async function click(doc, label) {
   const b = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes(label) && !x.disabled);
   if (!b) { ck('点击「' + label + '」', false, '按钮不存在或被禁用'); return false; }
@@ -375,6 +368,15 @@ f.onload = async () => {
   } catch (e) {
     ck('探针异常', false, String(e));
   }
+  // 结构自检：T049 把行从 a.row 拆成 div.row > a.rowlink 时，走查脚本没跟着改，
+  // 页面渲染正常、门禁却报「白屏」，查了很久才定位不是产品坏而是门禁坏。
+  // 这里直接断言真实页面的首行就是当前结构；结构再漂移时红在这里，
+  // 一眼看出是「dom 结构变了」而不是「页面白屏了」。
+  w.location.hash = '#/'; await sleep(500);
+  const firstRow = doc.querySelector('.board .row');
+  ck('榜单行是 div.row 且内含 a.rowlink',
+     !!firstRow && firstRow.tagName === 'DIV' && !!firstRow.querySelector('a.rowlink'),
+     firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }

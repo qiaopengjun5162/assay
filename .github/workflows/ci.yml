@@ -347,23 +347,25 @@ jobs:
   #     `timeout-minutes: 75` 被杀，日志停在编译 —— run 47552357274 就是这种；
   #   · 被杀的那轮不会把热缓存存下来，下一轮继续冷 —— 自锁。
   # 所以不是「偶尔慢」，是**冷缓存 + 单进程 604 个变异体**必然撞 75 分钟。
-  # 分成 4 片：每片刻 1/4 的变异体（~150），墙钟 ≈ 编译 + 8 分钟；顺带每片的
-  # target 目录只有原来的 1/4，缓存更容易在 10 GB 配额里活下来。
+  # 分成 8 片：首轮实测单片 230 个变异体要 37 分钟（变异体总数已涨到 ~920），
+  # 4 片只把 75 分钟压到 37~50，还是会撞超时。8 片每片 ~115 个，墙钟 ~20 分钟；
+  # 顺带每片的 target 目录只有原来的 1/8，缓存更容易在 10 GB 配额里活下来。
   # 判定不放在各片里做：单片「看着还行」没有意义，必须并起来判一次。
   mutants:
-    name: mutants · 分片 ${{ matrix.shard }}/4
+    name: mutants · 分片 ${{ matrix.shard }}/8
     needs: changes
     # changes 自己失败 / 没产出时照跑（`result != 'success'`）：判不出来不该等于放行。
     if: needs.changes.outputs.mutants == 'true' || needs.changes.result != 'success'
     runs-on: ubuntu-latest
-    # 单片实测预期 15~20 分钟；留到 45 是给冷缓存 + 拥挤留余量，不是给「跑不完」留借口。
-    timeout-minutes: 45
+    # 首轮实测（4 片）：单片 37 分钟 / 230 个变异体。8 片预期 ~20 分钟，
+    # 40 是给冷缓存 + 拥挤留余量，不是给「跑不完」留借口。
+    timeout-minutes: 40
     strategy:
       # 一片失败不取消其他片：没有其它三片的结果，合并那一步判不了，只会得出
       # 「不可信」，看不出是第几片出的问题。
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
 
@@ -378,7 +380,7 @@ jobs:
           tool: cargo-mutants
 
       - name: 变异测试（本片）
-        run: ./scripts/check-mutants.sh --shard-only ${{ matrix.shard }}/4 --jobs 4
+        run: ./scripts/check-mutants.sh --shard-only ${{ matrix.shard }}/8 --jobs 4
 
       # 跑失败也要传：合并那一步靠「文件在不在」判断这一片跑完没有。
       - name: 上传本片结果

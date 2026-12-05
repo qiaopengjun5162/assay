@@ -12,12 +12,56 @@ use crate::api::{CatalogSource, DeclaredOrigin};
 use crate::matrix;
 use crate::model::{CatalogRecord, Dataset};
 use crate::{Error, Result};
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
+
+/// 目录快照格式版本。
+///
+/// 为什么要版本：快照是「滞后天数」的唯一来源，而读取侧以前是
+/// `serde_json::from_str(...).unwrap_or_default()`——少一个字段、改一次形状，
+/// 读出来就是**空表**，下游把时效性算成空白却不报错。加了版本才能把
+/// 「这是新格式我不认识」和「这份数据真的没更新过」分开。
+pub const CATALOG_SCHEMA: &str = "assay-catalog/v1";
+
+/// 读目录快照，认两种形状：
+///
+/// - `{"schema":"assay-catalog/v1","items":[...]}`（T009 起写这种）；
+/// - 裸数组 `[...]`（T009 之前的产物，没有版本字段可读，按旧格式解析）。
+///
+/// 未知版本**报错**，不退回旧格式：新版本可能改了字段含义，按旧格式硬读出来的
+/// 数字会看着正常、其实换了口径——这正是版本字段要防的事。
+pub fn parse_catalog_snapshot(text: &str) -> Result<Vec<CatalogRecord>> {
+    let v: Value = serde_json::from_str(text)
+        .map_err(|e| Error::Other(format!("目录快照不是合法 JSON：{e}")))?;
+    let items = match &v {
+        Value::Array(_) => v,
+        Value::Object(_) => {
+            let schema = v["schema"].as_str().unwrap_or("");
+            if schema != CATALOG_SCHEMA {
+                return Err(Error::Other(format!(
+                    "目录快照的 schema 是 `{schema}`，本程序只认 `{CATALOG_SCHEMA}`：\
+                     文件可能来自更新的版本，别按旧口径读它"
+                )));
+            }
+            match v.get("items") {
+                Some(items) => items.clone(),
+                None => return Err(Error::Other("目录快照缺 items 字段".into())),
+            }
+        }
+        _ => {
+            return Err(Error::Other(
+                "目录快照既不是数组也不是对象：形状不认识".into(),
+            ))
+        }
+    };
+    serde_json::from_value(items)
+        .map_err(|e| Error::Other(format!("目录快照的 items 解析失败：{e}")))
+}
 
 pub struct AuditOptions {
     pub threads: usize,
@@ -119,9 +163,18 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         t0.elapsed().as_secs_f64()
     ));
 
-    // 目录快照必须落盘：aggregate 靠 updateTime 算滞后天数
+    // 目录快照必须落盘：aggregate 靠 updateTime 算滞后天数。
+    // 带版本落盘，读取侧（`parse_catalog_snapshot`）才能把「格式不认识」和
+    // 「这批数据没更新过」分开——两者以前都表现为一张空表。
     let snap_path = Path::new(&opts.out_dir).join("catalog_snapshot.json");
-    fs::write(&snap_path, serde_json::to_string(&catalog)?)?;
+    fs::write(
+        &snap_path,
+        serde_json::to_string(&json!({
+            "schema": CATALOG_SCHEMA,
+            "platform": client.platform(),
+            "items": catalog,
+        }))?,
+    )?;
     crate::ui::progress(format_args!(
         "目录快照: {}（{} 条）",
         snap_path.display(),
@@ -664,5 +717,61 @@ mod tests {
 
         let d = audit_with(None, DeclaredOrigin::Detail);
         assert_eq!(d.declared_source.as_deref(), Some("detail"));
+    }
+
+    // ---- T009：目录快照版本化 ----
+
+    fn rec(id: &str) -> serde_json::Value {
+        serde_json::json!({"id": id, "name": id, "updateTime": "2026-11-01T00:00:00+08:00"})
+    }
+
+    /// 新格式读得出来，且条目字段还在（不是「解析成空表也算成功」）。
+    #[test]
+    fn a_versioned_snapshot_round_trips() {
+        let text = serde_json::to_string(&json!({
+            "schema": CATALOG_SCHEMA,
+            "platform": "测试平台",
+            "items": [rec("a"), rec("b")],
+        }))
+        .unwrap();
+        let rows = parse_catalog_snapshot(&text).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id, "a");
+        assert_eq!(
+            rows[1].update_time.as_deref(),
+            Some("2026-11-01T00:00:00+08:00"),
+            "滞后天数的唯一来源，不能丢"
+        );
+    }
+
+    /// T009 之前的产物是裸数组，没有版本字段可读——按旧格式读，不报错。
+    #[test]
+    fn a_bare_array_snapshot_is_still_readable() {
+        let text = serde_json::to_string(&vec![rec("a")]).unwrap();
+        assert_eq!(parse_catalog_snapshot(&text).unwrap().len(), 1);
+    }
+
+    /// 认不得的版本必须报错：新格式改了字段含义，按旧口径读会看着正常、其实换口径。
+    #[test]
+    fn an_unknown_schema_version_is_refused() {
+        let text = r#"{"schema":"assay-catalog/v9","items":[]}"#;
+        let err = parse_catalog_snapshot(text).unwrap_err().to_string();
+        assert!(err.contains("v9"), "报错要点名版本：{err}");
+    }
+
+    /// 坏 JSON 以前会安静地变成空表，然后「滞后天数」整列空白照常出报告。
+    #[test]
+    fn a_corrupt_snapshot_is_an_error_not_an_empty_table() {
+        for bad in [
+            "{ not json",
+            "42",
+            "\"abc\"",
+            r#"{"schema":"assay-catalog/v1"}"#,
+        ] {
+            assert!(
+                parse_catalog_snapshot(bad).is_err(),
+                "不该把这一份读成空表：{bad}"
+            );
+        }
     }
 }

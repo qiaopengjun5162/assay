@@ -257,12 +257,14 @@ fn audit_by_ids_keeps_full_catalog_but_audits_one() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].id, "b");
 
-    // 目录快照仍是全量 3 条，否则 lag 天数会静默变成空
+    // 目录快照仍是全量 3 条，否则 lag 天数会静默变成空。
+    // T009 起快照是带版本的对象，条目在 items 里（形状变了，语义没变）。
     let snap: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(format!("{out}/catalog_snapshot.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(snap.as_array().map(|a| a.len()), Some(3));
+    assert_eq!(snap["schema"], assay_core::audit::CATALOG_SCHEMA);
+    assert_eq!(snap["items"].as_array().map(|a| a.len()), Some(3));
 
     // 查不到的 ID：报错，不产出空结果
     let err = match audit(

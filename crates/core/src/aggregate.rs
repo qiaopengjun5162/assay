@@ -73,7 +73,10 @@ pub fn load_catalog(path: &str) -> Result<Vec<CatalogRecord>> {
         return Ok(Vec::new());
     }
     let text = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&text).unwrap_or_default())
+    // 解析失败不再 `unwrap_or_default()`：把「格式不认识」变成空表，等于让
+    // 时效性整块变空白却照常出报告。认两种形状（带版本 / 旧裸数组）的细节
+    // 在 `audit::parse_catalog_snapshot`，这里只负责读盘。
+    crate::audit::parse_catalog_snapshot(&text)
 }
 
 /// 有序计数：并列时按首次出现顺序，和 Python Counter 的 most_common 一致。
@@ -510,6 +513,20 @@ fn json_object(entries: Vec<(String, usize)>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 坏快照必须报错。以前这里 `unwrap_or_default()`：文件在、JSON 坏了，
+    /// 读出来是空表，于是「滞后天数」整列空白、报告照出——没人知道坏了。
+    #[test]
+    fn load_catalog_refuses_a_corrupt_snapshot() {
+        let dir = crate::testtmp::TmpDir::new("catalog-corrupt");
+        let p = dir.join("catalog_snapshot.json");
+        fs::write(&p, b"{ not json").unwrap();
+        assert!(load_catalog(p.to_str().unwrap()).is_err());
+
+        // 「文件不存在」仍然是「这批没有目录」，不报错——这条容忍是既有口径。
+        let missing = dir.join("nope.json");
+        assert!(load_catalog(missing.to_str().unwrap()).unwrap().is_empty());
+    }
 
     /// 清单标题不能把「浙江」硬编码到别的数据源头上。
     ///

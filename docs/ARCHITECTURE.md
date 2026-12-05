@@ -418,7 +418,7 @@ GET /v1/datasets/{ext_id}/history
 | 文件 | 生产者 | 消费者 | 稳定性 |
 |---|---|---|---|
 | `items.jsonl` | audit | aggregate / export / evidence / proof | 可重建 |
-| `catalog_snapshot.json` | audit | aggregate / export / explain | 可重建 |
+| `catalog_snapshot.json` | audit | aggregate / export / explain | 可重建；**带 `schema`（`assay-catalog/v1`），未知版本读即报错** |
 | `summary.json` | aggregate | export / data/ 快照 | **口径敏感** |
 | `explanations.json` | explain | export | 需 API |
 | `evidence.json` | evidence | export / proof | **哈希敏感** |

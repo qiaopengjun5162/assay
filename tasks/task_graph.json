@@ -1174,7 +1174,7 @@
       "area": "ops",
       "kind": "gap",
       "size": "M",
-      "status": "done",
+      "status": "todo",
       "title": "周报 cron 追 history",
       "why": "只有 1 个点的曲线等于没有曲线；要拿到 4 个点必须让它自己跑",
       "files": [
@@ -1453,7 +1453,7 @@
       "area": "trust",
       "kind": "verify",
       "size": "M",
-      "status": "done",
+      "status": "todo",
       "title": "对手方验证记录",
       "why": "「可复核」目前是我们的说法，没有一次由别人独立复算的书面记录",
       "files": [

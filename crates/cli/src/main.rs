@@ -395,6 +395,14 @@ pub(crate) enum Command {
         /// 单取也不能缺。ID 不在目录里直接报错，不产出空结果。
         #[arg(long = "id", value_name = "sourceCode")]
         ids: Vec<String>,
+        /// 从文件读 sourceCode（每行一个，空行与 `#` 开头的整行注释忽略），可与 `--id` 叠加。
+        ///
+        /// 为什么要有它：上百个 ID 走 `--id` 会先撞命令行长度上限
+        /// （macOS 约 256 KB / Linux 约 2 MB），而溢出的报错是
+        /// `Argument list too long`，和「ID 写错」完全不像——人会去查 ID，
+        /// 其实只是参数太长。文件里读就没有这个上限。
+        #[arg(long = "id-file", value_name = "PATH")]
+        id_file: Option<String>,
         /// 封存后接着跑 Lean 证明（默认不跑：不是每台机器都有 Lean）。
         ///
         /// 加了它，同一个输出目录可以直接 `pack` 成审计包——`pack` 要求 proofs.json。
@@ -508,9 +516,11 @@ mod tests {
                 thresholds,
                 field_baseline,
                 ids,
+                id_file,
                 prove,
                 resume,
             } => {
+                assert!(id_file.is_none(), "默认不读 ID 文件");
                 assert_eq!(ruleset, "default");
                 assert!(!resume, "默认不在已有目录上续跑");
                 assert_eq!(limit, 0, "默认全量");
@@ -546,9 +556,11 @@ mod tests {
                 thresholds,
                 field_baseline,
                 ids,
+                id_file,
                 prove,
                 resume,
             } => {
+                assert!(id_file.is_none(), "不传就不读文件");
                 assert_eq!(ruleset, "hard-facts");
                 assert!(!resume, "默认不续跑");
                 assert_eq!(limit, 30, "赛事抽样 limit 应解析");

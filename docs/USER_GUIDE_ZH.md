@@ -105,12 +105,18 @@ bash scripts/demo-onstage.sh
 # 单份：只查一个 sourceCode（仍会先拉全量目录，保证滞后天数算得出）
 ./assay check --source hzdata: --id S330000TAB0220210528000532
 
+# 上百份：把 ID 写进文件，一行一个（空行与 `#` 开头的注释忽略），可与 --id 叠加
+./assay check --source hzdata: --id-file ids.txt
+
 # 加独立字段基准：把「声明 vs 实际」变成真对照（接口自己不返回字段清单）
 ./assay check --source hzdata: --limit 30 --field-baseline <目录字段清单.csv>
 
 # 想连证明一起出、出门就能打包：末尾加 --prove（本机需装 Lean）
 ./assay check --source hzdata: --limit 30 --field-baseline <目录字段清单.csv> --prove
 ```
+
+**空 ID 文件不是「没限定」。** 文件里一条 ID 都没有时会直接报错：照它跑等于退回全量体检，
+一次本该查 100 条的跑批会变成几十分钟。想要全量就别传 `--id-file`。
 
 **同一个产物目录不会被静默重跑。** 目录里已有结果（`done.txt`）时，不加 `--resume`
 会直接报错：续跑加 `--resume`，想从头重跑就换一个 `--out`。默认替人决定「续跑」

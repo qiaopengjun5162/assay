@@ -73,7 +73,7 @@
 | 赛事目录 | 受限开放数据接口全量 **23,897<!--claim: out-hzdata-20261204/run.json#catalogTotal--> 条 / 239<!--claim-manual: 23,897 条 ÷ 每页 100 条（接口 size=100）向上取整；页数没有单独落盘，只能由条数推--> 页**，约 8 秒拉完 |
 | 本次抽样 | 30 条详情，0 失败；规则真实区分力：**声明 vs 实际字段对不上 28/30<!--claim: out-hzdata-20261204/summary.json#schemaMismatch / out-hzdata-20261204/summary.json#audited-->**、整列全空 11/30<!--claim: out-hzdata-20261204/summary.json#allEmptyColumnDatasets / out-hzdata-20261204/summary.json#audited-->、停更 11/30<!--claim: out-hzdata-20261204/summary.json#stoppedUpdate / out-hzdata-20261204/summary.json#audited-->、高空值率 2/30<!--claim: out-hzdata-20261204/summary.json#emptyRateOver30 / out-hzdata-20261204/summary.json#audited--> |
 | 一键体检 | `assay check --source hzdata: --limit 30 --field-baseline <csv> --prove` 一条命令跑完体检→检查项→字段基准→确权卡/合规表→封存→复核→证明，产物直接可 `pack` |
-| 单份体检（输入 C） | `assay check --source hzdata: --id <sourceCode>` → 单条报告 + 封条 1/1<!--claim-manual: 单份产物未入库；封条与 check 的复核同口径（0/0 不算过）--> 一致；仍先拉全量目录保快照完整，ID 不在目录里直接报错 |
+| 单份体检（输入 C） | `assay check --source hzdata: --id <sourceCode>`（批量写 `--id-file`，一行一个）→ 单条报告 + 封条 1/1<!--claim-manual: 单份产物未入库；封条与 check 的复核同口径（0/0 不算过）--> 一致；仍先拉全量目录保快照完整，ID 不在目录里直接报错 |
 | 赛事数据上的 Lean 证明 | `prove --source hzdata: --top 30` → **30 个数据集 / 671<!--claim: out-hzdata-20261204/proofs.json#theorems--> 条定理，内核 PASS**；快照由同一适配器解析，读不出快照会报错而不是假绿 |
 | 整包交付 | `pack` → 69 个文件 / 30 条证据，`MANIFEST.sha256` 逐项校验 0 失败，字段基准与确权/合规清单都在包内 |
 | 独立字段基准 | 赛事详情无字段清单，改用目录 CSV 当独立「声明」：`declared_fields()` 把外部字段清单喂给 `audit_one`，`fires_core` 与阈值不动 → **28/30<!--claim: out-hzdata-20261204/summary.json#schemaMismatch / out-hzdata-20261204/summary.json#audited--> 声明与样例字段对不上**（如声明 5 字段、实际 99 列），与 `field_baseline.json` 逐条一致；产物每条带 `declaredSource`，`sample-header` 即代表该次 schema 对照是重言式 |

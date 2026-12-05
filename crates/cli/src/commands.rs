@@ -166,6 +166,54 @@ impl StageLog {
     }
 }
 
+/// 读 ID 文件：每行一个 sourceCode，空行与 `#` 开头的整行注释忽略。
+///
+/// 三条规矩都写死在这里，不靠调用方自觉：
+/// - **行内不允许再出现空白**：一行两个 ID 是笔误，猜哪个都是错，直接报行号；
+/// - **空文件报错**：把它当成「没限定」会退回全量体检——一次本该抽 100 条的跑批
+///   变成 2 万条，代价是几十分钟和一次误发布的结论；
+/// - **注释只认 `#` 开头的整行**：ID 是 base64（含 `+ / =`，可能含 `-` `_`），
+///   不把 `#` 当行内注释符，免得哪天 ID 里真的出现 `#` 被悄悄截断。
+fn read_id_file(path: &str) -> assay_core::Result<Vec<String>> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| assay_core::Error::Other(format!("读 ID 文件 {path} 失败：{e}")))?;
+    let mut ids: Vec<String> = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if t.split_whitespace().count() > 1 {
+            return Err(assay_core::Error::Other(format!(
+                "ID 文件 {path} 第 {} 行有多个字段：`{t}`。一行只能写一个 sourceCode——\
+                 猜哪一个都是错，所以这里直接停下",
+                i + 1
+            )));
+        }
+        if !ids.iter().any(|x| x == t) {
+            ids.push(t.to_string());
+        }
+    }
+    if ids.is_empty() {
+        return Err(assay_core::Error::Unusable(format!(
+            "ID 文件 {path} 里没有一条 sourceCode（空行和 `#` 注释不算）。\
+             空清单不等于「没限定」——照它跑会退回全量体检，先补上 ID 再跑"
+        )));
+    }
+    Ok(ids)
+}
+
+/// 合并 `--id`（可重复）与 `--id-file`，顺序按传入先后，重复只留一份。
+fn merge_ids(ids: Vec<String>, id_file: Option<&str>) -> assay_core::Result<Vec<String>> {
+    let mut out = ids;
+    if let Some(path) = id_file {
+        out.extend(read_id_file(path)?);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    out.retain(|id| seen.insert(id.clone()));
+    Ok(out)
+}
+
 /// 全部子命令的编排入口。
 ///
 /// 每个分支的纪律：**判定交给 core，输出与退出码留在这里**。
@@ -206,9 +254,13 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             thresholds,
             field_baseline,
             ids,
+            id_file,
             prove,
             resume,
         } => {
+            // `--id` 与 `--id-file` 叠加：两边都按顺序收集，重复的只留一份
+            // （重复不影响判定，但会让人以为「传了两遍就会查两遍」）。
+            let ids = merge_ids(ids, id_file.as_deref())?;
             let plan = ArgPlan {
                 source: source.as_deref(),
                 limit,
@@ -1328,13 +1380,13 @@ impl ArgPlan<'_> {
         }
         if !self.ids.is_empty() && !self.is_catalog() {
             return Some(
-                "--id 只对目录型数据源生效（--source hzdata:，或省略 --source 用内置浙江平台）；新闻源与本地 fixture 没有 sourceCode 目录"
+                "--id / --id-file 只对目录型数据源生效（--source hzdata:，或省略 --source 用内置浙江平台）；新闻源与本地 fixture 没有 sourceCode 目录"
                     .into(),
             );
         }
         if !self.ids.is_empty() && self.limit > 0 {
             return Some(
-                "--id 与 --limit 不能同用：前者按 ID 单取，后者随机抽样；同时给，读产物的人无法判断到底体检了哪几条"
+                "--id / --id-file 与 --limit 不能同用：前者按 ID 单取，后者随机抽样；同时给，读产物的人无法判断到底体检了哪几条"
                     .into(),
             );
         }
@@ -1672,5 +1724,62 @@ mod stage_log_tests {
         let d = doc(&log.finish(true));
         assert_eq!(d["ok"], true);
         assert_eq!(d["stages"].as_array().unwrap().len(), 0);
+    }
+
+    // ---- T058：--id-file 批量单取 ----
+
+    static ID_FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// 写一份临时 ID 文件。名字带进程号 + 序号：`cargo test` 是线程并行的，
+    /// 固定名字会让两条测试互相覆盖（core 的 `testtmp` 不在 cli 里，这里自己来）。
+    fn id_file(tag: &str, body: &str) -> String {
+        let seq = ID_FILE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("assay-ids-{tag}-{}-{seq}.txt", std::process::id()));
+        std::fs::write(&path, body).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn id_file_ignores_blank_lines_and_comments_and_keeps_order() {
+        let p = id_file(
+            "ids-ok",
+            "# 周一要复核的\n\nb-2\n\n# 下面是第二批\na-1\nb-2\n",
+        );
+        let ids = read_id_file(&p).unwrap();
+        assert_eq!(ids, vec!["b-2", "a-1"], "顺序按文件，重复只留一份");
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn a_line_with_two_ids_is_refused_with_its_line_number() {
+        let p = id_file("ids-two", "a-1 b-2\n");
+        let err = read_id_file(&p).unwrap_err().to_string();
+        assert!(err.contains("第 1 行"), "要点名行号：{err}");
+        std::fs::remove_file(&p).ok();
+    }
+
+    /// 空文件不能当成「没限定」——那会从抽 100 条变成全量 2 万条。
+    #[test]
+    fn an_empty_id_file_is_unusable_not_a_full_run() {
+        let p = id_file("ids-empty", "# 只有注释\n\n");
+        let err = read_id_file(&p).unwrap_err();
+        assert!(
+            matches!(err, assay_core::Error::Unusable(_)),
+            "要归到不可用"
+        );
+        assert!(
+            err.to_string().contains("空清单不等于"),
+            "要说清为什么不许空：{err}"
+        );
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn id_flag_and_id_file_are_merged_without_duplicates() {
+        let p = id_file("ids-merge", "b-2\nc-3\n");
+        let merged = merge_ids(vec!["a-1".into(), "b-2".into()], Some(&p)).unwrap();
+        assert_eq!(merged, vec!["a-1", "b-2", "c-3"]);
+        std::fs::remove_file(&p).ok();
     }
 }

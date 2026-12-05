@@ -897,7 +897,7 @@
       "area": "cli",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "--id-file 批量单取",
       "why": "上百个 ID 只能一个个 --id，命令行长度先撞上限",
       "files": [

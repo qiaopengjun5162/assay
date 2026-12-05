@@ -160,6 +160,34 @@ pub struct ProofEntry {
     pub source: Option<String>,
 }
 
+/// 一条证据的请求地址。复核方要能照着再抓一次，所以方法、绝对地址、请求体
+/// 三样都记——只写 URL 的话，POST 接口的参数还得靠猜。
+///
+/// **不含密钥**：地址里只允许出现接口路径与业务参数，key 一律走请求头或
+/// 进程环境，不进产物（不变量「任何 key 不进仓库/日志」）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceRequest {
+    /// `GET` / `POST`（大写，和 HTTP 一致）
+    pub method: String,
+    pub url: String,
+    /// POST 的请求体；GET 省略。空对象也照写 `{}`——「空 body」和「没 body」不是一回事。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+/// 封条输入里的字节区间，左闭右开：`[start, end)`。
+///
+/// 为什么记区间而不是只记长度：长度相同的两段字节可以内容不同，区间能回答
+/// 「哈希覆盖的是整个文件，还是只覆盖了前 N 字节」。复核方拿文件长度重算一遍
+/// 区间，对不上就说明「这一段没进哈希」——只比长度是抓不住的。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SealRanges {
+    pub detail: [usize; 2],
+    pub preview: [usize; 2],
+}
+
 /// 证据包条目（evidence.json 的一项）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -188,6 +216,17 @@ pub struct EvidenceEntry {
     /// （比如脱敏顺序变了）之后，所有旧封条会安静地继续「验证通过」。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seal_algo: Option<String>,
+    /// 这一条是怎么抓来的：方法 + 地址 + 请求体。
+    ///
+    /// 老产物没有这两个字段（那时只存了哈希）；**不许给他们补一个编造的地址**，
+    /// 缺就是缺，复核方看到的 `null` 本身就是一条事实（D79）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_request: Option<EvidenceRequest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_request: Option<EvidenceRequest>,
+    /// 封条输入里的字节区间。同样只在新区产物里有。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal_ranges: Option<SealRanges>,
 }
 
 /// serde 的 `skip_serializing_if` 要用一个函数，不能直接写 `bool::not`。

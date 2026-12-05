@@ -21,7 +21,7 @@
 //! 用的是和 24,322 个政府数据集完全同一套检查，不是另写一套。
 
 use crate::api::{CatalogSource, DatasetMeta};
-use crate::model::CatalogRecord;
+use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde::Deserialize;
 use serde_json::Value;
@@ -53,6 +53,9 @@ pub struct FixtureSource {
     declared: Vec<String>,
     by_id: BTreeMap<String, Value>,
     catalog: Vec<CatalogRecord>,
+    /// 这份 fixture 是从哪个文件读来的。证据里的请求地址指回它——
+    /// 本地源没有 HTTP 接口，出处就是磁盘上那一份（`fixture://` 不是装饰）。
+    origin: String,
 }
 
 impl FixtureSource {
@@ -98,6 +101,7 @@ impl FixtureSource {
             declared: f.declared_columns,
             by_id,
             catalog,
+            origin: path.display().to_string(),
         })
     }
 
@@ -215,6 +219,19 @@ impl CatalogSource for FixtureSource {
 
     fn preview_raw(&self, id: &str, _size: usize) -> Result<Vec<u8>> {
         crate::raw_table::encode(&self.table(self.item(id)?))
+    }
+
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        Some(EvidenceRequest {
+            method: "GET".into(),
+            url: format!("fixture://{}#{id}", self.origin),
+            body: None,
+        })
+    }
+
+    /// 样例也是从同一份 fixture 派生的，没有第二个请求。
+    fn preview_request(&self, id: &str, _size: usize) -> Option<EvidenceRequest> {
+        self.detail_request(id)
     }
 }
 

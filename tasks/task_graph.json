@@ -1455,7 +1455,7 @@
       "area": "trust",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "证据三联：URL/时间/哈希",
       "why": "只说「有哈希」不够；要能回答「从哪来、什么时候、取了哪一段」",
       "files": [

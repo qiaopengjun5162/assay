@@ -26,7 +26,7 @@
 //! 空值率、规则命中、证据封条、证明复核全部照常工作。
 
 use crate::api::{CatalogSource, DatasetMeta, DeclaredOrigin};
-use crate::model::CatalogRecord;
+use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde_json::Value;
 use std::io::Read;
@@ -175,6 +175,20 @@ impl CatalogSource for HzdataSource {
     fn preview_raw(&self, id: &str, _size: usize) -> Result<Vec<u8>> {
         // hzdata 一个响应就给了 metadata + 样例表，与 detail_raw 同源。
         self.get_raw(&format!("/api/tables/{id}"))
+    }
+
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        Some(EvidenceRequest {
+            method: "GET".into(),
+            url: format!("{BASE}/api/tables/{id}"),
+            body: None,
+        })
+    }
+
+    /// 与 `detail_request` 同址：这个平台的详情响应和样例响应是同一个接口。
+    /// 照实写同一个地址，比编一个 `/preview` 更像话。
+    fn preview_request(&self, id: &str, _size: usize) -> Option<EvidenceRequest> {
+        self.detail_request(id)
     }
 }
 

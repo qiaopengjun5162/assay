@@ -273,6 +273,34 @@ run_expect proofs-baseline 0 "PASS 内核校验通过" -- \
   run_expect evidence-missing 1 "FAIL" -- \
     "$BIN" verify-evidence "$TMP/evidence-missing/data.json" "$TMP/evidence-missing/evidence"
 
+  # ③ 新抓一页证据：三样（请求地址 / 抓取时间 / 字节区间）缺一不可；
+  #    把区间改一位，必须点名「字节区间」，不能含糊成「缺文件」——
+  #    「哪一段进了哈希」是哈希本身证明不了的（D79）。
+  LOCAL_CASES+=("verify-evidence")
+  FRESH="$TMP/evidence-triple"
+  rm -rf "$FRESH"
+  "$BIN" --source news:fixtures/qunmind-items.json --out "$FRESH" audit --limit 2 >/dev/null 2>&1 \
+    || { echo "  预备失败：抓不出一页新证据（fixture 读数出错）"; exit 2; }
+  "$BIN" --source news:fixtures/qunmind-items.json --out "$FRESH" evidence --top 2 >/dev/null 2>&1 \
+    || { echo "  预备失败：证据阶段没跑通"; exit 2; }
+  python3 - "$FRESH/evidence.json" <<'PYPATCH'
+import json
+import sys
+
+path = sys.argv[1]
+doc = json.load(open(path, encoding="utf-8"))
+if not doc["items"]:
+    raise SystemExit("新产物里没有证据条目，后面的篡改是空转")
+for item in doc["items"]:
+    for key in ("detailRequest", "previewRequest", "sealRanges", "fetchedAt"):
+        if item.get(key) in (None, "", [], {}):
+            raise SystemExit(f"证据缺 {key}：{item.get('name')}——三样缺一即红")
+    item["sealRanges"]["preview"][1] += 1
+json.dump(doc, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+PYPATCH
+  run_expect evidence-ranges 1 "字节区间与文件不符" -- \
+    "$BIN" verify-evidence "$FRESH/evidence.json" "$FRESH/evidence"
+
   # ③ 报告里印的 SHA-256 被改（证据本身没动）
   LOCAL_CASES+=("verify-reports")
   clone_evidence report-sha

@@ -14,7 +14,9 @@
 //! 6. `declared_origin()` 只能是三个已知取值之一；
 //! 7. 同一方法连续两次调用结果一致（幂等 / 确定性）；
 //! 8. `rows_from_raw(preview_raw())` 与 `rows()` 同源（D20 的入口级保证）；
-//! 9. 坏字节必须报错，不能悄悄返回空表（空表会被下游读成「平台没给样例」）。
+//! 9. 坏字节必须报错，不能悄悄返回空表（空表会被下游读成「平台没给样例」）；
+//! 10. 每条都能交代证据出处：`detail_request` / `preview_request` 必须有，
+//!     方法只能是 GET/POST，地址必须是绝对地址，且不许带 key（D79）。
 //!
 //! ## 网络适配器怎么跑
 //!
@@ -30,7 +32,7 @@
 use assay_core::api::{CatalogSource, Client, DatasetMeta, DeclaredOrigin};
 use assay_core::fixture_source::FixtureSource;
 use assay_core::hzdata_source::HzdataSource;
-use assay_core::model::CatalogRecord;
+use assay_core::model::{CatalogRecord, EvidenceRequest};
 use assay_core::news_source::NewsSource;
 use assay_core::Result;
 use std::collections::BTreeSet;
@@ -255,6 +257,15 @@ impl CatalogSource for OfflineWrap {
     fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
         Ok(self.preview.clone())
     }
+
+    // 出处是**真实适配器**给的：包装器不替它编地址，否则契约验的是包装器。
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        self.inner.detail_request(id)
+    }
+
+    fn preview_request(&self, id: &str, size: usize) -> Option<EvidenceRequest> {
+        self.inner.preview_request(id, size)
+    }
 }
 
 /// 把 panic 变成一条能定位到源与方法的失败信息。
@@ -476,7 +487,59 @@ fn assert_source_contract(src: &dyn CatalogSource, known_ids: &[&str]) {
         );
     }
 
-    // —— 4. 坏字节必须报错，不能伪装成空表 ——
+    // —— 4. 证据出处：每条都要能回答「从哪来」——
+    //
+    // 缺一项就不该存证（`evidence::capture_one` 会拒绝），所以契约在这里先拦住：
+    // 适配器不交代出处，跑批到证据阶段才发现，代价是整轮抓取白跑。
+    for id in known_ids {
+        let url_of = |what: &str, req: Option<EvidenceRequest>| {
+            let req = req.unwrap_or_else(|| {
+                panic!("{}: {what}({id}) 没有缩出处（返回 None）", at("provenance"))
+            });
+            assert!(
+                matches!(req.method.as_str(), "GET" | "POST"),
+                "{}: {what} 的方法只能是 GET/POST，实际是 {}",
+                at("provenance"),
+                req.method
+            );
+            let absolute = ["http://", "https://", "fixture://"]
+                .iter()
+                .any(|p| req.url.starts_with(p));
+            assert!(
+                absolute,
+                "{}: {what} 的地址不是绝对地址: {}",
+                at("provenance"),
+                req.url
+            );
+            let lower = req.url.to_lowercase();
+            for secret in ["key=", "apikey", "token=", "secret", "password"] {
+                assert!(
+                    !lower.contains(secret),
+                    "{}: {what} 的地址里带了 `{secret}`——key 不许进产物: {}",
+                    at("provenance"),
+                    req.url
+                );
+            }
+            if req.method == "POST" {
+                assert!(
+                    req.body.is_some(),
+                    "{}: {what} 是 POST，却没记请求体——复核方照着发会拿到另一份响应",
+                    at("provenance")
+                );
+            }
+            req.url
+        };
+
+        let detail_url = url_of("detail_request", src.detail_request(id));
+        let preview_url = url_of("preview_request", src.preview_request(id, 10));
+        assert!(
+            !detail_url.trim().is_empty() && !preview_url.trim().is_empty(),
+            "{}: {id} 的请求地址不能是空串",
+            at("provenance")
+        );
+    }
+
+    // —— 5. 坏字节必须报错，不能伪装成空表 ——
     assert!(
         src.rows_from_raw(b"not a json document").is_err(),
         "{}: 坏字节必须返回 Err，不能悄悄给空表",

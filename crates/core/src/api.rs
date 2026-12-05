@@ -4,7 +4,7 @@
 //! 分页参数是 `current` / `size`——用 `page` 之类的名字会被静默忽略并返回第一页，
 //! 所以这里把请求体固定在该客户端里，避免调用方再猜。
 
-use crate::model::CatalogRecord;
+use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -118,6 +118,22 @@ pub trait CatalogSource: Send + Sync {
     fn rows_from_raw(&self, raw: &[u8]) -> Result<Vec<Vec<String>>>;
     fn detail_raw(&self, id: &str) -> Result<Vec<u8>>;
     fn preview_raw(&self, id: &str, size: usize) -> Result<Vec<u8>>;
+    /// 抓详情时发的请求（方法 + 绝对地址 + 请求体）。
+    ///
+    /// 证据包靠它交代「这一条从哪来」。**不提供就抓不了证据**：
+    /// `evidence::capture_one` 会直接报错——只有哈希没有出处的证据，
+    /// 复核方无法判断它是从哪个接口、哪一次请求拿到的（D79）。
+    ///
+    /// 默认 `None` 只为兼容测试桩；生产适配器必须实现，`tests/source_contract.rs`
+    /// 会逐源检查（缺一个就红）。
+    fn detail_request(&self, _id: &str) -> Option<EvidenceRequest> {
+        None
+    }
+    /// 抓样例时发的请求。参数（比如 `size`）必须照实写进 `body`，
+    /// 否则复核方照着发的请求拿到的可能是另一份响应。
+    fn preview_request(&self, _id: &str, _size: usize) -> Option<EvidenceRequest> {
+        None
+    }
 }
 
 pub struct Client {
@@ -316,6 +332,20 @@ impl CatalogSource for Client {
             &format!("/dataCatalog/catalogDataPreview/{}", enc(id)),
             &json!({"current": 1, "size": size}),
         )
+    }
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        Some(EvidenceRequest {
+            method: "POST".into(),
+            url: format!("{BASE}/dataCatalog/catalogDetail/{}", enc(id)),
+            body: Some("{}".into()),
+        })
+    }
+    fn preview_request(&self, id: &str, size: usize) -> Option<EvidenceRequest> {
+        Some(EvidenceRequest {
+            method: "POST".into(),
+            url: format!("{BASE}/dataCatalog/catalogDataPreview/{}", enc(id)),
+            body: Some(json!({"current": 1, "size": size}).to_string()),
+        })
     }
 }
 

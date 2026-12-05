@@ -37,7 +37,7 @@
 //! 这条行为有单测钉住——它一旦被改成「只认空格分隔」，超期检查会静默失效。
 
 use crate::api::{CatalogSource, DatasetMeta};
-use crate::model::CatalogRecord;
+use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,6 +75,9 @@ struct NewsItem {
 pub struct NewsSource {
     by_id: BTreeMap<String, NewsItem>,
     catalog: Vec<CatalogRecord>,
+    /// 这份条目数组是从哪个文件读来的。证据里的请求地址要靠它交代出处：
+    /// 条目没有原文链接时（上游允许缺 `url`），只能指回本地那份文件。
+    origin: String,
 }
 
 impl NewsSource {
@@ -123,7 +126,11 @@ impl NewsSource {
             by_id.insert(id, item);
         }
 
-        Ok(Self { by_id, catalog })
+        Ok(Self {
+            by_id,
+            catalog,
+            origin: path.display().to_string(),
+        })
     }
 
     /// 一条条目 → 样例表格：第一行是「实际非空」的字段，第二行是值。
@@ -258,6 +265,26 @@ impl CatalogSource for NewsSource {
 
     fn preview_raw(&self, id: &str, _size: usize) -> Result<Vec<u8>> {
         crate::raw_table::encode(&self.table(self.item(id)?))
+    }
+
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        let item = self.by_id.get(id)?;
+        let url = if item.url.trim().is_empty() {
+            // 条目本身没有原文链接：证据的出处只能是这份本地条目文件。
+            format!("fixture://{}#{id}", self.origin)
+        } else {
+            item.url.trim().to_string()
+        };
+        Some(EvidenceRequest {
+            method: "GET".into(),
+            url,
+            body: None,
+        })
+    }
+
+    /// 样例与详情同源：都是从这条新闻条目派生的表，没有第二个请求。
+    fn preview_request(&self, id: &str, _size: usize) -> Option<EvidenceRequest> {
+        self.detail_request(id)
     }
 }
 

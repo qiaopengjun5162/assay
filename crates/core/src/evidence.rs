@@ -4,7 +4,7 @@
 //! 模型仍然「抄」出了不存在的数字。存证只能确定性抓取。
 
 use crate::api::CatalogSource;
-use crate::model::{Dataset, EvidenceEntry};
+use crate::model::{Dataset, EvidenceEntry, SealRanges};
 use crate::util::{now_iso8601, safe_id};
 use crate::Result;
 use sha2::{Digest, Sha256};
@@ -77,6 +77,28 @@ pub fn evidence_sha256(detail: &[u8], preview: &[u8]) -> String {
     hex(&h.finalize())
 }
 
+/// 封条输入里两段字节的位置。**与 [`evidence_sha256`] 同一份布局**，
+/// 改一处就必须改另一处——所以两者挤在一起，中间不许插别的东西。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::evidence::{seal_ranges, EVIDENCE_SPLIT};
+///
+/// let r = seal_ranges(10, 4);
+/// assert_eq!(r.detail, [0, 10]);
+/// assert_eq!(r.preview[0], 10 + EVIDENCE_SPLIT.len());
+/// assert_eq!(r.preview[1], 10 + EVIDENCE_SPLIT.len() + 4);
+/// ```
+#[must_use]
+pub fn seal_ranges(detail_len: usize, preview_len: usize) -> SealRanges {
+    let preview_start = detail_len + EVIDENCE_SPLIT.len();
+    SealRanges {
+        detail: [0, detail_len],
+        preview: [preview_start, preview_start + preview_len],
+    }
+}
+
 /// 给问题最多的前 `top` 个数据集各存一份原始响应。
 pub fn capture_top(
     items: &[Dataset],
@@ -120,11 +142,30 @@ pub fn capture_top(
     })
 }
 
+/// 样例请求的大小。抓取与「复现命令」必须用同一个数，所以只写一处。
+const PREVIEW_SIZE: usize = 10;
+
 fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<EvidenceEntry> {
+    // 先要出处，再落盘、再取字节：适配器交代不了「这条从哪个请求来」就不该存证。
+    // 存一份只有哈希、没有出处的证据，等于让人对着一个数猜它是怎么来的（D79）。
+    // 顺序也有讲究——拒绝必须发生在建目录之前，否则会留下一个空的
+    // `evidence/<id>/`，下一次跑批看到它还得猜「这是抓了一半还是没抓」。
+    let detail_request = client.detail_request(&d.id).ok_or_else(|| {
+        crate::Error::Other(format!(
+            "{} 没有给出详情请求地址：证据必须能交代出处，不能只留一个哈希",
+            client.platform()
+        ))
+    })?;
+    let preview_request = client.preview_request(&d.id, PREVIEW_SIZE).ok_or_else(|| {
+        crate::Error::Other(format!(
+            "{} 没有给出样例请求地址：证据必须能交代出处，不能只留一个哈希",
+            client.platform()
+        ))
+    })?;
     let folder = root.join(safe_id(&d.id));
     fs::create_dir_all(&folder)?;
     let raw_detail = client.detail_raw(&d.id)?;
-    let raw_preview = client.preview_raw(&d.id, 10)?;
+    let raw_preview = client.preview_raw(&d.id, PREVIEW_SIZE)?;
     // 落盘前脱敏（数据使用协议硬约束）：哈希算的是脱敏后字节，
     // 浏览器/CLI 复核的是脱敏后快照。两者都写进证据包，规则版本可查。
     let (detail, mut rd) = crate::redact::redact_bytes(&raw_detail)?;
@@ -138,6 +179,8 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
     write_pair(&folder, &detail, &preview, same_bytes)?;
 
     let sha = evidence_sha256(&detail, &preview);
+    // 区间算在**脱敏后**的字节上——哈希也是。原始响应没进封条，不记它的区间。
+    let ranges = seal_ranges(detail.len(), preview.len());
 
     Ok(EvidenceEntry {
         id: d.id.clone(),
@@ -153,6 +196,9 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
         ],
         same_bytes,
         redaction: rd.redacted.then_some(rd),
+        detail_request: Some(detail_request),
+        preview_request: Some(preview_request),
+        seal_ranges: Some(ranges),
     })
 }
 
@@ -198,6 +244,12 @@ pub struct Check {
     pub name: String,
     /// 文件读到了、哈希也算得出来，但和索引记录的不一致
     pub mismatched: bool,
+    /// 不一致的具体原因。`None` 表示一致。
+    ///
+    /// 分原因不是为了好看：`verify-evidence` 以前只会说「缺文件或哈希不符」，
+    /// 于是一份**文件在、哈希对、字节区间却被改过**的证据会被说成「缺文件」，
+    /// 读者按字面去补文件，补完还是红。
+    pub reason: Option<String>,
 }
 
 pub struct CheckReport {
@@ -213,6 +265,14 @@ impl CheckReport {
     }
 }
 
+/// 把区间写成人能对照文件看的形状：`detail[0..10] preview[29..33]`。
+fn show_ranges(r: &SealRanges) -> String {
+    format!(
+        "detail[{}..{}] preview[{}..{}]",
+        r.detail[0], r.detail[1], r.preview[0], r.preview[1]
+    )
+}
+
 /// 复核 `index_path` 索引里的每份证据：重读两个原始文件，按与 `capture_one`
 /// 完全相同的字节顺序（detail ‖ 分隔符 ‖ preview）重算哈希，和索引值逐字符比对。
 ///
@@ -224,23 +284,47 @@ pub fn verify_index(index_path: &Path, evidence_dir: &Path) -> Result<CheckRepor
 
     for e in entries(&value) {
         let dir = evidence_dir.join(safe_id(&e.id));
-        let mismatched = match (
+        let (mismatched, reason) = match (
             fs::read(dir.join("detail.json")),
             fs::read(dir.join("preview.json")),
         ) {
             // 未知算法版本会在这里返回 Err，整批复核中止并点名是哪一条——
             // 把它算成「不一致」会让人以为证据被动过，实际是程序版本旧了。
             (Ok(detail), Ok(preview)) => {
-                !verify_seal(e.seal_algo.as_deref(), &e.sha256, &detail, &preview).map_err(
-                    |err| crate::Error::Other(format!("证据 {}（{}）：{err}", e.name, e.id)),
-                )?
+                let sealed = verify_seal(e.seal_algo.as_deref(), &e.sha256, &detail, &preview)
+                    .map_err(|err| {
+                        crate::Error::Other(format!("证据 {}（{}）：{err}", e.name, e.id))
+                    })?;
+                if !sealed {
+                    (true, Some("哈希与索引不符".to_string()))
+                } else if let Some(recorded) = e.seal_ranges {
+                    // 哈希对得上只证明「这段字节没被改」，不证明「整份文件都进了哈希」。
+                    // 区间是后者的证据：拿文件实际长度重算一遍，对不上就点名。
+                    let actual = seal_ranges(detail.len(), preview.len());
+                    if recorded == actual {
+                        (false, None)
+                    } else {
+                        (
+                            true,
+                            Some(format!(
+                                "字节区间与文件不符：索引写 {}，实际是 {}",
+                                show_ranges(&recorded),
+                                show_ranges(&actual)
+                            )),
+                        )
+                    }
+                } else {
+                    // 老产物没有区间（那时只记长度）。不补、不猜，就是不判这一项。
+                    (false, None)
+                }
             }
             // 缺文件按「不一致」上报，比沉默略过安全
-            _ => true,
+            _ => (true, Some("缺 detail.json 或 preview.json".to_string())),
         };
         checks.push(Check {
             name: e.name,
             mismatched,
+            reason,
         });
     }
 
@@ -516,6 +600,21 @@ mod tests {
         fn preview_raw(&self, _: &str, _: usize) -> Result<Vec<u8>> {
             Ok(self.preview.clone())
         }
+        // 出处是证据的必要条件（D79），测试桩也得交代，不能靠默认值蒙过去。
+        fn detail_request(&self, id: &str) -> Option<crate::model::EvidenceRequest> {
+            Some(crate::model::EvidenceRequest {
+                method: "GET".into(),
+                url: format!("{}#detail/{id}", self.api_label()),
+                body: None,
+            })
+        }
+        fn preview_request(&self, id: &str, size: usize) -> Option<crate::model::EvidenceRequest> {
+            Some(crate::model::EvidenceRequest {
+                method: "GET".into(),
+                url: format!("{}#preview/{id}?size={size}", self.api_label()),
+                body: None,
+            })
+        }
     }
 
     fn one(id: &str) -> Dataset {
@@ -536,6 +635,132 @@ mod tests {
             "抓取失败时索引是空的，后面的断言都会变成空转"
         );
         serde_json::from_slice(&fs::read(dir.join("evidence.json")).unwrap()).unwrap()
+    }
+
+    /// 适配器交代不了出处，就别存证：宁可抓不到，也不要一份「只有哈希、
+    /// 说不清从哪来」的证据。这是 T095 的硬约束，不是建议。
+    #[test]
+    fn a_source_without_request_url_cannot_produce_evidence() {
+        struct NoUrlSource;
+        impl CatalogSource for NoUrlSource {
+            fn platform(&self) -> &str {
+                "无出处平台"
+            }
+            fn catalog_page(&self, _: usize) -> Result<(usize, usize, Vec<crate::CatalogRecord>)> {
+                unreachable!()
+            }
+            fn catalog_all(&self, _: usize) -> Result<Vec<crate::CatalogRecord>> {
+                unreachable!()
+            }
+            fn meta(&self, _: &str) -> Result<crate::api::DatasetMeta> {
+                unreachable!()
+            }
+            fn rows(&self, _: &str, _: usize) -> Result<Vec<Vec<String>>> {
+                unreachable!()
+            }
+            fn rows_from_raw(&self, _: &[u8]) -> Result<Vec<Vec<String>>> {
+                unreachable!()
+            }
+            fn detail_raw(&self, _: &str) -> Result<Vec<u8>> {
+                Ok(b"{}".to_vec())
+            }
+            fn preview_raw(&self, _: &str, _: usize) -> Result<Vec<u8>> {
+                Ok(b"{}".to_vec())
+            }
+        }
+
+        let dir = tmp("no-url");
+        let root = dir.join("evidence");
+        fs::create_dir_all(&root).unwrap();
+        let err = capture_one(&one("s1"), &root, &NoUrlSource)
+            .expect_err("没有请求地址必须拒绝，不能悄悄存一份无出处的证据")
+            .to_string();
+        assert!(
+            err.contains("没有给出") && err.contains("出处"),
+            "报错要说清缺的是出处：{err}"
+        );
+        assert!(
+            !root.join(safe_id("s1")).exists(),
+            "拒绝要发生在落盘之前，不能留下半个证据目录"
+        );
+    }
+
+    /// 新产物的三样必须齐：请求地址（方法+URL）、抓取时间、字节区间。
+    #[test]
+    fn a_captured_entry_carries_url_time_and_byte_ranges() {
+        let dir = tmp("triple");
+        let detail = br#"{"d":1}"#.to_vec();
+        let preview = br#"{"p":22}"#.to_vec();
+        let index = capture(
+            &dir,
+            &PairSource {
+                detail: detail.clone(),
+                preview: preview.clone(),
+            },
+        );
+        let item = &index["items"][0];
+        let req = &item["detailRequest"];
+        assert_eq!(req["method"], "GET", "方法要照实写");
+        assert!(
+            req["url"].as_str().unwrap().contains("s1"),
+            "地址里要能看出是哪一条：{req}"
+        );
+        assert!(
+            item["fetchedAt"].as_str().is_some_and(|t| t.contains('T')),
+            "抓取时间要是 ISO8601，不能是空串"
+        );
+        let ranges = &item["sealRanges"];
+        assert_eq!(
+            ranges["detail"],
+            serde_json::json!([0, detail.len()]),
+            "detail 从 0 开始，覆盖整个文件"
+        );
+        assert_eq!(
+            ranges["preview"][0].as_u64().unwrap() as usize,
+            detail.len() + EVIDENCE_SPLIT.len(),
+            "preview 紧跟在分隔符之后"
+        );
+        assert_eq!(
+            ranges["preview"][1].as_u64().unwrap() as usize,
+            detail.len() + EVIDENCE_SPLIT.len() + preview.len(),
+            "preview 的右端 = 封条输入的总长"
+        );
+        // 复核方拿文件长度重算，必须一致
+        let report = verify_index(&dir.join("evidence.json"), &dir.join("evidence")).unwrap();
+        assert!(report.passed(), "新产物的区间必须能通过复核");
+    }
+
+    /// 哈希对得上、文件长度也对，但索引里的区间被改过——必须点名是区间，
+    /// 不能说成「缺文件」。这是「哪一段进了哈希」唯一能被抓住的地方。
+    #[test]
+    fn tampered_ranges_are_named_not_blurred_into_a_missing_file() {
+        let dir = tmp("range-tamper");
+        let index = capture(
+            &dir,
+            &PairSource {
+                detail: br#"{"d":1}"#.to_vec(),
+                preview: br#"{"p":2}"#.to_vec(),
+            },
+        );
+        let mut tampered = index.clone();
+        let end = tampered["items"][0]["sealRanges"]["preview"][1]
+            .as_u64()
+            .unwrap();
+        tampered["items"][0]["sealRanges"]["preview"][1] = serde_json::json!(end + 1);
+        fs::write(
+            dir.join("evidence.json"),
+            serde_json::to_vec(&tampered).unwrap(),
+        )
+        .unwrap();
+
+        let report = verify_index(&dir.join("evidence.json"), &dir.join("evidence")).unwrap();
+        assert_eq!(report.matched, 0);
+        let why = report.checks[0].reason.as_deref().unwrap_or("");
+        assert!(why.contains("字节区间"), "要指名是区间的问题：{why}");
+        assert!(
+            !why.contains("缺"),
+            "文件都在，说成「缺文件」会让人去补一个并不缺的文件：{why}"
+        );
     }
 
     #[cfg(unix)]

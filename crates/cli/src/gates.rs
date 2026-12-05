@@ -403,7 +403,12 @@ pub(crate) fn verify_evidence(index: &str, evidence_dir: &str, json: bool) -> i3
 
     for c in &report.checks {
         if c.mismatched {
-            println!("   FAIL {} 缺文件或哈希不符", c.name);
+            match &c.reason {
+                Some(why) => println!("   FAIL {} {why}", c.name),
+                // 老索引能走到这里说明结论来自别处（比如整批读不成记录）；
+                // 不编一个理由，照旧说「不一致」。
+                None => println!("   FAIL {} 不一致", c.name),
+            }
         } else {
             println!("   OK   {}", c.name);
         }
@@ -1051,6 +1056,8 @@ mod gate_tests {
                 .map(|(name, bad)| assay_core::evidence::Check {
                     name: (*name).to_string(),
                     mismatched: *bad,
+                    // 测试只关心汇总数与 ok 的联动，不在这里演具体原因。
+                    reason: bad.then(|| "哈希与索引不符".to_string()),
                 })
                 .collect(),
         }

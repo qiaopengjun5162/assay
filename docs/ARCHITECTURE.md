@@ -193,6 +193,18 @@ pub fn hex(bytes: &[u8]) -> String;
   唯一定义在 `util::safe_id`；前端 `model.rs::report_path` 持一份规则副本，
   由 `scripts/check-safe-id.sh` 守逐字一致（进 `just check`，见 D58）。
 - 线程并发，索引按原顺序落盘。
+- **每条证据交代三样**（D79）：从哪来、什么时候、取了哪一段。
+  - `detailRequest` / `previewRequest`：`{method, url, body}`。POST 必须连请求体一起记，
+    只记 URL 等于让复核方猜参数。地址里**不许出现 key**——`tests/source_contract.rs`
+    对四个注册源逐条检查（方法只能是 GET/POST、地址必须是绝对地址、不许带 `key=`）。
+  - `fetchedAt`：ISO8601，抓取当时的时间。
+  - `sealRanges`：`{detail: [start, end), preview: [start, end)}`，指这两段字节在封条输入里的位置。
+    **记区间而不是只记长度**：长度相同的两段可以内容不同，区间能回答「哈希覆盖的是
+    整个文件，还是只覆盖了前 N 字节」。`verify-evidence` 拿文件实际长度重算，对不上就点名。
+  - 适配器给不出请求地址时 `capture_one` **直接拒绝**（在落盘之前）：宁可抓不到，
+    也不要一份只有哈希、说不清从哪来的证据。
+- 老产物没有这三个字段（那时只记哈希和长度）。复核**不补、不猜、不判这一项**——
+  给历史证据编一个地址，比缺字段更坏。
 - `verify-evidence` 是这个哈希的**逆操作**，进 `just check` 与 CI：改证据里一个字节就红。
   网站详情页把等价命令（`shasum -a 256`）直接印在证据面板上，评委不用装任何东西就能自己验。
 

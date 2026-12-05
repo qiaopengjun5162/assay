@@ -225,6 +225,152 @@ sys.exit(0)
 PY
 }
 
+# ── 第三类事实：产物计数 ─────────────────────────────────────────
+# 为什么需要它：`30 个数据集 / 671 条定理`、`69 个文件 / 30 条证据` 这些数字是
+# 手抄进文档的。产物一变（换了批次、改了 top、加了字段），文档就开始撒谎，
+# 而它撒的谎恰好落在「我们有多少条证明」这种最容易被追问的地方。
+#
+# 权威来源：`dist/` 里最新的那个审计包。理由不是「最新最好」，而是
+# `dist/` 里躺着两个包（11-18 / 12-05），文档说的是「pack 出了什么」，
+# 那句话只对当时那个包成立。取最新的一个，至少让文档与「现在要交付的包」对账。
+#
+# 锚点收得很紧：只认两种形状，且必须连着单位。
+# 宁可少抓几条，也不制造误报——会被忽略的门禁等于没有。
+scan_counts() {
+  python3 - "$1" <<'PY'
+import json
+import os
+import re
+import sys
+import tarfile
+
+root = sys.argv[1]
+dist = os.path.join(root, "dist")
+pkgs = sorted(
+    (n for n in (os.listdir(dist) if os.path.isdir(dist) else []) if n.endswith(".tar.gz")),
+    reverse=True,
+)
+if not pkgs:
+    print("  dist/ 里没有审计包，无法确定「N 个文件 / M 条证据」这些数字的权威值", file=sys.stderr)
+    sys.exit(2)
+pkg = pkgs[0]
+path = os.path.join(dist, pkg)
+
+try:
+    tf = tarfile.open(path)
+except (OSError, tarfile.TarError) as exc:
+    print(f"  打不开 {pkg}：{exc}", file=sys.stderr)
+    sys.exit(2)
+
+with tf:
+    members = tf.getmembers()
+    files_total = sum(1 for m in members if m.isfile())
+
+    def read(name):
+        hit = next((m for m in members if m.isfile() and m.name.endswith("/" + name)), None)
+        if hit is None:
+            return None
+        fh = tf.extractfile(hit)
+        return None if fh is None else fh.read()
+
+    def as_json(name):
+        raw = read(name)
+        if raw is None:
+            print(f"  {pkg} 里没有 {name}，无法对账", file=sys.stderr)
+            sys.exit(2)
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            print(f"  {pkg} 里的 {name} 不是合法 JSON：{exc}", file=sys.stderr)
+            sys.exit(2)
+
+    manifest = as_json("MANIFEST.json")
+    proofs = as_json("proofs.json")
+    lean = read("TopProofs.lean")
+    if lean is None:
+        print(f"  {pkg} 里没有 TopProofs.lean，无法数定理", file=sys.stderr)
+        sys.exit(2)
+
+datasets = len(proofs) if isinstance(proofs, list) else 0
+evidence = len(manifest.get("entries") or [])
+theorems = sum(
+    1 for line in lean.decode("utf-8", "replace").splitlines() if line.strip().startswith("theorem")
+)
+
+# 只认「数字 + 完整单位」连在一起的形状。
+PATTERNS = [
+    (
+        re.compile(r"(\d[\d,]*)\s*个文件\s*/\s*(\d[\d,]*)\s*条证据"),
+        (files_total, evidence),
+        ("个文件", "条证据"),
+    ),
+    (
+        re.compile(r"(\d[\d,]*)\s*个数据集\s*/\s*(\d[\d,]*)\s*条定理"),
+        (datasets, theorems),
+        ("个数据集", "条定理"),
+    ),
+]
+
+TOP_FILES = ("README.md", "AGENTS.md", "CLAUDE.md", "ROADMAP.md", "PROGRESS.md")
+EXCLUDE = ("docs/audit",)
+
+
+def targets():
+    for name in TOP_FILES:
+        p = os.path.join(root, name)
+        if os.path.isfile(p):
+            yield name, p
+    docs = os.path.join(root, "docs")
+    for dirpath, dirnames, filenames in os.walk(docs):
+        dirnames.sort()
+        rel = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        if any(rel == d or rel.startswith(d + "/") for d in EXCLUDE):
+            dirnames[:] = []
+            continue
+        for name in sorted(filenames):
+            if name.endswith(".md") and name != "CHANGELOG.md":
+                yield f"{rel}/{name}", os.path.join(dirpath, name)
+
+
+violations = []
+checked = 0
+for rel, doc in targets():
+    checked += 1
+    try:
+        with open(doc, encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError as exc:
+        print(f"  读不了 {rel}: {exc}", file=sys.stderr)
+        continue
+    for lineno, line in enumerate(lines, 1):
+        for pat, want, units in PATTERNS:
+            for m in pat.finditer(line):
+                got = tuple(int(g.replace(",", "")) for g in m.groups())
+                if got == want:
+                    continue
+                violations.append((rel, lineno, units, got, want, line.strip()))
+
+if violations:
+    def phrase(nums, units):
+        return f"{nums[0]} {units[0]} / {nums[1]} {units[1]}"
+
+    for rel, lineno, units, got, want, text in violations:
+        print(f"  ✗ {rel}:{lineno}  写着「{phrase(got, units)}」，")
+        print(f"      而 {pkg} 里实际是 {phrase(want, units)}")
+        print(f"      {text[:110]}")
+    print(f"\n  {len(violations)} 处计数失真 / 共查 {checked} 个文件。")
+    print("  改法：数字不要手抄，改成「见 <产物>:<文件>」，或直接引用命令输出。")
+    sys.exit(1)
+
+print(
+    f"  ✓ 共查 {checked} 个文件：计数断言与 {pkg} 一致"
+    f"（{files_total} 文件 / {evidence} 证据 / {datasets} 数据集 / {theorems} 定理）。"
+)
+sys.exit(0)
+PY
+}
+
+
 # ── 自测：证明这条规则不是摆设 ───────────────────────────────────
 # 与项目既有规矩一致：没验过会红的门禁等于没有门禁。
 selftest() {
@@ -315,6 +461,54 @@ JSON
   rm -f "$tmp/web/data.json"
   expect_dates "缺 data.json：报环境问题（码 2），不假装通过" 2
 
+  # ── 产物计数（第三类事实）──
+  # 造一个只有 5 个成员的小包：2 条证据 / 2 个数据集 / 3 条定理。
+  mkdir -p "$tmp/dist" "$tmp/pkg/fake-audit-2026-01-01"
+  cat >"$tmp/pkg/fake-audit-2026-01-01/MANIFEST.json" <<'JSON'
+{"capturedAt":"2026-01-01","entries":[{"id":"a"},{"id":"b"}]}
+JSON
+  printf '[{"id":"a"},{"id":"b"}]\n' >"$tmp/pkg/fake-audit-2026-01-01/proofs.json"
+  printf 'theorem a : True := by trivial\ntheorem b : True := by trivial\ntheorem c : True := by trivial\n' \
+    >"$tmp/pkg/fake-audit-2026-01-01/TopProofs.lean"
+  printf 'x\n' >"$tmp/pkg/fake-audit-2026-01-01/VERIFY.md"
+  printf '{"ok":1}\n' >"$tmp/pkg/fake-audit-2026-01-01/summary.json"
+  # COPYFILE_DISABLE=1：macOS 的 tar 会塞 `._*` 影子条目，5 个文件能数出 11 个，
+  # 自测就会假红。我们自己的 pack 是 Rust 写的，不会带这些，所以这里也不带。
+  ( cd "$tmp/pkg" && COPYFILE_DISABLE=1 tar czf "$tmp/dist/fake-audit-2026-01-01.tar.gz" \
+    fake-audit-2026-01-01 )
+
+  expect_counts() { # 名字 期望退出码
+    out="$(scan_counts "$tmp" 2>&1)"
+    code=$?
+    if [[ "$code" -eq "$2" ]]; then
+      echo "  ✓ $1"
+    else
+      echo "  ✗ $1（退出码 $code，期望 $2）" >&2
+      printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
+      rc=1
+    fi
+  }
+
+  # ⑨ 写对了 → 过
+  printf '交付包 5 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
+  expect_counts "正例：计数与审计包一致，不报" 0
+
+  # ⑩ 手抄错了 → 红，并指出实际值
+  printf '交付包 9 个文件 / 2 条证据。\n' >"$tmp/README.md"
+  out="$(scan_counts "$tmp" 2>&1)"
+  code=$?
+  if [[ "$code" -eq 1 ]] && [[ "$out" == *"9"* ]] && [[ "$out" == *"5"* ]]; then
+    echo "  ✓ 反例：手抄的计数会红，并同时给出文档值与实际值"
+  else
+    echo "  ✗ 反例没被拦住（退出码 $code，期望 1 且报出 9 与实际 5）" >&2
+    printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
+    rc=1
+  fi
+
+  # ⑪ 没有审计包 → 环境问题（码 2），不许当成「文档写对了」
+  rm -rf "$tmp/dist"
+  expect_counts "缺 dist：报环境问题（码 2），不假装通过" 2
+
   return "$rc"
 }
 
@@ -345,4 +539,6 @@ rc=0
 scan "$ROOT" "$VERSION" || rc=$?
 echo "  · 快照日期（来自 web/data.json）"
 scan_dates "$ROOT" || rc=$?
+echo "  · 产物计数（来自 dist/ 里最新的审计包）"
+scan_counts "$ROOT" || rc=$?
 exit "$rc"

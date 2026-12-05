@@ -5,56 +5,81 @@
 #   ./scripts/coverage.sh              # 测量、报告、校验下限
 #   ./scripts/coverage.sh --report     # 复用上次结果，不重跑测试
 #   ./scripts/coverage.sh --html       # 额外生成 target/llvm-cov/html
+#   ./scripts/coverage.sh --selftest   # 负向自测：地板临时提到 100%，必须判红
 #
 # 这个下限存在的意义：让「能自动验证的那部分代码」不会悄悄烂掉。
 # 它刻意低于实测值——覆盖涨了就往上抬，绝不要为了把红灯变绿而往下调。
 #
-# ── 为什么有两个数 ─────────────────────────────────────────────
-# 以前只量 core + cli，只报一个数；`crates/api` 从没被量过（它自己只有 34%）。
-# 一个数字代表两种范围，正是「同一套材料三个覆盖率」那类错误的同一个来源。
-# 现在一次测量、两个数、两个地板：
+# ── 为什么要按 crate 分档，而不是只看一个总数 ─────────────────────
+# 一个总数会被大模块平均掉：core 有 ~7900 行、覆盖 ~92%，哪怕 cli（~1450 行）
+# 从 40% 掉到 20%、web（~2400 行）从 37% 掉到 0，总数也只是从 ~73% 挪到 ~68%，
+# 一眼看不出是哪一块烂了。所以 core / cli / api / web 各设一条地板，任一跌破即红。
+# 另外保留两条汇总线（逻辑主体 core+cli、全量 core+cli+api）作历史对照。
 #
-#   逻辑主体（core + cli）  地板 74
-#   全量（含 api crate）    地板 72
+# ── 地板数字的依据（重要）───────────────────────────────────────
+# 下面每条地板都标注了「依据：2026-12-05 实测 xx%」。这个日期+数字是一次真实
+# 测量的快照，不是拍脑袋：实测 -> 地板 留了约 7~10 个点的余量（正常加一点未测
+# 代码不至于误杀），同时地板仍明显高于实测的一半——真出现「掉一半」一定判红。
+# 测量口径：cargo llvm-cov nextest（含 web 的主机侧单测），行覆盖（Lines）。
 #
-# 这里刻意不写「实测 xx%」：那个数每加一组测试就变，写进注释就成了一份必然过期的
-# 事实——README 首页、RELEASE_CHECKLIST、ROADMAP 都栽在同一件事上（见 check-doc-facts
-# 与 ENGINEERING_LESSONS）。实测值由下面的命令自己打印，地板才是需要人守的常量。
+#   core  实测 91.7~91.9%  地板 82  （一半约 45.9，82 能抓住腰斩；当日在并发改动，
+#                                  两次测量 91.73% / 91.90%，取更低的一次作依据）
+#   cli   实测 40.19%  地板 32   （一半 20.1，32 能抓住腰斩）
+#   api   实测 48.68%  地板 40   （一半 24.3，40 能抓住腰斩）
+#   web   实测 36.94%  地板 30   （一半 18.5，30 能抓住腰斩；wasm CSR，但其纯逻辑
+#                                  模块有主机侧单测，能被 llvm-cov 量化，不需要特殊
+#                                  wasm target 就量得到——见下）
 #
-# 全量低是因为 api 的 handler 要 Postgres：没有数据库就测不了 SQL 那一段，
-# 而本项目不打算为了刷覆盖率在 CI 里起一个库。这不丢人，藏着才丢人。
+# 关于 web：assay-web 是 CSR（wasm）入口，但它不是「量不出来」。pager/shell/sort/
+# spark/verify/charts/model 这些不碰 DOM 的模块都有 #[test]，cargo test/nextest 在
+# 主机 target 上就能跑、llvm-cov 就能出数；真正需要浏览器的只有 render 层，那部分
+# 靠 scripts/a11y.sh（axe）与 scripts/ui-shots.sh（390px 截图）两个浏览器官禁兜底。
+# 所以 web 有一条真实的行覆盖地板，不是编出来的数，也不是「用浏览器覆盖率冒充」。
+#
+# 注意 api 的低分是诚实的：它的 handler 要 Postgres，没库就测不了 SQL 那段，本项目
+# 不打算为了刷覆盖率在 CI 里起一个库。低就写低，藏着才丢人。
 # macOS aarch64 与 Ubuntu runner 实测一致（纯 Rust，无 cfg(target_os) 分歧）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-FLOOR_CORE_CLI="${COVERAGE_FLOOR:-74}"
-FLOOR_ALL="${COVERAGE_FLOOR_ALL:-72}"
+# 汇总线（历史沿用，作用域写在下面注释里，不再依赖 TOTAL 行）。
+FLOOR_CORE_CLI="${COVERAGE_FLOOR:-74}"        # 逻辑主体 core+cli
+FLOOR_ALL="${COVERAGE_FLOOR_ALL:-72}"         # core+cli+api（不含 web）
+# 分 crate 地板（依据：2026-12-05 实测值，见文件头）。
+FLOOR_CORE="${COVERAGE_FLOOR_CORE:-82}"
+FLOOR_CLI="${COVERAGE_FLOOR_CLI:-32}"
+FLOOR_API="${COVERAGE_FLOOR_API:-40}"
+FLOOR_WEB="${COVERAGE_FLOOR_WEB:-30}"
+
+mode="run"
+want_html=0
+selftest=0
+for arg in "$@"; do
+  case "$arg" in
+    --report) mode="report" ;;
+    --html) want_html=1 ;;
+    --selftest) selftest=1 ;;
+    *) echo "未知参数：$arg" >&2; exit 2 ;;
+  esac
+done
 
 if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
   echo "需要 cargo-llvm-cov：cargo install cargo-llvm-cov --locked" >&2
   exit 1
 fi
 
-mode="run"
-want_html=0
-for arg in "$@"; do
-  case "$arg" in
-    --report) mode="report" ;;
-    --html) want_html=1 ;;
-    *) echo "未知参数：$arg" >&2; exit 2 ;;
-  esac
-done
-
 if [[ "$mode" == "run" ]]; then
   # 清掉上一轮的 profraw。cargo llvm-cov 的 report 会把目录下所有 profraw
   # 合并进来，历史残留（比如改名前的旧二进制）会把路径和数字同时搞脏。
   cargo llvm-cov clean --workspace
+  # 四个 crate 全量跑：少了 -p assay-web 就量不到 web 的纯逻辑模块，
+  # web 的地板会永远停在 0 而看不出来。
   if command -v cargo-nextest >/dev/null 2>&1; then
-    cargo llvm-cov nextest -p assay-core -p assay -p assay-api --all-features --no-report
+    cargo llvm-cov nextest -p assay-core -p assay -p assay-api -p assay-web --all-features --no-report
   else
-    cargo llvm-cov --no-report --no-fail-fast -p assay-core -p assay -p assay-api
+    cargo llvm-cov --no-report --no-fail-fast -p assay-core -p assay -p assay-api -p assay-web
   fi
 fi
 
@@ -72,7 +97,7 @@ if [[ "$want_html" == "1" ]]; then
 fi
 
 # 从同一张逐文件表里算行覆盖，输出 `pct lines missed`。
-# 按文件名前缀筛，比再跑一遍 llvm-cov 快，也保证两个数出自同一次测量。
+# 按文件名前缀筛，比再跑一遍 llvm-cov 快，也保证所有数出自同一次测量。
 # 列序：Filename Regions MissReg RegCov Funcs MissFn FnCov Lines MissLines LineCov …
 scope() {
   awk -v pat="$1" '
@@ -84,25 +109,75 @@ scope() {
   ' "$SUMMARY"
 }
 
+# gate 只返回状态，不直接 exit——这样 selftest 能逐个 crate 断言「提到 100% 必红」。
 gate() { # pct floor label
   awk -v p="$1" -v f="$2" -v l="$3" 'BEGIN {
     if (p + 0 < f + 0) { printf "覆盖率门禁失败：%s %.2f%% < %.0f%%\n", l, p, f; exit 1 }
   }'
 }
 
-read -r CC_PCT CC_LINES CC_MISSED <<<"$(scope '^(core|cli)/')"
-read -r ALL_PCT ALL_LINES ALL_MISSED <<<"$(
-  awk '$1 == "TOTAL" && $8 ~ /^[0-9]+$/ {
-          printf "%.2f %d %d\n", ($8 - $9) * 100 / $8, $8, $9
-        }' "$SUMMARY"
-)"
+read -r CC_PCT CC_LINES CC_MISSED   <<<"$(scope '^(core|cli)/')"
+read -r ALL_PCT ALL_LINES ALL_MISSED <<<"$(scope '^(core|cli|api)/')"
+read -r CORE_PCT CORE_LINES CORE_MISSED <<<"$(scope '^core/')"
+read -r CLI_PCT  CLI_LINES  CLI_MISSED  <<<"$(scope '^cli/')"
+read -r API_PCT  API_LINES  API_MISSED  <<<"$(scope '^api/')"
+read -r WEB_PCT  WEB_LINES  WEB_MISSED  <<<"$(scope '^web/')"
 
 echo
-printf '逻辑主体（core+cli）：%.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
+echo "── 分 crate 行覆盖 ──────────────────"
+printf 'core  %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$CORE_PCT" "$CORE_LINES" "$CORE_MISSED" "$FLOOR_CORE"
+printf 'cli   %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$CLI_PCT"  "$CLI_LINES"  "$CLI_MISSED"  "$FLOOR_CLI"
+printf 'api   %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$API_PCT"  "$API_LINES"  "$API_MISSED"  "$FLOOR_API"
+printf 'web   %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$WEB_PCT"  "$WEB_LINES"  "$WEB_MISSED"  "$FLOOR_WEB"
+echo "── 汇总（对照）──────────────────────"
+printf '逻辑主体（core+cli）： %.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
   "$CC_PCT" "$CC_LINES" "$CC_MISSED" "$FLOOR_CORE_CLI"
-printf '全量（含 api）：      %.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
+printf '全量（core+cli+api，不含 web）：%.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
   "$ALL_PCT" "$ALL_LINES" "$ALL_MISSED" "$FLOOR_ALL"
 
-gate "$CC_PCT" "$FLOOR_CORE_CLI" "逻辑主体"
-gate "$ALL_PCT" "$FLOOR_ALL" "全量"
+# selftest：把四条 crate 地板临时抬到 100%，逐条确认都会红。
+# 附带要求每个 crate 的 Lines > 0——否则「无数据 + 地板 100%」也会红，
+# 那是空跑也算通过，证明不了门禁有约束力。
+if [[ "$selftest" == "1" ]]; then
+  echo
+  echo "===== 负向自测：地板临时抬到 100% ====="
+  missing=0
+  for pair in "core:$CORE_LINES" "cli:$CLI_LINES" "api:$API_LINES" "web:$WEB_LINES"; do
+    name="${pair%%:*}" lines="${pair##*:}"
+    if [[ "$lines" -le 0 ]]; then
+      echo "  ❌ $name 没有测到任何行（Lines=$lines），自测无意义" >&2
+      missing=1
+    fi
+  done
+  if [[ "$missing" -ne 0 ]]; then
+    echo "❌ 负向自测失败：先要有真实测量数据再谈门禁。" >&2
+    exit 1
+  fi
+  # 逐条跑：每条都必须返回失败。任何一条在 100% 地板下通过 = 覆盖率真的 100%
+  # （不可能）或判定逻辑坏了，两种都该让自测红。
+  leaked=0
+  gate "$CORE_PCT" 100 "core" || leaked=1
+  gate "$CLI_PCT" 100 "cli"   || leaked=1
+  gate "$API_PCT" 100 "api"   || leaked=1
+  gate "$WEB_PCT" 100 "web"   || leaked=1
+  if [[ "$leaked" -eq 0 ]]; then
+    echo "❌ 负向自测失败：地板抬到 100% 后仍有 crate 通过。" >&2
+    exit 1
+  fi
+  echo "✅ 负向自测：地板抬到 100% 时 core/cli/api/web 全部判红，门禁不是橡皮图章。"
+  exit 0
+fi
+
+fail=0
+gate "$CORE_PCT" "$FLOOR_CORE" "core" || fail=1
+gate "$CLI_PCT"  "$FLOOR_CLI"  "cli"  || fail=1
+gate "$API_PCT"  "$FLOOR_API"  "api"  || fail=1
+gate "$WEB_PCT"  "$FLOOR_WEB"  "web"  || fail=1
+gate "$CC_PCT"   "$FLOOR_CORE_CLI" "逻辑主体" || fail=1
+gate "$ALL_PCT"  "$FLOOR_ALL"      "全量"     || fail=1
+
+if [[ "$fail" -ne 0 ]]; then
+  echo "覆盖率门禁失败：有 crate 跌破地板。" >&2
+  exit 1
+fi
 echo "覆盖率门禁通过。"

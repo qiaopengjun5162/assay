@@ -303,7 +303,80 @@ pub fn check_source_matches_run(out_dir: &str, platform: &str) -> Result<()> {
     )))
 }
 
-/// 跑一次体检。`done.txt` 记录已完成条数，用于续跑。
+/// 续跑只能续**同一批**：换了 `--limit` 或 `--id-file` 就不是「接着做」，是「混两批」。
+///
+/// 为什么必须拒：`items.jsonl` 是往后面追加的。上一轮 `limit=200`、这一轮 `limit=20`，
+/// 账本里的 200 条加新的 20 条会拼成一个 220 条的产物——条数看着正常，
+/// 但它已经不是同一批数据了，而页头和 `summary` 只有一栏能写。
+/// 与 D83 的混源守卫同一条道理：**事实在 `run.json` 里，所以必须在开跑前查**。
+///
+/// 缺 `run.json`（早期产物）时不判：那时没有「这批按什么参数跑」的记录，
+/// 编一组参数比没有更坏。
+pub fn check_batch_matches_run(out_dir: &str, limit: usize, ids: Option<&[String]>) -> Result<()> {
+    let path = Path::new(out_dir).join("run.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return Ok(()); // 读不成 JSON 由 doctor 去说，这里不抢它的活
+    };
+    let Some(recorded_limit) = v.get("limit").and_then(Value::as_u64) else {
+        return Ok(());
+    };
+    let recorded_ids: BTreeSet<String> = v
+        .get("ids")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let now_ids: BTreeSet<String> = ids.unwrap_or(&[]).iter().cloned().collect();
+
+    let mut diffs = Vec::new();
+    if recorded_limit != limit as u64 {
+        diffs.push(format!(
+            "--limit 上一轮 {recorded_limit} 条、这一轮 {limit} 条"
+        ));
+    }
+    if recorded_ids != now_ids {
+        diffs.push(format!(
+            "按 ID 单取的清单 上一轮 {} 条、这一轮 {} 条",
+            recorded_ids.len(),
+            now_ids.len()
+        ));
+    }
+    if diffs.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Unusable(format!(
+        "{} 记的是另一批：{}。续跑只能续同一批——\
+         换了参数请换一个 --out 重跑，或把参数改回原样；\
+         硬续会把两批拼成一个条数正常、内容却是混的 items.jsonl。",
+        path.display(),
+        diffs.join("；")
+    )))
+}
+
+/// 账本里已经做完的 ID。
+///
+/// 续跑必须按 ID 判，不能按「第几条」：目录顺序在两次请求之间会变
+/// （接口按更新时间排序、中途有增量），按位置跳过会**重复体检一批、漏掉另一批**，
+/// 而条数看起来仍然对得上。这种错没有声音，只有下游的数字会歪。
+///
+/// 用 [`read_items`] 读而不是逐行 `if let Ok`：坏行要按行号点名，
+/// 静默丢一行等于悄悄少跳过一条，续跑就成了重复体检。
+fn done_ids(jsonl: &Path) -> Result<BTreeSet<String>> {
+    let path = jsonl.to_string_lossy();
+    Ok(read_items(&path)?
+        .into_iter()
+        .filter(|d| !d.id.is_empty())
+        .map(|d| d.id)
+        .collect())
+}
+
+/// 跑一次体检。`done.txt` 记录已完成条数，用于续跑（跳过按 ID 判，见 [`done_ids`]）。
 pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOutcome> {
     let t0 = Instant::now();
     fs::create_dir_all(&opts.out_dir)?;
@@ -410,7 +483,54 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         )));
     }
     if done_before > 0 {
-        crate::ui::progress(format_args!("检测到已完成 {done_before} 条，续跑"));
+        // 续跑前先把「是不是同一批、同一个源」问清楚。两项都查在**任何写入之前**：
+        // 混进来的那批只要落了一行，事后就只能靠人眼分辨哪行是哪批的。
+        check_source_matches_run(&opts.out_dir, client.platform())?;
+        check_batch_matches_run(&opts.out_dir, opts.limit, opts.ids.as_deref())?;
+    }
+
+    // 续跑按 ID 跳过，不按「第几条」。
+    let planned = picked.len();
+    let mut skipped = 0usize;
+    let picked: Vec<CatalogRecord> = if done_before > 0 {
+        let done = done_ids(&jsonl_path)?;
+        let keep: Vec<CatalogRecord> = picked
+            .into_iter()
+            .filter(|r| !done.contains(&r.id))
+            .collect();
+        skipped = planned - keep.len();
+        keep
+    } else {
+        picked
+    };
+    if done_before > 0 {
+        if skipped > 0 {
+            crate::ui::progress(format_args!(
+                "检测到已完成 {done_before} 条，续跑：本轮范围内 {skipped} 条按 ID 跳过，剩 {planned}→{} 条要跑",
+                picked.len()
+            ));
+        } else {
+            // 账本非空却一条都对不上：目录内容变了（同参数、条目换了）。
+            // 不是错误，但必须出声——否则「续跑」会静默变成「又整批重跑一遍」。
+            crate::ui::progress(format_args!(
+                "账本里有 {done_before} 条，但与本轮范围没有一条重叠——目录内容变了（参数没变），\
+                 本轮把这 {} 条当新条目体检",
+                picked.len()
+            ));
+        }
+    }
+    if picked.is_empty() {
+        // 没有新条目**不是**「又跑了一批」：不写 items.jsonl、不动账本，
+        // 但必须出声。静默返回 0 条会被下游读成「这一轮什么都没查到」。
+        crate::ui::progress(format_args!(
+            "本轮范围内 {planned} 条全部体检过，没有新条目：不写 items.jsonl，账本仍是 {done_before} 条"
+        ));
+        return Ok(AuditOutcome {
+            audited: 0,
+            failed: 0,
+            elapsed_secs: t0.elapsed().as_secs_f64(),
+            failures: Failures::default(),
+        });
     }
 
     // 快照清单：给 `export` 一个不靠人记的时间来源。
@@ -450,33 +570,45 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         crate::ui::progress(format_args!("跑批清单: {}", run_path.display()));
     }
 
+    // 续跑会让 `resume` 从 false 变成事实上的 true。`run.json` 记的是「这批怎么来的」，
+    // 留着 false 就是记录本身在撒谎——而它是复核时唯一能问的地方。
+    if opts.resume {
+        if let Ok(text) = fs::read_to_string(&run_path) {
+            if let Ok(mut m) = serde_json::from_str::<Value>(&text) {
+                m["resume"] = serde_json::json!(true);
+                write_atomic(&run_path, serde_json::to_string_pretty(&m)?.as_bytes())?;
+            }
+        }
+    }
+
     let t1 = Instant::now();
     let done = AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Failures::default());
 
-    let rows: Vec<Dataset> =
-        crate::util::parallel_fill(done_before, picked.len(), opts.threads, |i| {
-            let rec = &picked[i];
-            let (ds, kind) = audit_one(rec, i, client);
-            if let Some(k) = kind {
-                failures.lock().unwrap_or_else(|e| e.into_inner()).add(k);
-            }
+    let rows: Vec<Dataset> = crate::util::parallel_fill(0, picked.len(), opts.threads, |i| {
+        let rec = &picked[i];
+        // `i` 是「在这一批里的第几条」。续跑时接着账本往下编号，
+        // 免得两轮写出的序号重叠，报告排序时看不出先后。
+        let (ds, kind) = audit_one(rec, done_before + i, client);
+        if let Some(k) = kind {
+            failures.lock().unwrap_or_else(|e| e.into_inner()).add(k);
+        }
 
-            let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-            if n.is_multiple_of(500) {
-                let rate = n as f64 / t1.elapsed().as_secs_f64().max(1.0);
-                let remain = (picked.len().saturating_sub(n)) as f64 / rate.max(0.01) / 60.0;
-                crate::ui::progress(format_args!(
-                    "  进度 {n}/{} ({:.1}%) {rate:.1} 条/秒 预计剩余 {remain:.1} 分钟",
-                    picked.len(),
-                    n as f64 / picked.len().max(1) as f64 * 100.0
-                ));
-            }
-            Some(ds)
-        })
-        .into_iter()
-        .flatten()
-        .collect();
+        let n = done.fetch_add(1, Ordering::SeqCst) + 1;
+        if n.is_multiple_of(500) {
+            let rate = n as f64 / t1.elapsed().as_secs_f64().max(1.0);
+            let remain = (picked.len().saturating_sub(n)) as f64 / rate.max(0.01) / 60.0;
+            crate::ui::progress(format_args!(
+                "  进度 {n}/{} ({:.1}%) {rate:.1} 条/秒 预计剩余 {remain:.1} 分钟",
+                picked.len(),
+                n as f64 / picked.len().max(1) as f64 * 100.0
+            ));
+        }
+        Some(ds)
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     // 整批一次 rename 落地：中断只会得到「上一批」，不会得到「半批 + 重复行」。
     let written = commit_batch(&jsonl_path, &rows)?;
     write_atomic(&done_path, format!("{}", done_before + written).as_bytes())?;
@@ -719,6 +851,188 @@ mod tests {
         for f in ["items.jsonl", "catalog_snapshot.json", "run.json"] {
             assert!(!dir.join(f).exists(), "拒了就不该留下 {f}");
         }
+    }
+
+    // ---- T054：续跑按 ID 跳过，不按位置 ----
+
+    /// 一个「目录固定、能随时换顺序」的源。
+    ///
+    /// 换顺序不是刁难：接口按更新时间排序，两次请求之间目录挪位很常见。
+    /// 按位置跳过时，一次挪位就会「重复体检一批、漏掉另一批」，而条数看着还对得上。
+    struct FakeSet {
+        ids: Vec<&'static str>,
+    }
+
+    impl FakeSet {
+        fn records(&self) -> Vec<CatalogRecord> {
+            self.ids
+                .iter()
+                .map(|id| CatalogRecord {
+                    id: (*id).to_string(),
+                    source_name: format!("数据集{id}"),
+                    ..Default::default()
+                })
+                .collect()
+        }
+    }
+
+    impl CatalogSource for FakeSet {
+        fn platform(&self) -> &str {
+            "续跑测试源"
+        }
+        fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((self.ids.len(), 1, self.records()))
+        }
+        fn catalog_all(&self, _threads: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(self.records())
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            Ok(DatasetMeta {
+                columns: vec!["字段一".to_string()],
+                has_preview: true,
+                description_len: 12,
+            })
+        }
+        fn rows(&self, _id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["字段一".to_string()], vec!["值".to_string()]])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["字段一".to_string()], vec!["值".to_string()]])
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    fn opts_for(out: &str, limit: usize, resume: bool) -> AuditOptions {
+        AuditOptions {
+            threads: 1,
+            limit,
+            out_dir: out.to_string(),
+            ids: None,
+            resume,
+        }
+    }
+
+    /// 目录变了顺序，续跑仍只跑没做过的那条。
+    /// 按位置跳过的实现这里会「跳过 c、重复体检 a」，条数还是 3——错得没有声音。
+    #[test]
+    fn resume_skips_finished_ids_even_when_the_catalog_changed_order() {
+        let dir = crate::testtmp::TmpDir::new("audit-resume-by-id");
+        let out = dir.to_string_lossy().into_owned();
+
+        let first = FakeSet {
+            ids: vec!["a", "b", "c"],
+        };
+        assert_eq!(audit(&opts_for(&out, 2, false), &first).unwrap().audited, 2);
+
+        // 第二轮：同参数、同源，只是目录顺序变成 c、a、b。
+        let second = FakeSet {
+            ids: vec!["c", "a", "b"],
+        };
+        let r = audit(&opts_for(&out, 2, true), &second).unwrap();
+        assert_eq!(r.audited, 1, "只该跑 c 这一条");
+
+        let items = read_items(&format!("{out}/items.jsonl")).unwrap();
+        let mut ids: Vec<&str> = items.iter().map(|d| d.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec!["a", "b", "c"], "三个 ID 各一条，不许重复");
+        assert_eq!(
+            fs::read_to_string(format!("{out}/done.txt"))
+                .unwrap()
+                .trim(),
+            "3"
+        );
+
+        // `run.json` 记的是「这批怎么来的」：续跑过就必须说续跑过。
+        let run: Value =
+            serde_json::from_str(&fs::read_to_string(format!("{out}/run.json")).unwrap()).unwrap();
+        assert_eq!(run["resume"], true, "续跑之后 run.json 还写着没续跑");
+    }
+
+    /// 换了 `--limit` 的「续跑」不是续跑，是把两批拼起来。
+    #[test]
+    fn resuming_with_a_different_limit_is_refused_before_writing() {
+        let dir = crate::testtmp::TmpDir::new("audit-resume-diff-limit");
+        let out = dir.to_string_lossy().into_owned();
+        let source = FakeSet {
+            ids: vec!["a", "b", "c"],
+        };
+        audit(&opts_for(&out, 2, false), &source).unwrap();
+
+        let err = match audit(&opts_for(&out, 3, true), &source) {
+            Ok(_) => panic!("换了 --limit 的续跑被放行了"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, Error::Unusable(_)), "要归到「不可用」：{err}");
+        assert!(err.to_string().contains("另一批"), "要点名成因：{err}");
+        assert!(
+            err.to_string().contains("--limit 上一轮 2 条、这一轮 3 条"),
+            "要报出两边各是多少：{err}"
+        );
+        assert_eq!(
+            read_items(&format!("{out}/items.jsonl")).unwrap().len(),
+            2,
+            "拒了就不该多写一条"
+        );
+    }
+
+    /// 全都做完了再续跑：不写 items、不动账本，但必须出声。
+    /// 静默返回 0 条会被下游读成「这一轮什么都没查到」。
+    #[test]
+    fn resuming_a_finished_batch_writes_nothing_and_says_so() {
+        let dir = crate::testtmp::TmpDir::new("audit-resume-finished");
+        let out = dir.to_string_lossy().into_owned();
+        let source = FakeSet {
+            ids: vec!["a", "b"],
+        };
+        assert_eq!(
+            audit(&opts_for(&out, 2, false), &source).unwrap().audited,
+            2
+        );
+
+        let r = audit(&opts_for(&out, 2, true), &source).unwrap();
+        assert_eq!(r.audited, 0, "没有新条目就不该写东西");
+        assert_eq!(read_items(&format!("{out}/items.jsonl")).unwrap().len(), 2);
+        assert_eq!(
+            fs::read_to_string(format!("{out}/done.txt"))
+                .unwrap()
+                .trim(),
+            "2"
+        );
+    }
+
+    /// 断点前后产物一致：一次跑完 vs 中途断掉再续跑，`items.jsonl` **逐字节**相同。
+    ///
+    /// 这条把两件事一起钉住：跳过按 ID 判（不会重复写一行），序号接着账本编号
+    /// （续跑那行的 `i` 与一次跑完时相同）。任何一条松了，字节就会不一样。
+    #[test]
+    fn a_resumed_batch_lands_the_same_bytes_as_an_uninterrupted_one() {
+        let dir = crate::testtmp::TmpDir::new("audit-resume-bytes");
+        let out = dir.to_string_lossy().into_owned();
+        let source = FakeSet {
+            ids: vec!["a", "b", "c"],
+        };
+        audit(&opts_for(&out, 3, false), &source).unwrap();
+        let whole = fs::read(format!("{out}/items.jsonl")).unwrap();
+
+        // 模拟「第三行没落盘就被杀」：items 少一行、账本跟着少一条。
+        // 这正是 T035 修的断电场景，续跑必须能把丢掉的那条补齐，且不留痕迹。
+        let text = String::from_utf8(whole.clone()).unwrap();
+        let first_two: String = text.lines().take(2).map(|l| format!("{l}\n")).collect();
+        fs::write(format!("{out}/items.jsonl"), &first_two).unwrap();
+        fs::write(format!("{out}/done.txt"), b"2").unwrap();
+
+        assert_eq!(audit(&opts_for(&out, 3, true), &source).unwrap().audited, 1);
+        let resumed = fs::read_to_string(format!("{out}/items.jsonl")).unwrap();
+        assert_eq!(
+            resumed,
+            String::from_utf8(whole).unwrap(),
+            "续跑写出来的 items.jsonl 与一次跑完不一致"
+        );
     }
 
     // ---- T038：坏行要点名，不能静默跳过 ----

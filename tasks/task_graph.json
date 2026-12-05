@@ -130,7 +130,8 @@
       "accept": "构造三处同时有值的用例，断言取 catalog 且 declaredSource=catalog-csv；缺一级降一级",
       "deps": [
         "T006",
-        "T007"
+        "T007",
+        "T054"
       ]
     },
     {
@@ -837,13 +838,14 @@
       "area": "cli",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "audit 断点续跑",
       "why": "30 条失败一条就要重跑全部；赛事接口慢时这是演示前最痛的一步",
       "files": [
+        "crates/core/src/audit.rs",
         "crates/cli/src/commands.rs"
       ],
-      "accept": "已有 items.jsonl 时跳过已完成 ID；断点前后产物逐字节一致",
+      "accept": "已有 items.jsonl 时按 ID 跳过已完成条目；断点前后 items.jsonl 逐字节一致；换了 limit/ids 的续跑报错",
       "deps": [
         "T053"
       ]

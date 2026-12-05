@@ -40,7 +40,7 @@
   （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
 - 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
-- 任务图：`tasks/task_graph.json` **74/100 done**（`python3 scripts/task-graph.py` 看现状）。
+- 任务图：`tasks/task_graph.json` **75/100 done**（`python3 scripts/task-graph.py` 看现状）。
   四项受阻的（深圳 appKey / 拼音口径 / 连续四周 / 真人对手方）**不许标 done**。
 
 ## 2. 已完成 / 待办
@@ -86,12 +86,17 @@
   原样存成证据，哈希照样对得上——12-05 实际踩到，靠 prove 的空证明侥幸拦下。
 - **风格门禁补标准号豁免**：`GB/T 36344-2018`、只写条款号的 `GB/T 36344 03`
   不再被当成「没分组的计数」。误报也是一种债，它训练人忽略红色（D73）。
+- **续跑按 ID 跳过**（T054，D85）：跳过集合取自 `items.jsonl` 里已有的 `id`，
+  不看「第几条」——目录顺序一变，按位置跳就会重复体检一批、漏掉另一批而条数照旧。
+  换了 `--limit` / `--id-file` 的「续跑」直接 `Unusable`（否则是把两批拼成一个
+  条数正常、内容混着的产物）。有测试钉着「一次跑完」与「断点后续跑」的
+  `items.jsonl` 逐字节相同。
 - **文档计数分两段验**（D84）：`73 个文件 / 30 条证据` 这类数字原来只能对着 `dist/`
   里的包验，而 `dist/` 被 gitignore，CI 里没有 → docs job 一直红着（`exit 2`）。
   现在记录进 `docs/ARTIFACT_FACTS.json`（`just record-facts` 从包生成，连 sha256）：
   CI 验「文档 ↔ 记录」，出包机器验「记录 ↔ 真包」。没包时输出明写
   「⚠ 未与真包对账」，不假装两段都验了。自测加了 5 条（缺包、缺记录、记录被手改）。
-- 决策记 **D74–D84**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
+- 决策记 **D74–D85**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
 
 已完成（2026-11-20 · 发布工程化 + 当时已发版 v0.2.2）：
 
@@ -316,7 +321,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
    见 ARCHITECTURE 第 8 节。剩下 109 个平台只给表头、没有可证命题，所以证明是**子集**
    （`proof ⊆ evidence`），不是三个集合必须相等。
 
-待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，26 项 todo、
+待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，25 项 todo、
 4 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数，
 **样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 

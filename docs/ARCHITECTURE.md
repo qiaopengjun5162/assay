@@ -114,7 +114,7 @@ pub fn audit(opts, client) -> Result<AuditOutcome>;
 pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
 ```
 
-- `done.txt` 记录已完成条数，用于续跑；结果按索引写回，最后顺序落盘。
+- `done.txt` 记录已完成条数，用于续跑（跳过按 ID 判，见下）；结果按索引写回，最后顺序落盘。
 - `run.json` 记「这批是怎么跑出来的」（T036）：`platform` / `catalogTotal` / `limit` /
   `threads` / `resume` / `ids`（不单取时写 `null`，不写空数组）+ `engine`：
   `version`（`CARGO_PKG_VERSION`）、`commit`（`build.rs` 构建时注入，工作区有未提交
@@ -126,6 +126,13 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
 - 续跑以**实际行数**为准：`done.txt` 只是账本缓存。上一轮在「写 items」与「写 done.txt」
   之间被杀时，行数会多于账本；下次开跑按行数修正并说出来。末尾没写完的半行会被截掉
   （它不是记录，留着会让读取层拒绝整批）。
+- **续跑按 ID 跳过，不按「第几条」**（T054，D85）：目录顺序在两次请求之间会变
+  （接口按更新时间排序、中途有增量），按位置跳过会重复体检一批、漏掉另一批，
+  而条数看起来仍对得上。跳过集合来自 `items.jsonl` 里已有的 `id`；序号接着账本编号，
+  所以「一次跑完」与「断点后续跑」的 `items.jsonl` 逐字节相同（有测试钉着）。
+- **续跑只许续同一批**：开跑前读 `run.json`，`platform` / `limit` / `ids` 与当前不一致
+  就报 `Unusable` 并点名两边各是多少——硬续会把两批拼成一个条数正常、内容混着的产物。
+  与 D83 的混源守卫同一条道理：事实在 `run.json` 里，所以必须在**写入之前**查。
 - **必须同时写 `catalog_snapshot.json`**——否则新环境跑 `report` 时滞后天数全空。
 - 分类用的 `missing_fields` / `extra_fields` 保持声明顺序与表头顺序（与旧产物一致）。
 

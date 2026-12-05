@@ -349,6 +349,7 @@ fn shipped_data_json_history_matches_point_shape() {
     }
     let sample = assay_core::history::Point {
         date: "1970-01-01".into(),
+        platform: None,
         audited: 0,
         with_preview: 0,
         lag_over90: 0,

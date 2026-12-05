@@ -19,6 +19,13 @@ pub struct Data {
     pub total: usize,
     #[serde(default)]
     pub generated_at: String,
+    /// 这批数据来自哪个平台（`export` 从 `run.json` 抄，没有就是 `None`）。
+    ///
+    /// 页脚「数据来源」只能读它。**不许在前端另写一个字面量**：写死过一次，
+    /// 于是深圳批次的页脚老老实实地写着「浙江省公共数据开放平台」。
+    /// 缺字段时页脚说「未标注」，不补默认值。
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// 一条检查项的公开定义。`hits` 是全量命中数（分母是 `Data::total`，不是榜单行数）。
@@ -93,6 +100,13 @@ pub struct Summary {
     pub all_empty_column_datasets: u64,
     #[serde(default)]
     pub schema_mismatch: u64,
+    /// 本批有没有任何字段清单声明。
+    ///
+    /// `schemaMismatch == 0` 有两种完全不同的含义：**比过了，没对上** 和
+    /// **压根没有可比的声明**（0/0）。缺了这个标记，页面只会印一个 0，
+    /// 而 0 读起来就是「字段全对」。
+    #[serde(default)]
+    pub schema_no_basis: bool,
     #[serde(default)]
     pub stopped_update: u64,
     #[serde(default)]
@@ -115,6 +129,38 @@ pub struct Summary {
     /// 部门维度统计，key 是部门全名
     #[serde(default)]
     pub by_dept: std::collections::BTreeMap<String, DeptRow>,
+    /// 时效性判定的账（`claimedCycleOverdue` 的分母）。
+    ///
+    /// 缺这个字段时（老产物 / 冻结快照）顶部**不渲染**时效性那一行——
+    /// 不拿 `lagOver90Days` 或别的数字凑一个替代说法，那会把「绝对天数」
+    /// 冒充成「逾期」，两个口径混成一个。
+    #[serde(default)]
+    pub timeliness: Option<Timeliness>,
+}
+
+/// 时效性判定的账：能判多少条、判不了多少条、为什么判不了。
+///
+/// 与 `crates/core/src/aggregate.rs` 的 `Timeliness` 同形。前端只读不算：
+/// 判定在 core 一处实现，页面重复算一遍就是第二个分母。
+#[derive(Debug, Clone, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Timeliness {
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub decided: u64,
+    #[serde(default)]
+    pub overdue: u64,
+    #[serde(default)]
+    pub within_cycle: u64,
+    #[serde(default)]
+    pub undecided: u64,
+    /// 原因短名（`unknown-cycle` / `no-threshold` 等）→ 条数。
+    #[serde(default)]
+    pub undecided_by_reason: std::collections::BTreeMap<String, u64>,
+    /// 平台原始写法 → 条数。
+    #[serde(default)]
+    pub undecided_by_writing: std::collections::BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

@@ -212,7 +212,7 @@ where
                     attempts: attempt,
                     illegal: vec![e.to_string()],
                     ..Default::default()
-                }
+                };
             }
         };
         if !is_complete(&text) {

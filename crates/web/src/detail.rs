@@ -56,7 +56,28 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     };
     let id_for_proof = r.id.clone();
     let bad = r.declared_cols != r.sample_cols || r.all_empty_cols > 0 || r.stopped;
-    let verdict = if bad { "问题较多" } else { "基本可用" };
+    // 「什么都没测到」是第三种结论，不是「基本可用」。
+    //
+    // `bad` 全是「出了问题」的判据，一个问题都没发现时它给「基本可用」——
+    // 但「没发现问题」有两种：**查过了没问题** 和 **压根没有可查的东西**。
+    // 平台既不给字段清单、也不给样例行时（深圳 2,781 条里这类占大多数），
+    // 两条判据都取不到值，`bad` 自然是假，于是页面给出一句「基本可用」——
+    // 这是整页最容易被引用的一句话，而它一分证据都没有。
+    let unmeasured = r.declared_cols == 0 && r.sample_rows == 0;
+    let verdict = if bad {
+        "问题较多"
+    } else if unmeasured {
+        "无法判断"
+    } else {
+        "基本可用"
+    };
+    let verdict_class = if bad {
+        "verdict bad"
+    } else if unmeasured {
+        "verdict na"
+    } else {
+        "verdict"
+    };
     // 判定「问题较多」的依据要写在脸上：只给结论不给理由，读者只能猜。
     let mut reasons: Vec<String> = Vec::new();
     if r.declared_cols != r.sample_cols {
@@ -69,10 +90,10 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         reasons.push(format!("{} 列整列全空", r.all_empty_cols));
     }
     if r.stopped {
-        reasons.push(format!(
-            "平台标了停更，距上次更新 {} 天",
-            r.lag_days.unwrap_or(0)
-        ));
+        reasons.push(stopped_reason(r.lag_days));
+    }
+    if !bad && unmeasured {
+        reasons.push("平台既没给字段清单，也没给样例行——没有可下结论的东西".to_string());
     }
     let why = reasons.join("；");
     let dims = vec![
@@ -90,7 +111,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         (
             "完整性",
             "GB/T 36344 02",
-            format!("{:.1}%", r.fill_pct()),
+            completeness_text(r.sample_rows, r.fill_pct()),
             format!(
                 "非空比例 · 样例 {} 行 × {} 列",
                 r.sample_rows, r.sample_cols
@@ -106,18 +127,13 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             "时效性",
             "GB/T 36344 05",
             r.cycle_label(),
-            format!("距上次更新 {} 天", r.lag_days.unwrap_or(-1)),
+            lag_text(r.lag_days),
         ),
         (
             "可访问性",
             "GB/T 36344 06",
-            if r.has_preview == 1 {
-                "可预览"
-            } else {
-                "无样例"
-            }
-            .to_string(),
-            "表头与样例可直接读取".to_string(),
+            access_text(r.has_preview, r.sample_rows),
+            access_note(r.has_preview, r.sample_rows),
         ),
         (
             "准确性",
@@ -147,7 +163,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             {r.proof.is_some().then(|| view! { <span class="chip ok">"已生成证明"</span> })}
             {report.then(|| view! { <span class="chip ok">"有书面报告"</span> })}
         </div>
-        <div class=format!("verdict{}", if bad { " bad" } else { "" })>
+        <div class={verdict_class}>
             <b>{verdict}</b>
             {(!why.is_empty()).then(|| view! { <span>"：" {why.clone()}</span> })}
             " · 事实标记只用于排序，不是评分。准确性不在评价范围内。"
@@ -452,6 +468,90 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// 完整性那一格：**没有样例行就没有「非空比例」**。
+///
+/// `empty_rate` 在拿不到样例行时留在 0（`audit.rs` 里「只有表头没有数据行」
+/// 直接早退，不写这个字段），于是 `fill_pct()` 算出 **100.0%**。详情页会印：
+///
+/// ```text
+/// 一致性  无样例     声明 0 列 / 样例 0 列
+/// 完整性  100.0%     非空比例 · 样例 0 行 × 0 列
+/// ```
+///
+/// 同一个屏幕上，「无样例」和「完整性 100%」互相打脸，而后者是最漂亮的读数。
+/// `model.rs` 里 `fill_pct` 的注释已经记过一次同类 bug（把 `empty_pct` 挂到
+/// 完整性下面，空值率 100% 的数据集显示成完整性 100%）——那次修的是「算错量」，
+/// 这次是「没得算」。**没得算时不许给满分**，这不是措辞问题，是把「没测」
+/// 翻译成了「完美」。
+fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
+    if sample_rows == 0 {
+        "—（没有样例行，不评）".to_string()
+    } else {
+        format!("{fill_pct:.1}%")
+    }
+}
+
+/// 「距上次更新多少天」这句人话。负数是**真实存在**的，得单独说。
+///
+/// 基准日是 `aggregate::NOW_YMD`（2026-11-14 的冻结常量，不变量 4）。深圳那批是
+/// 2026-12-05 抓的，目录里有 221 条更新时间晚于 11-14，`lagDays` 算出来是负数：
+/// 详情页原本会印「距上次更新 -13 天」。读者没法把这句话理解成任何东西——
+/// 「-13 天没更新」不是汉语。负数不是「刚更新」，是「我们的基准日比它旧」，
+/// 必须这么写出来，而不是抹成 0。
+fn lag_phrase(lag: i64) -> String {
+    if lag >= 0 {
+        format!("距上次更新 {lag} 天")
+    } else {
+        format!("更新时间晚于本批基准日（差 {} 天），滞后天数算不出来", -lag)
+    }
+}
+
+/// 时效性那一格。拿不到上次更新时间时印 `—`，不是 `-1 天`，也不是 `0 天`。
+///
+/// 原来写的是 `unwrap_or(-1)`：读者看到「距上次更新 -1 天」，第一反应是页面
+/// 算错了，而不是「这条没有时间字段」。同一句话在榜单行里是**做对了**的
+/// （`board.rs` 里 `if let Some(lag) = e.lag_days { parts.push(...) }`），
+/// 详情页漏了这一步——同一件事两处实现，只改一处就是第二把尺子（D57 同类）。
+fn lag_text(lag: Option<i64>) -> String {
+    match lag {
+        Some(d) => lag_phrase(d),
+        None => "距上次更新：—（没有可用更新时间）".to_string(),
+    }
+}
+
+/// 停更理由里那句。**不许说「停更了，距上次更新 0 天」**——自相矛盾。
+///
+/// `unwrap_or(0)` 会把「不知道多久没更新」印成「刚刚更新过」，而这句话前面
+/// 紧跟着「平台标了停更」。一句自相矛盾的话比不写更糟：读者要么以为数据错了，
+/// 要么以为「停更」判错了，两种结论都不对。
+fn stopped_reason(lag: Option<i64>) -> String {
+    match lag {
+        Some(d) => format!("平台标了停更，{}", lag_phrase(d)),
+        None => "平台标了停更（没有可用更新时间，说不出停了多久）".to_string(),
+    }
+}
+
+/// 可访问性那一格的结论：`hasPreview=1` 但一行样例都没有，只能叫「仅表头」。
+///
+/// `has_preview` 是**平台的话**（「我有样例接口」），`sample_rows` 是**实际拿到的**。
+/// 两者不一致时以实际为准：接口给了、里面是空的，读者拿到的就是一张表头。
+fn access_text(has_preview: i64, sample_rows: usize) -> String {
+    match (has_preview == 1, sample_rows) {
+        (true, 0) => "仅表头".to_string(),
+        (true, _) => "可预览".to_string(),
+        (false, _) => "无样例".to_string(),
+    }
+}
+
+/// 可访问性的注解：跟着结论走，别让「表头与样例可直接读取」贴在只有表头的行上。
+fn access_note(has_preview: i64, sample_rows: usize) -> String {
+    match (has_preview == 1, sample_rows) {
+        (true, 0) => "平台给了预览接口，但里面没有数据行".to_string(),
+        (true, _) => "表头与样例可直接读取".to_string(),
+        (false, _) => "平台没有提供样例接口".to_string(),
+    }
+}
+
 pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl IntoView {
     let Some(r) = data.datasets.iter().find(|r| r.id == id).cloned() else {
         return view! { <section class="panel"><h2>"找不到这份证明"</h2></section> }.into_any();
@@ -650,5 +750,71 @@ mod tests {
         let msg = seal_algo_error(Some("v2")).expect("必须拒绝");
         assert!(msg.contains("v2"), "要点名版本：{msg}");
         assert!(msg.contains("verify-evidence"), "要给出下一步：{msg}");
+    }
+
+    /// 没有样例行就没有「非空比例」——不许印 100.0%。
+    ///
+    /// 素材是深圳那批的典型行：`sampleRows: 0`、`emptyRate: 0.0`（缺省），
+    /// `fill_pct()` 于是返回 100.0。修之前详情页写的是：
+    /// 「完整性 100.0%」+「非空比例 · 样例 0 行 × 0 列」+「一致性 无样例」。
+    #[test]
+    fn completeness_is_not_a_full_marks_when_there_are_no_sample_rows() {
+        let t = completeness_text(0, 100.0);
+        assert!(!t.contains("100"), "没有样例时不许出现满分：{t}");
+        assert!(t.starts_with("—"), "要印破折号：{t}");
+        assert!(t.contains("不评"), "要说清为什么不给分：{t}");
+
+        // 真的拿到样例行时照实印数，包括 100.0%。
+        assert_eq!(completeness_text(5, 100.0), "100.0%");
+        assert_eq!(completeness_text(5, 62.5), "62.5%");
+    }
+
+    /// 拿不到更新时间时说「没有」——`-1 天` 会被读成「页面算错了」。
+    #[test]
+    fn missing_update_time_says_so_instead_of_minus_one() {
+        assert_eq!(lag_text(Some(35)), "距上次更新 35 天");
+        let none = lag_text(None);
+        assert!(!none.contains("-1"), "别印 -1 天：{none}");
+        assert!(none.contains("没有可用更新时间"), "{none}");
+    }
+
+    /// 负数滞后是真实数据，不是异常：基准日 2026-11-14，深圳批 2026-12-05 抓，
+    /// 221 条更新时间晚于基准日。这类行的每日详情原本印「距上次更新 -13 天」。
+    #[test]
+    fn negative_lag_is_explained_not_printed_as_a_minus_number() {
+        let t = lag_text(Some(-13));
+        assert!(!t.contains("-13 天"), "别印「-13 天」：{t}");
+        assert!(t.contains("晚于本批基准日"), "{t}");
+        assert!(t.contains("13 天"), "要说清差了多少：{t}");
+
+        // 停更那句话同样不许出现负数。
+        let s = stopped_reason(Some(-3));
+        assert!(!s.contains("-3"), "{s}");
+        assert!(s.contains("晚于本批基准日"), "{s}");
+    }
+
+    /// 「停更了，距上次更新 0 天」是自相矛盾的一句话，两个出口都要堵住。
+    #[test]
+    fn stopped_reason_never_contradicts_itself() {
+        assert_eq!(stopped_reason(Some(120)), "平台标了停更，距上次更新 120 天");
+        let none = stopped_reason(None);
+        assert!(
+            !none.contains("0 天"),
+            "不知道停了多久，就不许印 0 天：{none}"
+        );
+        assert!(none.contains("说不出停了多久"), "{none}");
+    }
+
+    /// 平台说「有预览接口」不等于「拿到了数据行」：只有表头就只能叫「仅表头」。
+    #[test]
+    fn preview_flag_without_rows_is_called_header_only() {
+        assert_eq!(access_text(1, 0), "仅表头");
+        assert!(access_note(1, 0).contains("没有数据行"), "注释要跟上结论");
+
+        assert_eq!(access_text(1, 5), "可预览");
+        assert_eq!(access_note(1, 5), "表头与样例可直接读取");
+
+        assert_eq!(access_text(0, 0), "无样例");
+        assert!(access_note(0, 0).contains("没有提供样例"));
     }
 }

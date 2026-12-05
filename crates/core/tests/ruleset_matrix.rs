@@ -82,8 +82,10 @@ fn fixtures() -> Vec<(&'static str, Dataset, &'static str)> {
     v.push(("overdue", ds("overdue"), ANCIENT));
 
     // 周期不在已知词表里：算不了就说算不了，不许猜成「逾期」。
+    // 用 `6` 而不是「按季」：「按季」现在认得出是季度，缺的是阈值；
+    // 这条样本要测的是「压根不认识」，两者不是一回事。
     let mut d = ds("unknown-cycle");
-    d.update_cycle = Some(json!("按季"));
+    d.update_cycle = Some(json!("6"));
     v.push(("unknown-cycle", d, ANCIENT));
 
     v

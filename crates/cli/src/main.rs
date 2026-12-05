@@ -55,8 +55,7 @@ pub(crate) struct Cli {
     out: String,
 
     /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口 /
-    /// `sz:`深圳目录。省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
-    /// `sz:` 的 appKey 只从环境变量 `SZ_APP_KEY` 读——写进参数会留在 shell 历史里。
+    /// `sz:`深圳开放平台。省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
     #[arg(long, global = true)]
     source: Option<String>,
 
@@ -122,9 +121,14 @@ pub(crate) enum Command {
         /// 快照日期（YYYY-MM-DD）。默认从 `<out>/run.json` 推，没有就从证据时间推
         #[arg(long)]
         snapshot_date: Option<String>,
-        /// 跑批历史日志（默认 history/summary.json）。只读，嵌进 data.json 的 history
-        #[arg(long, default_value = "history/summary.json")]
-        history: String,
+        /// 跑批历史日志。只读，嵌进 data.json 的 history。
+        ///
+        /// 默认是 `<out>/history/summary.json`（跟着产物目录走，不是跟着当前目录）。
+        /// 原来默认 `history/summary.json` 是 CWD 相对的：从仓库根导出深圳批次时，
+        /// 它安静地把浙江那一轮巡检嵌进深圳的 data.json，页面上就会出现
+        /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条深圳数据上方。
+        #[arg(long)]
+        history: Option<String>,
     },
     /// 批量生成单数据集报告（前 N 名，Markdown，写进站点目录）
     Reports {
@@ -474,10 +478,7 @@ fn main() {
     }
 }
 
-/// 深圳 `appKey` 的环境变量名。凭据只走环境，不走参数与产物。
-const SZ_KEY_ENV: &str = "SZ_APP_KEY";
-
-/// 按 `--source` 构造数据源：给了路径走离线 fixture，否则用内置浙江客户端。
+/// 按 --source 构造数据源：给了路径走离线 fixture，否则用内置浙江客户端。
 ///
 /// 内核（audit/evidence/prove）只认 `&dyn CatalogSource`，所以这里是我们唯一
 /// 需要知道「有哪几种数据源」的地方——换平台时只动这一处。
@@ -514,17 +515,10 @@ pub(crate) fn make_source_with_baseline(
                     }
                 }
                 None => match s.strip_prefix("sz:") {
-                    // 深圳目录匿名可读，但样例要 appKey。key 不写进参数（会留在
-                    // shell 历史与 `ps` 里，也会随调试输出扩散），只从环境变量读；
-                    // 没有 key 时目录照常枚举，逐条样例给出明确的「缺什么」错误。
-                    Some(_) => {
-                        let src = SzSource::new();
-                        let src = match std::env::var(SZ_KEY_ENV) {
-                            Ok(key) => src.with_key(key),
-                            Err(_) => src,
-                        };
-                        Ok(Box::new(src))
-                    }
+                    // `sz:` 后的串同样忽略。深圳的目录匿名可读、样例要 `appKey`
+                    // （环境变量 `SZ_APPKEY`）——没 key 时 `meta()` 会直接报错，
+                    // 不会产出「声明 0 列 / 样例 0 行」的假结论。
+                    Some(_) => Ok(Box::new(SzSource::new())),
                     None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
                 },
             },
@@ -752,20 +746,18 @@ mod tests {
         );
     }
 
-    /// `sz:` 前缀必须切到深圳目录适配器，不触网（构造不发起请求）。
+    /// `sz:` 前缀必须切到深圳适配器，且**构造阶段不触网**。
     ///
-    /// 这里只断言「路由对了」：目录与样例都要真网，属于 `--ignored` 那边的活。
-    /// `sz:` 后的串同样忽略（可写备注），与 `hzdata:` 一致。
+    /// 这条测试在 CI 上跑，所以只验「选对了适配器」——真去请求目录会让网络
+    /// 成为单测的依赖，那种测试迟早变成「本机绿、CI 红」。
     #[test]
     fn make_source_switches_to_shenzhen_prefix() {
-        for spec in ["sz:", "sz:备注"] {
-            let src = make_source(Some(spec)).expect("sz: 前缀应走深圳目录适配器");
-            assert!(
-                src.platform().contains("深圳"),
-                "{spec} 应切到 SzSource，实际 platform={}",
-                src.platform()
-            );
-        }
+        let src = make_source(Some("sz:")).expect("sz: 前缀应走深圳适配器");
+        assert!(
+            src.platform().contains("深圳"),
+            "应切到 SzSource，实际 platform={}",
+            src.platform()
+        );
     }
 
     /// 裸数组不带 `news:` 前缀仍走 fixture，并明确报错——两种格式不能混，

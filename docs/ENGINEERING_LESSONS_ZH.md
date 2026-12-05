@@ -736,9 +736,9 @@ step 12 窄屏 failure）；日志三处 `ERROR=标记元素 .board a.row 等不
 修复提交 `dd59667`（`.board div.row`，三视图）。本机磁盘一度仅剩 2Gi，
 `ui-shots.sh` 正向验证被系统 SIGTERM，改由 CI 复核——验证失败也要如实记录原因。
 
-## 判 CI 状态以 job API 为准，`statusCheckRollup` 会抖动
+### 判 CI 状态以 job API 为准，`statusCheckRollup` 会抖动
 
-**场景：** 同一个 PR、同一个 head、同一个 run，隔几分钟查 `gh pr view --json
+**现象：** 同一个 PR、同一个 head、同一个 run，隔几分钟查 `gh pr view --json
 statusCheckRollup`，wasm 一项从 SUCCESS 变成 FAILURE；PR head OID 也曾显示旧 SHA。
 若据此下结论，会错误地告诉别人「这项绿了」——实测 job API 显示它一直是真红。
 
@@ -748,7 +748,7 @@ job API（`/actions/runs/<id>/jobs`、`/actions/jobs/<id>`）才是各 job 与�
 （`FAIL 榜单首屏 | 等不到目标元素`）。head SHA 同理——`gh pr view` 可能给旧值，
 API 直查 `/git/ref/heads/<b>` 或 `/pulls/<n>` 才准。
 
-**规则：** 凡是要「下结论 / 贴证据 / 评论告知别人」的 CI 判断，一律查两层 API——
+**防复发：** 凡是要「下结论 / 贴证据 / 评论告知别人」的 CI 判断，一律查两层 API——
 先 `/actions/runs/<id>/jobs` 拿各 job 的 `conclusion`，再对失败的 job
 查 `/actions/jobs/<id>` 的 steps 定位具体失败步骤，必要时下载 job 日志取真实 error 行。
 `gh pr view --json statusCheckRollup` 只用于快速浏览，**不用于举证**。

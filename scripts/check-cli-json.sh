@@ -161,3 +161,69 @@ verify_doc "$work/bad.json" "$code" "$work/bad.err" || exit 1
 [[ "$code" -eq 1 ]] || die "失败路径退出码 $code，期望 1"
 
 echo "契约成立：stdout 一个文档、每阶段一条事件、失败有落脚点。"
+
+# ③ verify-reports：两种模式的**结论**必须一致（T027）
+#
+# 只测「JSON 能解析」是不够的：文本模式说 `30 / 30 份一致`，JSON 却写
+# `ok: false`——两个结论打架时，脚本信 JSON、人信文本，谁都没错，产品错了。
+# 所以在真产物上同时跑两条路，比对退出码、ok、以及 matched+bad == listed。
+cmp_modes() { # $1 报告目录  $2 期望退出码
+  local reports="$1" want="$2" tcode jcode text
+  text="$("$BIN" verify-reports "$ROOT/web/data.json" "$reports" "$ROOT/web/evidence" 2>&1)"
+  tcode=$?
+  "$BIN" verify-reports "$ROOT/web/data.json" "$reports" "$ROOT/web/evidence" --json \
+    >"$work/jdoc.json" 2>/dev/null
+  jcode=$?
+  [[ "$tcode" -eq "$want" ]] || die "文本模式退出码 $tcode，期望 $want"
+  [[ "$jcode" -eq "$tcode" ]] || die "文本模式 $tcode / JSON 模式 $jcode：两个结论不一致"
+  python3 - "$work/jdoc.json" "$jcode" "$text" <<'PY' || exit 1
+import json
+import re
+import sys
+
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+code = int(sys.argv[2])
+text = sys.argv[3]
+bad = []
+if doc.get("ok") != (code == 0):
+    bad.append(f"ok={doc.get('ok')} 与退出码 {code} 不一致")
+if doc.get("listed") != doc.get("matched", -1) + doc.get("bad", -1):
+    bad.append(f"matched+bad != listed：{doc}")
+if doc.get("bad") != sum(1 for i in doc.get("items", []) if i.get("problem")):
+    bad.append("items 里 problem 的条数与 bad 对不上")
+m = re.search(r"== (\d+) / (\d+) 份一致", text)
+if not m:
+    bad.append(f"文本模式没有汇总行：{text[-120:]!r}")
+elif (int(m.group(1)), int(m.group(2))) != (doc.get("matched"), doc.get("listed")):
+    bad.append(
+        f"文本说 {m.group(1)}/{m.group(2)}，"
+        f"JSON 说 {doc.get('matched')}/{doc.get('listed')}"
+    )
+if bad:
+    print("  ✗ " + "；".join(bad), file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+echo "verify-reports：--json 与文本模式结论一致"
+cmp_modes "$ROOT/web/reports" 0
+echo "  ✓ 正例：两模式都判通过，且 matched+bad == listed"
+
+# 反例：改坏一份报告里印的 SHA-256，两模式必须同时转红
+cp -R "$ROOT/web/reports" "$work/reports-bad"
+victim="$(find "$work/reports-bad" -name '*.md' -type f | head -1)"
+python3 - "$victim" <<'PY'
+import re
+import sys
+
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+t2 = re.sub(r"(SHA-256：`)[0-9a-f]{64}", lambda m: m.group(1) + "0" * 64, t, count=1)
+if t2 == t:
+    raise SystemExit("报告里没找到 SHA-256，样本不成立")
+open(p, "w", encoding="utf-8").write(t2)
+PY
+cmp_modes "$work/reports-bad" 1 || exit 1
+echo "  ✓ 反例：改坏一份报告，两模式同时判 1"
+
+echo "契约成立：stdout 一个文档、每阶段一条事件、失败有落脚点；两种模式结论不打架。"

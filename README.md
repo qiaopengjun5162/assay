@@ -28,6 +28,9 @@ tar xzf assay-macos-arm64.tar.gz                     # 解出 assay 二进制
 # ② 回到仓库根目录：用刚解出的二进制复核入库产物（web/ 在这里）
 ~/Downloads/assay verify-evidence web/data.json web/evidence
 ~/Downloads/assay verify-reports web/data.json web/reports web/evidence
+
+# 给 CI 用：加 --json 只输出一个文档，退出码与文本模式完全一致（两种结论不会打架）
+~/Downloads/assay verify-reports web/data.json web/reports web/evidence --json
 ```
 
 把 `macos-arm64` 换成你的平台，`~/Downloads` 换成实际下载目录。两条门禁都输出

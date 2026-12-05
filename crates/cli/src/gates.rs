@@ -412,11 +412,48 @@ pub(crate) fn verify_evidence(index: &str, evidence_dir: &str, json: bool) -> i3
     i32::from(!report.passed())
 }
 
+/// 报告复核的 JSON 文档。键与 `verify-evidence` 对齐（`listed/matched/bad/ok/items`），
+/// 让脚本用同一套字段读两种复核的结论；`command` 区分是哪一个。
+fn reports_json(
+    index: &str,
+    reports_dir: &str,
+    checks: &[assay_core::single::ReportCheck],
+    error: Option<&str>,
+) -> serde_json::Value {
+    let bad = checks.iter().filter(|c| c.problem.is_some()).count();
+    let items: Vec<serde_json::Value> = checks
+        .iter()
+        .map(|c| serde_json::json!({"name": c.name, "problem": c.problem}))
+        .collect();
+    let mut doc = serde_json::json!({
+        "command": "verify-reports",
+        "index": index,
+        "reportsDir": reports_dir,
+        "listed": checks.len(),
+        "matched": checks.len() - bad,
+        "bad": bad,
+        // 与文本模式同一条判定：一份都没复核 = 没通过（空跑不能当通过）。
+        "ok": !checks.is_empty() && bad == 0,
+        "items": items,
+    });
+    if let Some(why) = error {
+        doc["error"] = serde_json::json!(why);
+    }
+    doc
+}
+
 /// 报告复核：逻辑在 `single::verify_reports`，这里只打结果与给退出码。
 ///
 /// 成功的**不逐条打**——500 份全 OK 的日志会淹掉真正的失败。
 /// 失败逐条打，带具体是哪个哈希对不上。一份都没复核也算失败：空跑不能当通过。
-pub(crate) fn verify_reports(index: &str, reports_dir: &str, evidence_dir: &str) -> i32 {
+///
+/// `json` 时只往 stdout 写**一个**文档，退出码与文本模式完全一致（T027）。
+pub(crate) fn verify_reports(
+    index: &str,
+    reports_dir: &str,
+    evidence_dir: &str,
+    json: bool,
+) -> i32 {
     let checks = match assay_core::single::verify_reports(
         std::path::Path::new(index),
         std::path::Path::new(reports_dir),
@@ -424,10 +461,21 @@ pub(crate) fn verify_reports(index: &str, reports_dir: &str, evidence_dir: &str)
     ) {
         Ok(c) => c,
         Err(e) => {
-            println!("FAIL 复核不了 {index}：{e}");
+            if json {
+                println!(
+                    "{}",
+                    reports_json(index, reports_dir, &[], Some(&e.to_string()))
+                );
+            } else {
+                println!("FAIL 复核不了 {index}：{e}");
+            }
             return 1;
         }
     };
+    if json {
+        println!("{}", reports_json(index, reports_dir, &checks, None));
+        return i32::from(checks.is_empty() || checks.iter().any(|c| c.problem.is_some()));
+    }
     if checks.is_empty() {
         println!("FAIL 一份报告都没复核：{index} 里没有带证据的数据集？");
         return 1;

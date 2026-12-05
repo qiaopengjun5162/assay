@@ -759,8 +759,9 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             index,
             reports_dir,
             evidence_dir,
+            json,
         } => {
-            std::process::exit(verify_reports(&index, &reports_dir, &evidence_dir));
+            std::process::exit(verify_reports(&index, &reports_dir, &evidence_dir, json));
         }
         Command::BundleManifest { root, dest } => {
             std::process::exit(bundle_manifest(&root, dest.as_deref()));

@@ -194,6 +194,9 @@ pub(crate) enum Command {
         reports_dir: String,
         /// 证据根目录
         evidence_dir: String,
+        /// 只输出一个 JSON 文档（便于喂给 CI）；退出码与文本模式一致
+        #[arg(long)]
+        json: bool,
     },
     /// 生成产物清单：把站点目录里的产物列成一份可按哈希判定的快照
     ///

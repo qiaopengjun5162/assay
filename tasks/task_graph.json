@@ -418,7 +418,7 @@
       "area": "proof",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "verify-reports 出 JSON",
       "why": "同上：报告复核也要能被脚本判，而不是只能被人看",
       "files": [

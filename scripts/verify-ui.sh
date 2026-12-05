@@ -82,7 +82,8 @@ async function until(fn, label, tries = 80) {
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-// 列表行是 `<div class="row">`，链接在里面的 `<a class="rowlink">`。
+// 列表行是 `<div class="row">`，链接在里面的 `<a class="rowlink">`（外壳见
+// `shell.rs` 的 `row_view`）。
 // 这里曾经写 `.board a.row`——那是 T049 把标签做成链接之前的结构。
 // 结构一改，选择器就匹配不到任何元素，而失败信息是「页面没渲染出来」，
 // 看起来像环境问题，于是三个视图的检查静默失效了很久。

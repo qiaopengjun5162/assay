@@ -79,9 +79,10 @@ async function until(fn, label, tries = 80) {
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-// 榜单行的外壳是 `div.row`（里面才是 `a.rowlink` 承载 href），别写 `a.row`——
-// 那个选择器从 #118 起就写错了，页面照常渲染 25 行却永远匹配到 0 个，
-// verify-ui 长期只是「交付前本地门禁」所以一直没被 CI 抓到。
+// 榜单行的外壳是 `div.row`，里面才是 `a.rowlink` 承载 href（见 shell.rs::row_view）。
+// 别写 `a.row`：T049 把行拆成 div+a 后这个选择器就写错了，页面照常渲染 25 行，
+// 门禁却永远匹配到 0 个，把健康页面判成白屏。verify-ui 长期只是「交付前本地门禁」，
+// 所以一直没被 CI 抓到，直到 #163 把它搬进 CI 才撕开口子。
 const rows = doc => [...doc.querySelectorAll('.board div.row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
 // 点行进详情要落在 a.rowlink 上（href 挂在它身上，点外层 div 不会导航）。

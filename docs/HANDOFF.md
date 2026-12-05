@@ -1,7 +1,10 @@
 # HANDOFF — 接手须知
 
 > 给接手的 AI 或开发者。读完这份再动代码，能省掉大部分返工。
-> 最后更新：2026-11-20
+> 最后更新：2026-12-05（commit `6fdc60a`，分支 `refactor/raw-table`）
+>
+> 这份文档的规矩：**过期的话不删，标日期和取代者**。删掉的是踩过的坑，
+> 后来的人会照着旧结论再踩一次。
 
 ## 0. 项目位置
 
@@ -17,20 +20,221 @@
 
 已经验证过的事（不要重复怀疑，除非你有新证据）：
 
-- `just check` 全绿（fmt / clippy core+cli / 单测全过（条数以命令输出为准，别抄进文档）/
-  证据·报告·证明门禁 / 不变量对齐 / 架构边界）
+- `just check` **40 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
+  证据·报告·证明·产物清单四道复核 / **每道门禁的负向自测** / 不变量对齐 / 架构边界 /
+  文档口径六类（links · style · help-docs · readme · cli-json · terms · claims）。
+  具体条数与配方名以 Justfile 的 `gates` 变量为准（`check` 只是把它交给计时脚本），**别抄进文档**。
+  （2026-11-20 这里写的是「fmt / clippy / 单测」三项，早已不是；日期见文首。）
 - `just clippy-wasm` 全绿
 - 口径对齐：用旧 `out-full/items.jsonl` 重算，`summary.json` 标量与 **2,500 个部门全部一致**
 - 证明对齐：391 个可证数据集的 **SHA-256 与顺序全部一致**，`lean` PASS，4,970 条定理，39.5 秒
 - 导出对齐：500 条、前 200 条关键字段 0 差异
-- 前端：WASM 实测榜单 500 行、搜索过滤、详情六维、AI 解读、证据包、证明页 PASS、浏览器返回正常
-- 门禁有效性：`just gate-negative` 11/11——正向基线过；改证据 1 字节、删 1 份证据、
-  改报告 SHA、证明塞 `sorry` 后各门禁均退出 1；`tamper` 自身退出 0（Lean 内核退出 1）、
-  `drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
+- 前端：WASM 实测数据集目录 500 行、搜索过滤、详情六维、AI 解读、证据包、证明页 PASS、浏览器返回正常
+- 检查项：`assay checks --items out-full/items.jsonl` 出 10 条（GB/T 36344 六维里五维，
+  **准确性 0 条**——缺的是对照物，不是「留白」，见 `docs/BOUNDARIES_ZH.md`）
+- 门禁有效性：`just gate-negative` **26 通过 / 0 失败**，并对 `just check` 的 40 道门禁
+  逐道做覆盖对账（每道门禁必须登记「怎么证明它会红」，少登一道、多登一道都红）。
+  （2026-11-20 这里写的是「11/11」；12-05 用例翻倍，并把覆盖对账做成了硬约束。）
+  正向基线过；改证据 1 字节、删 1 份证据、改一位字节区间、改报告 SHA、证明塞 `sorry`、正文数字改错、
+  删掉数字出处、改坏一条 doctest 后，各门禁均退出 1；`tamper` 自身退出 0
+  （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
+- 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
+  仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
+- 任务图：`tasks/task_graph.json` **97/100 done**（`python3 scripts/task-graph.py` 看现状；
+  2026-12-06 凌晨在主干上实测：97 完成 / 3 待办 / 3 受阻）。
+  剩的 3 项全是**真受阻**，而且都缺外部东西：T003（拼音口径，要真实 `appKey` 与真实响应）、
+  T075（连续四周的曲线，短期只有一两个点）、T093（真人复核的对手方记录）。
+  先前那 4 项「做完了但还在 PR 里」的（T001 / T002 / T019 / T098）已经全部合进主干。
+  **T001 仍然只做完了一半**：匿名目录那部分（实抓 2,781 条）已落地，
+  「样例行要 `appKey`」那一段仍然真受阻。这种「一半」最容易被当成两种错答：
+  当成全做完（标 done）或当成没做（重写一遍）——它两头都不是。
+  「不许标 done」那条仍然有效：`--selftest` 全绿、模板字段齐全只证明机制可用，
+  被**准备好**了不等于被**验证**了（这条翻过一次车，见 `docs/ENGINEERING_LESSONS_ZH.md`）。
+
+### 并行分支快照（2026-12-05 晚）
+
+**2026-12-06 凌晨更新：这张表的主要部分已经执行完毕。**
+除 `#172`（已被主干自己的修复覆盖）与几条与本批无关的新 PR 外，表里的分支已全部合入主干，
+按的就是本节的顺序。现在它还留着，是因为它记的是「怎么解冲突」——下次再撞同类分歧时用得着。
+
+> 这一节一定会过期。读之前先探活：`git worktree list` + `git fetch && gh pr list`。
+> 写它的理由很具体：**主干的任务图里不含下面这些已经做完、还躺在 PR 里的活**。
+> 同一天里两个 AI 各写了一份深圳适配器（当时 683 行 vs 870 行），就是因为谁都没读到
+> 对方的进度。领活前先看这张表，比翻任务图快。
+
+| PR | 分支 | 做完的事 | 冲突面 |
+|---|---|---|---|
+| #171 | `feat/shenzhen-catalog` | 深圳适配器 **A 版**（主线），决策 D90–D95 | 与 #169 `add/add`；又与主干已落的 fmt/ui 修复撞 3 处（`explain.rs` / `verify-ui.sh` / `ui-shots.sh`），都取主干 |
+| #169 | `feat/rule-parity` | 深圳适配器 B 版 + 两条决策（字段名是标签 / 声明式收不进什么） | 适配器部分已被 #171+#174 取代；**那两条决策没有替代品，别整支关掉** |
+| #174 | `test/sz-http-stubs` | 给 A 版补 4 个 HTTP stub 测试 + `with_base` 注入口 | 叠在 #171 上，随它一起进 |
+| #172 | `fix/ci-unblock` | 解 #163 的 fmt / mutants / wasm 三红 | **主干已自行落下同样三笔**（`47cc809`/`07e63f2`/`aaf2a7c`）→ 现在对本干试合会撞 4 处，只剩经验库那段有价值（见下） |
+| #175 | `chore/gate-budgets` | 三条门禁预算按实测校准 + 一条排障经验 | 只动 `scripts/gate-timing.py` 与经验库 |
+| #170 | `chore/t098-status` | 把 T098 的成果记进任务图 | 与 #167 同批 |
+| #167 | `feat/ruleset-impact` | `compare_rulesets` + 7 个单测（T098） | 无 |
+| #165 | `feat/weekly-history` | 周报 history 追加脚本（T075） | 无 |
+| #164 | `docs/counterparty-verification` | 对手方记录模板（T093） | 无 |
+| #166 | `docs/shenzhen-fork-analysis` | 双实现对比（只分析，不改分支） | 无 |
+| #168 | `docs/parallel-dev-lessons` | 并行开发经验 | 与经验库其他条目同文件 |
+| #173 | `integrate/train-1205` | **预演列车**：9 个分支并入一棵树，40/40 全绿 | 测量仪，默认**不合** |
+
+合并顺序（冲突面从小到大，**23:40 版**）：`#164 #165 #166 #168` → `#167 #170` → `#175`
+→ `#171`+`#174` → `#169` 里那两条决策。**`#172` 不在这一批里**。
+
+### 主干自己动了（同一天 23:25）
+
+写上一版的时候 `refactor/raw-table` 停在 `1629a84`，当晚 23:25 前进到 `aaf2a7c`——
+有人把 `#172` 那三件事（fmt / mutants / UI 选择器）**直接落在了主干上**。
+于是判断反过来：主干现在 `just check` **40/40、206.5 秒全绿**；而 `#172` 对 `aaf2a7c` 试合
+会撞 4 处（`.cargo/mutants.toml`、`explain.rs`、`verify-ui.sh`），只有
+`docs/ENGINEERING_LESSONS_ZH.md` 能干净并入。**别整支合 `#172`**——它要留就只留经验库那一段。
+`#171` 里也带着一份 `explain.rs` 的 fmt 修复，和主干撞在同一行（`};` vs `}`），取主干那份。
+
+按新顺序在 `rehearsal/v2`（基于 `aaf2a7c`、不含 `#172`）重跑了一次：9 条分支零冲突，
+只有 `chore/gate-budgets`（经验库并集）、`feat/shenzhen-catalog`（mutants 去重 + UI 取
+`openRow`）、`feat/rule-parity`（决策顺延到 D96/D97）三处要人工解。结果 `just check`
+**40/40 / 257.1 秒 / 630 个用例 / 任务图 97-100 / 决策 95 条 / 清单 `605880ea7037`**，
+受阻项从 4 条降到 3 条——T001 的「匿名目录」那半合进来之后确实不再是阻塞项。
+
+上一版在 `rehearsal/first-wave`（基于 `1629a84`、含 `#172`）上也走通过一次
+（40/40、209.7 秒、620 个用例）。两次都记下来，是因为它们证明的不是同一件事：
+第一次证明「顺序可执行」，第二次证明「主干移动之后顺序仍然可执行，只是少了一步」。
+
+**最后：这批真的合完了（2026-12-06 凌晨）。** 实际落地的顺序与上面一致，只有两处出入：
+
+- `#172` 没合（主干已自行落了同样三笔）；
+- `#171` 合之前先把主干并回去，解掉 4 处（`mutants.toml` 留一份登记、`explain.rs` /
+  `ui-shots.sh` 取主干、`verify-ui.sh` 取主干选择器 + 保留 `openRow` 守卫）；`#174` 重定向到主干后零冲突；
+  `#169` 的两条决策顺延到 **D96/D97**，适配器与 `main.rs` 取 A 版。
+
+合完的主干：`just check` **40/40**，任务图 **97/100**（只剩 T003 / T075 / T093 三件真受阻的事），
+决策 **95 条**（D90–D97）。
+
+再补一句：写完上面这段十分钟，主干又前进了（`ca4d976`，`ui-shots` 窄屏选择器的第二处修复）。
+今晚主干动了三次，每一次都会让这类表多一行「已过时」——所以这张表是**清单，不是契约**：
+读它的时候先 `git fetch`，冲突面以 `git merge-tree` 当场量的为准（见第 7 条）。
+
+冲突固定解法（照抄，别临场想）：
+
+| 冲突 | 解法 |
+|---|---|
+| `crates/core/src/shenzhen_source.rs`（`add/add`） | 取 A 版（#171）；B 的 HTTP 测试与 `with_base` 已搬到 #174 |
+| `crates/cli/src/main.rs` | 取 A 版接线 |
+| `docs/DECISIONS.md` | 两份新条目并存，编号**顺延**到对方最大值之后，正文按降序排 |
+| `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
+| `.cargo/mutants.toml` | 同一文件只登记一次：留 `aigc.rs` + `shenzhen_source.rs` 两行；加完跑 `taplo fmt` |
+| `docs/ENGINEERING_LESSONS_ZH.md` | 两侧都在末尾追加条目，取并集（谁的先写看合并顺序，不必统一） |
+| `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md` | 两侧都是新增小节（「风险前置」vs「根因优先」），取并集 |
+| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
+
+上面第 4–6 行不是我猜的，是在 `probe/mutants`（`#171`×`#172`）与 `probe/budgets`
+（`#175`×`#172`）上各真合了一次量出来的。真正撞的是：
+
+- `verify-ui.sh` 7 处 + `ui-shots.sh` 1 处——两条分支各自独立修了**同一个根因**
+  （D92 vs `dd59667`），一个写 `.board .row`，另一个写 `.board div.row`；
+- `.cargo/mutants.toml` 的 `aigc.rs` 被两边各登记一次（带两句不同注释）；
+- 经验库末尾追加撞车（`#175` 的磁盘条 vs `#172` 的两条）。
+
+三句话记住：
+
+1. **`#169` 与 `#172` 的 fmt 不会冲突**：两边改的是同三份文件的同一处，
+   git 能认出「已经改过」直接合上——别为了躲它去手工挑其中一个 cherry-pick。
+2. **同一根因的两份修复，取会叫的那一份**：`openRow()` 找不到 `.rowlink` 时
+   `ck(...false)` 直接判红；`clickRow()` 返回 bool 但调用方全忽略，链接缺失就静默不导航。
+   合并不是取交集，是取更严的那个。选择器同理：`.board .row` 在夹层变化时仍能选中；
+   `div.row` 包一层 `ul` 就静默匹配到 0 个，失败信息还会写成「页面没渲染出来」。
+   今天首行到底长什么样，由 `verify-ui.sh` 末尾那段**结构自检**单独断言，两件事不要混。
+3. **删完冲突标记立刻跑 `just lint-docs`**：标记行本身充当过空行，只删标记会让
+   `###` 标题贴上上一段的末尾字，MD022 当场红。今天这个坑踩了三次。
+4. **合完有三件事必须重算，不跑就一定红**：`task-graph.py --sync`（两张生成页）、
+   `decisions-index.py --write`（索引表）、`taplo fmt .cargo/mutants.toml`
+   （新增条目会让整列注释重新对齐，不重排就停在 `fmt-check`）。
+   另外 `check-claims` 要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，
+   新工作树里 `ln -s` 一下即可——那不是合并的问题，是环境缺件。
+5. **解完冲突别用 grep 自查**：BSD grep 的 `\|` 交替会静默失效，
+   `grep '<<<<<<<\|>>>>>>>'` 没有输出**不等于**没有标记。今天我就这样把一个还带
+   `>>>>>>>` 的 `mutants.toml` 提交了，是 `taplo fmt --check` 抓出来的。
+   自查用 `grep -E`，或者干脆直接跑那道会读它的门禁——门禁比眼睛可信。
+6. **整块取一侧之前先看两侧差什么**：`mutants.toml` 的冲突块 b 侧是「老清单 + shenzhen」，
+   主干刚加的 `aigc.rs` 不在里面；整块取 b 侧等于把主干的新登记删了，而且**不会红**
+   （少测一个文件是静默的）。取完先 diff 两侧条目集合，再把缺的补回来。
+7. **量冲突面不用建探针分支**：`git merge-tree --write-tree --name-only <主干> <分支>`
+   直接打印会冲突的文件，不碰工作树、不留中间状态。今晚用它十秒钟重算了三次
+   （主干每动一次就重算一次），比开工作树去试合便宜得多。
+
+**编号纪律**：同一天里，我那两条决策的编号顺延了三次（90/91 → 92/93 → 94/95
+→ 95/96），实跑时又顺延到 **D96/D97**（对方已经占了 D95）——连同正文
+一起改号、再 `decisions-index.py --write` 重算索引，共四步，每步都可能改错。结论：
+别在建分支时抢号，把「顺延」当成合并步骤的一部分，比反复改稿便宜。
 
 ## 2. 已完成 / 待办
 
-已完成（2026-11-20 · 发布工程化 + 已发版 v0.2.2）：
+已完成（2026-12-05 · 可核对性建设：每个数字有出处、每条边界写清、空批次不装绿）：
+
+- **数字自带出处**：`docs/SUBMISSION.md` 里 29 个数字加了机器可核标注，
+  形如 `<!--claim: out-full/proofs.json#theorems-->`。`scripts/check-claims.py` 每次
+  `just check` 重算一遍，正文写 24,321 而来源是 24,322 就红。三种标注分工：
+  机核 / 一次性实测（`claim-manual`）/ 不是我方的结果（`claim-skip`）。
+  引用语法只认四种：`path#字段`、`a#k / b#k %`、`count:glob`、`dircount:glob`。
+- **边界页** `docs/BOUNDARIES_ZH.md`：按 GB/T 36344 一维一节，每节固定三栏
+  「算什么 / 不算什么 / 为什么这么切」。准确性那一维**空着**，并写明它缺的是
+  「对照物」——不是「留白」（留白是机器判不了请你判断，两件事不能混）。
+- **承诺清单** `docs/COMMITMENTS_ZH.md`：10 条承诺，每条后面跟一道门禁名和一条反例；
+  另有 5 条「明确不承诺」（数据为真 / 长期可访问 / 覆盖全量明细 / 替人下结论 / 商业模式）。
+- **空批次三层拒绝**（D76）：`audit` 目录 0 条、`aggregate` items 0 条、`read_items`
+  坏行点名，全部归 `Error::Unusable` → **退出码 2**，且都在**写任何产物之前**拒。
+  以前 0 条能算出一份「全 0 的 summary」并报 PASS——那是三类假绿里的第二类。
+- **两模式结论同一处判定**（D77）：`verify-reports --json` 与文本模式共用一个布尔，
+  不会出现「机器读着 ok、人眼看着红」。
+- **doctest 有下限**（D78）：`scripts/check-doctest.sh` 数「几条示例真的跑了」，
+  低于 6 条就红。0 条示例的「通过」比没有示例更坏。
+- **证据交代三样**（D79）：每条证据多出 `detailRequest` / `previewRequest`
+  （方法 + 绝对地址 + 请求体）、`fetchedAt`、`sealRanges`（封条输入里的字节区间）。
+  适配器给不出请求地址时 `capture_one` **在建目录之前**就拒；
+  `verify-evidence` 拿文件长度重算区间，改一位就报「字节区间与文件不符」
+  （不再笼统说「缺文件」）。老产物没有这三样，复核不补、不猜、不判这一项。
+- **产物原子写**（D80）：快照 / run.json / done.txt 走「临时文件 + rename」，
+  `items.jsonl` 整批一次 rename；续跑账本以**实际行数**为准，末尾半行截掉并打印。
+  以前中断在「写 items」与「写 done.txt」之间，续跑会写出重复行——不报错，只是多算一遍。
+- **`--id-file` 批量单取**（D81）：一行一个 ID，空行/`#` 注释忽略，与 `--id` 叠加去重；
+  一行两个 ID 报行号；**空文件报错**（当成「没限定」会退化成全量跑批）。
+- **run.json 记全「怎么跑出来的」**（T036）：补 `resume` / `ids` / `engine`
+  （`version` / `commit` / `checks` 规则指纹）。`commit` 由 `crates/core/build.rs`
+  构建时注入，工作区脏时带 `-dirty`——用未提交代码跑出的产物必须能被认出来。
+- **审计包能被重算**（D82）：包里多装 `items.jsonl` / `catalog_snapshot.json` /
+  `run.json` / `verify.txt`。实测解包 → `shasum -c` 全 OK → `assay report`
+  重算出的 `summary.json` 与包内那份逐字段一致。不进包的文件在 `NOT_PACKED` 里
+  逐条写理由；产物目录里出现没登记的新文件，打包时当场打印。
+- **混源守卫**（D83）：`capture_top` 先读 `run.json` 的 `platform`，与当前适配器
+  不一致就拒（在建目录之前）。忘了带 `--source` 时，对方的「数据不存在」会被
+  原样存成证据，哈希照样对得上——12-05 实际踩到，靠 prove 的空证明侥幸拦下。
+- **风格门禁补标准号豁免**：`GB/T 36344-2018`、只写条款号的 `GB/T 36344 03`
+  不再被当成「没分组的计数」。误报也是一种债，它训练人忽略红色（D73）。
+- **续跑按 ID 跳过**（T054，D85）：跳过集合取自 `items.jsonl` 里已有的 `id`，
+  不看「第几条」——目录顺序一变，按位置跳就会重复体检一批、漏掉另一批而条数照旧。
+  换了 `--limit` / `--id-file` 的「续跑」直接 `Unusable`（否则是把两批拼成一个
+  条数正常、内容混着的产物）。有测试钉着「一次跑完」与「断点后续跑」的
+  `items.jsonl` 逐字节相同。
+- **决策索引是生成的**（T087，D88）：`docs/DECISIONS.md` 开头那张表由正文
+  `## D<n>` 渲染而来（`just decisions-index` 重写，`just check-decisions` 核对，
+  已进 `just check`）。跳号不许补：D46 / D63 在任何历史版本里都不存在，
+  重排会让所有「见 D83」指错地方，所以脚本里登记理由、未登记的空号直接红。
+- **shell 补全从命令定义生成**（T060，D87）：`assay completions --shell bash|zsh|fish`。
+  不另抄子命令表——抄一份就会安静地过期（新增子命令时补全缺一项，没人会察觉）。
+  测试遍历 `Cli::command()` 的每个子命令逐个对账；不认识的 shell 报错退出 2，
+  不安静地给一份空脚本。
+- **两份产物可逐字段对照**（T094，D86）：`assay diff <A> <B>` 按 `id` 对位，
+  报「只在一边的 ID / 每个字段变了几条（附例子）/ 一致率」。三态退出码
+  0 一致 / 1 有差异 / 2 比不了（缺 `items.jsonl`、空产物、ID 重复）。
+  两份空产物一律拒——它们逐字段完全一致，会报出 100% 一致率，
+  和「门禁在零集合上通过」是同一种谎。输出里明写「只说变没变，不说谁对」。
+- **文档计数分两段验**（D84）：`73 个文件 / 30 条证据` 这类数字原来只能对着 `dist/`
+  里的包验，而 `dist/` 被 gitignore，CI 里没有 → docs job 一直红着（`exit 2`）。
+  现在记录进 `docs/ARTIFACT_FACTS.json`（`just record-facts` 从包生成，连 sha256）：
+  CI 验「文档 ↔ 记录」，出包机器验「记录 ↔ 真包」。没包时输出明写
+  「⚠ 未与真包对账」，不假装两段都验了。自测加了 5 条（缺包、缺记录、记录被手改）。
+- 决策记 **D74–D89**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
+
+已完成（2026-11-20 · 发布工程化 + 当时已发版 v0.2.2）：
 
 - 新增 `.github/workflows/release-please.yml` + `release.yml`：前者开纯发版 PR，
   后者在 tag / 手动触发时构建 **5 平台**二进制（linux amd64/arm64、macOS intel/arm64、
@@ -64,7 +268,7 @@
 
 - CI：rust（fmt/clippy/test/build）、wasm（trunk 构建 + clippy）、lean（内核校验）、密钥扫描
 - Pages 两段式：分支只构建 artifact，`main` 才部署 `crates/web/dist`
-- 线上已切到 WASM 版：500 行榜单、详情六维、AI 解读、证据下载、证明页 PASS、浏览器返回正常
+- 线上已切到 WASM 版：500 行数据集目录、详情六维、AI 解读、证据下载、证明页 PASS、浏览器返回正常
 - `docs/DECISIONS.md` 已补 D12–D15
 
 已完成（2026-11-18）：
@@ -173,7 +377,7 @@
 - 实测过：4 个端点、分页夹紧、两个 404 分支、中文搜索、两次 run 的历史序列
 - **真库端到端可复现**：`just api-e2e`（`scripts/api-e2e.sh`，2026-11-22 加）——
   自带临时 Postgres（独立随机端口，**不动本机 5432**），灌库 → 起服务 → 验 12 项 →
-  自动清理。12/12 通过：24322 条灌库与同日重灌幂等、票务行 7/92/35/9.0 与静态榜
+  自动清理。12/12 通过：24,322 条灌库与同日重灌幂等、票务行 7/92/35/9.0 与静态榜
   一致、`mismatch=true`=1284、`minEmpty=0.8`=441、history、404 带原因、非法 sort
   走 400 白名单、默认取较新 `captured_at`。**这一点很重要**：api 的 14 个单测全是
   纯函数（参数归一化 / 错误映射），handler 的真 SQL 路径此前只靠手工测试，没有门禁；
@@ -202,7 +406,7 @@
   连打两次字节一致。
 - 包内自带 `VERIFY.md` + 标准 shasum 格式的 `MANIFEST.sha256`：对方解压后
   `shasum -a 256 -c MANIFEST.sha256` 一条命令验完，**不需要装本工具**
-- 实测 100 条证据：3.6MB → **0.4MB**，206 条校验全 OK
+- 实测 100 条证据：3.6 MB → **0.4 MB**，206 条校验全 OK
 - 篡改演示：改一个字节 → 只报那一个 FAILED；改 `MANIFEST.json` 把 `sample`
   改成 `full` → 清单自身 FAILED（连「把样例说成全量」都能抓住）
 - **可重现**：mtime/uid/gid 固定 0，两次打包 sha256 一致（`c6f4c23b…`），
@@ -248,7 +452,16 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
    `rows_from_raw` / `detail_raw` / `preview_raw`）。
    **核心库其余模块不需要改**——平台形状从 trait 边界上清掉了（D25），
    `tests/pipeline.rs` 的假平台不带任何真实平台 JSON 也能跑通全链路。
-2. 证明从 100 扩到 500：已实测 63.9s / 5,923 条 / 506K，见 ARCHITECTURE 第 8 节；扩之前先决定要不要一起扩证据包（+16MB）
+2. ~~证明从 100 扩到 500~~ **已完成**（2026-12-05 核对：`out-full/proofs.json` 是
+   391 个可证数据集 / 4,970 条定理，证据包同为 500 份）。当时实测 63.9 s / 5,923 条 / 506K，
+   见 ARCHITECTURE 第 8 节。剩下 109 个平台只给表头、没有可证命题，所以证明是**子集**
+   （`proof ⊆ evidence`），不是三个集合必须相等。
+
+待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，4 项 todo、
+3 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数
+（适配器已落地：`crates/core/src/shenzhen_source.rs`，实抓 2,781 条 / 两页；
+CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APP_KEY` 读），
+**样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 
 一个已经踩过的坑，别再踩：
 `CatalogSource` trait 已经就位，换平台只需新增一个实现（见待办 1）。
@@ -260,13 +473,19 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 ## 3. 必跑命令
 
 ```bash
-just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + typos + 证据/报告/证明门禁 + 门禁负向自测 + 不变量对齐 + 架构边界，必须全绿
+just check        # 40 项（Justfile 的 `gates` 变量数一遍就是 40），逐项打印耗时与预算
+                  # + cargo-deny + typos + 证据/报告/证明/产物清单复核 + 每道门禁的负向自测
+                  # + 不变量对齐 + 架构边界 + 文档口径（链接/风格/帮助文档/README/CLI JSON/术语/数字出处），必须全绿
 just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐
 just check-arch   # crate 依赖方向 / 纯判定模块无 IO / 前端不引用 core
 just mutants      # 变异测试：往源码塞错，考测试集抓不抓得住（约 11 分钟，CI 独立 job）
-just gate-negative # 单独跑负向自测：故意改字节/删证据/改哈希/塞 sorry，确认门禁真的会红
+just gate-negative # 单独跑负向自测：故意改字节/删证据/改哈希/塞 sorry/正文数字改错，确认门禁真的会红
+just check-claims # 正文数字 ↔ 产物重算，逐条对账（`just check` 已含；单跑是改文档时用）
+just check-doctest # 示例代码真跑了，且至少 6 条（`just check` 已含）
 just clippy-wasm  # 前端也在门禁内
 just lint-docs    # Markdown lint
+just record-facts # 出包之后跑：把包的事实（文件/证据/数据集/定理 + sha256）记进
+                  # docs/ARTIFACT_FACTS.json。不跑，本机 `just check` 会红在「记录与包不符」
 just smoke        # 200 条端到端（联网，约 90 秒），产物进 out-smoke/，不覆盖正式产物
 just all          # 全量（联网，约 14 分钟）
 just drift        # 周度漂移对比：基线 vs 本轮 summary.json（0 正常 / 1 漂移 / 2 不可信）
@@ -276,7 +495,15 @@ just serve        # 本地预览 crates/web/dist
 
 首次克隆后必跑 `just hooks`（装 commit-msg 钩子）。
 
-单独跑：`just probe`（只验模型配置）、`just audit 8 0`、`just report`、`just explain 500`、`just evidence 500`、`just prove 500`、`just reports 500`、`just export 500`、`just export-split`、`just web`、`just tamper`、`just drift`、`just pack`、`just api`、`just api-ingest`。
+⚠️ **`just lint-docs` 不在 `just check` 里**，但 CI 的 `docs` job 会跑全量 md。
+2026-12-05 它红着进了 CI（`DECISIONS` 六处列表缺空行、`PITCH` 三处引用块里有空行），
+而本地 `just check` 全绿——**改了文档顺手跑一次 `just lint-docs`**。它没进 `just check`
+是因为依赖 `npx` 拉 `markdownlint-cli2`，塞进去会让离线演练多一个网络前置。
+
+单独跑：`just probe`（只验模型配置）、`just audit 8 0`、`just report`、`just checks`
+（10 条检查项 + 本批命中数）、`just eval`（拿已有解读重判，不调模型）、`just explain 500`、
+`just evidence 500`、`just prove 500`、`just reports 500`、`just export 500`、`just export-split`、
+`just web`、`just tamper`、`just drift`、`just pack`、`just api`、`just api-ingest`。
 
 查询后端（可选，不影响前面的静态链路）：
 
@@ -307,6 +534,12 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 10. **不要引入 Python 运行时依赖。** 仓库目标是全 Rust；脚本只允许 bash（`ci/`）。
 11. **前端只读。** WASM 只 GET `data.json`，不写、不调平台接口。
 12. **CI 不访问政府网站。** 只用 `fixtures/` 与单测。
+13. **新增 `crates/core/src/*.rs` 必须显式决定去留**：进 `.cargo/mutants.toml` 的
+    `examine_globs`，或在 `scripts/check-mutants.py` 的 `EXCLUDED` 里写理由（≥ 12 字，
+    要回答「漏掉这里会怎样」）。不决定就红——变异门禁守的是「测试集够不够硬」，
+    新模块悄悄绕过它，等于给门禁开了个后门。2026-12-05 `ui.rs` 就是这么被拦下的。
+14. **`just check` 不是全部 CI。** `lint-docs`（markdownlint）、`mutants`、`coverage`
+    是独立 job；本地全绿不等于 CI 绿，反之亦然。改文档后跑 `just lint-docs`。
 
 ## 5. 代码地图
 
@@ -314,12 +547,18 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 |---|---|
 | 接口 / 重试 / 编码 | `crates/core/src/api.rs` |
 | 体检逻辑 / 续跑 / 目录快照 | `crates/core/src/audit.rs` |
+| 两份产物对照 | `crates/core/src/diff.rs` |
 | 字段分类 / 评分 | `crates/core/src/scoring.rs` |
 | 空值统计 | `crates/core/src/matrix.rs` |
 | Lean 文本 | `crates/core/src/lean.rs` |
 | 证明编排 / 调 lean | `crates/core/src/proof.rs` |
 | 证据包 / 哈希 | `crates/core/src/evidence.rs` |
-| 聚合 / 榜单 / 滞后天数 | `crates/core/src/aggregate.rs` |
+| 聚合 / 数据集目录 / 滞后天数 | `crates/core/src/aggregate.rs` |
+| 检查项（GB/T 36344 十项） | `crates/core/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
+| 正文数字的出处 | `scripts/check-claims.py`（标注就在 `docs/SUBMISSION.md` 正文里） |
+| 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
+| 术语 / 中文写作门禁 | `scripts/check-terms.py`、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
+| 深圳平台勘察 | `scripts/sz-probe.sh`、`docs/audit/SHENZHEN.md` |
 | 前端 JSON | `crates/core/src/export.rs` |
 | 单数据集报告 | `crates/core/src/single.rs` |
 | 解释层 / 重试 | `crates/core/src/explain.rs` |
@@ -336,8 +575,17 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 
 ## 6. 环境坑
 
+- **CI 的 mutants 慢**：本机 8 核 7~11 分钟，CI 4 核且 `--jobs 4`，2026-12-05 实测
+  40 分钟仍在编译 → 原来被 timeout 砍成 `cancelled`，看着像「测试不过」，其实是没跑完。
+  现在同分支只跑最新一轮（`concurrency`），timeout 放到 75 分钟（D89）。
 - **代理**：本机访问 crates.io / GitHub 需 `HTTPS_PROXY=http://127.0.0.1:7890`。
-  git push 用 `git -c http.proxy=http://127.0.0.1:7890 push`。
+  `cargo deny` 要拉 advisory 库，同样需要。
+- **push**：除了代理，还得把 HTTP/2 关掉，否则大 push 常断在半路：
+  `GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=1 git push`。
+- **shell**：本机跑命令统一写 `env -u GVM_ROOT /bin/zsh -c 'cd <repo> && …'`——
+  不带上 `env -u` 会被 GVM 的 rust 版本劫持。带中文引号、`|`、反引号的内联脚本
+  塞进 `zsh -c '…'` 会 parse error，先写到 `/tmp/*.py` 再执行。
+- **heredoc**：批量改文件优先用 `python3 - <<'PY'`，别用带引号的 `sed`/`perl` 单行式。
 - **trunk**：`~/.local/bin/trunk`（v0.22.1）。首次构建会下载 wasm-bindgen 0.2.130（需网络）。
 - **Lean**：4.27.0（`lean-toolchain`），`lean` 必须在 PATH。
 - **wasm 目标**：`rustup target add wasm32-unknown-unknown`。
@@ -353,12 +601,20 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 mkdir -p /tmp/dp-parity && cp out-full/items.jsonl out-full/catalog_snapshot.json /tmp/dp-parity/
 ./target/release/assay --out /tmp/dp-parity report
 # 期望：/tmp/dp-parity/summary.json 与 out-full/summary.json 完全一致（标量 + byDept）
+# 注意：明细为空时这里会 **rc=2 并拒绝写产物**（D76）。看到 summary.json 没生成，
+# 先查 items.jsonl 是不是空的 / 有没有坏行，别以为是命令写错了。
+
+# 检查项：本批 10 条各自命中多少（数字与 docs/BOUNDARIES_ZH.md 的表同一来源）
+./target/release/assay checks --items out-full/items.jsonl
+
+# 改了文档（尤其 SUBMISSION）之后：正文里的数字要重新对得上产物
+just check-claims
 
 # 证明：哈希与顺序（100 条，首条哈希与改动前一致，除非确实改了取数口径）
 just prove 100
 
 # 前端
-just web && just serve   # 打开 8080，确认榜单 500 行、详情、证明页、返回键
+just web && just serve   # 打开 8080，确认数据集目录 500 行、详情、证明页、返回键
 ```
 
 ### 按用户的路径走一遍（改前端后必做）
@@ -385,14 +641,14 @@ done
 #    真机口径 390px。桌面 Chrome 有 500px 最小窗口宽，别拿 --window-size=390 当手机。
 #    用 iframe 固定 390 宽量：scrollWidth 应等于 390，且没有元素 right 超出视口。
 
-# 4) 浏览器内重算：详情页点「在浏览器里重算 SHA-256」，结果必须是「一致」
+# 4) 浏览器内重算：详情页点「在浏览器里重算 SHA-256」，结果必须是「哈希一致」
 #    浏览器重算 / 页面印的命令 / verify-live 终检三处字节序由 check-evidence-marker
 #    逐字守着（D57）。这里若是「不一致」，先跑 just check-evidence-marker 看是否是副本漂移。
 
 # 5) 部门页口径：卡片上的 N（全量）和列表条数 M（榜上前 500）必须同时出现，
 #    并写明「其余 N-M 条没进榜，不代表没问题」。只写 N 会被读成「藏了 N-M 条」。
 
-# 6) 交叉引用闭环：证明页面包屑「榜单 / 详情 / 证明」→ 点「详情」回到判定现场；
+# 6) 交叉引用闭环：证明页面包屑「数据集目录 / 详情 / 证明」→ 点「详情」回到判定现场；
 #    「返回详情 / 新标签看报告 / 下载报告」三个入口都在；报告顶部两行回链的点开的 id
 #    与当前条目一致（id 常带 + / =，编码错会落到「找不到这个数据集」）。
 #    报告文件名走 safe_id；若链接 404 而 verify-reports 仍全绿，先跑 just check-safe-id：
@@ -408,7 +664,12 @@ done
 
 ```bash
 just web && just a11y
+just a11y --selftest   # 先证明扫描抓得住一个已知违规，再相信它说出的 0
 ```
+
+`--selftest` 往页面里注入一个没有 `alt` 的 `img`，要求 axe 报 `image-alt`。没有这一步，
+`violations=0` 既可能是页面真的没问题，也可能是 axe 压根没跑起来——两种情况的输出一模一样。
+CI 的 wasm job 跑的就是带自测的那一版。
 
 ### 真人走查（改交互或发版前必做）
 
@@ -462,12 +723,17 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 
 ## 8. 交付前检查清单
 
-- [ ] `just check` 全绿（含 `cargo deny check`）
+- [ ] `just check` 40 项全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
+- [ ] `just lint-docs` 全绿（**不在** `just check` 里，CI 的 `docs` job 单独跑它）
+- [ ] 新加的门禁已在 `scripts/gate-negative.sh` 的登记表里写了「怎么证明它会红」——
+      少登一道或多登一道，`just gate-negative` 都会红
+- [ ] 文档里的「当前版本 / latest」没写死（`check-doc-facts` 守着）；正文数字有出处
+      （`just check-claims` 守着）；改文档时别删过期结论，标日期和取代者
 - [ ] `just clippy-wasm` 全绿
 - [ ] `just smoke` 通过
 - [ ] 口径对齐（若改了统计）
 - [ ] `lean` PASS，`verify.txt` 为 PASS
-- [ ] 前端七视图（榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引）可访问，浏览器返回正常
+- [ ] 前端七视图（数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引）可访问，浏览器返回正常
 - [ ] 窄视口（≈390px）无横向溢出，分享卡片能展开（见上一节）
 - [ ] `just a11y` 七个视图 `violations=0`；`incomplete` 四项的实测值见上一节表格，变了要重新量
 - [ ] `just verify-live` 通过：线上 github.io 与仓库冻结版逐字节一致、抽一条证据重算哈希对得上、报告与静态资源非 404（交付前对活站验一次，可传自定义域名验镜像）

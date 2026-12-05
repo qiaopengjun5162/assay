@@ -19,6 +19,9 @@ sha2 = "0.10"
 thiserror = "2"
 ureq = { version = "2.12", features = ["json"] }
 clap = { version = "4", features = ["derive"] }
+# 补全脚本由 clap 的命令定义生成，不另抄一份子命令表——
+# 抄一份的话，新增子命令时补全会安静地缺一项，而「少了什么」没人会发现。
+clap_complete = "4"
 
 [profile.release]
 codegen-units = 1

@@ -210,6 +210,38 @@ pub(crate) fn list_view(
 
     // 首屏那句话必须和下面的卡片同源；纯函数实现见 hero_claim_text，可被单测锁住。
     let hero_claim: String = hero_claim_text(exhibit.as_ref());
+    // 整批的「字段对照是否有效」也要在首屏可见：读者最先问的往往是「这份报告
+    // 的字段对照算不算数」。只读 summary 里的 declaredSource 计数，缺了就整块不渲染。
+    let compare_validity = crate::shell::compare_validity_text(&s.declared_source);
+    // 「逾期 162 条」没有分母时，读者会把分母补成全部条目。这行把账摊开；
+    // 老产物没这份账就整行不渲染（`timeliness_text` 返回 `None`）。
+    let timeliness = crate::shell::timeliness_text(s.timeliness.as_ref());
+    // `null` 不是 `0`。深圳 2,781 条那批没有任何样例，两个卡片原本会印成
+    // 「0.0% 样例空值率」和「0 天 滞后中位数」——都读作「完美」，而这一批
+    // 一个样例都没有。数值位印 `—`，标签自己说清为什么。
+    let empty_pct = crate::shell::pct_or_dash(s.empty_rate_mean);
+    let empty_pct_label = crate::shell::label_with_hint(
+        "样例级平均空值率",
+        s.empty_rate_mean.is_none(),
+        "本批没有样例",
+    );
+    let lag_median = crate::shell::days_or_dash(s.lag_median_days);
+    let lag_median_label = crate::shell::label_with_hint(
+        "更新滞后中位数（天）",
+        s.lag_median_days.is_none(),
+        "没有可用的更新时间",
+    );
+    // 没有字段清单时，「声明列数与实际不符 0」是 0/0，不是「字段全对」。
+    let mismatch_num = if s.schema_no_basis {
+        "—".to_string()
+    } else {
+        fmt_num(s.schema_mismatch)
+    };
+    let mismatch_label = crate::shell::label_with_hint(
+        "声明列数与实际不符",
+        s.schema_no_basis,
+        "没有字段清单，无法对照",
+    );
 
     let exhibit_view = exhibit.map(|e| {
         let id = e.id.clone();
@@ -296,48 +328,33 @@ pub(crate) fn list_view(
 
             let first = pts.first().map(|p| p.date.clone()).unwrap_or_default();
             let last = pts.last().map(|p| p.date.clone()).unwrap_or_default();
-            let lag: Vec<f64> = pts
-                .iter()
-                .map(|p| {
-                    if p.audited > 0 {
-                        p.lag_over90 as f64 / p.audited as f64 * 100.0
-                    } else {
-                        0.0
-                    }
-                })
-                .collect();
-            let mism: Vec<f64> = pts.iter().map(|p| p.mismatch as f64).collect();
-            let empty: Vec<f64> = pts.iter().map(|p| p.all_empty as f64).collect();
 
-            let cards: Vec<(String, String, String, String)> = [
-                ("超过 90 天未更新", &lag, " 个百分点", true),
-                ("声明列数与实际不符", &mism, " 个", false),
-                ("存在整列全空", &empty, " 个", false),
-            ]
-            .into_iter()
-            .map(|(label, values, unit, is_ratio)| {
-                let cur = *values.last().unwrap_or(&0.0);
-                let prev = *values.get(values.len().saturating_sub(2)).unwrap_or(&0.0);
-                let shown = if is_ratio {
-                    format!("{cur:.1}%")
-                } else {
-                    fmt_num(cur as u64)
-                };
-                (
-                    label.to_string(),
-                    shown,
-                    spark::trend(cur, prev, unit),
-                    spark::path(values, 240.0, 44.0, 4.0),
-                )
-            })
-            .collect();
+            let cards: Vec<(String, String, String, String)> =
+                crate::charts::history_series(&pts)
+                    .into_iter()
+                    .map(|s| {
+                        let cur = *s.values.last().unwrap_or(&0.0);
+                        let prev = *s.values.get(s.values.len().saturating_sub(2)).unwrap_or(&0.0);
+                        let shown = if s.ratio {
+                            format!("{cur:.1}%")
+                        } else {
+                            fmt_num(cur as u64)
+                        };
+                        (
+                            s.label.to_string(),
+                            shown,
+                            spark::trend(cur, prev, s.unit),
+                            spark::path(&s.values, 240.0, 44.0, 4.0),
+                        )
+                    })
+                    .collect();
 
             view! {
                 <section class="history">
                     <h2>"指标在变好还是变坏"</h2>
                     <p class="hint">
                         {format!(
-                            "每次跑批记一条，只记原始计数——问题分随权重变，分数进不了这条线。{first} → {last}，共 {} 次跑批。",
+                            "每次跑批记一条，只记原始计数——事实标记随权重变，计数进不了这条线。{first} → {last}，共 {} 次跑批。",
                             pts.len()
                         )}
                     </p>
@@ -349,7 +366,10 @@ pub(crate) fn list_view(
                                     <div class="spark">
                                         <div class="spark-h">{label}</div>
                                         <div class="spark-num">{shown}</div>
-                                        <svg viewBox="0 0 240 44" preserveAspectRatio="none">
+                                        {/* 折线是装饰：旁边的数字与「较上次上升 N」已经说了同一件事。
+                                            不标 aria-hidden 的话，有些读屏器会把 path 当无名图形念一遍，
+                                            而这里既没有 aria-label 也不该有——图形本身没有额外信息。 */}
+                                        <svg viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
                                             <path d=d fill="none" stroke="currentColor" stroke-width="1.6" />
                                         </svg>
                                         <div class="spark-trend">{trend}</div>
@@ -376,7 +396,7 @@ pub(crate) fn list_view(
                     || r.dept.to_lowercase().contains(&q)
             })
             .filter(|r| dd.is_empty() || r.dept == dd)
-            .filter(|r| !only_stopped.get() || r.stopped())
+            .filter(|r| !only_stopped.get() || r.stopped)
             .filter(|r| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
             .filter(|r| !only_mismatch.get() || r.schema_kind.contains("不一致"))
             .collect();
@@ -387,14 +407,16 @@ pub(crate) fn list_view(
     view! {
         <section class="hero">
             <p class="kicker">
-                "浙江 · "{fmt_num(s.audited)}" 个数据集全查（"{fmt_num(s.with_preview)}" 个拿到样例）· 体检于 "
+                "数验 Assay · "{fmt_num(s.audited)}" 个数据集（"{fmt_num(s.with_preview)}" 个拿到样例）· 体检于 "
                 <span class="nw">{data.generated_at.clone()}</span>
             </p>
-            <h1>"政府开放数据「货不对板」榜"</h1>
+            <h1>"面向 AI 的高质量数据集测评工具"</h1>
             <p class="lede">
                 {hero_claim}
-                "有问题的排成榜，每条结论你都能自己验——不用信我。"
+                "不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。"
             </p>
+            {compare_validity.map(|t| view! { <p class="lede note">{t}</p> })}
+            {timeliness.map(|t| view! { <p class="lede note">{t}</p> })}
         </section>
         {exhibit_view}
 
@@ -404,16 +426,12 @@ pub(crate) fn list_view(
                 <div class="lbl">{format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))}</div></div>
             <div class="stat bad"><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
             <div class="stat bad"><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
-            <div class="stat warn"><div class="num">{fmt_num(s.schema_mismatch)}</div><div class="lbl">"声明列数与实际不符"</div></div>
-            <div class="stat"><div class="num">{format!("{:.1}%", s.empty_rate_mean.unwrap_or(0.0) * 100.0)}</div><div class="lbl">"样例级平均空值率"</div></div>
+            <div class="stat warn"><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
             <div class="stat"><div class="num">{fmt_num(s.stopped_update)}</div><div class="lbl">"标注停更"</div></div>
-            <div class="stat"><div class="num">{s.lag_median_days.unwrap_or(0)}</div><div class="lbl">"更新滞后中位数（天）"</div></div>
+            <div class="stat"><div class="num">{empty_pct}</div><div class="lbl">{empty_pct_label}</div></div>
+            <div class="stat"><div class="num">{lag_median}</div><div class="lbl">{lag_median_label}</div></div>
         </section>
-        <p class="coverage">
-            "榜上 "<b>{s.evidence_count}</b>" 条全部有证据包（点开就能自己重算哈希）· 其中 "
-            <b>{s.proof_count}</b>" 条有机器证明 · AI 解读 "<b>{s.explain_count}</b>" 条"
-            <span class="hint">"（剩下那些是平台只给了表头、没有数据行，没有可证的命题）"</span>
-        </p>
+        <p class="coverage">{coverage_text(rows.get().len(), s.evidence_count, s.proof_count, s.explain_count)}</p>
 
         <Dashboard data=data.clone() route=route />
 
@@ -434,7 +452,7 @@ pub(crate) fn list_view(
         </aside>
 
         <ol class="howto">
-            <li><b>"① 看榜"</b>"按问题分排序，左边带红条的是停更或字段对不上的。"</li>
+            <li><b>"① 看目录"</b>"按事实标记排序，左边带红条的是停更或字段对不上的。"</li>
             <li><b>"② 点开一条"</b>"六维体检、具体哪几列对不上、AI 解读，都在同一页。"</li>
             <li><b>"③ 自己验"</b>"点按钮当场重算 SHA-256；也可以把命令复制到自己终端跑。"</li>
         </ol>
@@ -495,7 +513,7 @@ pub(crate) fn list_view(
                 page.set(1);
                 filters.write_to_hash(1);
             }>
-                <option value="score" selected=move || sort.get() == "score">"按问题分"</option>
+                <option value="score" selected=move || sort.get() == "score">"按事实标记"</option>
                 <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
                 <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
             </select>
@@ -550,7 +568,7 @@ pub(crate) fn list_view(
                             内容——每改一次筛选就多听四个字，而屏幕阅读器用户恰恰是唯一
                             需要靠这行字知道「筛完还剩几条」的人。 */}
                         <span role="status">
-                            "筛出 " <b>{n.to_string()}</b> " 条（榜上共 "{listed.to_string()}" 条）"
+                            "筛出 " <b>{n.to_string()}</b> " 条（目录共 "{listed.to_string()}" 条）"
                             {kw}
                             {dept_detail}
                         </span>
@@ -587,7 +605,7 @@ pub(crate) fn list_view(
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows_view}</section>
-                {pager_nav(total, cur, page, "board", "榜单分页", "p")}
+                {pager_nav(total, cur, page, "board", "目录分页", "p")}
             }
         }}
         {checks_view}
@@ -598,7 +616,7 @@ pub(crate) fn list_view(
 ///
 /// 早期这里写死「每年更新、两年没动」，但快照里 exhibit 这条的
 /// `update_cycle` 是 `999`（平台语义=停更，被误译成"每年"）、`lag_days` 只有 35。
-/// 现在停更走 `stopped()` 判定、滞后取真实 lag，缺 lag 就不提时效，绝不补假数
+/// 现在停更读 `stopped` 字段（core 判一次）、滞后取真实 lag，缺 lag 就不提时效，绝不补假数
 /// （不变量 9 + 不造假）。
 fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
     match exhibit {
@@ -610,9 +628,10 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
             if e.all_empty_cols > 0 {
                 parts.push(format!("其中 {} 列整列是空的", e.all_empty_cols));
             }
-            // '999'/'不更新' 这类码在平台语义里是停更，前端统一由 stopped() 判定；
-            // 早期写死成「每年更新」是把 999 误译了，这里走同一处判定不重造口径。
-            if e.stopped() {
+            // '999'/'不更新' 这类码在平台语义里是停更。判定只在 core 做一次，
+            // 前端读 `stopped` 字段——早期写死成「每年更新」是把 999 误译了，
+            // 那是第二把尺子；两把尺子迟早给出两个结论。
+            if e.stopped {
                 parts.push("平台标了停更".to_string());
             }
             if let Some(lag) = e.lag_days {
@@ -622,8 +641,34 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
             }
             format!("{}。", parts.join("，"))
         }
-        None => "有问题的开放数据集，我们排成了榜。".to_string(),
+        None => "这里给出的是一次数据集测评。".to_string(),
     }
+}
+
+/// 覆盖率那句话。**分子与分母都要写清，且「全部」不许靠零分母成立**。
+///
+/// 原来写的是「榜上 {evidenceCount} 条全部有证据包」——用「有证据的条数」当「榜上
+/// 条数」。两个数一致时读起来毫无破绽（冻结快照正是全覆盖），一旦这次导出没带
+/// 证据目录（`evidenceCount = 0`），句子就变成「榜上 0 条全部有证据包」：
+/// 榜上明明有 20 行，读者看到的却是「一条都没有」。后面那句「剩下那些是平台只给了
+/// 表头」更糟——它替 20 条数据编了一个页面并不知道的理由。
+///
+/// 所以：分母固定是「榜上现在显示几条」，覆盖不到就照实说覆盖不到；
+/// 一条证据都没有时不再解释「为什么没有」。
+fn coverage_text(shown: usize, evidence: usize, proof: usize, explain: usize) -> String {
+    let head = if evidence == 0 {
+        format!("榜上 {shown} 条都没有证据包——点开验不了哈希")
+    } else if evidence >= shown {
+        format!("榜上 {shown} 条全部有证据包（点开就能自己重算哈希）")
+    } else {
+        format!("榜上 {shown} 条里 {evidence} 条带证据包（点开就能自己重算哈希）")
+    };
+    let tail = if evidence > 0 {
+        " · 没证据的那几条是平台只给了表头、没有数据行，没有可证的命题"
+    } else {
+        ""
+    };
+    format!("{head} · 其中 {proof} 条有机器证明 · AI 解读 {explain} 条{tail}")
 }
 
 /// 新用户引导的两段文案（站点 = 样品间，工具 = 体检仪）。
@@ -638,7 +683,7 @@ fn onboarding_copy() -> (&'static str, &'static str) {
     (
         concat!(
             "这一页是一次真实体检的冻结快照，看的是「这套方法能查出什么」。",
-            "你也可以载入自己用工具导出的 data.json 看榜，但那是看结果——本站的证据包不跟着换。"
+            "你也可以载入自己用工具导出的 data.json 看目录，但那是看结果——本站的证据包不跟着换。"
         ),
         "要查自己的数据：下载命令行工具在本地跑，从原始数据算出结果、验证据链，产物只在你自己的目录。",
     )
@@ -647,6 +692,40 @@ fn onboarding_copy() -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 覆盖率那句话：分母是榜上行数，不是「有证据的条数」。
+    ///
+    /// 素材是深圳那批导出：榜上 20 行、`evidenceCount = 0`。修之前印的是
+    /// 「榜上 0 条全部有证据包」+「剩下那些是平台只给了表头，没有可证的命题」。
+    #[test]
+    fn coverage_sentence_uses_the_board_as_denominator() {
+        // ① 一条证据都没有：说清「都没有」，不许出现「全部有证据包」这种零分母的成立。
+        let none = coverage_text(20, 0, 0, 0);
+        assert!(none.contains("20 条"), "分母是榜上行数：{none}");
+        assert!(
+            !none.contains("全部有证据包"),
+            "零覆盖不许说「全部」：{none}"
+        );
+        assert!(none.contains("验不了哈希"), "{none}");
+        assert!(
+            !none.contains("没有可证的命题"),
+            "页面不知道原因时不许替数据编理由：{none}"
+        );
+
+        // ② 全覆盖：照实说全部。
+        let all = coverage_text(20, 20, 3, 5);
+        assert!(all.contains("20 条全部有证据包"), "{all}");
+        assert!(all.contains("3 条有机器证明"), "{all}");
+        assert!(all.contains("AI 解读 5 条"), "{all}");
+
+        // ③ 部分覆盖：分子写出来，别把「12 条」当「榜上 12 条」。
+        let some = coverage_text(20, 12, 0, 0);
+        assert!(some.contains("20 条里 12 条"), "{some}");
+        assert!(
+            some.contains("没有可证的命题"),
+            "这时候才轮到那句解释：{some}"
+        );
+    }
 
     /// 引导文案必须同时说准三件事，缺一就是误导：
     /// ① 默认是冻结快照；② 网页确实能「载入 data.json 看榜」（顶栏有按钮，不能否认）；
@@ -734,21 +813,44 @@ mod tests {
         assert!(!text.contains("两年"), "绝不补假时效，{text}");
     }
 
-    // 真实 exhibit 的 update_cycle='999' 是平台停更码，绝不能误译成「每年更新」。
+    // 停更判定只在 core 做一次，页面读 `stopped` 字段。
+    // 这条钉的是「页面照抄结论」而不是「页面自己判」。
     #[test]
-    fn hero_claim_reads_stopped_from_real_cycle_code() {
+    fn hero_claim_reads_the_exported_stopped_flag() {
         let e = crate::model::Row {
             declared_cols: 7,
             sample_cols: 92,
-            update_cycle: serde_json::json!("999"),
+            stopped: true,
             lag_days: Some(35),
             ..Default::default()
         };
         let text = hero_claim_text(Some(&e));
-        assert!(text.contains("平台标了停更"), "999 必须判停更，{text}");
+        assert!(text.contains("平台标了停更"), "{text}");
         assert!(text.contains("距上次更新 35 天"), "{text}");
-        assert!(!text.contains("每年更新"), "999 被误译，{text}");
         assert!(!text.contains("两年"), "lag 只有 35 天，{text}");
+    }
+
+    /// 前端不许再从 `updateCycle` 原始值里自己判停更。
+    ///
+    /// 以前这里是第二把尺子：平台多一种停更写法（或用 `999` 之外的码），
+    /// 页面和报告就会对同一条给出两个结论，而且都不报错。现在只有 core 判，
+    /// 页面拿到 `stopped=false` 就照 false 显示——哪怕原始码长得像停更。
+    #[test]
+    fn a_raw_cycle_code_alone_never_becomes_a_stopped_conclusion() {
+        let e = crate::model::Row {
+            declared_cols: 7,
+            sample_cols: 92,
+            update_cycle: serde_json::json!("999"),
+            stopped: false,
+            lag_days: Some(35),
+            ..Default::default()
+        };
+        let text = hero_claim_text(Some(&e));
+        assert!(
+            !text.contains("平台标了停更"),
+            "前端自己判停更了，这是第二把尺子：{text}"
+        );
+        assert!(!text.contains("每年更新"), "999 被误译成更新周期：{text}");
     }
 
     #[test]
@@ -767,6 +869,6 @@ mod tests {
 
     #[test]
     fn hero_claim_handles_no_exhibit() {
-        assert_eq!(hero_claim_text(None), "有问题的开放数据集，我们排成了榜。");
+        assert_eq!(hero_claim_text(None), "这里给出的是一次数据集测评。");
     }
 }

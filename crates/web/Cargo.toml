@@ -30,3 +30,7 @@ web-sys = { version = "0.3", features = [
   "HtmlInputElement",
   "History",
 ] }
+
+[dev-dependencies]
+# 只给测试用：量 data.json 的 gzip 传输体积。wasm 目标不带它。
+flate2 = "1"

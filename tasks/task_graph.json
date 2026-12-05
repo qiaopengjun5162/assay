@@ -1,0 +1,1586 @@
+{
+  "version": 1,
+  "generatedFor": "assay 0.2.16 / PR #163",
+  "frozen": [
+    "web/data.json",
+    "web/reports",
+    "web/evidence",
+    "out-full",
+    "fixtures/expected.lean",
+    "docs/audit"
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "area": "facts",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "深圳目录适配器（匿名部分）",
+      "why": "第二平台是「抽象是否成立」的唯一外部检验；目录匿名可枚举，只有样例要 key",
+      "files": [
+        "crates/core/src/shenzhen_source.rs"
+      ],
+      "accept": "cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果",
+      "deps": []
+    },
+    {
+      "id": "T002",
+      "area": "facts",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "resId 斜杠规范化",
+      "why": "深圳把 resId 里的斜杠直接拼进 URL 会返回 200 + HTML，不报错，形状错误会被当成空样例",
+      "files": [
+        "crates/core/src/shenzhen_source.rs"
+      ],
+      "accept": "单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空",
+      "deps": [
+        "T001"
+      ]
+    },
+    {
+      "id": "T003",
+      "area": "facts",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "拼音缩写 vs 中文字段口径决策",
+      "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,781 条全判成问题（2026-12-05 实测；旧笔记写的是 2,791）",
+      "files": [
+        "docs/DECISIONS.md"
+      ],
+      "accept": "新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。剩余：映射表未经真实响应核验（无 appKey），D96 标「未验证」——拿到 key 后第一件事是用一条完整真实响应核映射表。",
+      "deps": [
+        "T002"
+      ],
+      "external": false,
+      "externalWhy": "已解除：周期值口径已落 D90、字段名口径已落 D96，两者都含反例与不误判测试。剩余：字段名映射表未经真实响应核验（无 SZ_APPKEY），D96 仍标「未验证」；深圳源目前只出目录级结论（条数、开放级别、更新周期、过期数），schema / 说明 / 样例三类如实报「算不了」，不产出假发现。"
+    },
+    {
+      "id": "T004",
+      "area": "facts",
+      "kind": "harden",
+      "size": "M",
+      "status": "done",
+      "title": "适配器契约测试套件",
+      "why": "假平台能过、真平台形状不同就崩；契约要写成一套断言，所有 CatalogSource 实现共用",
+      "files": [
+        "crates/core/tests/source_contract.rs"
+      ],
+      "accept": "cargo nextest run -p assay-core --test source_contract 全绿；新适配器只要加一行注册即可复用",
+      "deps": []
+    },
+    {
+      "id": "T005",
+      "area": "facts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "rows_from_raw 与 rows 同源",
+      "why": "D20 要求证明对象是已存证字节；两条解析路径分叉会让证明悄悄证错东西",
+      "files": [
+        "crates/core/tests/raw_parity.rs"
+      ],
+      "accept": "同一份快照两种入口得到逐字节相同的 Dataset；故意改一个解析分支测试必须红",
+      "deps": []
+    },
+    {
+      "id": "T006",
+      "area": "facts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "declared_origin 改枚举",
+      "why": "现在返回 &'static str，拼错一个字母就多一个没人认识的 declaredSource 取值，产物自证失效",
+      "files": [
+        "crates/core/src/api.rs"
+      ],
+      "accept": "改为 enum 且序列化值仍是 catalog-csv/detail/sample-header；产物字段一字不变",
+      "deps": []
+    },
+    {
+      "id": "T007",
+      "area": "facts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "字段基准 CSV 解析边界",
+      "why": "5MB 导出文件带 BOM/CRLF/重复 sourceCode，任一处解析错都会让对照悄悄少几条",
+      "files": [
+        "crates/core/src/field_baseline.rs"
+      ],
+      "accept": "BOM、CRLF、重复 ID（后者覆盖前者并计数）、全空字段列四种情形各有单测",
+      "deps": []
+    },
+    {
+      "id": "T008",
+      "area": "facts",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "声明优先级：catalog > detail > sample",
+      "why": "三处都能给声明，优先级不写死就会随调用顺序变，同一批数据前后结论不一致",
+      "files": [
+        "crates/core/src/audit.rs"
+      ],
+      "accept": "构造三处同时有值的用例，断言取 catalog 且 declaredSource=catalog-csv；缺一级降一级",
+      "deps": [
+        "T006",
+        "T007",
+        "T054"
+      ]
+    },
+    {
+      "id": "T009",
+      "area": "facts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "目录快照 schema 版本化",
+      "why": "快照格式变了，旧目录读出来会静默缺字段（滞后天数算不出，却不报错）",
+      "files": [
+        "crates/core/src/audit.rs"
+      ],
+      "accept": "快照带 schemaVersion；读到未知版本报错；旧版本可读并由单测覆盖",
+      "deps": [
+        "T008"
+      ]
+    },
+    {
+      "id": "T010",
+      "area": "facts",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "适配器错误三分类",
+      "why": "「详情失败 0 条」曾是形状变化被当成空数据的遮羞布；网络/形状/空要分开计",
+      "files": [
+        "crates/core/src/api.rs"
+      ],
+      "accept": "三类错误各有构造用例，产物 run.json 分别计数；任意一类 >0 时退出码非 0",
+      "deps": [
+        "T006"
+      ]
+    },
+    {
+      "id": "T011",
+      "area": "rules",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "每条规则必须有正反例",
+      "why": "只测「该命中时命中」等于没测边界：阈值偏一点、>= 写成 > 都能过",
+      "files": [
+        "scripts/check-rule-tests.py"
+      ],
+      "accept": "表驱动用例覆盖 ALL 每条规则的正反两面，且逐行与 fires_core 对账；缺一面时测试点名是哪条规则（不做独立脚本：测试本身就是门禁，不重复一套机制）",
+      "deps": []
+    },
+    {
+      "id": "T012",
+      "area": "rules",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "部门前缀规则抽纯函数",
+      "why": "部门前缀判定藏在 classify_schema 的闭包里，只能整体跑 classify 才碰得到，没法单独喂十万组边界（原写 checks.rs 是错的：fires_core 早已纯函数，真逻辑在 scoring.rs）",
+      "files": [
+        "crates/core/src/scoring.rs"
+      ],
+      "accept": "抽成纯函数后 fires_core 行为逐条不变（命中矩阵快照对比 0 差异）",
+      "deps": []
+    },
+    {
+      "id": "T013",
+      "area": "rules",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "更新周期解析表驱动",
+      "why": "-1 / 999 / 每季度 / 不定期混着来，一个分支错就把停更数算错（当前 11/30 依赖它）",
+      "files": [
+        "crates/core/src/checks.rs"
+      ],
+      "accept": "表驱动覆盖 8 种周期写法 + 空值 + 未知写法；未知写法不算停更",
+      "deps": [
+        "T012"
+      ]
+    },
+    {
+      "id": "T014",
+      "area": "rules",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "三套规则集命中矩阵快照",
+      "why": "改阈值会悄悄改结论；没有矩阵快照，改动只会在演示当天被发现",
+      "files": [
+        "crates/core/tests/ruleset_matrix.rs"
+      ],
+      "accept": "default/hard-facts/completeness 对固定 fixture 的命中矩阵锁定，改动即红",
+      "deps": [
+        "T013"
+      ]
+    },
+    {
+      "id": "T015",
+      "area": "rules",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "Facts 唯一构造入口",
+      "why": "若有人在别处手拼 Facts，判定就不再由数据决定，而是由那段手拼代码决定",
+      "files": [
+        "scripts/check-architecture.py"
+      ],
+      "accept": "架构检查新增一条：Facts 构造只允许出现在 checks.rs；违者退出 1",
+      "deps": []
+    },
+    {
+      "id": "T016",
+      "area": "rules",
+      "kind": "verify",
+      "size": "L",
+      "status": "done",
+      "title": "fires_core 的 Lean 规格",
+      "why": "现在证的是「数据满足阈值」，不是「规则本身正确」；规格是后者的第一步",
+      "files": [
+        "lean/FiresSpec.lean",
+        "lean/Parity.lean",
+        "lean/lakefile.lean"
+      ],
+      "accept": "lake build 通过；规格只描述 Bool 语义，不引用 Rust 代码",
+      "deps": [
+        "T012"
+      ],
+      "steps": [
+        "定规格边界：只写 10 个判定函数在 Bool 域上的语义，不涉及字符串 / 浮点 / IO",
+        "按 Rust 的 fires_core 逐条转写成 Lean 定义，函数名与参数顺序保持一致（否则对账时对不上号）",
+        "lake build 通过，文件里 0 个 sorry、0 个自造 axiom（用了哪个基础公理要在注释里点名）",
+        "每条规则各写一个「应为 true」与「应为 false」的用例，作为规格自己的自测"
+      ]
+    },
+    {
+      "id": "T017",
+      "area": "rules",
+      "kind": "verify",
+      "size": "L",
+      "status": "done",
+      "title": "规格↔实现穷举对账",
+      "why": "规格和实现各写一遍，不逐组合对账就只是两份互不相干的文本",
+      "files": [
+        "scripts/check-rule-parity.py",
+        "crates/core/tests/rule_parity.rs"
+      ],
+      "accept": "枚举 Facts 布尔域全部组合，Lean 求值与 Rust 逐条一致；任一不一致打印反例",
+      "deps": [
+        "T016"
+      ],
+      "steps": [
+        "数清要穷举多少：列出 PureFacts 的布尔字段，打印 2^N 与去重后的有效组合数",
+        "Rust 侧导出：对每条组合输出 10 条规则的取值到 JSONL（测试内输出即可，不新增二进制）",
+        "Lean 侧对同一份组合求值，逐行与 Rust 比对",
+        "发现不一致时打印反例：组合 + 规则名 + 两边取值，并让脚本退出非 0",
+        "输出里必须写「实际比了多少条」——0 条也算绿，就等于没验"
+      ]
+    },
+    {
+      "id": "T018",
+      "area": "rules",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "对账进 CI",
+      "why": "不进 CI 的对账，只会在写它的那一天是对的",
+      "files": [
+        ".github/workflows/ci.yml"
+      ],
+      "accept": "新 job 命名含 parity；故意改一条规则实现后 job 必须红",
+      "deps": [
+        "T017"
+      ]
+    },
+    {
+      "id": "T019",
+      "area": "rules",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "声明式检查的算子边界",
+      "why": "「能声明一半、另一半还得写代码」的 DSL 比不声明更糟，会让人以为改配置就生效",
+      "files": [
+        "docs/DECISIONS.md"
+      ],
+      "accept": "列出可声明算子（标量比较）与不可声明（三选一/派生量）并各附一个反例",
+      "deps": [
+        "T003"
+      ]
+    },
+    {
+      "id": "T020",
+      "area": "rules",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "新增规则前置清单",
+      "why": "新规则要同时改阈值表、正反例、文档、变异登记四地方，漏一处就是半条规则",
+      "files": [
+        "docs/CONTRIBUTING_RULES.md"
+      ],
+      "accept": "清单 6 项，每项对应一条可执行检查；按清单走一遍能加出一条及格规则",
+      "deps": [
+        "T011"
+      ]
+    },
+    {
+      "id": "T021",
+      "area": "proof",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "证明扩到 500 的容量评估",
+      "why": "扩证明会连带 Pages 体积与克隆时间；不先量就扩，等于给演示加一个未知延迟",
+      "files": [
+        "docs/PERF_BASELINE.md"
+      ],
+      "accept": "表里给出 30/100/500 三档的定理数、文件体积、内核耗时与页面增量",
+      "deps": []
+    },
+    {
+      "id": "T022",
+      "area": "proof",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "证明输出分片",
+      "why": "单文件几千条定理，人工复核只能整体信或整体疑，没法定位到一条数据集",
+      "files": [
+        "crates/core/src/proof.rs"
+      ],
+      "accept": "按数据集分片输出 + 一个合并入口；check-proofs 对分片与单文件结果一致",
+      "deps": [
+        "T021"
+      ]
+    },
+    {
+      "id": "T023",
+      "area": "proof",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "check-proofs 支持目录",
+      "why": "分片后仍要求传单文件，等于让使用者自己拼，接口和产物对不上",
+      "files": [
+        "crates/cli/src/gates.rs"
+      ],
+      "accept": "传目录时校验全部分片并汇总；缺一片即红，不静默跳过",
+      "deps": [
+        "T022"
+      ]
+    },
+    {
+      "id": "T024",
+      "area": "proof",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "证据去重：同响应只存一份",
+      "why": "30 条约 0.7MB，扩到 500 会翻十几倍；重复响应按哈希去重不影响可验性",
+      "files": [
+        "crates/core/src/evidence.rs",
+        "crates/core/src/model.rs",
+        "crates/core/src/pack.rs"
+      ],
+      "accept": "去重后 MANIFEST 仍逐项可验；证据 30 条体积下降且 verify-evidence 全绿",
+      "deps": []
+    },
+    {
+      "id": "T025",
+      "area": "proof",
+      "kind": "harden",
+      "size": "M",
+      "status": "done",
+      "title": "封条算法版本化",
+      "why": "改哈希输入（如脱敏顺序）会让所有旧封条失效，却不报错地继续「验证通过」",
+      "files": [
+        "crates/core/src/evidence.rs"
+      ],
+      "accept": "封条带 vN 前缀；旧值按 v1 校验仍通过；未知版本显式报错",
+      "deps": [
+        "T024"
+      ]
+    },
+    {
+      "id": "T026",
+      "area": "proof",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "verify-evidence 出 JSON",
+      "why": "现在只有人读的输出，别的工具（含对手方脚本）没法程序化判生死",
+      "files": [
+        "crates/cli/src/gates.rs"
+      ],
+      "accept": "--json 输出 matched/listed/bad 与逐条结果；退出码语义与文本模式一致",
+      "deps": [
+        "T023"
+      ]
+    },
+    {
+      "id": "T027",
+      "area": "proof",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "verify-reports 出 JSON",
+      "why": "同上：报告复核也要能被脚本判，而不是只能被人看",
+      "files": [
+        "crates/cli/src/gates.rs"
+      ],
+      "accept": "--json 与文本模式结论一致；两者不一致时测试失败",
+      "deps": [
+        "T026"
+      ]
+    },
+    {
+      "id": "T028",
+      "area": "proof",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "审计包签发",
+      "why": "包能被改而没人知道是谁出的；签发是把「谁给的」和「给了什么」绑在一起",
+      "files": [
+        "crates/core/src/pack.rs"
+      ],
+      "accept": "pack 附带 sha256 + 可选 GPG detached 签名；无签名时包内明示「未签发」",
+      "deps": [
+        "T025"
+      ]
+    },
+    {
+      "id": "T029",
+      "area": "proof",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "篡改演示泛化",
+      "why": "演示脚本写死 500/特定路径，换一批数据就演不出来，等于把可信度绑在一次产物上",
+      "files": [
+        "scripts/demo-onstage.sh"
+      ],
+      "accept": "对任意产物目录都能篡改 1 字节并让门禁红；无产物时给出明确报错",
+      "deps": []
+    },
+    {
+      "id": "T030",
+      "area": "proof",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "不可证数据集分类",
+      "why": "「391 个可证」背后的其余条目为什么不可证，现在没人说得清，容易被当成挑着证",
+      "files": [
+        "crates/core/src/proof.rs"
+      ],
+      "accept": "按缺字段/空样例/解析失败分类计数并进 proofs.json，总和等于全量",
+      "deps": [
+        "T022"
+      ]
+    },
+    {
+      "id": "T031",
+      "area": "artifacts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "summary 结构版本化",
+      "why": "字段增删会让下游脚本静默读到 None 然后算出 0，看起来像「没有问题」（原写 model.rs 不准：读侧视图在 drift.rs）",
+      "files": [
+        "crates/core/src/drift.rs"
+      ],
+      "accept": "summary 带 schemaVersion 与字段清单；未知版本读取报错而非默认 0",
+      "deps": []
+    },
+    {
+      "id": "T032",
+      "area": "artifacts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "全 sample-header 时告警",
+      "why": "整批对照退化成重言式却打印「检查项 0 命中」，这是我们踩过的坑，要让机器喊出来",
+      "files": [
+        "crates/core/src/aggregate.rs"
+      ],
+      "accept": "declaredSource 全为 sample-header 时打印显式警告并写进 summary；单测覆盖",
+      "deps": [
+        "T031"
+      ]
+    },
+    {
+      "id": "T033",
+      "area": "artifacts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "leaderboard 头抽取为函数",
+      "why": "来源/日期/免责三行是散在模板里的字符串，改一处漏一处，免责声明会悄悄消失",
+      "files": [
+        "crates/core/src/aggregate.rs"
+      ],
+      "accept": "三行由单一函数生成并有快照测试；缺任一行测试红",
+      "deps": [
+        "T032"
+      ]
+    },
+    {
+      "id": "T034",
+      "area": "artifacts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "items.jsonl 字段序锁定",
+      "why": "字段顺序一变，逐字节对比的脚本全红，人会以为是数据变了而不是格式变了",
+      "files": [
+        "crates/core/src/model.rs"
+      ],
+      "accept": "序列化顺序有断言；新增字段必须显式追加到末尾",
+      "deps": [
+        "T031"
+      ]
+    },
+    {
+      "id": "T035",
+      "area": "artifacts",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "产物原子写",
+      "why": "上次就是中断留下半截目录（只剩 .prev），状态不一致比失败更难查",
+      "files": [
+        "crates/core/src/audit.rs"
+      ],
+      "accept": "写临时目录再 rename；中断后不存在半截正式目录；单测模拟写失败",
+      "deps": [
+        "T009"
+      ]
+    },
+    {
+      "id": "T036",
+      "area": "artifacts",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "run.json 记全参数",
+      "why": "产物只有结论没有「怎么跑出来的」，复核者无法确定用的是哪套规则、哪个源",
+      "files": [
+        "crates/core/src/audit.rs"
+      ],
+      "accept": "run.json 含全部 CLI 参数、工具版本、commit、ruleset 指纹；缺一即测试红",
+      "deps": [
+        "T035"
+      ]
+    },
+    {
+      "id": "T037",
+      "area": "artifacts",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "assay doctor（产物自检）",
+      "why": "拿到别人给的产物目录，现在只能靠一个个子命令猜哪里缺；缺文件时报错还很晚",
+      "files": [
+        "crates/cli/src/gates.rs"
+      ],
+      "accept": "doctor 检查必需/可选文件、schema 版本、封条可验性，输出缺什么；缺件退出 1",
+      "deps": [
+        "T031"
+      ]
+    },
+    {
+      "id": "T038",
+      "area": "artifacts",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "空输入不产假数字",
+      "why": "0 条体检时聚合仍输出 0 命中/0 占比，看起来像「全部通过」",
+      "files": [
+        "crates/core/src/aggregate.rs"
+      ],
+      "accept": "0 条输入时聚合返回空并标注「无数据」；不写 0 值比率",
+      "deps": [
+        "T033"
+      ]
+    },
+    {
+      "id": "T039",
+      "area": "artifacts",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "history 自动追加",
+      "why": "曲线管道就绪却只有 1 个点；要人手动追加，就永远不会有两个点",
+      "files": [
+        "crates/core/src/history.rs"
+      ],
+      "accept": "同日期重复追加只留一个点（实测两次仍 1 点）；日期取 run.json，不用今天",
+      "deps": []
+    },
+    {
+      "id": "T040",
+      "area": "artifacts",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "pack 清单对齐检查",
+      "why": "新增产物文件忘了加进 ROOT_FILES，包能打出来但内容不全，验的人看不出少了什么",
+      "files": [
+        "scripts/check-pack-list.py"
+      ],
+      "accept": "对比产物目录与 pack 清单，缺项退出 1；当前 field_baseline.json 在列",
+      "deps": [
+        "T028"
+      ]
+    },
+    {
+      "id": "T041",
+      "area": "site",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "详情页显示声明来源",
+      "why": "「这次对照是不是重言式」现在只在产物里有，看页面的人不知道；但 web/data.json 是冻结快照、里面没有 declaredSource，所以只做「数据带了这个字段就显示」的代码路径，不碰冻结产物",
+      "files": [
+        "crates/web/src/detail.rs",
+        "crates/web/src/model.rs",
+        "crates/core/src/export.rs"
+      ],
+      "accept": "含 declaredSource 的 fixture 数据渲染出徽标（纯函数测试）；当前冻结 data.json 不崩、不显示徽标；不修改 web/data.json",
+      "deps": []
+    },
+    {
+      "id": "T042",
+      "area": "site",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "顶部对照有效性标识",
+      "why": "整批对照是否有效应在首屏可见；同样只能读数据里有什么，不许为它改冻结快照",
+      "files": [
+        "crates/web/src/shell.rs"
+      ],
+      "accept": "summary 带 declaredSource 计数时显示「对照有效 N/总数」，缺失时不渲染；fixture 测试覆盖两种情况",
+      "deps": [
+        "T041"
+      ]
+    },
+    {
+      "id": "T043",
+      "area": "site",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "重算按钮与徽标联动",
+      "why": "重算只证明哈希一致，不能暗示数据质量；徽标文案要与详情页同一套取值",
+      "files": [
+        "crates/web/src/verify.rs",
+        "crates/web/src/detail.rs"
+      ],
+      "accept": "重算成功文案只说哈希一致；徽标取自同一常量，两端不一致时测试红",
+      "deps": [
+        "T042"
+      ]
+    },
+    {
+      "id": "T044",
+      "area": "site",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "390px 截图回归",
+      "why": "「无横向溢出」现在是人工看过一次，改动后没人再验",
+      "files": [
+        "scripts/ui-shots.sh"
+      ],
+      "accept": "七视图在 390px 下截图并断言无横向滚动；溢出退出 1",
+      "deps": []
+    },
+    {
+      "id": "T045",
+      "area": "site",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "a11y 进 CI",
+      "why": "axe violations=0 只在本地跑过，站点一改就无人守",
+      "files": [
+        ".github/workflows/ci.yml"
+      ],
+      "accept": "CI 新增 a11y job；故意删一个 alt 文本后必须红",
+      "deps": [
+        "T018"
+      ]
+    },
+    {
+      "id": "T046",
+      "area": "site",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "data.json 体积预算",
+      "why": "500 行榜单加上全量检查项已不算小；再翻倍会让首屏在评委手机上白屏",
+      "files": [
+        "crates/web/src/constants.rs",
+        "crates/web/Cargo.toml"
+      ],
+      "accept": "gzip 后体积超阈值时构建失败，阈值写进常量并注释依据",
+      "deps": []
+    },
+    {
+      "id": "T047",
+      "area": "site",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "七视图路由回归",
+      "why": "路由靠手点和人眼，改一处 href 就可能让部门页 404 而没人发现",
+      "files": [
+        "crates/web/src/app.rs"
+      ],
+      "accept": "七条路由各有断言（解析出的视图 + 必要字段）；新增视图必须加断言",
+      "deps": []
+    },
+    {
+      "id": "T048",
+      "area": "site",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "空态与错误态不说假话",
+      "why": "数据缺失时页面显示「0 条」容易被读成「没有问题」，这是同一类假绿",
+      "files": [
+        "crates/web/src/pager.rs"
+      ],
+      "accept": "空数据、加载失败、越界页码三种态各有明确文案；不出现 0 值充当结论",
+      "deps": []
+    },
+    {
+      "id": "T049",
+      "area": "site",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "规则说明锚点可点开",
+      "why": "评委看到「28/30」会问阈值哪来的；点了能到登记表，才算自洽",
+      "files": [
+        "crates/web/src/shell.rs",
+        "crates/web/src/dashboard.rs",
+        "crates/web/style.css"
+      ],
+      "accept": "每个检查项可跳到 rules 视图对应条目；锚点存在性测试",
+      "deps": [
+        "T042"
+      ]
+    },
+    {
+      "id": "T050",
+      "area": "site",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "打印样式",
+      "why": "现场有人会打印证据页带走；深色底+懒加载导致打印全白",
+      "files": [
+        "crates/web/style.css"
+      ],
+      "accept": "print 媒体下证据页可读、链接可见、无截断；截图核对一张",
+      "deps": [
+        "T049"
+      ]
+    },
+    {
+      "id": "T051",
+      "area": "cli",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "参数冲突矩阵",
+      "why": "今天刚修了 --prove 与 --no-evidence 的静默跳过；同类组合还有若干，没有矩阵就会再犯",
+      "files": [
+        "crates/cli/src/main.rs"
+      ],
+      "accept": "枚举互斥/依赖参数对，每对给一个用例：要么明确报错，要么明确生效；无静默忽略",
+      "deps": []
+    },
+    {
+      "id": "T052",
+      "area": "cli",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "退出码语义表",
+      "why": "0/1/2 的语义散在各处，脚本化调用方无法区分「有错」和「参数不对」",
+      "files": [
+        "crates/cli/src/main.rs"
+      ],
+      "accept": "语义表进 --help 与文档；三类各有触发用例；drift 的 0/1/2 保持兼容",
+      "deps": [
+        "T051"
+      ]
+    },
+    {
+      "id": "T053",
+      "area": "cli",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "check --json 覆盖全阶段",
+      "why": "现在 --json 只管检查项，中间阶段仍是中文散文，编排方只能抓 stdout 正则",
+      "files": [
+        "crates/cli/src/commands.rs",
+        "crates/cli/src/term.rs",
+        "crates/core/src/ui.rs",
+        "crates/core/src/lib.rs",
+        "scripts/check-cli-json.sh"
+      ],
+      "accept": "每阶段一条 JSON 事件（含 errors）；整条输出可被 json 一次解析",
+      "deps": []
+    },
+    {
+      "id": "T054",
+      "area": "cli",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "audit 断点续跑",
+      "why": "30 条失败一条就要重跑全部；赛事接口慢时这是演示前最痛的一步",
+      "files": [
+        "crates/core/src/audit.rs",
+        "crates/cli/src/commands.rs"
+      ],
+      "accept": "已有 items.jsonl 时按 ID 跳过已完成条目；断点前后 items.jsonl 逐字节一致；换了 limit/ids 的续跑报错",
+      "deps": [
+        "T053"
+      ]
+    },
+    {
+      "id": "T055",
+      "area": "cli",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "api crate 覆盖率地板",
+      "why": "api 是唯一没有覆盖率门禁的 crate，改坏了只有 e2e 脚本兜",
+      "files": [
+        ".github/workflows/ci.yml"
+      ],
+      "accept": "api 行覆盖率有独立地板且进 CI；删一个测试即红",
+      "deps": [
+        "T045"
+      ]
+    },
+    {
+      "id": "T056",
+      "area": "cli",
+      "kind": "harden",
+      "size": "M",
+      "status": "done",
+      "title": "api 错误类型收敛",
+      "why": "内部错误直出给调用方既泄实现也难判重试；错误码要稳定",
+      "files": [
+        "crates/api/src/lib.rs"
+      ],
+      "accept": "对外错误枚举固定且带文档；内部错误不出现原始字符串；单测覆盖映射",
+      "deps": []
+    },
+    {
+      "id": "T057",
+      "area": "cli",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "帮助文本与 README 一致",
+      "why": "CLI 新参数进了代码没进文档，演示时按文档敲会报错",
+      "files": [
+        "scripts/check-help-docs.py"
+      ],
+      "accept": "提取 --help 全部选项名，与 README/指南出现的选项名比对；缺一退出 1",
+      "deps": []
+    },
+    {
+      "id": "T058",
+      "area": "cli",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "--id-file 批量单取",
+      "why": "上百个 ID 只能一个个 --id，命令行长度先撞上限",
+      "files": [
+        "crates/cli/src/main.rs"
+      ],
+      "accept": "从文件读 ID（每行一个，忽略空行/注释）；与 --id 可叠加；不存在的 ID 报错",
+      "deps": [
+        "T052"
+      ]
+    },
+    {
+      "id": "T059",
+      "area": "cli",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "破坏性变更与弃用流程",
+      "why": "对外命令是承诺；没流程的改动会让照着旧文档敲的人当场失败",
+      "files": [
+        "CONTRIBUTING.md"
+      ],
+      "accept": "弃用期、告警文案、CHANGELOG 标注三件事写死，并有一个假想案例走完",
+      "deps": []
+    },
+    {
+      "id": "T060",
+      "area": "cli",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "shell 补全生成",
+      "why": "参数已经多到需要补全；靠人记参数名是效率与出错的双重来源",
+      "files": [
+        "crates/cli/src/main.rs",
+        "crates/cli/src/commands.rs",
+        "crates/cli/Cargo.toml",
+        "docs/USER_GUIDE_ZH.md"
+      ],
+      "accept": "生成 bash/zsh 补全并附安装说明；补全项与 --help 同源",
+      "deps": [
+        "T058",
+        "T094"
+      ]
+    },
+    {
+      "id": "T061",
+      "area": "gates",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "变异登记必须带理由",
+      "why": "只写文件名不写理由，下一个人只会照着加一行，门禁退化成形式",
+      "files": [
+        "scripts/check-mutants.py"
+      ],
+      "accept": "登记项缺理由或理由少于 12 字即退出 1；现有 4 条登记全部合规",
+      "deps": []
+    },
+    {
+      "id": "T062",
+      "area": "gates",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "新门禁必须配破坏用例",
+      "why": "门禁自己也会假绿；每条门禁至少要有一个「故意弄坏必须红」的用例",
+      "files": [
+        "scripts/gate-negative.sh"
+      ],
+      "accept": "负向自测覆盖门禁清单；新增门禁未加用例即失败",
+      "deps": [
+        "T061"
+      ]
+    },
+    {
+      "id": "T063",
+      "area": "gates",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "覆盖率按 crate 分设",
+      "why": "总覆盖率会被大模块平均掉，小 crate 掉到 0 也看不出来",
+      "files": [
+        "scripts/coverage.sh"
+      ],
+      "accept": "core/cli/api/web 各有一条地板；任一跌破退出 1",
+      "deps": []
+    },
+    {
+      "id": "T064",
+      "area": "gates",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "doctest 门禁",
+      "why": "文档里的示例代码没人跑，锈掉了也没人知道（README 里的命令同理）",
+      "files": [
+        "Justfile"
+      ],
+      "accept": "cargo test --doc 进 just check；故意写坏一个示例必须红",
+      "deps": [
+        "T062"
+      ]
+    },
+    {
+      "id": "T065",
+      "area": "gates",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "门禁时长预算",
+      "why": "门禁一慢，人就开始绕过它；时长要可见、超了要提醒",
+      "files": [
+        "Justfile",
+        "scripts/gate-timing.py"
+      ],
+      "accept": "每次跑打印总时长与逐项耗时；超预算打印警告并记进 CI 摘要",
+      "deps": [
+        "T064"
+      ]
+    },
+    {
+      "id": "T066",
+      "area": "gates",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "文档数字断言接产物",
+      "why": "28/30、671、69 这些数字是手抄的，产物一变文档就开始撒谎",
+      "files": [
+        "scripts/check-doc-facts.sh"
+      ],
+      "accept": "关键数字从产物 json 读，与文档出现处比对；不一致退出 1",
+      "deps": []
+    },
+    {
+      "id": "T067",
+      "area": "gates",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "本地跨平台子集",
+      "why": "只在 macOS 验过，Windows 的 CRLF 已经坑过一次发版",
+      "files": [
+        "scripts/check-local.sh",
+        "Justfile",
+        "docs/OPS_HANDOFF_ZH.md"
+      ],
+      "accept": "一条命令跑可在三平台共用的子集；Windows 分支用 wsl/runner 文档说明",
+      "deps": [
+        "T065",
+        "T087"
+      ]
+    },
+    {
+      "id": "T068",
+      "area": "gates",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "flaky 检测报告",
+      "why": "网络相关测试偶发红会让门禁失去威信，最后被人 --no-verify 掉",
+      "files": [
+        ".config/nextest.toml"
+      ],
+      "accept": "重试次数为 0 并记录任何重试；报告里能看出哪个测试不稳",
+      "deps": []
+    },
+    {
+      "id": "T069",
+      "area": "gates",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "unsafe 与 allow 清单",
+      "why": "allow(clippy::…) 散落时，零容忍其实是有例外的零容忍",
+      "files": [
+        "scripts/check-unsafe.sh"
+      ],
+      "accept": "全仓 unsafe 与 allow 逐条列出并要求理由；新增未登记即红",
+      "deps": []
+    },
+    {
+      "id": "T070",
+      "area": "gates",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "供应链策略文档化",
+      "why": "cargo-deny 只管机器能判的部分；「为什么允许这个 license」只在人脑里",
+      "files": [
+        "docs/SUPPLY_CHAIN.md"
+      ],
+      "accept": "license 白名单、禁用项、升级节奏与例外理由各成表；与 deny.toml 一一对应",
+      "deps": []
+    },
+    {
+      "id": "T071",
+      "area": "ops",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "断网全链演练",
+      "why": "现场断网是既定场景；「应该能跑」和「跑过」是两件事",
+      "files": [
+        "scripts/offline-rehearsal.sh"
+      ],
+      "accept": "断网下 check（用快照）→ verify → pack 全程成功；日志留档",
+      "deps": []
+    },
+    {
+      "id": "T072",
+      "area": "ops",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "wasm 离线构建",
+      "why": "trunk 会临时下载 wasm-bindgen，断网当天构建直接失败",
+      "files": [
+        "scripts/build-wasm-offline.sh"
+      ],
+      "accept": "--offline 构建成功且产物哈希与联网构建一致；版本与 Cargo.lock 对齐",
+      "deps": []
+    },
+    {
+      "id": "T073",
+      "area": "ops",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "发版一致性检查",
+      "why": "版本源有四处（Cargo.toml/.release-please-version/manifest/CHANGELOG），漏一处就假发版",
+      "files": [
+        "scripts/check-release-pr.sh"
+      ],
+      "accept": "四条来源不一致即退出 1；含「假发版 PR」判定（按条目归属，不看行数）",
+      "deps": []
+    },
+    {
+      "id": "T074",
+      "area": "ops",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "smoke 扩到审计包",
+      "why": "现在验的是 web 冻结产物；用户真正下载的是审计包，它没被验过",
+      "files": [
+        "scripts/verify-release.sh"
+      ],
+      "accept": "解压审计包后逐项校验 MANIFEST；失败退出 1",
+      "deps": []
+    },
+    {
+      "id": "T075",
+      "area": "ops",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "周报 cron 追 history",
+      "why": "只有 1 个点的曲线等于没有曲线；要拿到 4 个点必须让它自己跑",
+      "files": [
+        "scripts/weekly-history.sh"
+      ],
+      "accept": "每周幂等追加一个点；失败有明确退出码；连跑两次不产生重复。【2026-12-06 实测】`scripts/weekly-history.sh --selftest` 通过：首次 1 点 / 同日幂等 / 换日期 +1 / 缺产物与坏日志都报错 / 用法错拒收；PR #183 已合入 refactor/raw-table。剩余：history/summary.json 现为 1 点，已配置每周定时任务（只跑本地 out-full，不动 web/ 已发布产物）让曲线累积。",
+      "deps": [
+        "T039"
+      ],
+      "external": false,
+      "externalWhy": "已解除：脚本行为验收已达标（幂等 / 退出码 / 不重复三点都实测通过）。剩余：history/summary.json 目前只有 1 个点，曲线要 2 点以上才画得出来，需靠定时任务真实累积。"
+    },
+    {
+      "id": "T076",
+      "area": "ops",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "历史曲线两点渲染",
+      "why": "曲线组件只在单点下验过，两点时的斜率/刻度没人测",
+      "files": [
+        "crates/web/src/charts.rs"
+      ],
+      "accept": "两个以上数据点的渲染有断言；单点与空数据不崩",
+      "deps": [
+        "T075"
+      ]
+    },
+    {
+      "id": "T077",
+      "area": "ops",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "out-* 安全清理",
+      "why": "中间产物堆到十几个，人工 rm -rf 迟早误删正式产物（已经发生过一次）",
+      "files": [
+        "scripts/clean-out.sh"
+      ],
+      "accept": "只删白名单前缀且排除正式目录；先 dry-run 打印清单再删",
+      "deps": []
+    },
+    {
+      "id": "T078",
+      "area": "ops",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "环境差异清单",
+      "why": "本机代理、GVM 干扰、Lean 缺失这些坑每次都重新踩",
+      "files": [
+        "docs/OPS_HANDOFF_ZH.md"
+      ],
+      "accept": "列出 macOS/CI/服务器三套环境的差异与规避命令；每条可复制执行",
+      "deps": []
+    },
+    {
+      "id": "T079",
+      "area": "ops",
+      "kind": "harden",
+      "size": "S",
+      "status": "done",
+      "title": "captured-at 单一时间源",
+      "why": "基准日是**决策输入**，必须唯一来源；其余 now() 只用于记录「这批是什么时候做的」",
+      "files": [
+        "crates/core/src/util.rs"
+      ],
+      "accept": "pack 的基准日默认取产物 run.json，缺失即报错（不拿今天顶上）；三条测试：取产物日期、缺文件报错、非法日期报错",
+      "deps": []
+    },
+    {
+      "id": "T080",
+      "area": "ops",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "备份与恢复演练",
+      "why": "冻结快照与 dist 一旦丢失，演示当天没法重建",
+      "files": [
+        "docs/OPS_HANDOFF_ZH.md"
+      ],
+      "accept": "备份清单+恢复命令+校验步骤；按文档从零恢复一次并记录耗时",
+      "deps": [
+        "T078"
+      ]
+    },
+    {
+      "id": "T081",
+      "area": "docs",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "讲稿逐句对页面",
+      "why": "讲稿里每个数字都指一次点击；页面改了而讲稿没改，现场就会指错东西",
+      "files": [
+        "docs/PITCH.md"
+      ],
+      "accept": "九个计时节点逐条标注对应页面元素；不一致处列出并修正",
+      "deps": []
+    },
+    {
+      "id": "T082",
+      "area": "docs",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "提交材料数字自动核对",
+      "why": "SUBMISSION 里的数字是名誉，抄错一次就整份材料失信",
+      "files": [
+        "scripts/check-claims.py"
+      ],
+      "accept": "材料中每个数字标注来源文件/字段；脚本比对；不一致退出 1",
+      "deps": [
+        "T066"
+      ]
+    },
+    {
+      "id": "T083",
+      "area": "docs",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "README 命令实跑",
+      "why": "README 的三条命令是陌生人第一次接触的全部；跑不通就没人继续",
+      "files": [
+        "scripts/check-readme-commands.sh"
+      ],
+      "accept": "抽 README 代码块逐条执行（用临时目录），任一失败退出 1",
+      "deps": []
+    },
+    {
+      "id": "T084",
+      "area": "docs",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "指南与 --help 对齐",
+      "why": "用户指南里的参数名是手写的，CLI 改名后指南开始教人敲错命令",
+      "files": [
+        "scripts/check-help-docs.py"
+      ],
+      "accept": "指南中出现的参数名必须存在于 --help；多余或缺失都报错",
+      "deps": [
+        "T057"
+      ]
+    },
+    {
+      "id": "T085",
+      "area": "docs",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "术语表",
+      "why": "「榜单/目录」「判定/评分」「证明/验证」混用会让读者以为我们在说别的东西",
+      "files": [
+        "docs/GLOSSARY_ZH.md"
+      ],
+      "accept": "每词一条：用/不用、替代说法、为什么；全仓违例可被脚本扫出",
+      "deps": []
+    },
+    {
+      "id": "T086",
+      "area": "docs",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "合规七要素对照代码",
+      "why": "合规说明写的七件事，要能在代码里指到具体实现，否则只是作文",
+      "files": [
+        "docs/DATA_COMPLIANCE_2026-12-05.md"
+      ],
+      "accept": "七要素每条给文件与行号或命令；缺实现的一项标「未实现」而不是含糊",
+      "deps": []
+    },
+    {
+      "id": "T087",
+      "area": "docs",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "决策索引",
+      "why": "D1..D6x 散在 900 行的 DECISIONS 里，没人能快速知道「为什么当初不那样」",
+      "files": [
+        "docs/DECISIONS.md",
+        "scripts/decisions-index.py",
+        "Justfile"
+      ],
+      "accept": "开头一张索引表：编号/一句话/状态（有效/被取代）；编号不跳号",
+      "deps": [
+        "T019"
+      ]
+    },
+    {
+      "id": "T088",
+      "area": "docs",
+      "kind": "gate",
+      "size": "S",
+      "status": "done",
+      "title": "文档死链检查",
+      "why": "文档间互相引用，改文件名就断，读的人点进去 404",
+      "files": [
+        "scripts/check-links.py"
+      ],
+      "accept": "扫描全仓 md 的相对链接与锚点；断链退出 1",
+      "deps": []
+    },
+    {
+      "id": "T089",
+      "area": "docs",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "数字单位与标点规范",
+      "why": "「23,897 条」与「23897」并存，机器核对与人都费劲",
+      "files": [
+        "docs/WRITING_STYLE_ZH.md"
+      ],
+      "accept": "数字千分位、单位、全半角标点各一条规则；lint 可查",
+      "deps": [
+        "T085"
+      ]
+    },
+    {
+      "id": "T090",
+      "area": "docs",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "交接文档与现状对齐",
+      "why": "HANDOFF 停留在 11-20，读的人会以为深圳、--prove 都还没做",
+      "files": [
+        "docs/HANDOFF.md"
+      ],
+      "accept": "逐节核对到当前 commit；过期项标注日期与取代者",
+      "deps": [
+        "T078"
+      ]
+    },
+    {
+      "id": "T091",
+      "area": "trust",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "第三方复算最小包",
+      "why": "现在能自证，别人要复算仍得装我们的工具；这是信任闭环最后一段路",
+      "files": [
+        "crates/cli/src/main.rs",
+        "crates/cli/src/commands.rs"
+      ],
+      "accept": "一条命令生成「原始字节+清单+复算说明」，不含二进制；按说明用系统 shasum 可验",
+      "deps": [
+        "T054",
+        "T058"
+      ]
+    },
+    {
+      "id": "T092",
+      "area": "trust",
+      "kind": "doc",
+      "size": "M",
+      "status": "done",
+      "title": "不装 Rust 也能验的路径",
+      "why": "评委不会为了看一份数据装工具链；路径要短到能当场走完",
+      "files": [
+        "docs/VERIFY_WITHOUT_RUST_ZH.md",
+        "README.md"
+      ],
+      "accept": "三条系统命令走完全程；不给工具、不给脚本，只给命令与期望输出",
+      "deps": [
+        "T091"
+      ]
+    },
+    {
+      "id": "T093",
+      "area": "trust",
+      "kind": "verify",
+      "size": "M",
+      "status": "done",
+      "title": "对手方验证记录",
+      "why": "「可复核」目前是我们的说法，没有一次由别人独立复算的书面记录",
+      "files": [
+        "docs/COUNTERPARTY_VERIFICATION.md"
+      ],
+      "accept": "模板含：谁/何时/用的命令/结果/差异；至少一条真实记录或显式标「待发生」。【2026-12-06 实测】模板九字段齐全（谁 / 何时 / 独立程度 / 验的哪一批 / 用的命令 / 我们的结果 / 对方的结果 / 差异 / 结论），第 4 节显式标「状态：待发生」。剩余：无真实第三方记录——需由与项目无关的人按 README 命令独立复算一次。",
+      "deps": [
+        "T092"
+      ],
+      "external": false,
+      "externalWhy": "已解除：验收原文允许「至少一条真实记录或显式标待发生」，文档已达标。剩余：仍无真实第三方独立复算记录，需由与项目无关的人按 README 命令复算一次。"
+    },
+    {
+      "id": "T094",
+      "area": "trust",
+      "kind": "gap",
+      "size": "M",
+      "status": "done",
+      "title": "两份结果 diff 工具",
+      "why": "对手方复算完要与我们的结果对齐；靠人工比几百行 JSON 等于没对齐",
+      "files": [
+        "crates/core/src/diff.rs",
+        "crates/cli/src/main.rs",
+        "crates/cli/src/commands.rs"
+      ],
+      "accept": "diff 两个产物目录，输出字段级差异与一致率；结构不同则明确报错",
+      "deps": [
+        "T091"
+      ]
+    },
+    {
+      "id": "T095",
+      "area": "trust",
+      "kind": "gap",
+      "size": "S",
+      "status": "done",
+      "title": "证据三联：URL/时间/哈希",
+      "why": "只说「有哈希」不够；要能回答「从哪来、什么时候、取了哪一段」",
+      "files": [
+        "crates/core/src/evidence.rs"
+      ],
+      "accept": "每条证据带请求 URL、抓取时间、字节区间；缺一即测试红",
+      "deps": [
+        "T025"
+      ]
+    },
+    {
+      "id": "T096",
+      "area": "trust",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "「不评价」边界对外页",
+      "why": "我们能算的五维和不算的一维必须写在明面上，否则容易被读成质量评分",
+      "files": [
+        "docs/BOUNDARIES_ZH.md"
+      ],
+      "accept": "逐维列「算什么/不算什么/为什么」；与 GB/T 映射一致",
+      "deps": [
+        "T085"
+      ]
+    },
+    {
+      "id": "T097",
+      "area": "trust",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "误判申诉通道",
+      "why": "被我们判成「对不上」的数据集主人有权反驳；没有通道，判定就是独断",
+      "files": [
+        "docs/APPEALS_ZH.md",
+        "docs/USER_GUIDE_ZH.md",
+        "README.md"
+      ],
+      "accept": "申诉入口、需附材料、处理时限、结果如何回写规则或封条",
+      "deps": [
+        "T096"
+      ]
+    },
+    {
+      "id": "T098",
+      "area": "trust",
+      "kind": "verify",
+      "size": "M",
+      "status": "done",
+      "title": "规则变更影响面报告",
+      "why": "改一个阈值会改哪些结论，现在只能靠重跑全部再肉眼比",
+      "files": [
+        "crates/core/src/eval.rs"
+      ],
+      "accept": "给定新旧规则集，输出受影响条目清单与结论变化计数",
+      "deps": [
+        "T087"
+      ]
+    },
+    {
+      "id": "T099",
+      "area": "trust",
+      "kind": "doc",
+      "size": "S",
+      "status": "done",
+      "title": "公开承诺清单",
+      "why": "「我们不做榜单排名」「不编分」这类承诺，写下来才守得住",
+      "files": [
+        "docs/COMMITMENTS_ZH.md"
+      ],
+      "accept": "每条承诺附一条可执行反例检查；承诺与代码冲突时以代码为准并修文档",
+      "deps": [
+        "T096"
+      ]
+    },
+    {
+      "id": "T100",
+      "area": "trust",
+      "kind": "gate",
+      "size": "M",
+      "status": "done",
+      "title": "100 项验收总表与状态命令",
+      "why": "计划本身会烂；只有能自动判「哪项没做、哪项假做」的图才值得并行执行",
+      "files": [
+        "scripts/task-graph.py"
+      ],
+      "accept": "just task-graph 校验：ID 唯一、无环、同波不撞文件、每项有验收、外部项有理由、文档不陈旧",
+      "deps": [
+        "T091"
+      ]
+    }
+  ]
+}

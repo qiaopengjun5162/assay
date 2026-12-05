@@ -4,7 +4,7 @@
 bash 入口负责退出码，判定放在这里——因为要读 TOML（`tomllib`），
 和 `check-thresholds.sh` / `check-invariants.sh` 的分工一致。
 
-只回答三个能一票否决的问题：
+只回答四个能一票否决的问题：
 
 1. **crate 依赖方向**：`core` 不依赖任何内部 crate；`cli` / `api` 只依赖 `core`；
    `web` 不依赖任何内部 crate（它刻意不共享 core 的类型，阈值靠
@@ -13,6 +13,9 @@ bash 入口负责退出码，判定放在这里——因为要读 TOML（`tomlli
    的源码（去掉注释后）不得出现文件、进程、网络、环境变量、标准 IO 的路径。
    这些模块是「同样输入给同样答案」的前提，一旦能读盘或读环境，结论就不再可复现。
 3. **前端不引用 core 的符号**：避免绕过依赖声明直接 `extern crate`。
+4. **`Facts` 只在 checks.rs 构造**：判定吃的是 `PureFacts`，而它只能由 `Facts`
+   派生。若别处手拼事实，同一份数据会因代码分支不同得到不同结论，且没有编译错误。
+   测试代码（`#[cfg(test)]` / `mod tests`）除外。
 
 刻意不检查：命名风格、注释质量、依赖版本、`unsafe` 用量。那些不是边界问题，
 混进来只会让这道门禁变成又一个「改一行文案就红」的噪声源。
@@ -21,6 +24,8 @@ bash 入口负责退出码，判定放在这里——因为要读 TOML（`tomlli
 from __future__ import annotations
 
 import argparse
+import bisect
+import re
 import shutil
 import sys
 import tempfile
@@ -59,6 +64,36 @@ FORBIDDEN_IN_PURE = (
 )
 
 DEP_TABLES = {"dependencies", "dev-dependencies", "build-dependencies"}
+
+#: 判定事实的唯一构造入口所在文件。`fires_core` 只吃 `PureFacts`，而
+#: `PureFacts` 只能由 `Facts` 派生——所以 `Facts` 的构造必须收敛到这一处，
+#: 否则同一批数据在不同调用路径上会被喂进不同的事实习，结论不再由数据决定。
+FACTS_HOME = "crates/core/src/checks.rs"
+
+#: 已登记的只读消费点：它们只是调用唯一构造入口 `Facts::of`，把数据集原样
+#: 交给 `schema_mismatch` / `fires`，没有手拼任何字段。按「文件 + 去掉首尾
+#: 空白后的整行」登记：行号漂移不会误伤，但新增一处调用不会被这句话盖住。
+#: 新增消费点要么改成在 checks.rs 内取事实，要么在此登记并写清为什么安全。
+FACTS_REGISTERED_CALLS: dict[str, frozenset[str]] = {
+    "crates/core/src/aggregate.rs": frozenset(
+        {
+            ".filter(|i| crate::checks::schema_mismatch(&crate::checks::Facts::of(i)))",
+            "if crate::checks::schema_mismatch(&crate::checks::Facts::of(i)) {",
+        }
+    ),
+    "crates/cli/src/commands.rs": frozenset(
+        {"let facts = checks::Facts::of(d);"}
+    ),
+}
+
+#: 命中即判「在 checks.rs 之外构造事实」。`\b` 让 `PureFacts {`、`HardFacts`
+#: 这类同后缀的标识符不被误伤。
+FACTS_PATTERNS = (
+    (re.compile(r"\bFacts\s*::\s*of\b"), "调用了 `Facts::of`"),
+    (re.compile(r"\bFacts\s*\{"), "写了 `Facts { ... }` 字面量"),
+)
+
+EXCLUDED_DIR_PARTS = {"target", "dist", "vendor", ".workbuddy", ".git", "node_modules"}
 
 Violation = tuple[str, str]  # (位置, 人话说明)
 
@@ -238,11 +273,184 @@ def check_web_independence(root: Path) -> list[Violation]:
     return bad
 
 
+def sanitize_rust(src: str) -> str:
+    """把注释、字符串、字符字面量的内容替换成空格，保留换行与代码骨架。
+
+    只用于「数括号 / 找 token」：字符串里一个 `{` 或注释里的 `Facts::of`
+    不该被当证据。`'a` 这种生命周期没有闭合引号，单独放过，避免吞掉后文。
+    """
+    out = list(src)
+    n = len(src)
+
+    def blank(a: int, b: int) -> None:
+        for p in range(a, min(b, n)):
+            if src[p] != "\n":
+                out[p] = " "
+
+    i = 0
+    while i < n:
+        c = src[i]
+        if c == "/" and i + 1 < n and src[i + 1] == "/":
+            j = i
+            while j < n and src[j] != "\n":
+                j += 1
+            blank(i, j)
+            i = j
+        elif c == "/" and i + 1 < n and src[i + 1] == "*":
+            depth = 1
+            j = i + 2
+            while j < n and depth:
+                if src[j] == "/" and j + 1 < n and src[j + 1] == "*":
+                    depth += 1
+                    j += 2
+                elif src[j] == "*" and j + 1 < n and src[j + 1] == "/":
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            blank(i, j)
+            i = j
+        elif c == "r" and i + 1 < n and src[i + 1] in '#"':
+            j = i + 1
+            hashes = 0
+            while j < n and src[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and src[j] == '"':
+                term = '"' + "#" * hashes
+                k = src.find(term, j + 1)
+                k = n if k == -1 else k + len(term)
+                blank(i, k)
+                i = k
+            else:
+                i += 1
+        elif c == '"':
+            j = i + 1
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                elif src[j] == '"':
+                    j += 1
+                    break
+                else:
+                    j += 1
+            blank(i, j)
+            i = j
+        elif c == "'":
+            j = i + 1
+            if j < n and src[j] == "\\":
+                j += 2
+                while j < n and src[j] != "'":
+                    j += 1
+                j += 1
+            elif j + 1 < n and src[j + 1] == "'":
+                j += 2
+            else:
+                i += 1
+                continue
+            blank(i, j)
+            i = j
+        else:
+            i += 1
+    return "".join(out)
+
+
+def _brace_match(code: str, open_idx: int) -> int:
+    depth = 0
+    for k in range(open_idx, len(code)):
+        if code[k] == "{":
+            depth += 1
+        elif code[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return k
+    return len(code) - 1
+
+
+def _test_line_mask(code: str) -> list[bool]:
+    """标出测试代码所在的行：`#[cfg(test)]` 标注的项与 `mod tests { ... }` 整块。
+
+    测试里造 `Facts` 是正当的（要喂边界用例），门禁只管生产路径。
+    """
+    n = len(code)
+    char_mask = bytearray(n)
+    for m in re.finditer(r"\bmod\s+tests\s*\{", code):
+        end = _brace_match(code, m.end() - 1)
+        char_mask[m.start() : end + 1] = b"\x01" * (end + 1 - m.start())
+    for m in re.finditer(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]", code):
+        j = m.end()
+        while j < n and code[j].isspace():
+            j += 1
+        semi = code.find(";", j)
+        brace = code.find("{", j)
+        if brace == -1 or (semi != -1 and semi < brace):
+            # `#[cfg(test)] use ...;` 这类没有函数体的项，只覆盖到分号。
+            end = semi if semi != -1 else j
+        else:
+            end = _brace_match(code, brace)
+        char_mask[m.start() : end + 1] = b"\x01" * (end + 1 - m.start())
+
+    starts = [0]
+    for idx, ch in enumerate(code):
+        if ch == "\n":
+            starts.append(idx + 1)
+    line_mask = [False] * (len(starts) + 1)
+    for idx, flag in enumerate(char_mask):
+        if flag:
+            line_mask[bisect.bisect_right(starts, idx)] = True
+    return line_mask
+
+
+def _is_excluded_rs(rel: str) -> bool:
+    parts = rel.split("/")
+    # 只要路径里任何一段目录名命中排除表就跳过（`dist` 同时覆盖 crates/web/dist）。
+    return any(p in EXCLUDED_DIR_PARTS or p.startswith("out-") for p in parts[:-1])
+
+
+def check_facts_construction(root: Path) -> list[Violation]:
+    """`Facts` 只能由 checks.rs 构造；其它文件只准消费已登记的那几处。
+
+    证据给到「文件:行号」和原样一行，红的时候能直接跳过去看。
+    """
+    bad: list[Violation] = []
+    for rs in sorted(root.rglob("*.rs")):
+        rel = rs.relative_to(root).as_posix()
+        if _is_excluded_rs(rel) or rel == FACTS_HOME:
+            continue
+        # 集成测试整文件都是测试代码，构造事实是它的本分。
+        if rel.startswith("tests/") or "/tests/" in rel:
+            continue
+        src = rs.read_text(encoding="utf-8")
+        code = sanitize_rust(src)
+        code_lines = code.splitlines()
+        src_lines = src.splitlines()
+        mask = _test_line_mask(code)
+        allowed = FACTS_REGISTERED_CALLS.get(rel, frozenset())
+        for lineno, code_line in enumerate(code_lines, start=1):
+            if lineno < len(mask) and mask[lineno]:
+                continue
+            for pattern, why in FACTS_PATTERNS:
+                if not pattern.search(code_line):
+                    continue
+                original = src_lines[lineno - 1].strip() if lineno - 1 < len(src_lines) else ""
+                if original in allowed:
+                    continue
+                bad.append(
+                    (
+                        f"{rel}:{lineno}",
+                        f"{why}——`Facts` 的构造只允许在 {FACTS_HOME}，"
+                        "否则判定就不再由数据决定，而是由这段手拼代码决定",
+                    )
+                )
+    return bad
+
+
 def run(root: Path) -> list[Violation]:
     violations: list[Violation] = []
     violations += check_layering(root)
     violations += check_pure_modules(root)
     violations += check_web_independence(root)
+    violations += check_facts_construction(root)
     return violations
 
 
@@ -379,6 +587,35 @@ def selftest() -> int:
         True,
         "不在层规则表里",
     )
+    case(
+        "非 checks.rs 手拼 Facts 字面量",
+        lambda r: _write(
+            r / "crates/core/src/scoring.rs",
+            "pub fn f(d: &D) -> F { Facts { d, update_time: None } }\n",
+        ),
+        True,
+        "Facts",
+    )
+    case(
+        "非 checks.rs 调用 Facts::of",
+        lambda r: _write(
+            r / "crates/core/src/guard.rs",
+            "pub fn f(d: &D) { let _ = crate::checks::Facts::of(d); }\n",
+        ),
+        True,
+        "Facts::of",
+    )
+    case(
+        "测试块里造 Facts 合法",
+        lambda r: _write(
+            r / "crates/core/src/aggregate.rs",
+            "#[cfg(test)]\nmod tests {\n"
+            "    fn t(d: &D) { let _ = crate::checks::Facts::of(d); }\n"
+            "}\n",
+        ),
+        False,
+        "",
+    )
 
     failures = 0
     with tempfile.TemporaryDirectory(prefix="assay-arch-") as tmp:
@@ -420,7 +657,7 @@ def main() -> int:
     if not violations:
         print(
             f"架构边界成立：{len(ALLOWED_EDGES)} 个 crate 的依赖方向、"
-            f"{len(PURE_MODULES)} 个纯判定模块、前端独立性。"
+            f"{len(PURE_MODULES)} 个纯判定模块、前端独立性、Facts 构造入口。"
         )
         return 0
 

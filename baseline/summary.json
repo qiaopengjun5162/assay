@@ -1,6 +1,20 @@
 {
   "capturedAt": "2026-11-18",
   "sourceCommit": "0cd5e57",
+  "schemaVersion": 1,
+  "fields": [
+    "audited",
+    "withPreview",
+    "schemaMismatch",
+    "stoppedUpdate",
+    "claimedCycleOverdue",
+    "allEmptyColumnDatasets",
+    "noColumnList",
+    "emptyRateOver30",
+    "emptyRateMedian",
+    "emptyRateP90",
+    "lagMedianDays"
+  ],
   "audited": 24322,
   "withPreview": 19830,
   "schemaMismatch": 1284,

@@ -14,17 +14,45 @@ use std::path::Path;
 pub const NOW_YMD: (i64, i64, i64) = (2026, 11, 14);
 
 /// 声称的更新频率 → 允许的最大滞后天数。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::aggregate::cycle_threshold;
+///
+/// assert_eq!(cycle_threshold("1"), Some(7));      // 日更：允许滞后 7 天
+/// assert_eq!(cycle_threshold("365"), Some(400));  // 年更：400 天
+/// assert_eq!(cycle_threshold("每年"), Some(400)); // 中文写法同一个阈值
+/// assert_eq!(cycle_threshold("按日"), Some(7));   // 深圳的写法，走语义层
+/// assert_eq!(cycle_threshold("每季"), None);      // 没定阈值 → 不判逾期，不猜
+/// assert_eq!(cycle_threshold("存档"), None);      // 认不出的写法 → 不猜
+/// ```
 pub const BAD_CYCLE: [(&str, i64); 5] =
     [("1", 7), ("7", 10), ("30", 45), ("365", 400), ("每年", 400)];
 
 pub fn cycle_threshold(cycle: &str) -> Option<i64> {
-    BAD_CYCLE
-        .iter()
-        .find(|(c, _)| *c == cycle)
-        .map(|(_, days)| *days)
+    // 第一层：字面量直查。浙江的数字编码（`1` / `7` / `30` / `365`）在这里命中，
+    // 冻结产物的判定**逐条不变**——这一层不能撤，撤了 11,020 条会立刻从
+    // 「能判」变成「判不了」，而报告不会报错，只会静默变空白。
+    if let Some((_, days)) = BAD_CYCLE.iter().find(|(c, _)| *c == cycle) {
+        return Some(*days);
+    }
+    // 第二层：语义查表。新平台的写法（深圳「按日 / 按月 / 按年 / 按周」）在
+    // `checks::CYCLE_TABLE` 的语义层与既有阈值对齐——阈值只定义一次，不按平台复制。
+    // 认不出的写法仍是 `None`（`kind_threshold` 对 Unknown 返回 None），不猜。
+    crate::checks::kind_threshold(crate::checks::parse_cycle(cycle))
 }
 
 /// 两个日期之间的天数（a - b），按公历计算，不引入时间库。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::aggregate::days_between;
+///
+/// assert_eq!(days_between((2026, 12, 5), (2026, 11, 14)), 21);
+/// assert_eq!(days_between((2024, 3, 1), (2024, 2, 28)), 2); // 闰年二月
+/// ```
 ///
 /// 公历→纪元日只有 `util::days_from_civil` 一份实现（不变量 14）。这里原先
 /// 逐字复刻了一遍：两边都在生产路径上（这边算滞后天数，那边算当前时间），
@@ -73,7 +101,10 @@ pub fn load_catalog(path: &str) -> Result<Vec<CatalogRecord>> {
         return Ok(Vec::new());
     }
     let text = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&text).unwrap_or_default())
+    // 解析失败不再 `unwrap_or_default()`：把「格式不认识」变成空表，等于让
+    // 时效性整块变空白却照常出报告。认两种形状（带版本 / 旧裸数组）的细节
+    // 在 `audit::parse_catalog_snapshot`，这里只负责读盘。
+    crate::audit::parse_catalog_snapshot(&text)
 }
 
 /// 有序计数：并列时按首次出现顺序，和 Python Counter 的 most_common 一致。
@@ -171,17 +202,38 @@ pub fn dept_object(v: &DeptStat) -> Result<Value> {
     Ok(obj)
 }
 
-/// 榜单标题。
+/// 聚合清单标题。
 ///
-/// 浙江是本项目的原生场景，标题沿用既有叫法（页面、文档、路演稿都对着它）。
-/// 其他数据源**不许顶这个地名**：用 qunmind 的新闻条目跑一遍，榜首却印着
-/// 「浙江开放数据健康榜」，读者第一眼就被误导。缺平台信息时用中性标题，不猜。
+/// 对外口径是「数据集目录 + 事实标记」，不叫榜、不叫问题分。文件名 `leaderboard.md`
+/// 是历史产物名，保留以免断链，但标题必须跟主话一致。
+/// 浙江是本项目的原生场景；其他数据源**不许顶这个地名**：用 qunmind 的新闻条目跑一遍，
+/// 清单标题却印着「浙江」，读者第一眼就被误导。缺平台信息时用中性标题，不猜。
 fn board_title(platform: Option<&str>) -> String {
     match platform {
-        Some(p) if p.contains("浙江") => "浙江开放数据健康榜（问题 Top 50）".to_string(),
-        Some(p) => format!("{p} · 数据体检榜（问题 Top 50）"),
-        None => "数据体检健康榜（问题 Top 50）".to_string(),
+        Some(p) if p.contains("浙江") => "浙江开放数据 · 数据集目录（前 50 条）".to_string(),
+        Some(p) => format!("{p} · 数据集目录（前 50 条）"),
+        None => "数据集目录（前 50 条）".to_string(),
     }
+}
+
+/// 目录文件头的三行：标题 / 来源·下载日期·免责 / 空行。
+///
+/// 为什么抽成函数：这三行是**对外承诺**（赛制数据协议第 5 节第 5 条），以前散在
+/// 模板字符串里，改版式时少一行不会报错——免责声明就这么悄悄消失，而产物本身
+/// 看起来一切正常。抽出来之后，缺行是编译错误或测试失败，不是「没人发现」。
+///
+/// `captured_at` 由调用方传：函数里不读时钟，否则快照测试一过今天就过期。
+#[must_use]
+pub fn board_header_lines(platform: Option<&str>, captured_at: &str) -> [String; 3] {
+    [
+        format!("# {}", board_title(platform)),
+        format!(
+            "> 数据来源：{}；下载日期：{}。成果由参赛者完成，不代表平台/主办方立场。",
+            platform.unwrap_or("未标注平台"),
+            captured_at
+        ),
+        String::new(),
+    ]
 }
 
 /// 榜单「说明」单元格：字数，不足阈值时加标记。
@@ -196,38 +248,73 @@ fn desc_cell(len: usize) -> String {
     }
 }
 
+/// 整批数据的「声明」是不是全部来自样例表头。
+///
+/// 全 `sample-header` 意味着「声明」和「实际」取自同一份表头，schema 三条规则
+/// 恒为 0——那不是「字段一致」，是**没得比**。一条都没记录来源时返回 false
+/// （不知道不等于重言式，别乱喊）。
+#[must_use]
+pub fn schema_tautology<'a>(origins: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = false;
+    for o in origins {
+        seen = true;
+        if o != crate::api::DeclaredOrigin::SampleHeader.as_str() {
+            return false;
+        }
+    }
+    seen
+}
+
 pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<Value> {
     let items = crate::audit::read_items(items_path)?;
+
+    // 0 条不产聚合（T038）。这里必须**拒**，不能照常输出：
+    // `audited: 0` 配一排 `0`，读起来就是「一条问题都没有」，
+    // 而事实是这次什么都没查。空批次要么是数据源没返回，要么是上游断了——
+    // 两种都不该产出一份看起来干净的 summary。
+    if items.is_empty() {
+        return Err(crate::Error::Unusable(format!(
+            "{items_path} 里一条记录都没有：没有数据就没有结论。\
+             空批次不产 summary——`0 命中 / 0 占比` 会被读成「全部通过」，\
+             而实际上是这次什么都没查。先确认数据源真的返回了条目，再重跑。"
+        )));
+    }
+
     let catalog = load_catalog(catalog_path)?;
     let by_id: HashMap<&str, &CatalogRecord> = catalog.iter().map(|r| (r.id.as_str(), r)).collect();
 
     // 榜单标题里的数据源名：`audit` 把它写进同目录的 `run.json`。
     // 不能写死「浙江」——换个源（比如公众号日报条目）跑出来的榜会顶着浙江地名，
     // 读者第一眼就被误导。缺这个字段的老批次退回中性标题，不猜。
-    let platform = fs::read_to_string(Path::new(out_dir).join("run.json"))
+    let run = fs::read_to_string(Path::new(out_dir).join("run.json"))
         .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let platform = run
+        .as_ref()
         .and_then(|v| v["platform"].as_str().map(str::to_string));
+    // 「下载日期」必须是**这轮实际抓取的时间**，不是报告生成的时间。
+    // 拿不到 `capturedAt` 才退回当前时间——把生成日印成下载日是产物在说假话。
+    let captured_at = run
+        .as_ref()
+        .and_then(|v| v["capturedAt"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(crate::util::now_iso8601);
 
-    // 时效性
+    // 时效性。`lags` 只收「能算出天数」的条目，`timeliness` 记「能不能判逾期」——
+    // 两个分母不是一回事（周期不认识时天数照样算得出），别把它们混成一个。
     let mut lags: Vec<i64> = Vec::new();
-    let mut overdue = 0usize;
     for it in &items {
         let Some(ut) = by_id
             .get(it.id.as_str())
-            .and_then(|r| r.update_time.clone())
-            .filter(|s| !s.is_empty())
+            .and_then(|r| r.update_time.as_deref())
         else {
             continue;
         };
-        let Some(d) = lag_days(&ut) else { continue };
-        lags.push(d.max(0));
-        // 「逾期」的判定只有 `checks::Facts::overdue` 一处实现，
-        // 这里不再自己写 `d > limit`——两处各写一遍就是下一个分叉点。
-        if crate::checks::Facts::with_catalog(it, Some(&ut)).overdue() {
-            overdue += 1;
+        if let Some(d) = lag_days(ut) {
+            lags.push(d.max(0));
         }
     }
+    let timeliness = account_timeliness(&items, &by_id);
 
     let n = items.len();
     let with_preview: Vec<&Dataset> = items.iter().filter(|i| i.sample_rows > 0).collect();
@@ -241,7 +328,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         .collect();
     let stopped: Vec<&Dataset> = items
         .iter()
-        .filter(|i| crate::scoring::STOPPED_CYCLES.contains(&i.cycle_str().as_str()))
+        .filter(|i| crate::checks::is_stopped_cycle(&i.cycle_str()))
         .collect();
 
     let mut kinds = OrderedCount::default();
@@ -285,7 +372,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         if i.desc_len < crate::checks::DESC_MIN {
             s.no_desc += 1;
         }
-        if crate::scoring::STOPPED_CYCLES.contains(&i.cycle_str().as_str()) {
+        if crate::checks::is_stopped_cycle(&i.cycle_str()) {
             s.stopped += 1;
         }
     }
@@ -308,6 +395,28 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         by_dept.insert((*k).clone(), dept_object(v)?);
     }
 
+    // 「声明」全来自样例表头时，schema 三条的 0 命中是重言式。机器不喊，
+    // 读的人只会看到「字段一致」——这是我们自己踩过的坑，必须让产物自己说出来。
+    let tautology =
+        schema_tautology(&mut items.iter().filter_map(|i| i.declared_source.as_deref()));
+    if tautology {
+        crate::ui::progress(format_args!(
+            "⚠ 警告：这 {n} 条数据的「声明」全部来自样例表头——schema 三条规则的 0 命中是重言式（声明与实际同一份表头），不能当「字段一致」的结论。挂 --field-baseline 或换带字段定义的数据源再跑。"
+        ));
+    }
+    // 「一份声明都没有」是**第三种**状态，不是「重言式为 false」。
+    //
+    // `tautology` 只对 `Some(origin)` 的条目判断；全为 `None` 时它是 false，
+    // 于是「没有字段清单的批次」在 JSON 里看起来和「对照有效」一模一样。
+    // 深圳 2,781 条正是这种情况：`schemaMismatch: 0`、`schemaTautology: false`，
+    // 两项都漂亮，实际一个字段声明都没有。
+    let no_basis = summary_declared_basis_is_empty(&items);
+    if no_basis {
+        crate::ui::progress(format_args!(
+            "⚠ 警告：这 {n} 条数据没有任何字段清单声明——schema 三条规则的 0 命中是「没得比」（0/0），不是「字段全对」。"
+        ));
+    }
+
     let summary = json!({
         "audited": n,
         "withPreview": with_preview.len(),
@@ -320,11 +429,33 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         "mismatchKinds": json_object(kinds.most_common(usize::MAX)),
         "noDescription": items.iter().filter(|i| i.desc_len < crate::checks::DESC_MIN).count(),
         "noColumnList": items.iter().filter(|i| i.declared_cols == 0).count(),
+        // 「声明」从哪来，决定 schema 三条是否有意义。`sampleHeader` 计数 > 0
+        // 就说明这批数据的「一致」是重言式（声明=样例表头本身），不能当结论。
+        "declaredSource": json_object(
+            items
+                .iter()
+                .filter_map(|i| i.declared_source.clone())
+                .fold(OrderedCount::default(), |mut c, s| {
+                    c.add(s);
+                    c
+                })
+                .most_common(usize::MAX),
+        ),
+        // 对照是否退化成重言式。放进 summary 而不是只打日志：日志没人存，
+        // 这个标记会跟着产物走，页面/报告/评审都能回头查。
+        "schemaTautology": tautology,
+        // 第三种状态：连声明都没有。`schemaTautology` 为 false 不代表「对照有效」，
+        // 两个都要读——只看前者会把「没基准」当成「比过了」。
+        "schemaNoBasis": no_basis,
         "stoppedUpdate": stopped.len(),
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         "lagOver90Days": lags.iter().filter(|d| **d > crate::checks::LAG_WARN_DAYS).count(),
         "lagOver365Days": lags.iter().filter(|d| **d > crate::checks::LAG_LONG_DAYS).count(),
-        "claimedCycleOverdue": overdue,
+        "claimedCycleOverdue": timeliness.overdue,
+        // 「逾期」只有分子没有分母时，读者会默认分母是全部条目。这份账把
+        // 可判 / 判不了 / 为什么判不了一起印出来，让 `claimedCycleOverdue`
+        // 有一个能被核对的底。见 `account_timeliness` 的说明。
+        "timeliness": timeliness.to_json(),
         "updateCycle": json_object(cycles.most_common(8)),
         "byDept": Value::Object(by_dept),
     });
@@ -342,28 +473,88 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             .partial_cmp(&score(a))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    let mut md = vec![
-        format!("# {}", board_title(platform.as_deref())),
-        String::new(),
+    let mut md = Vec::new();
+    // 赛制数据协议的硬要求（FINAL_SPEC 第 5 节第 5 条）：来源 + 下载日期 +
+    // 免责声明。三行由 `board_header_lines` 一处生成，不再散在这段模板里。
+    md.extend(board_header_lines(platform.as_deref(), &captured_at));
+    // 字段清单来源单独拼好再引用：嵌在 `format!` 的实参里会被 clippy 判
+    // 「format 套 format」——而且那一行本来也该有名字，方便测试直接断言。
+    //
+    // 「一份声明都没有」与「声明全来自样例表头」是两种不同的「没得比」：
+    // 前者连对照对象都没有，后者比的是同一张表头。原来两种都落到「未标注」，
+    // 读者看到的是「字段不一致：0」加一句无力的「未标注」——一个没有任何字段
+    // 清单的批次，被读成了「字段全对」。这是本项目最贵的一种假绿：数字是真的，
+    // 分母是零，而版面不说这件事。
+    let declared_source = format!(
+        "字段清单来源：{}",
+        summary["declaredSource"]
+            .as_object()
+            .map(|m| m
+                .iter()
+                .map(|(k, v)| format!("{k} {} 条", v.as_u64().unwrap_or(0)))
+                .collect::<Vec<_>>()
+                .join(" / "))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "无（平台没有提供任何字段清单声明）".to_string())
+    );
+    // 没有基准时，「字段不一致 0 条」是 0/0，不是「零问题」。
+    let mismatch_cell = if no_basis {
+        "—（没有字段基准）".to_string()
+    } else {
+        mismatch.len().to_string()
+    };
+    // 「超 90 天未更新」的分母是「能算出滞后天数的条目」，不是全部条目。
+    // 一条都算不出时印 0 会被读成「全都刚更新过」——实际是「没有任何一条带
+    // 可用更新时间」。深圳那批 2,781 条、有样例 0 条，正文原本就同时印着
+    // 「平均空值率 0.0%」和「超 90 天未更新 2,381」两个互相矛盾的说法。
+    let lag_cell = if lags.is_empty() {
+        "—（本批没有可用的更新时间）".to_string()
+    } else {
+        summary["lagOver90Days"].as_u64().unwrap_or(0).to_string()
+    };
+    md.extend([
         format!(
-            "体检范围：{n} 个数据集；有样例：{}；样例级平均空值率：{:.1}%；字段不一致：{}；停更标注：{}；超 90 天未更新：{}",
+            "体检范围：{n} 个数据集；有样例：{}；样例级平均空值率：{}；字段不一致：{}；停更标注：{}；超 90 天未更新：{lag_cell}",
             with_preview.len(),
-            summary["emptyRateMean"].as_f64().unwrap_or(0.0) * 100.0,
-            mismatch.len(),
+            // 这里原来写的是 `as_f64().unwrap_or(0.0) * 100.0`：`emptyRateMean` 在
+            // 没有可测样本时是诚实的 `null`，被 `unwrap_or(0.0)` 抹成 0，于是正文
+            // 印出「样例级平均空值率 0.0%」——**一份没有任何样例的批次被读成数据完美**。
+            // 展示层不许把 `None` 当 0，这是本项目最容易犯也最难被发现的假绿。
+            pct_or_dash(summary["emptyRateMean"].as_f64()),
+            mismatch_cell,
             stopped.len(),
             // 时效性不进分数（`overdue-claim` 权重 0），但读者必须看得见——
             // 新闻批次里「一年前的旧闻混进今天的日报」比「摘要太短」严重得多，
             // 只把它留在 summary.json 里等于没报。
-            summary["lagOver90Days"].as_u64().unwrap_or(0)
         ),
+        // 上面那行「字段不一致：0」是一份会被人当结论引用的产物正文。
+        // 声明全取自样例表头时那个 0 是重言式；连声明都没有时那个 0 是 0/0。
+        // 两种都必须在同一页说清，不能只藏在 summary.json 的标记里。
+        String::new(),
+        format!("> {}{declared_source}", {
+            // 措辞不写死「恒为 0」：同一批次里可能混着别的来源，
+            // 也不该让一句断言和上面的计数自相矛盾。
+            if tautology {
+                "⚠ 本批数据的字段清单**全部取自样例表头**，与样例同源：\
+                 schema 三条规则的命中数不是对照结论，不能读作「字段一致」。\n> "
+            } else if no_basis {
+                "⚠ 本批数据**没有任何字段清单**（平台只给了字段数或表头，没有可对照的声明）：\
+                 schema 三条规则的命中数不是结论，它们只是「没得比」——\
+                 别把「字段不一致 0」读成「字段全对」。\n> "
+            } else {
+                ""
+            }
+        }),
+        String::new(),
+        timeliness_note(&timeliness),
         String::new(),
         "| # | 数据集 | 部门 | 声明列 | 样例列 | 类型 | 空值率 | 全空列 | 说明 | 停更 |"
             .to_string(),
         "|---|---|---|---|---|---|---|---|---|---|".to_string(),
-    ];
+    ]);
     for (k, i) in ranked.iter().take(50).enumerate() {
         md.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {:.1}% | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             k + 1,
             truncate(&i.name, 28),
             i.dept
@@ -375,10 +566,11 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             i.declared_cols,
             i.sample_cols,
             classify(i).as_str(),
-            i.empty_rate * 100.0,
+            // 没有样例行时 `empty_rate` 是 0/0，不是「0% 空值」。
+            empty_rate_cell(i),
             i.all_empty_cols,
             desc_cell(i.desc_len),
-            if crate::scoring::STOPPED_CYCLES.contains(&i.cycle_str().as_str()) {
+            if crate::checks::is_stopped_cycle(&i.cycle_str()) {
                 "是"
             } else {
                 ""
@@ -421,6 +613,228 @@ fn truncate(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
+/// 这一批到底有没有任何一条声明了字段清单来源。
+///
+/// 与 `schema_tautology` 是两个问题：那个问「声明是不是就是样例表头」，
+/// 这个问「有没有声明」。两个都为假，schema 三条的 0 命中才是真正的「对照有效」。
+///
+/// 空串也算「没有」：平台给了字段却留空，与完全没给在「能不能对照」上是同一件事。
+#[must_use]
+fn summary_declared_basis_is_empty(items: &[Dataset]) -> bool {
+    items.iter().all(|i| {
+        i.declared_source
+            .as_deref()
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+    })
+}
+
+/// 榜单「空值率」列：没有样例行就印 `—`。
+///
+/// 表格里那个 `0.0%` 比首屏那句更隐蔽：首屏只有一行，读者会去看「有样例 0 条」；
+/// 榜单是 50 行 × 每天一眼扫过去，50 个 `0.0%` 组成的观感就是「这批数据很干净」。
+/// 而实际上一条样例行都没有。
+#[must_use]
+fn empty_rate_cell(d: &Dataset) -> String {
+    if d.sample_rows == 0 {
+        "—".to_string()
+    } else {
+        format!("{:.1}%", d.empty_rate * 100.0)
+    }
+}
+
+/// 可选百分比 → 报告正文。**`None` 不许印成 0**。
+///
+/// `summary.json` 里 `emptyRateMean` 在没有可测样本时是诚实的 `null`；
+/// 正文一旦用 `unwrap_or(0.0)` 渲染，读者看到的就是「样例级平均空值率 0.0%」——
+/// 一份没有任何样例的批次，会被读成数据完美。这不是措辞问题，是把
+/// 「没测」翻译成了「满分」。
+///
+/// 用 `—` 而不是省略整项：省略后读者会以为这一项不存在，而它其实是
+/// **这一批最该解释的一项**。
+#[must_use]
+fn pct_or_dash(v: Option<f64>) -> String {
+    match v {
+        Some(x) => format!("{:.1}%", x * 100.0),
+        None => "—（本批没有可测样本）".to_string(),
+    }
+}
+
+/// 时效性那一小段正文。
+///
+/// 措辞的三条底线：① 分母写在分子旁边，别让读者自己补一个；② 判不了的
+/// **写法**要点名——只说「N 条判不了」，读的人不知道该去补哪个词；
+/// ③ 明写「判不了不等于没问题」，这不是免责话术，是把产物的边界划清楚。
+fn timeliness_note(t: &Timeliness) -> String {
+    let mut lines = vec![
+        format!(
+            "> 时效性：{} 条中 **{} 条可判**（逾期 {} / 在周期内 {}），**{} 条判不了**。",
+            t.total,
+            t.decided(),
+            t.overdue,
+            t.within_cycle,
+            t.undecided
+        ),
+        // 两个「多久没更新」的数字挨着放，读者会把它们当成一件事。不是：
+        // 一个是绝对天数，一个是相对各条自己声称的周期。差得越多越要说，
+        // 否则「超 90 天未更新 2,381」与「逾期 162」看起来像互相打脸。
+        "> 口径：逾期按各条**声称的周期**判定，与上面「超 90 天未更新」的绝对天数不是一回事\
+         ——日更的数据 20 天没更新算逾期，年更的数据 300 天没更新不算。"
+            .into(),
+    ];
+    if t.undecided == 0 {
+        return lines.join("\n");
+    }
+    let reasons: Vec<String> = t
+        .by_reason
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, n)| format!("{} {} 条", k.reason_zh(), n))
+        .collect();
+    lines.push(format!("> 判不了的原因：{}。", reasons.join(" / ")));
+    if !t.by_writing.is_empty() {
+        // 正文只列前 8 种，余量说清总数：全部写法都在 summary.json，
+        // 不在这里截断了事——截断而不交代，读者会以为这就是全部。
+        let listed: Vec<String> = t
+            .by_writing
+            .iter()
+            .take(8)
+            .map(|(w, n)| format!("「{w}」{n}"))
+            .collect();
+        let tail = if t.by_writing.len() > 8 {
+            format!(" 等 {} 种写法（全量见 summary.json）", t.by_writing.len())
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "> 这些条目声明的更新周期写法（条数）：{}{tail}。",
+            listed.join(" / ")
+        ));
+    }
+    lines.push("> **判不了不等于没问题**：以上条目本轮没有时效结论，不能读作「未逾期」。".into());
+    lines.join("\n")
+}
+
+/// 时效性判定的账：能判多少条、判不了多少条、为什么判不了。
+///
+/// **为什么必须单独记一笔**：`claimedCycleOverdue` 只有分子没有分母。读者看到
+/// 「逾期 162 条」会默认分母是全部 2,781 条，而真正判过的可能只有 575 条。
+/// 同一个数字配不同的分母，结论从「5.8% 逾期」变成「28% 逾期」——两种读法都能
+/// 从同一份产物里得出，而产物本身不说该用哪个。这是假绿的一种：数字是真的，
+/// 分母是读者自己补的。
+///
+/// 所以账要跟着产物走，且**按平台原始写法分解**：只说「判不了 2,206 条」，
+/// 读的人无从判断这是平台的毛病还是我们词表缺词；列出「『有数据更新时』1,824 /
+/// 『存档』326」之后，该补什么一目了然。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Timeliness {
+    pub total: usize,
+    pub overdue: usize,
+    pub within_cycle: usize,
+    pub undecided: usize,
+    /// 按 [`crate::checks::NoVerdict::ALL`] 的固定顺序，四类全列（含 0）。
+    ///
+    /// 全列而不是只列非零：读者要能看出「这一类我们查过、确实是 0」，
+    /// 而不是「这一类压根没统计」。
+    pub by_reason: Vec<(crate::checks::NoVerdict, usize)>,
+    /// 判不了的那些条目，平台原始写法 → 条数，按条数降序。
+    pub by_writing: Vec<(String, usize)>,
+}
+
+impl Timeliness {
+    /// 有结论的条数（逾期 + 在周期内）。
+    #[must_use]
+    pub fn decided(&self) -> usize {
+        self.overdue + self.within_cycle
+    }
+
+    /// 守恒式：`decided + undecided == total`。
+    ///
+    /// 合不上就说明统计口径分叉了——这份账会被审查方当分母用，
+    /// 一个合不上的分母比没有分母更糟。
+    #[must_use]
+    pub fn balanced(&self) -> bool {
+        self.decided() + self.undecided == self.total
+    }
+
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "total": self.total,
+            "decided": self.decided(),
+            "overdue": self.overdue,
+            "withinCycle": self.within_cycle,
+            "undecided": self.undecided,
+            "undecidedByReason": json_object(
+                self.by_reason
+                    .iter()
+                    .map(|(k, v)| (k.as_str().to_string(), *v))
+                    .collect(),
+            ),
+            "undecidedByWriting": json_object(self.by_writing.clone()),
+        })
+    }
+}
+
+/// 把一批条目的时效性判定记成一份账。
+///
+/// 判定本身只在 `checks::Facts::overdue_verdict` 一处实现；这里只做计数与分组，
+/// 不重新判断——否则产物里的「逾期」会第三次长出独立的实现。
+fn account_timeliness(items: &[Dataset], by_id: &HashMap<&str, &CatalogRecord>) -> Timeliness {
+    use crate::checks::{Facts, NoVerdict, OverdueVerdict};
+
+    let mut overdue = 0usize;
+    let mut within_cycle = 0usize;
+    let mut reason_counts: HashMap<NoVerdict, usize> = HashMap::new();
+    let mut writings = OrderedCount::default();
+
+    for it in items {
+        let ut = by_id
+            .get(it.id.as_str())
+            .and_then(|r| r.update_time.as_deref());
+        match Facts::with_catalog(it, ut).overdue_verdict() {
+            OverdueVerdict::Overdue => overdue += 1,
+            OverdueVerdict::WithinCycle => within_cycle += 1,
+            OverdueVerdict::Undecided(why) => {
+                *reason_counts.entry(why).or_insert(0) += 1;
+                let raw = it.cycle_str();
+                // 空串是一个真实现象（源没声明周期），给它一个可读标签；
+                // 不并进「其他」——审查方要能分清「源没给」和「写法怪」。
+                let key = if raw.trim().is_empty() {
+                    "(未声明)".to_string()
+                } else {
+                    raw
+                };
+                writings.add(key);
+            }
+        }
+    }
+
+    let by_reason: Vec<(crate::checks::NoVerdict, usize)> = NoVerdict::ALL
+        .iter()
+        .map(|n| (*n, reason_counts.get(n).copied().unwrap_or(0)))
+        .collect();
+    // 用原因表求和而不是 `total - decided`：两个来源各自算，对不上就是 bug。
+    let undecided: usize = reason_counts.values().sum();
+
+    let t = Timeliness {
+        total: items.len(),
+        overdue,
+        within_cycle,
+        undecided,
+        by_reason,
+        by_writing: writings.most_common(usize::MAX),
+    };
+    debug_assert!(
+        t.balanced(),
+        "时效性账不合：可判 {} + 判不了 {} ≠ 总数 {}",
+        t.decided(),
+        t.undecided,
+        t.total
+    );
+    t
+}
+
 fn json_object(entries: Vec<(String, usize)>) -> Value {
     let mut m = Map::new();
     for (k, v) in entries {
@@ -433,20 +847,129 @@ fn json_object(entries: Vec<(String, usize)>) -> Value {
 mod tests {
     use super::*;
 
-    /// 榜单标题不能把「浙江」硬编码到别的数据源头上。
+    /// 坏快照必须报错。以前这里 `unwrap_or_default()`：文件在、JSON 坏了，
+    /// 读出来是空表，于是「滞后天数」整列空白、报告照出——没人知道坏了。
+    #[test]
+    fn load_catalog_refuses_a_corrupt_snapshot() {
+        let dir = crate::testtmp::TmpDir::new("catalog-corrupt");
+        let p = dir.join("catalog_snapshot.json");
+        fs::write(&p, b"{ not json").unwrap();
+        assert!(load_catalog(p.to_str().unwrap()).is_err());
+
+        // 「文件不存在」仍然是「这批没有目录」，不报错——这条容忍是既有口径。
+        let missing = dir.join("nope.json");
+        assert!(load_catalog(missing.to_str().unwrap()).unwrap().is_empty());
+    }
+
+    // ---- T038：0 条不产假数字 ----
+
+    /// 空批次必须**拒**，不能输出一排 0：`audited: 0` 配 `0` 命中，
+    /// 读起来就是「一条问题都没有」，而事实是这次什么都没查。
+    /// 同时断言「没写出 summary.json」——拒了还留半份产物，等于换一种方式撒谎。
+    #[test]
+    fn an_empty_batch_is_refused_instead_of_summarised_as_all_zeros() {
+        let dir = crate::testtmp::TmpDir::new("aggregate-empty");
+        let items = dir.join("items.jsonl");
+        fs::write(&items, b"").unwrap();
+        let out = dir.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let catalog = dir.join("catalog_snapshot.json");
+
+        let err = aggregate(
+            items.to_str().unwrap(),
+            catalog.to_str().unwrap(),
+            out.to_str().unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("一条记录都没有"), "要说清是空批次：{err}");
+        assert!(err.contains("全部通过"), "要说清 0 会被误读成什么：{err}");
+        assert!(
+            !out.join("summary.json").exists(),
+            "拒了就不该留下 summary.json"
+        );
+    }
+
+    // ---- T033：榜单头三行 ----
+
+    /// 快照：三行的字面量定死。改版式必须先改这条测试——这三行是对外承诺，
+    /// 不是可以随手润色的正文。
+    #[test]
+    fn board_header_snapshot_is_exactly_three_lines() {
+        let h = board_header_lines(Some("浙江省公共数据开放平台"), "2026-12-05");
+        assert_eq!(h.len(), 3, "头必须是 标题 / 承诺行 / 空行");
+        assert_eq!(h[0], "# 浙江开放数据 · 数据集目录（前 50 条）");
+        assert_eq!(
+            h[1],
+            "> 数据来源：浙江省公共数据开放平台；下载日期：2026-12-05。\
+             成果由参赛者完成，不代表平台/主办方立场。"
+        );
+        assert!(h[2].is_empty(), "第三行是分隔空行，否则表格会黏在引用块里");
+    }
+
+    /// 缺任一行必须红：标题没了、来源没了、日期没了、免责没了，四种都算。
+    /// 这条测试就是「免责声明会悄悄消失」那类事故的守门人。
+    #[test]
+    fn board_header_never_drops_a_required_promise() {
+        for platform in [Some("某平台"), None] {
+            let h = board_header_lines(platform, "2026-12-05");
+            let all = h.join("\n");
+            for must in ["数据来源：", "下载日期：", "不代表平台/主办方立场。"]
+            {
+                assert!(all.contains(must), "缺了「{must}」：{all}");
+            }
+            assert!(!h[0].trim().is_empty(), "标题行不能是空的");
+        }
+        // 没有平台信息时写「未标注平台」，而不是把来源那一句省掉。
+        assert!(board_header_lines(None, "2026-12-05")[1].contains("未标注平台"));
+    }
+
+    /// 「下载日期」取 `run.json` 的 `capturedAt`（这轮实际抓取时间），
+    /// 不是报告生成那一刻。把生成日印成下载日，是一句看着无害的假话。
+    #[test]
+    fn header_date_comes_from_run_json_not_the_clock() {
+        let dir = crate::testtmp::TmpDir::new("agg-captured-at");
+        let items = dir.join("items.jsonl");
+        // 一条就够：T038 之后空批次会被拒，这条测试验的是「头部日期从哪来」，
+        // 不该因为另一条规则而造一个空批次。
+        fs::write(&items, "{\"id\":\"a\",\"name\":\"甲\"}\n").unwrap();
+        let catalog = dir.join("catalog_snapshot.json");
+        fs::write(&catalog, "[]").unwrap();
+        fs::write(
+            dir.join("run.json"),
+            r#"{"schema":"assay-run/v1","platform":"测试平台","capturedAt":"2026-12-05T10:00:00+08:00"}"#,
+        )
+        .unwrap();
+
+        aggregate(
+            items.to_str().unwrap(),
+            catalog.to_str().unwrap(),
+            dir.to_str().unwrap(),
+        )
+        .unwrap();
+
+        let md = fs::read_to_string(dir.join("leaderboard.md")).unwrap();
+        assert!(
+            md.contains("下载日期：2026-12-05T10:00:00+08:00"),
+            "没取 run.json 的抓取时间，退回了当前时钟：\n{md}"
+        );
+        assert!(md.contains("数据来源：测试平台"), "平台名也该来自 run.json");
+    }
+
+    /// 清单标题不能把「浙江」硬编码到别的数据源头上。
     ///
-    /// 用 qunmind 的新闻条目跑一遍，榜首印着「浙江开放数据健康榜」——数据是新闻，
+    /// 用 qunmind 的新闻条目跑一遍，标题印着「浙江开放数据……」——数据是新闻，
     /// 地名却是浙江。这是最容易被忽略的误导：标题没人当数据处理，也就没人校验。
     #[test]
     fn board_title_never_claims_zhejiang_for_other_platforms() {
         assert_eq!(
             board_title(Some("浙江省公共数据开放平台")),
-            "浙江开放数据健康榜（问题 Top 50）",
+            "浙江开放数据 · 数据集目录（前 50 条）",
             "浙江场景沿用既有叫法"
         );
         assert_eq!(
             board_title(Some("公众号日报（qunmind 条目）")),
-            "公众号日报（qunmind 条目） · 数据体检榜（问题 Top 50）"
+            "公众号日报（qunmind 条目） · 数据集目录（前 50 条）"
         );
         assert!(
             !board_title(Some("公众号日报（qunmind 条目）")).contains("浙江"),
@@ -454,7 +977,7 @@ mod tests {
         );
         assert_eq!(
             board_title(None),
-            "数据体检健康榜（问题 Top 50）",
+            "数据集目录（前 50 条）",
             "缺少平台信息时用中性标题，不猜"
         );
     }
@@ -561,6 +1084,298 @@ mod tests {
         for n in [1_000_000usize, 10_000_000, 4_000_000_000] {
             assert!(p90_index(n) < n, "n={n} 越界");
         }
+    }
+
+    /// 声明全来自样例表头 → 整批的 schema 对照是重言式。
+    ///
+    /// 这不是「字段一致」，是「没得比」：声明和实际取自同一份表头，
+    /// `declared == sample` 恒成立，三条 schema 规则必然 0 命中。
+    #[test]
+    fn schema_tautology_is_true_only_when_every_origin_is_the_sample_header() {
+        use crate::api::DeclaredOrigin as O;
+        assert!(schema_tautology(
+            [O::SampleHeader.as_str(), O::SampleHeader.as_str()].into_iter()
+        ));
+        assert!(schema_tautology(std::iter::once(O::SampleHeader.as_str())));
+
+        // 混进任何一条独立声明，对照就重新有意义——哪怕只有一条。
+        assert!(!schema_tautology(
+            [O::SampleHeader.as_str(), O::CatalogCsv.as_str()].into_iter()
+        ));
+        assert!(!schema_tautology(
+            [O::Detail.as_str(), O::SampleHeader.as_str()].into_iter()
+        ));
+        // 一条独立声明的批次不许被扣上重言式的帽子。
+        assert!(!schema_tautology(
+            [O::CatalogCsv.as_str(), O::Detail.as_str()].into_iter()
+        ));
+    }
+
+    /// 没有任何来源记录时返回 false（不知道 ≠ 重言式），
+    /// 也不能因为「一个 sample-header 的都没有」就 vacuous-truth 地喊真。
+    #[test]
+    fn schema_tautology_does_not_fire_on_an_empty_or_unknown_set() {
+        assert!(!schema_tautology(std::iter::empty()));
+        // 老批次没有 declaredSource 字段；未知取值也不许猜成重言式。
+        assert!(!schema_tautology(
+            ["sample-header", "unknown-vendor"].into_iter()
+        ));
+        assert!(!schema_tautology(["nope"].into_iter()));
+    }
+
+    /// 重言式必须进 `summary.json`，不能只打一行日志。
+    ///
+    /// 日志没人存：页面、报告、评审要能回头查「这批数据到底有没有得比」，
+    /// 只能靠产物里的标记。用一次真实 `aggregate()` 落盘验证。
+    #[test]
+    fn summary_records_schema_tautology_on_disk() {
+        /// 返回 (summary, 榜单 Markdown)。榜单是给人读的正文，
+        /// 重言式警示必须也出现在那里——只写进 summary.json 等于没告知读者。
+        fn agg(origins: &[&str]) -> (serde_json::Value, String) {
+            let dir = crate::testtmp::TmpDir::new("agg-tautology");
+            let items = origins
+                .iter()
+                .enumerate()
+                .map(|(k, o)| {
+                    json!({
+                        "id": format!("D{k}"),
+                        "name": format!("数据集{k}"),
+                        "declaredSource": o,
+                        "declaredCols": 3,
+                        "sampleCols": 3,
+                        "sampleRows": 5,
+                        "hasPreview": 1,
+                        "descLen": 40,
+                    })
+                    .to_string()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            std::fs::write(dir.join("items.jsonl"), items).unwrap();
+            // catalog 缺失是允许的（load_catalog 返回空），这条测试只关心标记。
+            let out = dir.join("out");
+            aggregate(
+                dir.join("items.jsonl").to_str().unwrap(),
+                dir.join("catalog-missing.json").to_str().unwrap(),
+                out.to_str().unwrap(),
+            )
+            .unwrap();
+            let raw = std::fs::read_to_string(out.join("summary.json")).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            // 计数按来源分桶，不能拿总条数去比——混批时 sample-header 只有一部分。
+            let n_sample = origins.iter().filter(|o| **o == "sample-header").count();
+            assert_eq!(
+                v["declaredSource"]["sample-header"],
+                json!(n_sample),
+                "sample-header 计数应与输入一致：{v}"
+            );
+            let md = std::fs::read_to_string(out.join("leaderboard.md")).unwrap();
+            (v, md)
+        }
+
+        let (all, all_md) = agg(&["sample-header", "sample-header"]);
+        assert_eq!(
+            all["schemaTautology"],
+            json!(true),
+            "全 sample-header 却把重言式报成 false：{all}"
+        );
+        assert!(
+            all_md.contains("全部取自样例表头") && all_md.contains("不是对照结论"),
+            "榜单正文没交代「没得比」，读者只会看到「字段不一致：0」：\n{all_md}"
+        );
+        assert!(
+            all_md.contains("字段清单来源：sample-header 2 条"),
+            "榜单必须交代字段清单从哪来：\n{all_md}"
+        );
+        // T033：来源 / 下载日期 / 免责三行是赛制协议的硬要求，落盘产物里必须都在。
+        for must in ["数据来源：", "下载日期：", "不代表平台/主办方立场。"] {
+            assert!(all_md.contains(must), "榜单头缺「{must}」：\n{all_md}");
+        }
+
+        let (mixed, mixed_md) = agg(&["sample-header", "catalog-csv"]);
+        assert_eq!(
+            mixed["schemaTautology"],
+            json!(false),
+            "有一条独立声明就不算重言式：{mixed}"
+        );
+        assert!(
+            !mixed_md.contains("全部取自样例表头"),
+            "有效对照的批次不该被喊「没得比」：\n{mixed_md}"
+        );
+    }
+
+    /// 缺数据不许被印成 0——这是本项目最贵的一类假绿，三种形状一次验完。
+    ///
+    /// 素材取自真实批次（深圳 2,781 条）：`withPreview: 0`、没有任何字段清单。
+    /// 修之前正文写「有样例：0；样例级平均空值率：0.0%；字段不一致：0」——
+    /// 三个漂亮的读数，而这一批一个样例都没有、一个字段声明都没有。
+    #[test]
+    fn missing_samples_and_missing_basis_never_get_printed_as_zero() {
+        let dir = crate::testtmp::TmpDir::new("agg-no-basis");
+        let items = (0..3)
+            .map(|k| {
+                json!({
+                    "id": format!("N{k}"),
+                    "name": format!("无样板数据集{k}"),
+                    // 没有声明的字段清单，也没有样例行
+                    "declaredCols": 0,
+                    "sampleCols": 0,
+                    "sampleRows": 0,
+                    "hasPreview": 0,
+                    "descLen": 40,
+                })
+                .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(dir.join("items.jsonl"), items).unwrap();
+
+        let out = dir.join("out");
+        aggregate(
+            dir.join("items.jsonl").to_str().unwrap(),
+            dir.join("catalog-missing.json").to_str().unwrap(),
+            out.to_str().unwrap(),
+        )
+        .unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap())
+                .unwrap();
+        let md = std::fs::read_to_string(out.join("leaderboard.md")).unwrap();
+
+        // ① 三态里这是「没有基准」，不是「重言式」，也不是「对照有效」。
+        assert_eq!(v["schemaNoBasis"], json!(true), "没有字段清单要标出来：{v}");
+        assert_eq!(
+            v["schemaTautology"],
+            json!(false),
+            "没有声明不等于重言式——两个标记各说各的，别合并：{v}"
+        );
+
+        // ② 正文三处都要说清「没测」，不许给 0 分。
+        assert!(
+            md.contains("—（本批没有可测样本）"),
+            "没有样例时空值率不许印 0.0%：\n{md}"
+        );
+        assert!(
+            md.contains("—（没有字段基准）"),
+            "没有字段清单时「字段不一致」是 0/0，不是 0 条问题：\n{md}"
+        );
+        assert!(
+            md.contains("没有任何字段清单") && md.contains("没得比"),
+            "必须明写这批没有基准，否则「字段不一致 0」会被读成「字段全对」：\n{md}"
+        );
+
+        // ③ 榜单表格里也不许出现「0.0%」——50 行漂亮的 0 比一行更能骗人。
+        assert!(
+            !md.contains("0.0%"),
+            "全批没有样例行时，任何位置都不该出现 0.0%：\n{md}"
+        );
+    }
+
+    ///
+    /// 三条纪律一次验完：① 账要守恒（可判 + 判不了 = 总数）；② 四类原因全列，
+    /// 是 0 也要在（读者要能分出「查过是 0」和「没统计」）；③ 判不了的原始写法
+    /// 要进产物（只说「N 条判不了」，读的人不知道该补什么词）。
+    #[test]
+    fn summary_records_the_timeliness_accounting() {
+        let dir = crate::testtmp::TmpDir::new("agg-timeliness");
+
+        // 建四条，覆盖四种结局里的三种。基准日 NOW_YMD = 2026-11-14。
+        let items = [
+            ("A", "1"),            // 日更，昨天更新 → 在周期内
+            ("B", "1"),            // 日更，8 天前更新 → 逾期
+            ("C", "存档"),         // 词表外的写法 → 判不了
+            ("D", "有数据更新时"), // 词表外的写法 → 判不了
+        ]
+        .iter()
+        .map(|(id, cycle)| {
+            json!({
+                "id": id,
+                "name": format!("数据集{id}"),
+                "updateCycle": cycle,
+                "declaredSource": "detail",
+                "declaredCols": 3,
+                "sampleCols": 3,
+                "sampleRows": 5,
+                "hasPreview": 1,
+                "descLen": 40,
+            })
+            .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+        std::fs::write(dir.join("items.jsonl"), items).unwrap();
+
+        // 目录快照是「距上次更新多少天」的唯一来源（裸数组形状也认）。
+        let catalog = json!([
+            {"id": "A", "updateTime": "2026-11-13"},
+            {"id": "B", "updateTime": "2026-11-06"},
+            {"id": "C", "updateTime": "2024-11-19"},
+            {"id": "D", "updateTime": "2020-01-01"},
+        ]);
+        std::fs::write(
+            dir.join("catalog.json"),
+            serde_json::to_string(&catalog).unwrap(),
+        )
+        .unwrap();
+
+        let out = dir.join("out");
+        aggregate(
+            dir.join("items.jsonl").to_str().unwrap(),
+            dir.join("catalog.json").to_str().unwrap(),
+            out.to_str().unwrap(),
+        )
+        .unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap())
+                .unwrap();
+
+        let t = &v["timeliness"];
+        assert_eq!(t["total"], json!(4));
+        assert_eq!(t["overdue"], json!(1), "只有 B 逾期：{t}");
+        assert_eq!(t["withinCycle"], json!(1), "只有 A 在周期内：{t}");
+        assert_eq!(t["undecided"], json!(2), "C 与 D 判不了：{t}");
+        assert_eq!(
+            t["decided"].as_u64().unwrap() + t["undecided"].as_u64().unwrap(),
+            t["total"].as_u64().unwrap(),
+            "账不守恒，就别拿去当分母：{t}"
+        );
+        // 顶层指标必须与新账同源，不能自己算一遍。
+        assert_eq!(
+            v["claimedCycleOverdue"], t["overdue"],
+            "顶层 claimedCycleOverdue 与时效性账不同源：{v}"
+        );
+
+        // 五类原因全列，含 0——固定表头才能逐周对比。
+        for key in [
+            "no-update-time",
+            "bad-date",
+            "no-cycle",
+            "unknown-cycle",
+            "no-threshold",
+        ] {
+            assert!(
+                t["undecidedByReason"].get(key).is_some(),
+                "原因 `{key}` 没进产物，读者分不清「查过是 0」和「没统计」：{t}"
+            );
+        }
+        assert_eq!(t["undecidedByReason"]["unknown-cycle"], json!(2));
+        assert_eq!(t["undecidedByReason"]["no-update-time"], json!(0));
+
+        // 判不了的原始写法要列出来：这是「该补哪个词」的唯一线索。
+        assert_eq!(t["undecidedByWriting"]["存档"], json!(1));
+        assert_eq!(t["undecidedByWriting"]["有数据更新时"], json!(1));
+
+        // 正文也要说，而且要说出「不等于没问题」——否则「逾期 1 条」会被读成全量结论。
+        let md = std::fs::read_to_string(out.join("leaderboard.md")).unwrap();
+        assert!(md.contains("判不了"), "榜单正文没交代判不了多少条：\n{md}");
+        assert!(
+            md.contains("不等于"),
+            "必须写清「判不了不等于没问题」，否则读者会把缺口读成结论：\n{md}"
+        );
+        assert!(
+            md.contains("存档") && md.contains("有数据更新时"),
+            "判不了的写法要逐个点名，只说条数没法指导下一步：\n{md}"
+        );
     }
 
     /// 迁移前用**当时的 aggregate 算法**打出的基准值。收敛到 util 后必须逐项相等，

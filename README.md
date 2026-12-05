@@ -3,12 +3,14 @@
 [![CI](https://github.com/qiaopengjun5162/assay/actions/workflows/ci.yml/badge.svg)](https://github.com/qiaopengjun5162/assay/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> ## 政府开放数据「货不对板」榜
+> ## 面向 AI 的高质量数据集测评工具
 >
-> 浙江 24,322 个数据集全查了一遍：页面写着 7 个字段，实际给你 92 列，其中 46 列整列是空的；平台自己标了停更。
-> 有问题的排成榜，每条结论你都能自己验——不用信我。
+> 给浙江 24,322 个数据集做了一次测评：页面写着 7 个字段，实际给你 92 列，其中 46 列整列是空的；平台自己标了停更。
+> 不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。
 
-**打开榜单 → https://qiaopengjun5162.github.io/assay/**　不用注册、不用装东西。
+名字里的「验」是**你自己能验**，不是我替你判真伪。
+
+**打开测评结果 → https://qiaopengjun5162.github.io/assay/**　不用注册、不用装东西。
 本地跑：`just serve` → http://127.0.0.1:8080
 
 📖 **第一次来？** 看 [使用指南](docs/USER_GUIDE_ZH.md)——网站怎么看、怎么用自己的数据跑同一套检查、结果怎么读。
@@ -26,10 +28,16 @@ tar xzf assay-macos-arm64.tar.gz                     # 解出 assay 二进制
 # ② 回到仓库根目录：用刚解出的二进制复核入库产物（web/ 在这里）
 ~/Downloads/assay verify-evidence web/data.json web/evidence
 ~/Downloads/assay verify-reports web/data.json web/reports web/evidence
+
+# 给 CI 用：加 --json 只输出一个文档，退出码与文本模式完全一致（两种结论不会打架）
+~/Downloads/assay verify-reports web/data.json web/reports web/evidence --json
 ```
 
 把 `macos-arm64` 换成你的平台，`~/Downloads` 换成实际下载目录。两条门禁都输出
 `500 / 500 份一致`，即离线复核通过——不需要信网页，也不需要联网。
+要接进自己的流水线就在 `verify-evidence` 后面加 `--json`：stdout 只出一个文档，
+带 `listed` / `matched` / `bad` / `ok` 和逐条结果，退出码与文本模式完全一致
+（`ok: false` 与退出码 1 说的同一件事，脚本不用解析人话）。
 Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 与发布页的
 `.sha256` 对一下，解压得 `assay.exe`，再在仓库根目录跑上面两条 verify（把 `~/Downloads/assay`
 换成 `assay.exe` 的完整路径）。
@@ -38,7 +46,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 
 ## 30 秒看懂
 
-榜上真实的一条，不是我编的例子：
+目录里真实的一条，不是我编的例子：
 
 **票务线上交易明细信息** · 南浔区文旅集团
 
@@ -51,7 +59,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 这类问题人工抽查覆盖不了，也不能让模型「读一遍页面」判断——实测模型会在 0 字节的文档上
 编出「数据条数：382」。
 
-所以这里只做三件事：**全查、排名、留证。**
+所以这里只做一件事：**回答「它说的和它给的是不是一回事」，而且每条你自己能验。**
 
 ## 三个数字
 
@@ -61,7 +69,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 | **13,665**（56.2%）| 超过 90 天没更新；更新滞后中位数 115 天 |
 | **1,284** | 字段清单和实际数据对不上；另有 **3,976** 个存在「整列全空」的列 |
 
-## 凭什么信这个榜
+## 凭什么信这份结果
 
 不看代码也能验的三条：
 
@@ -78,8 +86,36 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 - **不评价准确性**：没有权威数据源可比，评了就是编。
 - **样例级**：完整性来自表头 + 5 行样例，不是全量 2.26 亿行。
 - **证明证的是推导，不是数据真伪**：快照用 SHA-256 钉住时点，平台数据本身是否真实不在证明范围内。
-- **覆盖是前 500 名**：证据 500 份（榜上每一条都能点开自己重算），证明 391 个——
-  剩下 109 个数据集平台只给了表头、没有数据行，没有可证的命题。全量存证约 780MB，不进 git。
+- **覆盖是前 500 名**：证据 500 份（目录里每一条都能点开自己重算），证明 391 个——
+  剩下 109 个数据集平台只给了表头、没有数据行，没有可证的命题。全量存证约 780 MB，不进 git。
+
+六维里**哪一维算、哪一维不算、为什么不算**，逐条写在 [边界页](docs/BOUNDARIES_ZH.md)；
+这一页的每个数字都附了重算命令，对不上就是对不上。
+
+## 自己跑一遍
+
+需要 Rust（`cargo build --release -p assay` 后二进制在 `target/release/assay`）：
+
+```bash
+# 批量：赛事接口抽样 30 条，跑完体检→检查项→确权卡/合规表→封存→复核
+./target/release/assay check --source hzdata: --limit 30
+
+# 加独立字段基准（赛事目录导出的字段清单 CSV）：把「声明 vs 实际」变成真对照
+./target/release/assay check --source hzdata: --limit 30 --field-baseline <csv>
+
+# 单份：只查一个 sourceCode（输入 C）
+./target/release/assay check --source hzdata: --id S330000TAB0220210528000532
+```
+
+拿到别人的一批产物想先看「缺什么、能不能复核」，用 `assay doctor --out <产物目录>`：
+只读、不改文件，缺必需件退出码 1，能跑但结论会变弱的（缺目录快照、证明来自实时抓取）
+逐条列出来——它需要一个现成的产物目录，所以不放在上面这段可直接照抄的命令里。
+
+只想让对方复算**一条**结论，用 `assay kit --out <产物目录> --dest <目录>`：包里只有原始字节
+（`raw/<id>/{detail,preview}.json`）、`seals.txt`（合成封条）、标准 shasum 清单和一份
+`RECOMPUTE.md`，**不含二进制**。对方用系统自带的 `shasum` 就能把每条封条自己算一遍，
+不用装 Rust、也不用读我们的代码。索引与磁盘字节对不上时它直接拒绝出包，不会打一个
+「看起来完整」的包。
 
 ---
 
@@ -91,7 +127,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 **一个 Rust 工作区**：采集、规则、证明生成、静态导出都在 Rust；前端是 Leptos + WASM；
 验证器是 Lean 4 内核；模型只在「写人话解释」这一层出现，且输出受数字护栏约束。
 
-比赛：第五元素 · 杭州 2026 AI × 数据创新赛｜赛道 02 AI 基础设施与可信数据
+比赛：第五元素 · 杭州 2026 AI × 数据创新赛｜赛道 03 AI 基础设施与可信数据
 
 ## 现状
 
@@ -99,11 +135,11 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 |---|---|
 | 数据接口核验 | 完成：24,322 个数据集，8 线程 26 秒全量枚举，免登录 |
 | 全量体检 | 完成：11.7 分钟，0 条详情失败 |
-| 证据包 | 完成：**500 份**原始响应（榜上每一条都有），逐份重算 SHA-256 通过 |
+| 证据包 | 完成：**500 份**原始响应（目录里每一条都有），逐份重算 SHA-256 通过 |
 | Lean 证明 | 完成：500 名里 391 个可证数据集、4,970 条定理，内核 PASS，全部基于已存证快照 |
 | 单数据集报告 | 完成：500 份 Markdown，页面上可直接下载 |
-| AI 解释层 | 完成：**500 条**解读（榜上全部），数字护栏 500/500 通过；首轮越界数字自动重写 |
-| 前端 | 完成：Leptos + WASM，榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引七视图，刷新可直达，手机可直接看 |
+| AI 解释层 | 完成：**500 条**解读（目录里全部），数字护栏 500/500 通过；首轮越界数字自动重写 |
+| 前端 | 完成：Leptos + WASM，数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引七视图，刷新可直达，手机可直接看 |
 | 工程门禁 | 完成：fmt(Rust+TOML) / clippy / nextest / cargo-deny / lean / 密钥扫描 / 文档 lint |
 | 周度巡检 | 完成：每周一全量体检，指标漂移自动开 PR（基线 + 报告），并往 `history/summary.json` 追加一条指标 |
 | 语言构成 | Rust 全量（CLI / 库 / WASM 前端），Python 已移除；线上为 WASM 版 |
@@ -121,7 +157,7 @@ cargo install cargo-nextest cargo-deny taplo-cli typos-cli just
 just check
 just clippy-wasm
 
-# 2) 小样本端到端自检（联网，约 90 秒）：200 条 → 榜单 → 解读 → 证据 → 证明
+# 2) 小样本端到端自检（联网，约 90 秒）：200 条 → 数据集目录 → 解读 → 证据 → 证明
 just smoke
 
 # 3) 全量跑批（联网，约 14 分钟）
@@ -135,7 +171,7 @@ just serve
 
 ```bash
 just audit 8 0      # 1) 体检：线程数 8，0 = 全部
-just report         # 2) 聚合榜单 → summary.json / leaderboard.md
+just report         # 2) 聚合 → summary.json / leaderboard.md（数据集目录）
 just explain 500    # 3) 解释层（需要 LLM key；先跑 just probe 验证配置）
 just evidence 100   # 4) 证据包：原始响应 + SHA-256
 just prove 100      # 5) 生成定理并跑 Lean 内核
@@ -148,9 +184,9 @@ just drift          # 周度漂移对比：拿基线比本轮 summary.json
 just pack 2026-11-18  # 审计包：打成交付用单文件（含 shasum 清单）
 ```
 
-`out-full/` 不入库（全量明细 8.7MB），换目录跑批用变量覆盖：`just out=out-smoke audit 8 200`。
+`out-full/` 不入库（全量明细 8.7 MB），换目录跑批用变量覆盖：`just out=out-smoke audit 8 200`。
 
-**审计包**（`just pack <日期> [commit]`）产出 `dist/assay-audit-<日期>.tar.gz`，包内自带
+**审计包**（`just pack <日期> [commit] [gpg-key]`）产出 `dist/assay-audit-<日期>.tar.gz`，包内自带
 `VERIFY.md` 与标准 `MANIFEST.sha256`。对方解压后一条命令验完全部文件，不需要装本工具。
 **对外交付时把 commit 带上**（`just pack 2026-11-18 $(git rev-parse --short HEAD)`），
 清单里的 `commit` 字段就钉住了这包对应哪版代码；不传也能打，只是追溯信息留空：
@@ -160,6 +196,17 @@ tar xzf assay-audit-2026-11-18.tar.gz && cd assay-audit-2026-11-18
 shasum -a 256 -c MANIFEST.sha256
 ```
 
+**哈希证明「没被改」，证明不了「谁给的」。** 要来源保证，给第三个参数传 GPG 密钥：
+
+```bash
+just pack 2026-11-18 $(git rev-parse --short HEAD) "$(git config user.email)"
+```
+
+产物是同目录的 `dist/assay-audit-<日期>.tar.gz.asc`，对方 `gpg --verify <.asc> <.tar.gz>`
+看到 `Good signature` 才说明这包出自那把密钥。**两个文件要一起发**——只发包不 `.asc`，等于没签。
+不传密钥时包内 `MANIFEST.json` 的 `signature.state` 写的是 `unsigned`，`VERIFY.md` 里也明写
+「本包未签发」，不会让人把「哈希全绿」误当成「来源可信」。
+
 同样输入两次打包字节一致，所以包本身可以当批次指纹；`dist/` 因此不入库。
 
 周度巡检由 `.github/workflows/audit.yml` 每周一自动跑一遍全量体检，指标漂移就开 PR
@@ -167,7 +214,7 @@ shasum -a 256 -c MANIFEST.sha256
 同一趟会往 `history/summary.json` 追加一条**原始计数**（不记问题分：权重一改分数就不可比），
 站点在两点以上时画成曲线，见 [D31](docs/DECISIONS.md)。
 
-> **快照已冻结**：榜单对应 2026-11-14 的全量体检（24,322 条）；
+> **快照已冻结**：体检快照对应 2026-11-14 的全量体检（24,322 条）；
 > 证据与证明对应 2026-11-18 的 500 条原始响应复核。
 > 两个日期属于两批动作，页头「体检于」指前者，证据卡里的「抓取时间」指后者
 > （见 [D26](docs/DECISIONS.md)）。
@@ -188,7 +235,7 @@ assay/
 │   │   ├── lean.rs          #   Lean 模块与定理生成
 │   │   ├── proof.rs         #   快照 → 定理 → lean → proofs.json
 │   │   ├── evidence.rs      #   原始响应落盘 + SHA-256
-│   │   ├── aggregate.rs     #   聚合：summary.json / 两张榜单
+│   │   ├── aggregate.rs     #   聚合：summary.json / 数据集目录
 │   │   ├── export.rs        #   导出 web/data.json
 │   │   ├── explain.rs       #   解释层：模型写话 + 重试
 │   │   ├── single.rs        #   单数据集报告（Markdown）
@@ -255,8 +302,8 @@ assay explain --probe
 |---|---|
 | `out-full/items.jsonl` | 24,322 条体检明细（不进 git，可重建） |
 | `out-full/summary.json` | 聚合结论 + 2,500 个部门维度 |
-| `out-full/leaderboard.md` | 问题 Top 50 |
-| `out-full/leaderboard_dept.md` | 部门榜 Top 25 |
+| `out-full/leaderboard.md` | 数据集目录前 50 条（文件名沿用历史产物名） |
+| `out-full/leaderboard_dept.md` | 按部门分组的目录前 25 条 |
 | `out-full/explanations.json` | 500 条 AI 解读 + 护栏结果 |
 | `out-full/evidence.json` | 500 份证据包索引（含 SHA-256） |
 | `out-full/proofs.json` | 391 个可证数据集的定理元信息 |
@@ -267,6 +314,7 @@ assay explain --probe
 
 ## 文档
 
+- [docs/START_HERE_ZH.md](docs/START_HERE_ZH.md) — **第一页**：给第一次打开仓库的 AI/接手的人——先读什么、做到哪了、还剩什么、怎么接着做
 - [docs/TEAM_DAY_ONE.md](docs/TEAM_DAY_ONE.md) — 新队友第一天怎么加入（10 分钟上手，先读这个）
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — 需求、范围、验收标准、指标定义
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 分层、数据流、模块契约、不变量
@@ -274,6 +322,10 @@ assay explain --probe
 - [docs/PITCH.md](docs/PITCH.md) — 6 分钟路演稿
 - [docs/DEMO_DAY_CARD_ZH.md](docs/DEMO_DAY_CARD_ZH.md) — 赛前作战卡：上台前 60 秒速查、质疑秒回、五句不能说、应急降级
 - [docs/QA_POSITIONING_ZH.md](docs/QA_POSITIONING_ZH.md) — 对外答疑与定位：常见质疑怎么答、技术概念大白话、边界与路线判断
+- [docs/BOUNDARIES_ZH.md](docs/BOUNDARIES_ZH.md) — 边界页：五维怎么算、准确性为什么不评，每个数字都附重算命令
+- [docs/COMMITMENTS_ZH.md](docs/COMMITMENTS_ZH.md) — 公开承诺清单：每条承诺后面跟一条能执行的反例检查
+- [docs/APPEALS_ZH.md](docs/APPEALS_ZH.md) — 误判申诉：什么算判错、要带什么、多久回、改法不许动历史产物
+- [docs/VERIFY_WITHOUT_RUST_ZH.md](docs/VERIFY_WITHOUT_RUST_ZH.md) — 不装 Rust 也能验：三条系统命令 + 期望输出 + 它们证明不了什么
 - [docs/SUBMISSION.md](docs/SUBMISSION.md) — 一页版提交材料
 - [docs/HANDOFF.md](docs/HANDOFF.md) — 给接手的 AI/开发者的工作规则
 - [crates/core/examples/README.md](crates/core/examples/README.md) — 两个可运行示例：把内核接到你自己的数据上

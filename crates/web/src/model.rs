@@ -19,6 +19,13 @@ pub struct Data {
     pub total: usize,
     #[serde(default)]
     pub generated_at: String,
+    /// 这批数据来自哪个平台（`export` 从 `run.json` 抄，没有就是 `None`）。
+    ///
+    /// 页脚「数据来源」只能读它。**不许在前端另写一个字面量**：写死过一次，
+    /// 于是深圳批次的页脚老老实实地写着「浙江省公共数据开放平台」。
+    /// 缺字段时页脚说「未标注」，不补默认值。
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// 一条检查项的公开定义。`hits` 是全量命中数（分母是 `Data::total`，不是榜单行数）。
@@ -79,6 +86,12 @@ pub struct Summary {
     pub audited: u64,
     #[serde(default)]
     pub with_preview: u64,
+    /// 字段清单来源计数：key 是 `catalog-csv` / `detail` / `sample-header` 等。
+    ///
+    /// 缺这个字段时（冻结快照就没有）顶部不渲染「对照有效性」——不猜，
+    /// 也不拿别的数字凑一个出来。
+    #[serde(default)]
+    pub declared_source: std::collections::BTreeMap<String, u64>,
     #[serde(default)]
     pub empty_rate_mean: Option<f64>,
     #[serde(default)]
@@ -87,6 +100,13 @@ pub struct Summary {
     pub all_empty_column_datasets: u64,
     #[serde(default)]
     pub schema_mismatch: u64,
+    /// 本批有没有任何字段清单声明。
+    ///
+    /// `schemaMismatch == 0` 有两种完全不同的含义：**比过了，没对上** 和
+    /// **压根没有可比的声明**（0/0）。缺了这个标记，页面只会印一个 0，
+    /// 而 0 读起来就是「字段全对」。
+    #[serde(default)]
+    pub schema_no_basis: bool,
     #[serde(default)]
     pub stopped_update: u64,
     #[serde(default)]
@@ -109,6 +129,38 @@ pub struct Summary {
     /// 部门维度统计，key 是部门全名
     #[serde(default)]
     pub by_dept: std::collections::BTreeMap<String, DeptRow>,
+    /// 时效性判定的账（`claimedCycleOverdue` 的分母）。
+    ///
+    /// 缺这个字段时（老产物 / 冻结快照）顶部**不渲染**时效性那一行——
+    /// 不拿 `lagOver90Days` 或别的数字凑一个替代说法，那会把「绝对天数」
+    /// 冒充成「逾期」，两个口径混成一个。
+    #[serde(default)]
+    pub timeliness: Option<Timeliness>,
+}
+
+/// 时效性判定的账：能判多少条、判不了多少条、为什么判不了。
+///
+/// 与 `crates/core/src/aggregate.rs` 的 `Timeliness` 同形。前端只读不算：
+/// 判定在 core 一处实现，页面重复算一遍就是第二个分母。
+#[derive(Debug, Clone, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Timeliness {
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub decided: u64,
+    #[serde(default)]
+    pub overdue: u64,
+    #[serde(default)]
+    pub within_cycle: u64,
+    #[serde(default)]
+    pub undecided: u64,
+    /// 原因短名（`unknown-cycle` / `no-threshold` 等）→ 条数。
+    #[serde(default)]
+    pub undecided_by_reason: std::collections::BTreeMap<String, u64>,
+    /// 平台原始写法 → 条数。
+    #[serde(default)]
+    pub undecided_by_writing: std::collections::BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -146,6 +198,14 @@ pub struct Row {
     pub update_time: Option<String>,
     #[serde(default)]
     pub lag_days: Option<i64>,
+    /// 平台是不是标了停更。**由 core 在导出时算好**（`checks::is_stopped_cycle`）。
+    ///
+    /// 前端以前自己拿 `updateCycle` 去比一张三字符串表——那是第二把尺子。
+    /// 两边哪天对「-1 / 999 / 不更新」之外的写法不一致，页面和报告就会
+    /// 对同一条数据给出两个停更结论，而且都不报错。缺这个字段（旧产物）时
+    /// 按「没标停更」处理，不猜。
+    #[serde(default)]
+    pub stopped: bool,
     #[serde(default)]
     pub overdue: bool,
     #[serde(default)]
@@ -172,6 +232,13 @@ pub struct Row {
     pub score: f64,
     #[serde(default)]
     pub proof: Option<Proof>,
+    /// 「声明」这一列从哪来：`catalog-csv` / `detail` / `sample-header`。
+    ///
+    /// 只在产物带了这个字段时才有值。旧产物（含当前冻结的 `web/data.json`）
+    /// 没有它，页面就不显示来源徽标——**不猜、不默认成 catalog-csv**：
+    /// 猜错一次，读者会把「重言式对照」当成「字段真的全对」。
+    #[serde(default)]
+    pub declared_source: Option<String>,
     #[serde(default)]
     pub evidence: Option<Evidence>,
     #[serde(default)]
@@ -209,6 +276,11 @@ pub struct Evidence {
     pub preview_bytes: usize,
     #[serde(default)]
     pub files: Vec<String>,
+    /// 封条用的是哪一版算法。老产物没有这个字段（那时只有 v1），
+    /// 页面按 `v1` 校验——但**不许把「不认识」当成「通过」**：
+    /// 未知版本要明说页面不会算，让人用 CLI 复核。
+    #[serde(default)]
+    pub seal_algo: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -236,15 +308,6 @@ impl Row {
             "" => "未知".into(),
             other => other.to_string(),
         }
-    }
-
-    pub fn stopped(&self) -> bool {
-        let s = match &self.update_cycle {
-            serde_json::Value::String(s) => s.clone(),
-            serde_json::Value::Number(n) => n.to_string(),
-            _ => return false,
-        };
-        crate::constants::STOPPED_CYCLES.contains(&s.as_str())
     }
 
     pub fn empty_pct(&self) -> f64 {

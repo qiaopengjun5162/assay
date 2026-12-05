@@ -27,3 +27,5 @@ ignores:
   - "CHANGELOG.md"
   # AI 协作工具的本地会话记忆，不是交付文档
   - ".workbuddy"
+  # 代码索引工具生成的仓库 wiki（外部工具副产物），不参与本项目文档 lint
+  - ".qoder"

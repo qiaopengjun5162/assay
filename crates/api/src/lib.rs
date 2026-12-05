@@ -9,10 +9,27 @@
 //!
 //! 唯一的写路径是 [`ingest`]：把一次跑批的产物灌进库。它是**运维/CI 用的 CLI**，
 //! 不监听端口、不接受网络请求——「谁能写库」只需要一个人，「谁能查询」才需要一个服务。
+//!
+//! # 对外错误码
+//!
+//! 错误响应固定两个字段：`code`（机器分支用，只增不改）与 `error`（中文，给人看）。
+//! 状态码由码决定，不另算一条路径（见 [`ApiCode::status`]）。
+//!
+//! | code | HTTP | 什么时候 |
+//! |---|---|---|
+//! | `not_ingested` | 404 | 库里一次体检记录都没有（还没灌数） |
+//! | `run_not_found` | 404 | 指定的 run 不存在 |
+//! | `dataset_not_found` | 404 | 指定数据集没有记录 |
+//! | `invalid_query` | 400 | 查询参数不合法；**不回** axum/serde 原文 |
+//! | `internal` | 500 | 数据库不可用等；响应里不含任何内部细节 |
+//!
+//! 内部错误的原文只进日志。这条不是洁癖：sqlx 的错误里带表名、列名甚至参数值，
+//! 直接回给调用方等于把库结构送出去。
 
 pub mod ingest;
 pub mod query;
 
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -34,23 +51,98 @@ pub struct AppState {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
+    /// 数据库不可用 / 查询失败。**不对外暴露原文**：里面可能带表名与参数。
     #[error("数据库错误：{0}")]
     Db(#[from] sqlx::Error),
+    /// 库里一次体检记录都没有（还没灌数）。前端该显示「还没跑过」，
+    /// 而不是一个空榜——空榜会被读成「这个平台没有任何问题」。
+    #[error("还没有任何体检记录")]
+    NotIngested,
+    #[error("没有 id={0} 的体检记录")]
+    RunNotFound(i64),
+    #[error("没有数据集 {0} 的体检记录")]
+    DatasetNotFound(String),
+    /// 参数不合法。**只回固定文案**：axum/serde 的拒绝原文里有结构体名与字段名，
+    /// 那是实现细节，不该出现在 HTTP 响应里。
     #[error("{0}")]
-    NotFound(String),
+    InvalidQuery(&'static str),
+}
+
+/// 对外错误码。**这是契约，不是文案**：调用方按码分支，不解析中文。
+///
+/// 码只增不改——改一个码等于让已部署的前端静默走错分支，而它不会报错。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApiCode {
+    /// 404 库里还没有任何体检记录
+    NotIngested,
+    /// 404 指定的 run 不存在
+    RunNotFound,
+    /// 404 指定的数据集没有记录
+    DatasetNotFound,
+    /// 400 查询参数不合法
+    InvalidQuery,
+    /// 500 内部错误（数据库不可用等），响应里不含任何内部细节
+    Internal,
+}
+
+impl ApiCode {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ApiCode::NotIngested => "not_ingested",
+            ApiCode::RunNotFound => "run_not_found",
+            ApiCode::DatasetNotFound => "dataset_not_found",
+            ApiCode::InvalidQuery => "invalid_query",
+            ApiCode::Internal => "internal",
+        }
+    }
+
+    #[must_use]
+    pub fn status(self) -> StatusCode {
+        match self {
+            ApiCode::NotIngested | ApiCode::RunNotFound | ApiCode::DatasetNotFound => {
+                StatusCode::NOT_FOUND
+            }
+            ApiCode::InvalidQuery => StatusCode::BAD_REQUEST,
+            ApiCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
+impl ApiError {
+    /// 这一条错误对应哪个对外码。状态码也从这里出，避免「码和 HTTP 状态各说一套」。
+    #[must_use]
+    pub fn code(&self) -> ApiCode {
+        match self {
+            ApiError::Db(_) => ApiCode::Internal,
+            ApiError::NotIngested => ApiCode::NotIngested,
+            ApiError::RunNotFound(_) => ApiCode::RunNotFound,
+            ApiError::DatasetNotFound(_) => ApiCode::DatasetNotFound,
+            ApiError::InvalidQuery(_) => ApiCode::InvalidQuery,
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (code, msg) = match &self {
-            ApiError::Db(e) => {
-                // 不外泄 SQL 细节：错误里可能带表名和参数
-                tracing::error!(error = %e, "数据库查询失败");
-                (StatusCode::INTERNAL_SERVER_ERROR, "内部错误".to_string())
-            }
-            ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m.clone()),
+        let code = self.code();
+        // 内部错误对外只有一句固定话：`Display` 里带的是 sqlx 原文，
+        // 直接 `to_string()` 就等于把表名、列名、参数值送出去。
+        let msg = match &self {
+            ApiError::Db(_) => "内部错误".to_string(),
+            other => other.to_string(),
         };
-        (code, Json(serde_json::json!({ "error": msg }))).into_response()
+        if matches!(code, ApiCode::Internal) {
+            // 原文只进日志；响应里一个字都不带
+            tracing::error!(error = %self, "接口内部错误");
+        }
+        (
+            code.status(),
+            // `code` 是给机器看的（稳定），`error` 是给人看的（可改文案）。
+            // 两个都放，前端换分支不用去正则解析中文。
+            Json(serde_json::json!({ "code": code.as_str(), "error": msg })),
+        )
+            .into_response()
     }
 }
 
@@ -141,10 +233,27 @@ struct Page {
     items: Vec<DatasetRow>,
 }
 
+/// 把提取器的拒绝换成我们自己的错误。
+///
+/// 抽成纯函数是为了能在**不起服务、不连库**的情况下断言「参数写错时回的是
+/// 我们的话」——起路由要 tower，连库要 postgres，两样都不该是这条断言的入场券。
+fn query_of(query: Result<Query<DatasetQuery>, QueryRejection>) -> Result<DatasetQuery, ApiError> {
+    query
+        .map_err(|_| ApiError::InvalidQuery("查询参数不合法"))
+        .map(|Query(q)| q)
+}
+
 async fn list_datasets(
     State(st): State<AppState>,
-    Query(raw): Query<DatasetQuery>,
+    // 收成 `Result` 而不是直接 `Query<DatasetQuery>`：直接收的话，参数写错时
+    // axum 默认回一条纯文本，里面带结构体名和字段名（`Failed to deserialize
+    // query string: ... DatasetQuery ...`）——实现细节不该出现在响应里。
+    query: Result<Query<DatasetQuery>, QueryRejection>,
 ) -> Result<Json<Page>, ApiError> {
+    let raw = query_of(query)?;
+    if raw.run.is_some_and(|id| id <= 0) {
+        return Err(ApiError::InvalidQuery("run 必须是正整数"));
+    }
     let run = match raw.run {
         Some(id) => latest_run_date(&st.pool, id).await?,
         None => {
@@ -233,9 +342,7 @@ async fn dataset_history(
     .fetch_all(&st.pool)
     .await?;
     if rows.is_empty() {
-        return Err(ApiError::NotFound(format!(
-            "没有数据集 {ext_id} 的体检记录"
-        )));
+        return Err(ApiError::DatasetNotFound(ext_id));
     }
     Ok(Json(rows))
 }
@@ -253,7 +360,8 @@ async fn latest_run_id(pool: &PgPool) -> Result<i64, ApiError> {
     // 会被映射成 500「内部错误」，而这里该给的是「还没跑过体检」。
     .fetch_optional(pool)
     .await?;
-    id.ok_or_else(|| ApiError::NotFound("还没有任何体检记录，先跑一次 assay audit".into()))
+    // 空表不是 500：这里该给的是「还没跑过」，前端照着显示引导文案
+    id.ok_or(ApiError::NotIngested)
 }
 
 async fn latest_run_date(pool: &PgPool, run_id: i64) -> Result<(i64, String), ApiError> {
@@ -263,7 +371,7 @@ async fn latest_run_date(pool: &PgPool, run_id: i64) -> Result<(i64, String), Ap
             .bind(PLATFORM_ZJ)
             .fetch_optional(pool)
             .await?;
-    row.ok_or_else(|| ApiError::NotFound(format!("没有 id={run_id} 的体检记录")))
+    row.ok_or(ApiError::RunNotFound(run_id))
 }
 
 #[cfg(test)]
@@ -315,12 +423,99 @@ mod tests {
         String::from_utf8_lossy(&b).to_string()
     }
 
+    /// 码 ↔ 状态码是一张契约表。改这张表等于改对外行为，而调用方不会编译失败。
+    #[test]
+    fn each_code_has_exactly_one_status() {
+        let cases = [
+            (ApiError::NotIngested, StatusCode::NOT_FOUND, "not_ingested"),
+            (
+                ApiError::RunNotFound(7),
+                StatusCode::NOT_FOUND,
+                "run_not_found",
+            ),
+            (
+                ApiError::DatasetNotFound("abc".into()),
+                StatusCode::NOT_FOUND,
+                "dataset_not_found",
+            ),
+            (
+                ApiError::InvalidQuery("查询参数不合法"),
+                StatusCode::BAD_REQUEST,
+                "invalid_query",
+            ),
+            (
+                ApiError::Db(sqlx::Error::RowNotFound),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+            ),
+        ];
+        for (err, status, code) in cases {
+            assert_eq!(err.code().as_str(), code);
+            assert_eq!(err.code().status(), status, "{code} 的状态码变了");
+        }
+    }
+
+    /// 码之间不许撞车——两个错误同一个码，前端就分不出该显示什么。
+    #[test]
+    fn codes_do_not_collide() {
+        let codes: Vec<&str> = [
+            ApiCode::NotIngested,
+            ApiCode::RunNotFound,
+            ApiCode::DatasetNotFound,
+            ApiCode::InvalidQuery,
+            ApiCode::Internal,
+        ]
+        .iter()
+        .map(|c| c.as_str())
+        .collect();
+        let mut uniq = codes.clone();
+        uniq.sort_unstable();
+        uniq.dedup();
+        assert_eq!(uniq.len(), codes.len(), "有重复的错误码：{codes:?}");
+    }
+
+    /// 空表不是 500：前端凭码区分「还没跑过」和「查坏了」。
+    /// 混成一个，运营会去查数据库而不是去灌数。
+    #[test]
+    fn empty_table_is_not_ingested_not_broken() {
+        assert_eq!(ApiError::NotIngested.code(), ApiCode::NotIngested);
+        assert_eq!(ApiError::NotIngested.code().status(), StatusCode::NOT_FOUND);
+    }
+
     /// 404 要带上「为什么没有」，否则前端只能显示一个空榜。
     #[tokio::test]
-    async fn not_found_is_404_and_says_which_run() {
-        let r = ApiError::NotFound("没有 id=7 的体检记录".into()).into_response();
+    async fn run_not_found_says_which_run_and_carries_the_code() {
+        let r = ApiError::RunNotFound(7).into_response();
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
-        assert!(body_text(r).await.contains("id=7"));
+        let body = body_text(r).await;
+        assert!(body.contains("id=7"), "{body}");
+        assert!(body.contains("\"run_not_found\""), "缺稳定码：{body}");
+    }
+
+    /// 参数写错时把 axum/serde 的原文回出去，等于对外公布结构体名与字段名。
+    #[tokio::test]
+    async fn invalid_query_hides_extractor_detail() {
+        let r = ApiError::InvalidQuery("查询参数不合法").into_response();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let body = body_text(r).await;
+        assert!(body.contains("\"invalid_query\""), "缺稳定码：{body}");
+        assert!(
+            !body.contains("deserialize") && !body.contains("DatasetQuery"),
+            "把提取器的原文透出去了：{body}"
+        );
+    }
+
+    /// 真的喂一条坏查询串进提取器（`Query::try_from_uri` 就是
+    /// `from_request_parts` 内部走的那条路），而不是手搓一个错误值——
+    /// 手搓的测不到「原文到底带不带结构体名」。
+    #[test]
+    fn extractor_rejection_becomes_our_invalid_query() {
+        let uri: axum::http::Uri = "/v1/datasets?run=abc".parse().unwrap();
+        let rejected = Query::<DatasetQuery>::try_from_uri(&uri);
+        assert!(rejected.is_err(), "run=abc 本该被提取器拒掉");
+        let err = query_of(rejected).unwrap_err();
+        assert_eq!(err.code(), ApiCode::InvalidQuery);
+        assert_eq!(err.to_string(), "查询参数不合法", "文案里不许带提取器细节");
     }
 
     /// 500 **不许**把数据库错误原文放出去——里面可能带表名、列名甚至参数值。
@@ -332,8 +527,9 @@ mod tests {
 
         let body = body_text(r).await;
         assert!(body.contains("内部错误"), "{body}");
+        assert!(body.contains("\"internal\""), "缺稳定码：{body}");
         assert!(
-            !body.contains("no rows") && !body.contains("row"),
+            !body.contains("no rows") && !body.contains("row") && !body.contains("数据库错误"),
             "数据库错误原文不能出现在响应里：{body}"
         );
     }

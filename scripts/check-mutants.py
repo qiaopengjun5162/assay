@@ -16,6 +16,8 @@
 4. **取样范围没有漏洞**：`crates/core/src` 下每个文件都必须被显式决定
    ——要么在 `examine_globs` 里，要么在下面的 `EXCLUDED` 里写明理由。
    新增一个判定模块而不管它，门禁直接红。
+   同时，**登记本身必须带理由**：只写文件名（或理由短到没有信息量）
+   等于默认放行，下一个人照着抄一行就把门禁绕过去了。
 
 它证明的是「测试集在这批变异上够硬」，不是「测试集足够」。这句话很重要：
 没被 cargo-mutants 造出来的错误，这道门禁一无所知。
@@ -61,6 +63,12 @@ OUT_DIR = "target/mutants"
 #: 现在**任何**条目在本轮结果里缺失都判过期，没有例外。
 REASONS = ("等价变异", "只能靠超时", "待补")
 
+#: 登记理由的最短长度（去掉空白后的字符数）。
+#: 「只写文件名」和「理由写成‘重要’」都会让门禁退化成形式：下一个人照着
+#: 抄一行，没人能判断这个去留决定是否成立。12 是下限而非目标——它只能拦
+#: 「没写」，判断不了内容好坏，但足以让复制粘贴式的登记在 diff 里显形。
+MIN_REASON_CHARS = 12
+
 #: 不在闸门内的 core 文件，以及为什么。
 #: 键是文件名；理由要能回答「漏掉这里会怎样」。
 EXCLUDED: dict[str, str] = {
@@ -76,9 +84,12 @@ EXCLUDED: dict[str, str] = {
     "single.rs": "单数据集报告渲染，由 verify-reports 在产物层守",
     "lean.rs": "起 lean 子进程，需要假二进制才能测；由 proofs 门禁守",
     "audit.rs": "快照读写，IO 为主；由 verify-evidence 守",
+    "hzdata_source.rs": "网络 + 赛事 JSON 形状适配，变异体会卡在超时；由适配器单测与产物层守（同 api.rs）",
     "model.rs": "派生类型，几乎没有判定逻辑",
     "lib.rs": "crate 根：只有 `pub mod` 与重导出，没有判定逻辑",
     "testtmp.rs": "只在 `#[cfg(test)]` 下编译的临时目录分配器；是测试基础设施，不是被判定的逻辑",
+    "ui.rs": "进度输出开关（进程级 AtomicBool）；它的效果是往 stdout 打一行，断言它得捕获 stdout，"
+    "行为层由 check-cli-json 守「stdout 只有一个 JSON 文档」——变异体在那里会被抓住",
 }
 
 MUTANT_NAME = re.compile(r"^(?P<file>[^:]+):\d+:\d+: (?P<desc>.+)$")
@@ -162,6 +173,83 @@ def parse_allowlist(path: Path) -> tuple[list[tuple[str, str]], list[str]]:
     return entries, problems
 
 
+def reason_chars(text: str) -> int:
+    """数去掉空白后的字符数。中文没有词间空格，英文理由也按字符数算。"""
+    return sum(1 for ch in text if not ch.isspace())
+
+
+def reason_problem(where: str, reason: str, detail: str) -> str | None:
+    """返回一条登记理由问题；合规时返回 None。"""
+    if not reason.strip():
+        return f"{where}：登记缺理由（{detail}）"
+    n = reason_chars(reason)
+    if n < MIN_REASON_CHARS:
+        return f"{where}：理由太短（{n} 字）（{detail}）"
+    return None
+
+
+def registration_reasons(root: Path, declared: list[str]) -> list[str]:
+    """核对两处登记是否都写了理由：`EXCLUDED` 字典与 `.cargo/mutants.toml`。
+
+    理由不是附注，它是「这个文件为什么可以不被变异测试盯」的唯一证据。
+    没有理由的登记等于默认放行——多一行没有代价，门禁就成了摆设。
+    这里故意只判长度，不判内容：机器看不懂「为什么」，但能把「没写」变成红。
+    """
+    problems: list[str] = []
+
+    for name, reason in EXCLUDED.items():
+        p = reason_problem(f"crates/core/src/{name}", reason, "EXCLUDED")
+        if p:
+            problems.append(p)
+
+    config = root / ".cargo/mutants.toml"
+    if not config.exists():
+        # 缺文件由 in_scope 报，避免同一条问题说两遍。
+        return problems
+
+    lines = config.read_text(encoding="utf-8").splitlines()
+    start = next(
+        (i for i, raw in enumerate(lines) if re.match(r"\s*examine_globs\s*=", raw)),
+        None,
+    )
+    if start is None:
+        return problems
+
+    # 数组可能是多行（本仓库当前写法）或单行；两种情况都要能定位理由。
+    end = start
+    if "]" not in lines[start]:
+        while end + 1 < len(lines):
+            end += 1
+            if lines[end].strip().startswith("]"):
+                break
+
+    parsed: list[str] = []
+    for lineno in range(start, min(end + 1, len(lines))):
+        raw = lines[lineno]
+        matches = list(re.finditer(r'"([^"]+)"', raw))
+        for match in matches:
+            path = match.group(1)
+            parsed.append(path)
+            # 同一行的尾随注释优先，其次接受紧邻上方那行独立注释。
+            after = raw[match.end():]
+            reason = after.split("#", 1)[1].strip() if "#" in after else ""
+            if not reason and lineno > 0:
+                prev = lines[lineno - 1].strip()
+                if prev.startswith("#"):
+                    reason = prev.lstrip("#").strip()
+            p = reason_problem(path, reason, f".cargo/mutants.toml:{lineno + 1}")
+            if p:
+                problems.append(p)
+
+    if len(parsed) != len(declared):
+        problems.append(
+            f".cargo/mutants.toml：解析到 {len(parsed)} 条登记、toml 里有 "
+            f"{len(declared)} 条：每条 examine_globs 必须单独占一行，"
+            "理由写在行尾或紧邻上方，否则这道门禁自己也看不全"
+        )
+    return problems
+
+
 def in_scope(root: Path) -> tuple[set[str], list[str]]:
     """读 `.cargo/mutants.toml` 的 examine_globs，并核对每个 core 文件都有去留。"""
     config = root / ".cargo/mutants.toml"
@@ -183,6 +271,9 @@ def in_scope(root: Path) -> tuple[set[str], list[str]]:
         problems.append(f"crates/core/src/{name} 同时出现在 examine_globs 和 EXCLUDED")
     for name in sorted(scoped - actual):
         problems.append(f"examine_globs 里的 {name} 不存在于 crates/core/src")
+
+    # 去留决定有了，还必须写清「为什么」。没有理由的登记 = 默认放行。
+    problems.extend(registration_reasons(root, globs))
     return scoped, problems
 
 
@@ -375,7 +466,11 @@ def selftest() -> int:
         (root / "crates/core/src/scoring.rs").write_text("", encoding="utf-8")
         (root / "crates/core/src/brand_new.rs").write_text("", encoding="utf-8")
         (root / ".cargo/mutants.toml").write_text(
-            'examine_globs = ["crates/core/src/scoring.rs"]\n', encoding="utf-8"
+            "# 评分类：分类与扣分都走这里\n"
+            "examine_globs = [\n"
+            '  "crates/core/src/scoring.rs",\n'
+            "]\n",
+            encoding="utf-8",
         )
         _, problems = in_scope(root)
         if not any("brand_new.rs" in p for p in problems):
@@ -383,6 +478,34 @@ def selftest() -> int:
             print(f"  FAIL 取样覆盖：未发现未登记的 brand_new.rs（{problems}）")
         else:
             print("  OK   取样覆盖（新文件必须显式决定）")
+
+        # 登记理由：只写文件名、理由过短，都要红。
+        # 临时替换全局 EXCLUDED 会污染其他用例，测完原样恢复。
+        saved = dict(EXCLUDED)
+        try:
+            EXCLUDED.clear()
+            EXCLUDED["thin.rs"] = "重要"
+            reasons = registration_reasons(root, ["crates/core/src/scoring.rs"])
+            if not any("thin.rs" in p and "理由太短" in p for p in reasons):
+                failures += 1
+                print(f"  FAIL 登记理由：EXCLUDED 理由过短没被拦（{reasons}）")
+            else:
+                print("  OK   登记理由（EXCLUDED 过短要红）")
+
+            # 条目只有路径、没有行尾或上方注释 → 红。
+            (root / ".cargo/mutants.toml").write_text(
+                'examine_globs = [\n  "crates/core/src/scoring.rs",\n]\n',
+                encoding="utf-8",
+            )
+            reasons = registration_reasons(root, ["crates/core/src/scoring.rs"])
+            if not any("scoring.rs" in p and "登记缺理由" in p for p in reasons):
+                failures += 1
+                print(f"  FAIL 登记理由：toml 条目缺注释没被拦（{reasons}）")
+            else:
+                print("  OK   登记理由（toml 条目缺注释要红）")
+        finally:
+            EXCLUDED.clear()
+            EXCLUDED.update(saved)
 
     if failures:
         print(f"\n自测失败：{failures} 个场景没有按预期反应", file=sys.stderr)
@@ -399,6 +522,11 @@ def main() -> int:
     parser.add_argument("--root", default=".")
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--report", action="store_true", help="复用上次结果，不重跑")
+    parser.add_argument(
+        "--static",
+        action="store_true",
+        help="只做取样范围与登记理由的静态校验，不读变异结果（秒级）",
+    )
     parser.add_argument("--jobs", default="", help="并行数，默认交给 cargo-mutants")
     parser.add_argument(
         "--shards",
@@ -418,6 +546,13 @@ def main() -> int:
         for p in problems:
             print(f"  {p}", file=sys.stderr)
         return 2
+
+    if args.static:
+        print(
+            f"静态校验通过：{len(scope)} 个模块在闸门内，"
+            f"{len(EXCLUDED)} 个显式排除且理由都够长。"
+        )
+        return 0
 
     out = root / OUT_DIR
     outcomes = out / "mutants.out" / "outcomes.json"

@@ -15,6 +15,34 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// `summary.json` 的结构版本。
+///
+/// 为什么要版本号：字段改名 / 增删时，读侧拿到的是 `None`，下游脚本再把它当 0，
+/// 于是「读不到」变成「没有问题」——这跟把空数据当成「平台没给样例」是同一类假绿。
+/// 有了版本号，读侧可以先判断「这份文件是不是我认识的形状」。
+///
+/// 版本规则：只增不改。新增字段 → 版本不变（老读者忽略它，性质安全）；
+/// 字段改名 / 改单位 / 改语义 → 版本 +1，老程序读到更高版本必须拒绝。
+pub const SUMMARY_SCHEMA_VERSION: u32 = 1;
+
+/// 指标键清单（camelCase，与产物里逐字一致）。
+///
+/// `fields` 这把锁就是对着这张表做的双向闭包：文件里有的必须列进 `fields`，
+/// 列进 `fields` 的必须真的在文件里。任何一头对不上都说明文件被改过。
+pub const METRIC_KEYS: [&str; 11] = [
+    "audited",
+    "withPreview",
+    "schemaMismatch",
+    "stoppedUpdate",
+    "claimedCycleOverdue",
+    "allEmptyColumnDatasets",
+    "noColumnList",
+    "emptyRateOver30",
+    "emptyRateMedian",
+    "emptyRateP90",
+    "lagMedianDays",
+];
+
 /// `summary.json` 的读侧视图。
 ///
 /// 字段全为 `Option`：基线可能来自旧版本代码，缺字段必须当「不知道」，
@@ -30,6 +58,15 @@ pub struct Summary {
     /// 采集时的提交号，用于追溯「这条基线是哪一版代码跑出来的」。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_commit: Option<String>,
+    /// 结构版本。缺省视为「旧版文件」（见 [`Summary::validate_against`]）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_version: Option<u32>,
+    /// 本文件里**确实写了值**的指标名清单。
+    ///
+    /// 它不是为了好看：读者拿 `fields` 就知道该期待哪些键，
+    /// 不用写 `if let Some(x)` 去猜，也不会把「文件里没有」误当「值是 0」。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<String>>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audited: Option<u64>,
@@ -61,21 +98,111 @@ impl Summary {
     /// 同时接受两种形状：直接是 summary 本体，或包在 `{"summary": {...}}` 里。
     /// 后者是为了让「一次跑批的全量快照」也能直接拿来当基线用。
     ///
+    /// 解析成功后还要过 [`Summary::validate_against`]：版本太新、字段清单与
+    /// 文件内容对不上，都会在这里报错，而不是让下游读出一串 `None` 再算成 0。
+    ///
     /// # Errors
-    /// JSON 结构不是对象、或字段类型对不上时返回 [`Error::Json`]。
+    /// JSON 结构不是对象、字段类型对不上、版本比本程序新、
+    /// 或 `fields` 与文件里的键不一致时返回错误。
     pub fn from_value(mut v: Value) -> crate::Result<Self> {
         if let Some(inner) = v.get("summary") {
             v = inner.clone();
         }
-        Ok(serde_json::from_value(v)?)
+        let s: Self = serde_json::from_value(v.clone())?;
+        s.validate_against(&v)?;
+        Ok(s)
+    }
+
+    /// 这份文件是不是本程序认识的形状。
+    ///
+    /// 三条判定：
+    /// 1. `schemaVersion` 比 [`SUMMARY_SCHEMA_VERSION`] 新 → 拒读。
+    ///    硬读的后果是新字段全变 `None`，下游算成 0，看起来「没有漂移」。
+    /// 2. `fields` 列了某个键但文件里没有 → 拒读（文件被截断或被手改过）。
+    /// 3. 文件里有指标键但 `fields` 没列 → 拒读（写侧忘了更新清单，
+    ///    读者按清单取值会漏掉那个指标，而漏掉的指标不会报错）。
+    ///
+    /// 没有 `schemaVersion` / `fields` 的老文件按「旧版」接受：
+    /// 拒绝它们等于让仓库里已有的基线一夜之间不可用，那是另一种谎。
+    fn validate_against(&self, v: &Value) -> crate::Result<()> {
+        if let Some(ver) = self.schema_version {
+            if ver > SUMMARY_SCHEMA_VERSION {
+                return Err(crate::Error::Other(format!(
+                    "summary 的 schemaVersion={ver}，比本程序认识的 \
+                     {SUMMARY_SCHEMA_VERSION} 新：硬读会把不认识的字段当成 0，\
+                     所以这里直接拒绝——请升级 assay，或换一份同版本的基线"
+                )));
+            }
+        }
+        let Some(listed) = &self.fields else {
+            return Ok(());
+        };
+        let Some(obj) = v.as_object() else {
+            return Ok(());
+        };
+        for name in listed {
+            if !obj.contains_key(name) {
+                return Err(crate::Error::Other(format!(
+                    "summary 的 fields 声称有 `{name}`，但文件里没有——这份基线不可信"
+                )));
+            }
+        }
+        for key in METRIC_KEYS {
+            if obj.contains_key(key) && !listed.iter().any(|l| l == key) {
+                return Err(crate::Error::Other(format!(
+                    "summary 里有指标 `{key}`，但 fields 没列它——\
+                     字段清单与文件内容不一致，按清单读会漏掉这个指标"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// 某个指标键在这份 summary 里是否有值。
+    fn has_metric(&self, key: &str) -> bool {
+        match key {
+            "audited" => self.audited.is_some(),
+            "withPreview" => self.with_preview.is_some(),
+            "schemaMismatch" => self.schema_mismatch.is_some(),
+            "stoppedUpdate" => self.stopped_update.is_some(),
+            "claimedCycleOverdue" => self.claimed_cycle_overdue.is_some(),
+            "allEmptyColumnDatasets" => self.all_empty_column_datasets.is_some(),
+            "noColumnList" => self.no_column_list.is_some(),
+            "emptyRateOver30" => self.empty_rate_over30.is_some(),
+            "emptyRateMedian" => self.empty_rate_median.is_some(),
+            "emptyRateP90" => self.empty_rate_p90.is_some(),
+            "lagMedianDays" => self.lag_median_days.is_some(),
+            _ => false,
+        }
+    }
+
+    /// 当前有值的指标名，顺序与 [`METRIC_KEYS`] 一致。
+    #[must_use]
+    pub fn metric_names_present(&self) -> Vec<String> {
+        METRIC_KEYS
+            .iter()
+            .filter(|k| self.has_metric(k))
+            .map(|k| (*k).to_string())
+            .collect()
     }
 
     /// 写成基线文件的文本（pretty JSON，字段缺省即省略）。
     ///
+    /// 写的时候自动盖上 `schemaVersion` 与 `fields`：两者都由本函数推导，
+    /// 不让人手填。手填的字段清单迟早和文件对不上，而那时候没人会发现。
+    ///
+    /// 注意：**只在基线路径上盖章**（`drift` 写 `baseline/summary.json`）。
+    /// `out/summary.json` 不盖，因为它会被 `export` 原样嵌进冻结的
+    /// `web/data.json`——给那里加键等于悄悄改一份已发布产物，
+    /// 该走「重新冻结 + 重算 MANIFEST」的正规流程，不能夹在这里做。
+    ///
     /// # Errors
-    /// 序列化失败时返回 [`Error::Json`]（正常不会发生）。
+    /// 序列化失败时返回 [`crate::Error::Json`]（正常不会发生）。
     pub fn to_baseline_text(&self) -> crate::Result<String> {
-        Ok(serde_json::to_string_pretty(self)?)
+        let mut stamped = self.clone();
+        stamped.schema_version = Some(SUMMARY_SCHEMA_VERSION);
+        stamped.fields = Some(self.metric_names_present());
+        Ok(serde_json::to_string_pretty(&stamped)?)
     }
 }
 
@@ -803,5 +930,119 @@ mod tests {
             r.coverage
         );
         assert_eq!(r.verdict, Verdict::Healthy);
+    }
+
+    // ── T031：结构版本与字段清单 ────────────────────────────────────────
+
+    fn repo_root() -> std::path::PathBuf {
+        // CARGO_MANIFEST_DIR = crates/core
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("仓库根目录")
+    }
+
+    /// 未来版本必须拒读，而不是把不认识的字段读成 None 再算成 0。
+    #[test]
+    fn a_future_schema_version_is_refused_by_name() {
+        let v: Value = serde_json::json!({
+            "schemaVersion": SUMMARY_SCHEMA_VERSION + 1,
+            "audited": 10
+        });
+        let err = Summary::from_value(v).expect_err("更高版本必须拒绝");
+        let msg = err.to_string();
+        assert!(
+            msg.contains(&(SUMMARY_SCHEMA_VERSION + 1).to_string())
+                && msg.contains(&SUMMARY_SCHEMA_VERSION.to_string()),
+            "报错要点名两个版本号，实际：{msg}"
+        );
+    }
+
+    /// 清单里写了、文件里没有 → 文件不可信。
+    #[test]
+    fn fields_claiming_a_missing_key_are_refused() {
+        let v: Value = serde_json::json!({
+            "schemaVersion": 1,
+            "audited": 10,
+            "fields": ["audited", "lagMedianDays"]
+        });
+        let err = Summary::from_value(v).expect_err("清单说有的键文件里没有，必须拒绝");
+        assert!(
+            err.to_string().contains("lagMedianDays"),
+            "报错要点名缺的那个键，实际：{err}"
+        );
+    }
+
+    /// 文件里有指标、清单没列 → 按清单取值会漏指标，且漏了不报错。
+    #[test]
+    fn metrics_missing_from_the_list_are_refused() {
+        let v: Value = serde_json::json!({
+            "schemaVersion": 1,
+            "audited": 10,
+            "lagMedianDays": 115,
+            "fields": ["audited"]
+        });
+        let err = Summary::from_value(v).expect_err("清单漏了 lagMedianDays，必须拒绝");
+        assert!(
+            err.to_string().contains("lagMedianDays"),
+            "报错要点名没列的那个键，实际：{err}"
+        );
+    }
+
+    /// 没有版本号的老基线必须照旧能读——否则「加版本」等于让历史基线一夜作废。
+    #[test]
+    fn legacy_summary_without_version_still_reads() {
+        let v: Value = serde_json::json!({ "audited": 5, "withPreview": 4 });
+        let s = Summary::from_value(v).expect("老基线必须能读");
+        assert_eq!(s.audited, Some(5));
+        assert!(s.schema_version.is_none(), "老文件不该被凭空补上版本号");
+        assert_eq!(s.metric_names_present(), vec!["audited", "withPreview"]);
+    }
+
+    /// 写基线时自动盖章：版本号 + 字段清单，且盖完之后自己读得回来。
+    #[test]
+    fn baseline_text_stamps_version_and_fields_then_round_trips() {
+        let text = base().to_baseline_text().expect("序列化");
+        let v: Value = serde_json::from_str(&text).expect("合法 JSON");
+        assert_eq!(
+            v["schemaVersion"].as_u64(),
+            Some(u64::from(SUMMARY_SCHEMA_VERSION)),
+            "写出去的基线没盖版本号"
+        );
+        let listed: Vec<String> = v["fields"]
+            .as_array()
+            .expect("fields 必须是数组")
+            .iter()
+            .map(|x| x.as_str().expect("字段名是字符串").to_string())
+            .collect();
+        assert_eq!(
+            listed,
+            base().metric_names_present(),
+            "字段清单必须恰好等于真有值的指标"
+        );
+        // 盖完章的基线必须仍然读得回来（双向闭包自洽）。
+        let back = Summary::from_value(v).expect("盖过章的基线必须能读回");
+        assert_eq!(back.audited, Some(24_322));
+    }
+
+    /// 仓库里那份 `baseline/summary.json` 必须自洽。
+    ///
+    /// 它曾经是手改的：手填的 `fields` 与文件内容一对不上，
+    /// 读侧就会拒读，而拒读只会发生在那个人下次跑 drift 的时候——也就是最晚的时候。
+    #[test]
+    fn shipped_baseline_is_consistent_with_its_own_fields() {
+        let path = repo_root().join("baseline/summary.json");
+        let text = std::fs::read_to_string(&path).expect("读 baseline/summary.json");
+        let v: Value = serde_json::from_str(&text).expect("基线是合法 JSON");
+        let s = Summary::from_value(v).expect("入库的基线必须读得回来");
+        assert_eq!(
+            s.schema_version,
+            Some(SUMMARY_SCHEMA_VERSION),
+            "入库基线没盖 schemaVersion；它是漂移对比的唯一基准，必须自证版本"
+        );
+        assert!(
+            s.fields.is_some(),
+            "入库基线缺 fields：读者只能靠猜哪些指标有值"
+        );
     }
 }

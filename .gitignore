@@ -56,3 +56,12 @@ dist/
 
 # AI 协作工具的工作目录（含会话记忆，属本地数据不入库）
 .workbuddy/
+
+# 代码索引工具生成的仓库 wiki（外部工具的副产物，不是本项目的文档）
+.qoder/
+
+# 幻灯片工具临时日志（commands.jsonl / slidep.log，随时可再生）
+.slidep/
+
+# Lean 规格工程（lean/）的构建产物：lake 生成，随时可重建
+lean/.lake/

@@ -3,10 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>数验 Assay · 政府开放数据「货不对板」榜</title>
+    <title>数验 Assay · 面向 AI 的高质量数据集测评工具</title>
+    <!--
+      描述里**不放某一批的数字**。这里原来是「给浙江 24,322 个数据集……1,284 个
+      字段清单对不上……13,665 个超 90 天没更新」：这一页是静态 HTML，换一批数据
+      重新构建时它不会跟着变，于是深圳批次的搜索引擎摘要仍然在讲浙江的条数。
+      批次相关的数字留在页面正文里（那里是从 data.json 读的），这里只说产品口径。
+    -->
     <meta
       name="description"
-      content="浙江 24,322 个政府开放数据集全量体检：1,284 个字段清单对不上实际数据，13,665 个超 90 天没更新。每条结论都能自己验，不用信作者。"
+      content="给公共数据开放平台的数据集做体检：字段清单对不上实际、标着「每年更新」却两年没动——不评好坏，只回答「它说的和它给的是不是一回事」，每条你自己能验。"
     />
 
     <!-- 转发出去的卡片：微信/Twitter/飞书只认这几个标签，没有就是一串干链接 -->
@@ -15,18 +21,18 @@
     <meta property="og:site_name" content="数验 Assay" />
     <meta property="og:locale" content="zh_CN" />
     <meta property="og:url" content="https://qiaopengjun5162.github.io/assay/" />
-    <meta property="og:title" content="政府开放数据「货不对板」榜 · 浙江 24,322 个数据集全查" />
+    <meta property="og:title" content="面向 AI 的高质量数据集测评工具 · 浙江 24,322 个数据集" />
     <meta
       property="og:description"
-      content="页面写着 7 个字段，实际给你 92 列；标着「每年更新」，两年没动。每条结论都能自己验。"
+      content="不评好坏，只回答「它说的和它给的是不是一回事」：页面写着 7 个字段，实际给你 92 列；标着「每年更新」，两年没动。每条你自己能验。"
     />
     <meta property="og:image" content="https://qiaopengjun5162.github.io/assay/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="政府开放数据「货不对板」榜：页面写着 7 个字段，实际给到 92 列" />
+    <meta property="og:image:alt" content="面向 AI 的高质量数据集测评工具：页面写着 7 个字段，实际给到 92 列" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="政府开放数据「货不对板」榜 · 浙江 24,322 个数据集全查" />
-    <meta name="twitter:description" content="页面写着 7 个字段，实际给你 92 列。每条结论都能自己验。" />
+    <meta name="twitter:title" content="面向 AI 的高质量数据集测评工具 · 浙江 24,322 个数据集" />
+    <meta name="twitter:description" content="不评好坏，只查「它说的和它给的是不是一回事」。页面写着 7 个字段，实际给你 92 列。每条你自己能验。" />
     <meta name="twitter:image" content="https://qiaopengjun5162.github.io/assay/og.png" />
 
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />

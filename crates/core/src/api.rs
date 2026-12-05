@@ -4,7 +4,7 @@
 //! 分页参数是 `current` / `size`——用 `page` 之类的名字会被静默忽略并返回第一页，
 //! 所以这里把请求体固定在该客户端里，避免调用方再猜。
 
-use crate::model::CatalogRecord;
+use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -36,6 +36,35 @@ pub struct DatasetMeta {
     pub description_len: usize,
 }
 
+/// 「声明」这一列到底从哪来。
+///
+/// 为什么不用 `&'static str`：这个值会写进产物的 `declaredSource`，并被下游
+/// 脚本当枚举匹配。字符串拼错一个字母（比如 `sample-headers`）**不会编译失败**，
+/// 只会让一个没人认识的第四个取值悄悄出现——而「产物自证对照是否成立」这件事
+/// 就靠这三个取值，多一个就让读者无从判断。
+///
+/// 三个取值各自意味着什么，写进产物就不许再改：
+/// - `catalog-csv`：外部目录导出的字段清单，独立基准，对照有效
+/// - `detail`：平台详情接口自带的字段定义，对照有效
+/// - `sample-header`：没有独立声明，退回样例表头，schema 三条规则是重言式
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaredOrigin {
+    CatalogCsv,
+    Detail,
+    SampleHeader,
+}
+
+impl DeclaredOrigin {
+    /// 写进产物的字符串。改这里等于改产物格式，别顺手改。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CatalogCsv => "catalog-csv",
+            Self::Detail => "detail",
+            Self::SampleHeader => "sample-header",
+        }
+    }
+}
+
 /// 平台适配层：换一个开放数据平台，只实现这个 trait，其余流程不用动。
 ///
 /// 新平台需要实现的方法只有六个：目录分页 / 目录全量 / 元信息 / 样例行 /
@@ -50,10 +79,36 @@ pub trait CatalogSource: Send + Sync {
     /// 借用 `&self` 而不是 `'static`：平台名可能来自运行时（配置文件 / fixture），
     /// 适配器按值持有即可，不必为对齐签名而永久泄漏内存。
     fn platform(&self) -> &str;
+    /// 证据包 `evidence.json` 里标注的接口路径。必须写适配器真实调用的接口，
+    /// 不能沿用某一平台的默认值——否则产物会谎报来源（12-05 修的 hzdata 错误）。
+    /// 默认留给老适配器（浙江平台），新适配器一律显式覆盖。
+    fn api_label(&self) -> &'static str {
+        "/dopServer/dataCatalog/{catalogDetail,catalogDataPreview}"
+    }
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)>;
     fn catalog_all(&self, threads: usize) -> Result<Vec<CatalogRecord>>;
     /// 声明的字段、是否有样例、说明字数。
     fn meta(&self, id: &str) -> Result<DatasetMeta>;
+    /// 外部目录给出的**独立**字段清单（可选，默认没有）。
+    ///
+    /// 为什么单列一个方法：`meta().columns` 是平台详情接口自己的声明，浙江平台
+    /// 有真的 `columnList`，但赛事 hzdata 详情**没有**，只能取样例表头——那样
+    /// 「声明」和「实际」同源，`schema-*` 三条规则恒真、永远 0 命中。
+    /// 拿到外部目录字段清单的适配器返回它，对照才重新有意义。
+    ///
+    /// 返回 None 时调用方必须回退到 `meta().columns`，并在产物里标明
+    /// 「声明来自样例表头」，不许把重言式当成「一致」。
+    fn declared_fields(&self, _id: &str) -> Option<Vec<String>> {
+        None
+    }
+    /// 拿不到独立字段清单时，`meta().columns` 实际是什么。
+    ///
+    /// 用来在产物里如实标注「声明从哪来」：浙江平台是详情接口的 `columnList`，
+    /// 赛事 hzdata 是样例表头本身。后者会让 schema 对照退化成重言式，
+    /// 产物必须能自证这一点，不能让读者把「一致」当结论。
+    fn declared_origin(&self) -> DeclaredOrigin {
+        DeclaredOrigin::Detail
+    }
     /// 样例表格，**第一行是表头**。
     fn rows(&self, id: &str, size: usize) -> Result<Vec<Vec<String>>>;
     /// 从**已存证的原始字节**里解析出同一张表。
@@ -63,6 +118,22 @@ pub trait CatalogSource: Send + Sync {
     fn rows_from_raw(&self, raw: &[u8]) -> Result<Vec<Vec<String>>>;
     fn detail_raw(&self, id: &str) -> Result<Vec<u8>>;
     fn preview_raw(&self, id: &str, size: usize) -> Result<Vec<u8>>;
+    /// 抓详情时发的请求（方法 + 绝对地址 + 请求体）。
+    ///
+    /// 证据包靠它交代「这一条从哪来」。**不提供就抓不了证据**：
+    /// `evidence::capture_one` 会直接报错——只有哈希没有出处的证据，
+    /// 复核方无法判断它是从哪个接口、哪一次请求拿到的（D79）。
+    ///
+    /// 默认 `None` 只为兼容测试桩；生产适配器必须实现，`tests/source_contract.rs`
+    /// 会逐源检查（缺一个就红）。
+    fn detail_request(&self, _id: &str) -> Option<EvidenceRequest> {
+        None
+    }
+    /// 抓样例时发的请求。参数（比如 `size`）必须照实写进 `body`，
+    /// 否则复核方照着发的请求拿到的可能是另一份响应。
+    fn preview_request(&self, _id: &str, _size: usize) -> Option<EvidenceRequest> {
+        None
+    }
 }
 
 pub struct Client {
@@ -262,6 +333,20 @@ impl CatalogSource for Client {
             &json!({"current": 1, "size": size}),
         )
     }
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        Some(EvidenceRequest {
+            method: "POST".into(),
+            url: format!("{BASE}/dataCatalog/catalogDetail/{}", enc(id)),
+            body: Some("{}".into()),
+        })
+    }
+    fn preview_request(&self, id: &str, size: usize) -> Option<EvidenceRequest> {
+        Some(EvidenceRequest {
+            method: "POST".into(),
+            url: format!("{BASE}/dataCatalog/catalogDataPreview/{}", enc(id)),
+            body: Some(json!({"current": 1, "size": size}).to_string()),
+        })
+    }
 }
 
 /// 浙江的详情响应 → 归一化元信息。
@@ -448,5 +533,57 @@ mod tests {
         let rows = preview_rows(&v);
         assert_eq!(rows[0], vec!["true", "1.5", "{\"a\":1}", "[1,2]"]);
         assert!(preview_rows(&json!({})).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::{CatalogSource, DeclaredOrigin};
+
+    #[test]
+    fn as_str_is_an_artifact_contract() {
+        // 这三个字符串写进产物 `declaredSource`，下游脚本与站点按值匹配。
+        // 改名等于改产物格式：钉在这里，改名必须同时改测试、文档与产物。
+        assert_eq!(DeclaredOrigin::CatalogCsv.as_str(), "catalog-csv");
+        assert_eq!(DeclaredOrigin::Detail.as_str(), "detail");
+        assert_eq!(DeclaredOrigin::SampleHeader.as_str(), "sample-header");
+    }
+
+    #[test]
+    fn default_origin_is_detail_not_sample_header() {
+        // 默认值取 `detail` 是保守选择：只有明确知道自己拿不到独立声明的适配器
+        // （赛事 hzdata）才降到 `sample-header`。反过来设默认，会让新适配器
+        // 默认自曝「对照是重言式」——一个忘了覆盖的方法就能把结论说反。
+        struct Bare;
+        impl super::CatalogSource for Bare {
+            fn platform(&self) -> &str {
+                "bare"
+            }
+            fn catalog_page(
+                &self,
+                _c: usize,
+            ) -> super::Result<(usize, usize, Vec<super::CatalogRecord>)> {
+                Ok((0, 0, Vec::new()))
+            }
+            fn catalog_all(&self, _t: usize) -> super::Result<Vec<super::CatalogRecord>> {
+                Ok(Vec::new())
+            }
+            fn meta(&self, _id: &str) -> super::Result<super::DatasetMeta> {
+                Ok(super::DatasetMeta::default())
+            }
+            fn rows(&self, _id: &str, _s: usize) -> super::Result<Vec<Vec<String>>> {
+                Ok(Vec::new())
+            }
+            fn rows_from_raw(&self, _raw: &[u8]) -> super::Result<Vec<Vec<String>>> {
+                Ok(Vec::new())
+            }
+            fn detail_raw(&self, _id: &str) -> super::Result<Vec<u8>> {
+                Ok(Vec::new())
+            }
+            fn preview_raw(&self, _id: &str, _s: usize) -> super::Result<Vec<u8>> {
+                Ok(Vec::new())
+            }
+        }
+        assert_eq!(Bare.declared_origin(), DeclaredOrigin::Detail);
     }
 }

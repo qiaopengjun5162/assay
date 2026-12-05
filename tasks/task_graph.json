@@ -45,18 +45,18 @@
       "area": "facts",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "拼音缩写 vs 中文字段口径决策",
       "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,781 条全判成问题（2026-12-05 实测；旧笔记写的是 2,791）",
       "files": [
         "docs/DECISIONS.md"
       ],
-      "accept": "新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿",
+      "accept": "新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。剩余：映射表未经真实响应核验（无 appKey），D96 标「未验证」——拿到 key 后第一件事是用一条完整真实响应核映射表。",
       "deps": [
         "T002"
       ],
-      "external": true,
-      "externalWhy": "分两半：周期的值口径已落 D90（按日/按月 与 每日/每月 同语义同阈值，含反例与不误判测试）；字段名的口径（NF 与声明「年份」是否同一字段）仍要真实样例行，没有 key 只能写假设"
+      "external": false,
+      "externalWhy": "已解除：周期值口径已落 D90、字段名口径已落 D96，两者都含反例与不误判测试。剩余：字段名映射表未经真实响应核验（无 SZ_APPKEY），D96 仍标「未验证」；深圳源目前只出目录级结论（条数、开放级别、更新周期、过期数），schema / 说明 / 样例三类如实报「算不了」，不产出假发现。"
     },
     {
       "id": "T004",
@@ -1174,18 +1174,18 @@
       "area": "ops",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "周报 cron 追 history",
       "why": "只有 1 个点的曲线等于没有曲线；要拿到 4 个点必须让它自己跑",
       "files": [
         "scripts/weekly-history.sh"
       ],
-      "accept": "每周幂等追加一个点；失败有明确退出码；连跑两次不产生重复",
+      "accept": "每周幂等追加一个点；失败有明确退出码；连跑两次不产生重复。【2026-12-06 实测】`scripts/weekly-history.sh --selftest` 通过：首次 1 点 / 同日幂等 / 换日期 +1 / 缺产物与坏日志都报错 / 用法错拒收；PR #183 已合入 refactor/raw-table。剩余：history/summary.json 现为 1 点，已配置每周定时任务（只跑本地 out-full，不动 web/ 已发布产物）让曲线累积。",
       "deps": [
         "T039"
       ],
-      "external": true,
-      "externalWhy": "需要连续四周真实运行，短期无论怎么写都只有一个点"
+      "external": false,
+      "externalWhy": "已解除：脚本行为验收已达标（幂等 / 退出码 / 不重复三点都实测通过）。剩余：history/summary.json 目前只有 1 个点，曲线要 2 点以上才画得出来，需靠定时任务真实累积。"
     },
     {
       "id": "T076",
@@ -1453,18 +1453,18 @@
       "area": "trust",
       "kind": "verify",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "对手方验证记录",
       "why": "「可复核」目前是我们的说法，没有一次由别人独立复算的书面记录",
       "files": [
         "docs/COUNTERPARTY_VERIFICATION.md"
       ],
-      "accept": "模板含：谁/何时/用的命令/结果/差异；至少一条真实记录或显式标「待发生」",
+      "accept": "模板含：谁/何时/用的命令/结果/差异；至少一条真实记录或显式标「待发生」。【2026-12-06 实测】模板九字段齐全（谁 / 何时 / 独立程度 / 验的哪一批 / 用的命令 / 我们的结果 / 对方的结果 / 差异 / 结论），第 4 节显式标「状态：待发生」。剩余：无真实第三方记录——需由与项目无关的人按 README 命令独立复算一次。",
       "deps": [
         "T092"
       ],
-      "external": true,
-      "externalWhy": "必须由真实第三方执行，AI 无法代劳，也不能伪造记录"
+      "external": false,
+      "externalWhy": "已解除：验收原文允许「至少一条真实记录或显式标待发生」，文档已达标。剩余：仍无真实第三方独立复算记录，需由与项目无关的人按 README 命令复算一次。"
     },
     {
       "id": "T094",

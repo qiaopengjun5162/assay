@@ -308,7 +308,7 @@
       "area": "rules",
       "kind": "doc",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "新增规则前置清单",
       "why": "新规则要同时改阈值表、正反例、文档、变异登记四地方，漏一处就是半条规则",
       "files": [
@@ -526,7 +526,7 @@
       "area": "artifacts",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "items.jsonl 字段序锁定",
       "why": "字段顺序一变，逐字节对比的脚本全红，人会以为是数据变了而不是格式变了",
       "files": [

@@ -35,6 +35,7 @@ pub mod provenance;
 pub mod raw_table;
 pub mod redact;
 pub mod scoring;
+pub mod shenzhen_source;
 pub mod single;
 pub mod ui;
 pub mod util;

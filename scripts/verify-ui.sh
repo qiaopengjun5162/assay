@@ -84,6 +84,14 @@ const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g
 // 门禁把健康页面判成白屏。修的时候内联断言也要一起改，否则只会红得更晚。
 const rows = doc => [...doc.querySelectorAll('.board .row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
+
+// 点的是行里的链接，不是行本身：路由挂在 .rowlink 的 on:click 上，点 div 屏幕上看不出区别，
+// 下一个断言拿到的却是「还在首页」。找不到链接时直接判红，别静默点空。
+async function openRow(doc, i = 0) {
+  const a = rows(doc)[i]?.querySelector('.rowlink');
+  if (!a) { ck('第 ' + (i + 1) + ' 行有可点链接', false, '没有 .rowlink'); return false; }
+  a.click(); await sleep(600); return true;
+}
 async function click(doc, label) {
   const b = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes(label) && !x.disabled);
   if (!b) { ck('点击「' + label + '」', false, '按钮不存在或被禁用'); return false; }
@@ -206,7 +214,7 @@ f.onload = async () => {
     ck('带筛选的链接命中的总数变少', hit > 0 && hit < 500, hit + ' 条 | ' + note);
 
     // 筛选状态下进详情再回来：列表和勾选框都得在，地址栏也要把筛选写回去。
-    rows(doc)[0].querySelector('a.rowlink').click(); await sleep(600);
+    await openRow(doc, 0);
     ck('筛选状态下点进详情', !!doc.querySelector('.detail-title'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(600);
@@ -226,7 +234,7 @@ f.onload = async () => {
     await jump(doc, 20);
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
     ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
-    rows(doc)[0].querySelector('a.rowlink').click(); await sleep(500);
+    await openRow(doc, 0);
     ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(500);
@@ -243,7 +251,7 @@ f.onload = async () => {
     // `hash_query("dept")` 换到了 `Filters`，这条路必须还能走通——它没有单测，
     // 只靠这一条浏览器断言。
     w.location.hash = '#/'; await sleep(500);
-    rows(doc)[0].querySelector('a.rowlink').click(); await sleep(600);
+    await openRow(doc, 0);
     const deptChip = doc.querySelector('a.chip[title="回目录，只看这个部门"]');
     ck('详情页有部门标签', !!deptChip, deptChip ? deptChip.textContent : '无');
     if (deptChip) {

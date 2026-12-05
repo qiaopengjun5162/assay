@@ -15,7 +15,7 @@
       "area": "facts",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "深圳目录适配器（匿名部分）",
       "why": "第二平台是「抽象是否成立」的唯一外部检验；目录匿名可枚举，只有样例要 key",
       "files": [
@@ -31,7 +31,7 @@
       "area": "facts",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "resId 斜杠规范化",
       "why": "深圳把 resId 里的斜杠直接拼进 URL 会返回 200 + HTML，不报错，形状错误会被当成空样例",
       "files": [
@@ -58,7 +58,7 @@
         "T002"
       ],
       "external": true,
-      "externalWhy": "口径要按真实样例响应定，没有 key 只能写假设并在条目里标明未验证"
+      "externalWhy": "分两半：周期的值口径已落 D90（按日/按月 与 每日/每月 同语义同阈值，含反例与不误判测试）；字段名的口径（NF 与声明「年份」是否同一字段）仍要真实样例行，没有 key 只能写假设"
     },
     {
       "id": "T004",
@@ -309,7 +309,7 @@
       "area": "rules",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "声明式检查的算子边界",
       "why": "「能声明一半、另一半还得写代码」的 DSL 比不声明更糟，会让人以为改配置就生效",
       "files": [

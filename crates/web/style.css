@@ -391,6 +391,9 @@ a.chip:hover { border-color: var(--accent); color: var(--accent); text-decoratio
   font-size: 14px; color: var(--ink-2);
 }
 .verdict.bad { border-left-color: var(--bad); }
+/* 第三种结论：什么都没测到。用灰而不是绿——绿=通过，这里没有通过，只是没查。 */
+.verdict.na { border-left-color: var(--muted); }
+.verdict.na b { color: var(--ink-2); }
 .verdict b { font-size: 17px; color: var(--ink); }
 .verdict .btn { margin-left: 10px; }
 .verdict .chip { margin-left: 8px; }

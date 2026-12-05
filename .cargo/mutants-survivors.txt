@@ -26,6 +26,7 @@
 crates/core/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：两个 tail「一次/更新」都是 6 字节，`len == 6` 且以 tail 结尾只可能是字符串恰好等于「一次」或「更新」；剥掉后是空串，lookup 查不到，两版都返回 Unknown（实测「一次」「更新」两输入均不变）
 crates/core/src/drift.rs: replace < with <= in DriftReport::to_markdown  # 待补：`drop_pp.abs() < 0.005` 的等号边界没有用例——要构造正好 0.005 的跌幅，验证「半个百分点以下不显示」
 crates/core/src/drift.rs: replace > with >= in compare  # 等价变异：计数非负，`b == 0` 时右侧乘积恒为 0，`c < 0` 永假；两种写法都不告警
+crates/core/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：只有 `s` 恰好等于尾巴本身（`更新` / `一次`，长度 2）时才有分歧，此时变异体把 `trimmed` 削成空串、`lookup("")` 与 `lookup("更新")` 同为 None，结局都是 Unknown；词表里没有长度正好 2 且以这两个尾巴结尾的键。⚠ 将来若把 `更新` 这类两字写法加进 `CYCLE_TABLE`，这条要重新判，不能沿用
 crates/core/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
 crates/core/src/guard.rs: replace + with - in extract  # 等价变异：`i - 1` 恒指向刚消费掉的数字，分支进入后 raw 与原文一致
 crates/core/src/guard.rs: replace += with *= in extract  # 只能靠超时：同上（三处 `i += 1` 归一成同一条键）

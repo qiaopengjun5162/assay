@@ -58,6 +58,14 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     "--thresholds 必须和 --admission 一起用".into(),
                 ));
             }
+            // 证明挂在封存之后（要对着已存证的字节证），所以 --no-evidence 时根本走不到。
+            // 静默忽略比报错更坏：调用方以为出了证明，实际目录里没有 proofs.json。
+            if prove && no_evidence {
+                return Err(assay_core::Error::Other(
+                    "--prove 需先封存证据，不能与 --no-evidence 同用；只要证明就删掉 --no-evidence"
+                        .into(),
+                ));
+            }
             if let Some(csv) = field_baseline.as_deref() {
                 if !source.as_deref().is_some_and(|s| s.starts_with("hzdata:")) {
                     return Err(assay_core::Error::Other(

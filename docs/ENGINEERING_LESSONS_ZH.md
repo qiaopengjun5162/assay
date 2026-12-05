@@ -735,3 +735,25 @@ DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复
 step 12 窄屏 failure）；日志三处 `ERROR=标记元素 .board a.row 等不到`；
 修复提交 `dd59667`（`.board div.row`，三视图）。本机磁盘一度仅剩 2Gi，
 `ui-shots.sh` 正向验证被系统 SIGTERM，改由 CI 复核——验证失败也要如实记录原因。
+
+## 判 CI 状态以 job API 为准，`statusCheckRollup` 会抖动
+
+**场景：** 同一个 PR、同一个 head、同一个 run，隔几分钟查 `gh pr view --json
+statusCheckRollup`，wasm 一项从 SUCCESS 变成 FAILURE；PR head OID 也曾显示旧 SHA。
+若据此下结论，会错误地告诉别人「这项绿了」——实测 job API 显示它一直是真红。
+
+**根因：** rollup 是 GitHub 的**聚合视图**，有短时缓存与并发更新延迟；
+job API（`/actions/runs/<id>/jobs`、`/actions/jobs/<id>`）才是各 job 与步骤的真实结论。
+本例 #178 的 wasm 在 rollup 里几度 SUCCESS，job API 里 step 10 始终 failure
+（`FAIL 榜单首屏 | 等不到目标元素`）。head SHA 同理——`gh pr view` 可能给旧值，
+API 直查 `/git/ref/heads/<b>` 或 `/pulls/<n>` 才准。
+
+**规则：** 凡是要「下结论 / 贴证据 / 评论告知别人」的 CI 判断，一律查两层 API——
+先 `/actions/runs/<id>/jobs` 拿各 job 的 `conclusion`，再对失败的 job
+查 `/actions/jobs/<id>` 的 steps 定位具体失败步骤，必要时下载 job 日志取真实 error 行。
+`gh pr view --json statusCheckRollup` 只用于快速浏览，**不用于举证**。
+跑门禁前也要先 `git status -sb` 确认当前 HEAD 与分支——本日曾忘了 worktree 停在
+不含修复的分支，把「跑错分支的报错」误当成修复失败。
+
+**证据：** PR #178 run `47533526726`、head `d0d4a02` 全程未变，rollup 里 wasm
+时绿时红，job `145715807375` 的 step 10 恒为 failure；更正评论 `7440354984`。

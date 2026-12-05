@@ -252,6 +252,15 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let client = make_source(source.as_deref())?;
             let items = audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
             let o = proof::prove_top(&items, top, &out, client.as_ref())?;
+            // 「0 个数据集、0 条定理、PASS」是最坏的假绿：存证快照得由**同一个**
+            // 适配器解析（D20），换了源就会一条都读不出来，却仍然打印 PASS。
+            // 有样例却一条都没进证明，一定是适配器/快照对不上，宁可红。
+            // 选择规则只有 `scoring::pick_top` 一份（不变量 5）：这里也不另写筛选，
+            // 直接问它「这批会选出几条」，和 prove_top 用的是同一处判定。
+            let with_preview = assay_core::scoring::pick_top(&items, usize::MAX).len();
+            if let Some(msg) = vacuous_proof_error(o.entries, with_preview) {
+                return Err(assay_core::Error::Other(msg));
+            }
             println!(
                 "定理 {} 条 / {} 个数据集，lean 校验: {}",
                 o.theorems,
@@ -904,5 +913,38 @@ mod eval_tests {
         .expect_err("缺 catalog 必须报错");
         assert!(err.to_string().contains("目录快照"), "{err}");
         fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// 「0 个数据集、0 条定理、PASS」是假绿：有样样例却一条都没进证明，
+/// 说明解析快照的适配器和存证时用的不是同一个（D20）。返回 Some(错误文案) 就该红。
+fn vacuous_proof_error(entries: usize, with_preview: usize) -> Option<String> {
+    (entries == 0 && with_preview > 0).then(|| {
+        format!(
+            "0 个数据集进入证明，但 {with_preview} 条有样例——多半是 --source 与存证快照的适配器不一致（赛事产物需加 `--source hzdata:`，不能让它回退到别的平台）"
+        )
+    })
+}
+
+#[cfg(test)]
+mod vacuous_tests {
+    use super::*;
+
+    #[test]
+    fn empty_proof_with_preview_is_an_error() {
+        let msg = vacuous_proof_error(0, 30).expect("有样例却 0 条证明，必须报错");
+        assert!(msg.contains("--source"), "错误要告诉人怎么修");
+        assert!(msg.contains("30"));
+    }
+
+    #[test]
+    fn empty_proof_without_preview_is_fine() {
+        // 整批都没样例时，0 条证明是正确结果，不该报错
+        assert!(vacuous_proof_error(0, 0).is_none());
+    }
+
+    #[test]
+    fn non_empty_proof_is_fine() {
+        assert!(vacuous_proof_error(30, 30).is_none());
     }
 }

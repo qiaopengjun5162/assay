@@ -316,6 +316,7 @@ assay explain --probe
 - [docs/DEMO_DAY_CARD_ZH.md](docs/DEMO_DAY_CARD_ZH.md) — 赛前作战卡：上台前 60 秒速查、质疑秒回、五句不能说、应急降级
 - [docs/QA_POSITIONING_ZH.md](docs/QA_POSITIONING_ZH.md) — 对外答疑与定位：常见质疑怎么答、技术概念大白话、边界与路线判断
 - [docs/BOUNDARIES_ZH.md](docs/BOUNDARIES_ZH.md) — 边界页：五维怎么算、准确性为什么不评，每个数字都附重算命令
+- [docs/COMMITMENTS_ZH.md](docs/COMMITMENTS_ZH.md) — 公开承诺清单：每条承诺后面跟一条能执行的反例检查
 - [docs/SUBMISSION.md](docs/SUBMISSION.md) — 一页版提交材料
 - [docs/HANDOFF.md](docs/HANDOFF.md) — 给接手的 AI/开发者的工作规则
 - [crates/core/examples/README.md](crates/core/examples/README.md) — 两个可运行示例：把内核接到你自己的数据上

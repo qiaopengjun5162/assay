@@ -33,6 +33,7 @@ examine_globs = [
   "crates/core/src/provenance.rs",     # 确权卡/合规表：勾错一项就是把「查到了」说成「没有」，或反之
   "crates/core/src/redact.rs",         # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
   "crates/core/src/diff.rs",           # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
+  "crates/core/src/aigc.rs",           # AI 生成隐式标识：verify 判「文字有没有被改过」，判反就是把篡改说成原文
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。

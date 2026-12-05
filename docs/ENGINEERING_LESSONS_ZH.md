@@ -478,3 +478,110 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **证据**：`just verify-bundle` 在 `web/` 上实测——加一个孤儿文件 rc=1 并点名，
 给 `TopProofs.lean` 追加一个换行 rc=1 并点名，复原后 rc=0；聚合哈希
 `5aaa375dd352`，登记 1502 项。
+
+### 门禁长期「全绿」可能是它根本没执行到——把本地门禁搬进 CI 会撕开这个口子
+
+**现象：** PR #163（149 文件）卡了一天，CI 三项红：rust 的 fmt、mutants 的
+「aigc.rs 既不在 examine_globs 也不在 EXCLUDED」、wasm 的 verify-ui「榜单首屏等不到
+目标元素」。逐项量化后全是真问题：fmt 是 5 处未格式化；aigc.rs 的 `verify` 判的是
+「文字有没有被改过」，属高代价判定逻辑却没登记进变异门禁；verify-ui 的选择器
+`.board a.row` 从 #118 起就写错——实际 DOM 是 `<div class="row">` 套 `<a class="rowlink">`，
+页面好好渲染 25 行，选择器永远匹配 0 个。首屏一失败就 `done(); return`，
+**后面 45 条真实入口断言（搜索/筛选/翻页/进详情/返回保留页码）一条都没跑到**。
+
+**根因：** verify-ui 原本只是「交付前本地门禁」，不在 CI 里，脚本写错也没人发现。
+把它搬进 CI 才暴露。风险螺旋的第一步不是修，是**量化根因**：区分环境噪声和真缺陷——
+本地 `cargo fmt --check` 和 `bash scripts/verify-ui.sh` 都复现了 CI 的红，
+证明不是 GitHub runner 的问题。
+
+**修法：** 按风险优先级逐项修，一项一个提交：`97a9ea3` 补 rustfmt；
+`24eb811` 把 aigc.rs 纳入 `examine_globs`（判反就是把篡改说成原文，必须受门禁约束）；
+`85cea44` 选择器改 `.board div.row`、点行改点 `a.rowlink`（href 挂在内层 `a` 上，
+点外层 div 不导航）。修完 verify-ui 从 `FAIL(1)` 变 `RESULT=PASS`，45 条全绿，
+负向自测仍绿（假站点被判红）——证明门禁既不再空转、也不是橡皮图章。
+
+**防复发：** ① 把长期没进 CI 的门禁搬进 CI 时，预期它会红——这是**发现存量缺陷**的机会，
+不是要迁就它把它关掉；② 任何「等不到元素就 return」的脚本，等于后面所有断言都没跑，
+写这类提前返回时要让日志明确说「后续 N 条未执行」；③ 选择器必须与渲染源码同源，
+DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复现再判断归属，
+不要在 CI 上红了就改 CI。
+
+**证据：** PR #163 CI run `47516255512` 的三项失败日志；本地复现 `FMT_RC=1` /
+`verify-ui RC=1`（修复后 `RC=0`、45 条 OK）；`check-mutants.py --report` 的
+「取样范围」提示消失。修复分支 `fix/ci-unblock`，三个小提交各自只解决一项。
+
+### 两个 AI 修同一个 bug：不要二选一，要取两份的并集
+
+**现象：** 我在隔离 worktree 修完 #163 的 verify-ui 红，复核时发现另一路 AI 正在主工作区
+做几乎相同的修复（三个文件高度重叠，均未提交）。第一反应是「谁先提交谁赢」——
+但那要么制造两份冲突修复，要么丢掉对方做得更好的部分。
+
+**根因：** 并行开发的重复劳动一旦发生，人的本能是抢先落地或让对方撤手。
+可两份独立写出的修复，往往是**从不同角度补同一个洞**：我的选择器更严格
+（`div.row` + `clickRow()` helper），对方却多了一条 DOM 结构自检断言，
+还标对了来源（T049 / `shell.rs::row_view`）。二选一必然有损失。
+
+**修法：** 先客观列两份 diff，按「骨架 / 独有增量」分类，而不是按「谁写的」分类。
+保留结构更干净的一份作骨架，逐项吸收对方的独有增量——本例把对方的来源标注
+（`b801edc`）和结构自检断言（`1a5d532`）并进来，各自单独提交。
+合并后**必须重跑全流程**：新增断言实测命中 `DIV / link=true`，47 条 OK、`RESULT=PASS`，
+负向自测仍判红。不能假设「两份各自绿，合起来就绿」。
+
+**防复发：** ① 重复劳动发生后先 diff 再决策，别凭「谁先看到」判断归属；
+② 默认「合并」优于「二选一」，对方的断言常补的是你的盲区；
+③ 用 worktree 隔离时，主工作区的未提交改动是别人的，只能读、不能碰；
+④ 合并的事实要在 PR 里主动声明——藏着不报，下一个 AI 还会再修第三遍。
+
+**证据：** PR #172，合并提交 `b801edc` / `1a5d532`；正向 verify-ui 47 条 OK /
+`RESULT=PASS`，负向 `--selftest` 判红。主工作区 HEAD 全程未动。
+
+### 写下「回头找所有副本」不等于真的找了：同一根因的脚本要全仓 grep 才算修完
+
+**现象：** 上一条经验里我明明写了防复发第③条「DOM 结构重构后要回头找所有依赖类的脚本」，
+转头就自己违反：只修了 `verify-ui.sh`，漏了 `ui-shots.sh` 视图表里同样三处
+`.board a.row`。结果 PR #172 的 wasm job 里，前 11 步（含我修的「真实入口走查」）全绿，
+第 12 步「390px 窄屏不溢出」才红——list / dept / proofs 三个视图报
+「标记元素 `.board a.row` 等不到（页面没渲染出来）」。页面渲染得好好的，
+错误文案却把人往「页面坏了」的方向带，和 verify-ui 的假象一模一样。
+
+**根因：** 同一个根因往往在多个脚本里复制了同一段假设。本地只跑了与改动直接相关的
+`verify-ui.sh`，没跑同属 wasm job 的 `ui-shots.sh`——**「我改的那道门禁绿了」
+被我当成「整条 job 绿了」**。我的验证覆盖面和 CI 的验证覆盖面不一致，
+这个差额正是漏网的副本。
+
+**修法：** ① 修完一个共享假设（选择器、路径、字段名、口径），立刻全仓 grep 同一字面量，
+本例 `grep -rn '\.board a\.row'` 找出全部三处，一处不剩；② 验证要对齐 CI job 的**步骤清单**，
+不是只跑自己改的那一条——从 job API 读步骤状态，绿到哪一步、红在哪一步一目了然；
+③ 修 `ui-shots.sh` 时确认这里只拿元素做「渲染完成标记」、不点击，所以只需改选择器，
+不必照搬 verify-ui 的 `rowlink` 点击逻辑——**副本要同步的是假设，不是实现**。
+
+**防复发：** 防复发条款本身也要能被验证。写「回头找所有副本」时，附上可执行的命令
+（`grep -rn <旧字面量>`），否则下次仍会凭记忆以为自己找过了。CI 红要先定位到**具体步骤**
+再动手——本例若跳到「修 verify-ui」上重复改一遍，只会白费力气，真正红的是另一道门禁。
+
+**证据：** PR #172 run `47527083148` 的 wasm job 步骤明细（step 10 走查 success /
+step 12 窄屏 failure）；日志三处 `ERROR=标记元素 .board a.row 等不到`；
+修复提交 `dd59667`（`.board div.row`，三视图）。本机磁盘一度仅剩 2Gi，
+`ui-shots.sh` 正向验证被系统 SIGTERM，改由 CI 复核——验证失败也要如实记录原因。
+
+## 判 CI 状态以 job API 为准，`statusCheckRollup` 会抖动
+
+**场景：** 同一个 PR、同一个 head、同一个 run，隔几分钟查 `gh pr view --json
+statusCheckRollup`，wasm 一项从 SUCCESS 变成 FAILURE；PR head OID 也曾显示旧 SHA。
+若据此下结论，会错误地告诉别人「这项绿了」——实测 job API 显示它一直是真红。
+
+**根因：** rollup 是 GitHub 的**聚合视图**，有短时缓存与并发更新延迟；
+job API（`/actions/runs/<id>/jobs`、`/actions/jobs/<id>`）才是各 job 与步骤的真实结论。
+本例 #178 的 wasm 在 rollup 里几度 SUCCESS，job API 里 step 10 始终 failure
+（`FAIL 榜单首屏 | 等不到目标元素`）。head SHA 同理——`gh pr view` 可能给旧值，
+API 直查 `/git/ref/heads/<b>` 或 `/pulls/<n>` 才准。
+
+**规则：** 凡是要「下结论 / 贴证据 / 评论告知别人」的 CI 判断，一律查两层 API——
+先 `/actions/runs/<id>/jobs` 拿各 job 的 `conclusion`，再对失败的 job
+查 `/actions/jobs/<id>` 的 steps 定位具体失败步骤，必要时下载 job 日志取真实 error 行。
+`gh pr view --json statusCheckRollup` 只用于快速浏览，**不用于举证**。
+跑门禁前也要先 `git status -sb` 确认当前 HEAD 与分支——本日曾忘了 worktree 停在
+不含修复的分支，把「跑错分支的报错」误当成修复失败。
+
+**证据：** PR #178 run `47533526726`、head `d0d4a02` 全程未变，rollup 里 wasm
+时绿时红，job `145715807375` 的 step 10 恒为 failure；更正评论 `7440354984`。

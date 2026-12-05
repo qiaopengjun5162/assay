@@ -23,16 +23,24 @@ pub const NOW_YMD: (i64, i64, i64) = (2026, 11, 14);
 /// assert_eq!(cycle_threshold("1"), Some(7));      // 日更：允许滞后 7 天
 /// assert_eq!(cycle_threshold("365"), Some(400));  // 年更：400 天
 /// assert_eq!(cycle_threshold("每年"), Some(400)); // 中文写法同一个阈值
+/// assert_eq!(cycle_threshold("按日"), Some(7));   // 深圳的写法，走语义层
 /// assert_eq!(cycle_threshold("每季"), None);      // 没定阈值 → 不判逾期，不猜
+/// assert_eq!(cycle_threshold("存档"), None);      // 认不出的写法 → 不猜
 /// ```
 pub const BAD_CYCLE: [(&str, i64); 5] =
     [("1", 7), ("7", 10), ("30", 45), ("365", 400), ("每年", 400)];
 
 pub fn cycle_threshold(cycle: &str) -> Option<i64> {
-    BAD_CYCLE
-        .iter()
-        .find(|(c, _)| *c == cycle)
-        .map(|(_, days)| *days)
+    // 第一层：字面量直查。浙江的数字编码（`1` / `7` / `30` / `365`）在这里命中，
+    // 冻结产物的判定**逐条不变**——这一层不能撤，撤了 11,020 条会立刻从
+    // 「能判」变成「判不了」，而报告不会报错，只会静默变空白。
+    if let Some((_, days)) = BAD_CYCLE.iter().find(|(c, _)| *c == cycle) {
+        return Some(*days);
+    }
+    // 第二层：语义查表。新平台的写法（深圳「按日 / 按月 / 按年 / 按周」）在
+    // `checks::CYCLE_TABLE` 的语义层与既有阈值对齐——阈值只定义一次，不按平台复制。
+    // 认不出的写法仍是 `None`（`kind_threshold` 对 Unknown 返回 None），不猜。
+    crate::checks::kind_threshold(crate::checks::parse_cycle(cycle))
 }
 
 /// 两个日期之间的天数（a - b），按公历计算，不引入时间库。
@@ -292,25 +300,21 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         .map(str::to_string)
         .unwrap_or_else(crate::util::now_iso8601);
 
-    // 时效性
+    // 时效性。`lags` 只收「能算出天数」的条目，`timeliness` 记「能不能判逾期」——
+    // 两个分母不是一回事（周期不认识时天数照样算得出），别把它们混成一个。
     let mut lags: Vec<i64> = Vec::new();
-    let mut overdue = 0usize;
     for it in &items {
         let Some(ut) = by_id
             .get(it.id.as_str())
-            .and_then(|r| r.update_time.clone())
-            .filter(|s| !s.is_empty())
+            .and_then(|r| r.update_time.as_deref())
         else {
             continue;
         };
-        let Some(d) = lag_days(&ut) else { continue };
-        lags.push(d.max(0));
-        // 「逾期」的判定只有 `checks::Facts::overdue` 一处实现，
-        // 这里不再自己写 `d > limit`——两处各写一遍就是下一个分叉点。
-        if crate::checks::Facts::with_catalog(it, Some(&ut)).overdue() {
-            overdue += 1;
+        if let Some(d) = lag_days(ut) {
+            lags.push(d.max(0));
         }
     }
+    let timeliness = account_timeliness(&items, &by_id);
 
     let n = items.len();
     let with_preview: Vec<&Dataset> = items.iter().filter(|i| i.sample_rows > 0).collect();
@@ -432,7 +436,11 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         "lagOver90Days": lags.iter().filter(|d| **d > crate::checks::LAG_WARN_DAYS).count(),
         "lagOver365Days": lags.iter().filter(|d| **d > crate::checks::LAG_LONG_DAYS).count(),
-        "claimedCycleOverdue": overdue,
+        "claimedCycleOverdue": timeliness.overdue,
+        // 「逾期」只有分子没有分母时，读者会默认分母是全部条目。这份账把
+        // 可判 / 判不了 / 为什么判不了一起印出来，让 `claimedCycleOverdue`
+        // 有一个能被核对的底。见 `account_timeliness` 的说明。
+        "timeliness": timeliness.to_json(),
         "updateCycle": json_object(cycles.most_common(8)),
         "byDept": Value::Object(by_dept),
     });
@@ -494,6 +502,8 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
                 ""
             }
         }),
+        String::new(),
+        timeliness_note(&timeliness),
         String::new(),
         "| # | 数据集 | 部门 | 声明列 | 样例列 | 类型 | 空值率 | 全空列 | 说明 | 停更 |"
             .to_string(),
@@ -557,6 +567,181 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
 
 fn truncate(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
+}
+
+/// 时效性那一小段正文。
+///
+/// 措辞的三条底线：① 分母写在分子旁边，别让读者自己补一个；② 判不了的
+/// **写法**要点名——只说「N 条判不了」，读的人不知道该去补哪个词；
+/// ③ 明写「判不了不等于没问题」，这不是免责话术，是把产物的边界划清楚。
+fn timeliness_note(t: &Timeliness) -> String {
+    let mut lines = vec![
+        format!(
+            "> 时效性：{} 条中 **{} 条可判**（逾期 {} / 在周期内 {}），**{} 条判不了**。",
+            t.total,
+            t.decided(),
+            t.overdue,
+            t.within_cycle,
+            t.undecided
+        ),
+        // 两个「多久没更新」的数字挨着放，读者会把它们当成一件事。不是：
+        // 一个是绝对天数，一个是相对各条自己声称的周期。差得越多越要说，
+        // 否则「超 90 天未更新 2,381」与「逾期 162」看起来像互相打脸。
+        "> 口径：逾期按各条**声称的周期**判定，与上面「超 90 天未更新」的绝对天数不是一回事\
+         ——日更的数据 20 天没更新算逾期，年更的数据 300 天没更新不算。"
+            .into(),
+    ];
+    if t.undecided == 0 {
+        return lines.join("\n");
+    }
+    let reasons: Vec<String> = t
+        .by_reason
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, n)| format!("{} {} 条", k.reason_zh(), n))
+        .collect();
+    lines.push(format!("> 判不了的原因：{}。", reasons.join(" / ")));
+    if !t.by_writing.is_empty() {
+        // 正文只列前 8 种，余量说清总数：全部写法都在 summary.json，
+        // 不在这里截断了事——截断而不交代，读者会以为这就是全部。
+        let listed: Vec<String> = t
+            .by_writing
+            .iter()
+            .take(8)
+            .map(|(w, n)| format!("「{w}」{n}"))
+            .collect();
+        let tail = if t.by_writing.len() > 8 {
+            format!(" 等 {} 种写法（全量见 summary.json）", t.by_writing.len())
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "> 这些条目声明的更新周期写法（条数）：{}{tail}。",
+            listed.join(" / ")
+        ));
+    }
+    lines.push("> **判不了不等于没问题**：以上条目本轮没有时效结论，不能读作「未逾期」。".into());
+    lines.join("\n")
+}
+
+/// 时效性判定的账：能判多少条、判不了多少条、为什么判不了。
+///
+/// **为什么必须单独记一笔**：`claimedCycleOverdue` 只有分子没有分母。读者看到
+/// 「逾期 162 条」会默认分母是全部 2,781 条，而真正判过的可能只有 575 条。
+/// 同一个数字配不同的分母，结论从「5.8% 逾期」变成「28% 逾期」——两种读法都能
+/// 从同一份产物里得出，而产物本身不说该用哪个。这是假绿的一种：数字是真的，
+/// 分母是读者自己补的。
+///
+/// 所以账要跟着产物走，且**按平台原始写法分解**：只说「判不了 2,206 条」，
+/// 读的人无从判断这是平台的毛病还是我们词表缺词；列出「『有数据更新时』1,824 /
+/// 『存档』326」之后，该补什么一目了然。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Timeliness {
+    pub total: usize,
+    pub overdue: usize,
+    pub within_cycle: usize,
+    pub undecided: usize,
+    /// 按 [`crate::checks::NoVerdict::ALL`] 的固定顺序，四类全列（含 0）。
+    ///
+    /// 全列而不是只列非零：读者要能看出「这一类我们查过、确实是 0」，
+    /// 而不是「这一类压根没统计」。
+    pub by_reason: Vec<(crate::checks::NoVerdict, usize)>,
+    /// 判不了的那些条目，平台原始写法 → 条数，按条数降序。
+    pub by_writing: Vec<(String, usize)>,
+}
+
+impl Timeliness {
+    /// 有结论的条数（逾期 + 在周期内）。
+    #[must_use]
+    pub fn decided(&self) -> usize {
+        self.overdue + self.within_cycle
+    }
+
+    /// 守恒式：`decided + undecided == total`。
+    ///
+    /// 合不上就说明统计口径分叉了——这份账会被审查方当分母用，
+    /// 一个合不上的分母比没有分母更糟。
+    #[must_use]
+    pub fn balanced(&self) -> bool {
+        self.decided() + self.undecided == self.total
+    }
+
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "total": self.total,
+            "decided": self.decided(),
+            "overdue": self.overdue,
+            "withinCycle": self.within_cycle,
+            "undecided": self.undecided,
+            "undecidedByReason": json_object(
+                self.by_reason
+                    .iter()
+                    .map(|(k, v)| (k.as_str().to_string(), *v))
+                    .collect(),
+            ),
+            "undecidedByWriting": json_object(self.by_writing.clone()),
+        })
+    }
+}
+
+/// 把一批条目的时效性判定记成一份账。
+///
+/// 判定本身只在 `checks::Facts::overdue_verdict` 一处实现；这里只做计数与分组，
+/// 不重新判断——否则产物里的「逾期」会第三次长出独立的实现。
+fn account_timeliness(items: &[Dataset], by_id: &HashMap<&str, &CatalogRecord>) -> Timeliness {
+    use crate::checks::{Facts, NoVerdict, OverdueVerdict};
+
+    let mut overdue = 0usize;
+    let mut within_cycle = 0usize;
+    let mut reason_counts: HashMap<NoVerdict, usize> = HashMap::new();
+    let mut writings = OrderedCount::default();
+
+    for it in items {
+        let ut = by_id
+            .get(it.id.as_str())
+            .and_then(|r| r.update_time.as_deref());
+        match Facts::with_catalog(it, ut).overdue_verdict() {
+            OverdueVerdict::Overdue => overdue += 1,
+            OverdueVerdict::WithinCycle => within_cycle += 1,
+            OverdueVerdict::Undecided(why) => {
+                *reason_counts.entry(why).or_insert(0) += 1;
+                let raw = it.cycle_str();
+                // 空串是一个真实现象（源没声明周期），给它一个可读标签；
+                // 不并进「其他」——审查方要能分清「源没给」和「写法怪」。
+                let key = if raw.trim().is_empty() {
+                    "(未声明)".to_string()
+                } else {
+                    raw
+                };
+                writings.add(key);
+            }
+        }
+    }
+
+    let by_reason: Vec<(crate::checks::NoVerdict, usize)> = NoVerdict::ALL
+        .iter()
+        .map(|n| (*n, reason_counts.get(n).copied().unwrap_or(0)))
+        .collect();
+    // 用原因表求和而不是 `total - decided`：两个来源各自算，对不上就是 bug。
+    let undecided: usize = reason_counts.values().sum();
+
+    let t = Timeliness {
+        total: items.len(),
+        overdue,
+        within_cycle,
+        undecided,
+        by_reason,
+        by_writing: writings.most_common(usize::MAX),
+    };
+    debug_assert!(
+        t.balanced(),
+        "时效性账不合：可判 {} + 判不了 {} ≠ 总数 {}",
+        t.decided(),
+        t.undecided,
+        t.total
+    );
+    t
 }
 
 fn json_object(entries: Vec<(String, usize)>) -> Value {
@@ -925,6 +1110,114 @@ mod tests {
         assert!(
             !mixed_md.contains("全部取自样例表头"),
             "有效对照的批次不该被喊「没得比」：\n{mixed_md}"
+        );
+    }
+
+    /// 「逾期」的分子必须带分母一起落盘，否则读者会自己补一个分母。
+    ///
+    /// 三条纪律一次验完：① 账要守恒（可判 + 判不了 = 总数）；② 四类原因全列，
+    /// 是 0 也要在（读者要能分出「查过是 0」和「没统计」）；③ 判不了的原始写法
+    /// 要进产物（只说「N 条判不了」，读的人不知道该补什么词）。
+    #[test]
+    fn summary_records_the_timeliness_accounting() {
+        let dir = crate::testtmp::TmpDir::new("agg-timeliness");
+
+        // 建四条，覆盖四种结局里的三种。基准日 NOW_YMD = 2026-11-14。
+        let items = [
+            ("A", "1"),            // 日更，昨天更新 → 在周期内
+            ("B", "1"),            // 日更，8 天前更新 → 逾期
+            ("C", "存档"),         // 词表外的写法 → 判不了
+            ("D", "有数据更新时"), // 词表外的写法 → 判不了
+        ]
+        .iter()
+        .map(|(id, cycle)| {
+            json!({
+                "id": id,
+                "name": format!("数据集{id}"),
+                "updateCycle": cycle,
+                "declaredSource": "detail",
+                "declaredCols": 3,
+                "sampleCols": 3,
+                "sampleRows": 5,
+                "hasPreview": 1,
+                "descLen": 40,
+            })
+            .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+        std::fs::write(dir.join("items.jsonl"), items).unwrap();
+
+        // 目录快照是「距上次更新多少天」的唯一来源（裸数组形状也认）。
+        let catalog = json!([
+            {"id": "A", "updateTime": "2026-11-13"},
+            {"id": "B", "updateTime": "2026-11-06"},
+            {"id": "C", "updateTime": "2024-11-19"},
+            {"id": "D", "updateTime": "2020-01-01"},
+        ]);
+        std::fs::write(
+            dir.join("catalog.json"),
+            serde_json::to_string(&catalog).unwrap(),
+        )
+        .unwrap();
+
+        let out = dir.join("out");
+        aggregate(
+            dir.join("items.jsonl").to_str().unwrap(),
+            dir.join("catalog.json").to_str().unwrap(),
+            out.to_str().unwrap(),
+        )
+        .unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap())
+                .unwrap();
+
+        let t = &v["timeliness"];
+        assert_eq!(t["total"], json!(4));
+        assert_eq!(t["overdue"], json!(1), "只有 B 逾期：{t}");
+        assert_eq!(t["withinCycle"], json!(1), "只有 A 在周期内：{t}");
+        assert_eq!(t["undecided"], json!(2), "C 与 D 判不了：{t}");
+        assert_eq!(
+            t["decided"].as_u64().unwrap() + t["undecided"].as_u64().unwrap(),
+            t["total"].as_u64().unwrap(),
+            "账不守恒，就别拿去当分母：{t}"
+        );
+        // 顶层指标必须与新账同源，不能自己算一遍。
+        assert_eq!(
+            v["claimedCycleOverdue"], t["overdue"],
+            "顶层 claimedCycleOverdue 与时效性账不同源：{v}"
+        );
+
+        // 五类原因全列，含 0——固定表头才能逐周对比。
+        for key in [
+            "no-update-time",
+            "bad-date",
+            "no-cycle",
+            "unknown-cycle",
+            "no-threshold",
+        ] {
+            assert!(
+                t["undecidedByReason"].get(key).is_some(),
+                "原因 `{key}` 没进产物，读者分不清「查过是 0」和「没统计」：{t}"
+            );
+        }
+        assert_eq!(t["undecidedByReason"]["unknown-cycle"], json!(2));
+        assert_eq!(t["undecidedByReason"]["no-update-time"], json!(0));
+
+        // 判不了的原始写法要列出来：这是「该补哪个词」的唯一线索。
+        assert_eq!(t["undecidedByWriting"]["存档"], json!(1));
+        assert_eq!(t["undecidedByWriting"]["有数据更新时"], json!(1));
+
+        // 正文也要说，而且要说出「不等于没问题」——否则「逾期 1 条」会被读成全量结论。
+        let md = std::fs::read_to_string(out.join("leaderboard.md")).unwrap();
+        assert!(md.contains("判不了"), "榜单正文没交代判不了多少条：\n{md}");
+        assert!(
+            md.contains("不等于"),
+            "必须写清「判不了不等于没问题」，否则读者会把缺口读成结论：\n{md}"
+        );
+        assert!(
+            md.contains("存档") && md.contains("有数据更新时"),
+            "判不了的写法要逐个点名，只说条数没法指导下一步：\n{md}"
         );
     }
 

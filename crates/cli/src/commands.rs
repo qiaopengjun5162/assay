@@ -191,10 +191,35 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     client.as_ref(),
                 )?;
                 log.begin("audit");
-                log.field(serde_json::json!({ "audited": o.audited, "failed": o.failed }));
+                // 三类分开报。原来只有 failed 一个数，「网络断了」「平台改了返回结构」
+                // 「平台根本没给样例」挤在一起，读者没法判断该重跑还是该改适配器。
+                log.field(serde_json::json!({
+                    "audited": o.audited,
+                    "failed": o.failed,
+                    "failures": {
+                        "network": o.failures.network,
+                        "shape": o.failures.shape,
+                        "empty": o.failures.empty,
+                    },
+                }));
                 if !json {
-                    println!("① 体检：audited={} failed={}", o.audited, o.failed);
+                    println!(
+                        "① 体检：audited={} 失败 {}（网络 {} / 形状 {} / 空 {}）",
+                        o.audited, o.failed, o.failures.network, o.failures.shape, o.failures.empty
+                    );
                 }
+                // 任意一类 >0 都算「这批不完整」：产物照写（回头看得到缺在哪），
+                // 但退出码非 0。把「少了几条」当完整跑完，就是最典型的假绿。
+                let partial = (o.failed > 0).then(|| {
+                    // 一段话说完，别用行尾反斜杠续行——续行会把缩进原样带进
+                    // 用户看到的报错里，中间多出一堆空白。
+                    let why = "产物已写出，但这批不能当「全部检查过」：\
+                               网络类重跑可能补齐，形状类要改适配器，空类是平台没给数据";
+                    format!(
+                        "这批体检不完整：{} 条失败（网络 {} / 形状 {} / 空 {}）。{why}",
+                        o.failed, o.failures.network, o.failures.shape, o.failures.empty
+                    )
+                });
 
                 let summary = aggregate::aggregate(&items_path, &catalog_path, &out)?;
                 log.begin("aggregate");
@@ -384,6 +409,9 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                             )));
                         }
                     }
+                }
+                if let Some(why) = partial {
+                    return Err(assay_core::Error::Other(why));
                 }
                 Ok(())
             })();

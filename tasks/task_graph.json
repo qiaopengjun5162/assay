@@ -154,7 +154,7 @@
       "area": "facts",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "适配器错误三分类",
       "why": "「详情失败 0 条」曾是形状变化被当成空数据的遮羞布；网络/形状/空要分开计",
       "files": [

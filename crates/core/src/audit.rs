@@ -37,10 +37,69 @@ pub struct AuditOptions {
     pub resume: bool,
 }
 
+/// 失败属于哪一类。**分开计数**，因为它们要三种不同的处置：
+///
+/// - `Network`：连接/超时/IO。重跑可能就好了，数据本身没问题
+/// - `Shape`：拿到了响应，但结构不是我们认识的样子（JSON 不合法、字段没了）。
+///   这种最危险：旧代码会把「读不出」当成「没有」，于是「详情失败 0 条」看起来最干净
+/// - `Empty`：200，但没有样例/没有数据行。是数据本身的问题，不是抓取失败
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailKind {
+    Network,
+    Shape,
+    Empty,
+}
+
+impl FailKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Network => "network",
+            Self::Shape => "shape",
+            Self::Empty => "empty",
+        }
+    }
+
+    /// 错误类型 → 失败类别。
+    ///
+    /// `Other` 归到 `Shape`：在逐条体检这一层，适配器用 `Other` 表示
+    /// 「这段响应我读不出来」（JSON 不合法、字段缺失）。网络问题走 `Http`/`Io`，
+    /// 配置问题在开跑之前就返回了，不会走到这里。
+    fn of_error(e: &crate::Error) -> Self {
+        match e {
+            crate::Error::Http(_) | crate::Error::Io(_) => Self::Network,
+            crate::Error::Json(_) | crate::Error::Other(_) => Self::Shape,
+        }
+    }
+}
+
+/// 三类失败的计数。`total()` 是原来那个笼统的「详情失败 N 条」。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Failures {
+    pub network: usize,
+    pub shape: usize,
+    pub empty: usize,
+}
+
+impl Failures {
+    pub fn total(&self) -> usize {
+        self.network + self.shape + self.empty
+    }
+
+    fn add(&mut self, kind: FailKind) {
+        match kind {
+            FailKind::Network => self.network += 1,
+            FailKind::Shape => self.shape += 1,
+            FailKind::Empty => self.empty += 1,
+        }
+    }
+}
+
 pub struct AuditOutcome {
     pub audited: usize,
     pub failed: usize,
     pub elapsed_secs: f64,
+    /// 三类失败分开计。`failed` 保留为 `failures.total()`，老调用方不用改。
+    pub failures: Failures,
 }
 
 /// 跑一次体检。`done.txt` 记录已完成条数，用于续跑。
@@ -143,12 +202,15 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
 
     let t1 = Instant::now();
     let done = AtomicUsize::new(0);
-    let failed = AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Failures::default());
 
     let rows: Vec<Dataset> =
         crate::util::parallel_fill(done_before, picked.len(), opts.threads, |i| {
             let rec = &picked[i];
-            let ds = audit_one(rec, i, client, &failed);
+            let (ds, kind) = audit_one(rec, i, client);
+            if let Some(k) = kind {
+                failures.lock().unwrap_or_else(|e| e.into_inner()).add(k);
+            }
 
             let n = done.fetch_add(1, Ordering::SeqCst) + 1;
             if n.is_multiple_of(500) {
@@ -178,14 +240,30 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     fs::write(&done_path, format!("{}", done_before + written))?;
 
     let elapsed = t1.elapsed().as_secs_f64() / 60.0;
-    let failed = failed.load(Ordering::SeqCst);
+    let failures = *failures.lock().unwrap_or_else(|e| e.into_inner());
     crate::ui::progress(format_args!(
-        "体检完成: {written} 条，详情失败 {failed} 条，耗时 {elapsed:.1} 分钟"
+        "体检完成: {written} 条，失败 {} 条（网络 {} / 形状 {} / 空 {}），耗时 {elapsed:.1} 分钟",
+        failures.total(),
+        failures.network,
+        failures.shape,
+        failures.empty
     ));
+    // 计数进产物：`run.json` 是「这批是怎么来的」的唯一记录，失败构成也是它的一部分。
+    if let Ok(text) = fs::read_to_string(&run_path) {
+        if let Ok(mut m) = serde_json::from_str::<serde_json::Value>(&text) {
+            m["failures"] = serde_json::json!({
+                "network": failures.network,
+                "shape": failures.shape,
+                "empty": failures.empty,
+            });
+            fs::write(&run_path, serde_json::to_string_pretty(&m)?)?;
+        }
+    }
     Ok(AuditOutcome {
         audited: written,
-        failed,
+        failed: failures.total(),
         elapsed_secs: elapsed * 60.0,
+        failures,
     })
 }
 
@@ -224,8 +302,7 @@ fn audit_one(
     rec: &CatalogRecord,
     index: usize,
     client: &dyn CatalogSource,
-    failed: &AtomicUsize,
-) -> Dataset {
+) -> (Dataset, Option<FailKind>) {
     let mut d = Dataset {
         i: Some(index),
         id: rec.id.clone(),
@@ -241,9 +318,8 @@ fn audit_one(
     let meta = match client.meta(&rec.id) {
         Ok(m) => m,
         Err(e) => {
-            failed.fetch_add(1, Ordering::SeqCst);
             d.detail_error = Some(e.to_string());
-            return d;
+            return (d, Some(FailKind::of_error(&e)));
         }
     };
     // 三处都可能给「声明」，优先级写死在一处：外部目录 > 详情接口 > 样例表头。
@@ -260,25 +336,34 @@ fn audit_one(
     d.desc_len = meta.description_len;
 
     if d.has_preview != 1 {
-        return d;
+        // 平台说「没有样例」不是抓取失败，是数据本身缺这一块。以前它和
+        // 「详情失败」混在一个数里，于是「失败 0 条」看起来最干净的那批，
+        // 恰恰是几乎没有样例的那批。
+        return (d, Some(FailKind::Empty));
     }
     let table = match client.rows(&rec.id, 10) {
         Ok(t) => t,
         Err(e) => {
             d.preview_error = Some(e.to_string());
-            return d;
+            return (d, Some(FailKind::of_error(&e)));
         }
     };
     if table.is_empty() {
-        return d;
+        return (d, Some(FailKind::Empty));
     }
     let header = &table[0];
     let body = &table[1..];
     let ncols = header.len();
     d.sample_cols = ncols;
     d.sample_rows = body.len();
-    if body.is_empty() || ncols == 0 {
-        return d;
+    if ncols == 0 {
+        // 表头都没有，等于什么都没给
+        return (d, Some(FailKind::Empty));
+    }
+    // 只有表头没有数据行不算失败：那是 `preview-header-only` 这条**事实**，
+    // 读者需要看到它，而不是让它悄悄把整批变成「跑不完」。
+    if body.is_empty() {
+        return (d, None);
     }
     d.empty_rate = matrix::empty_rate(body, ncols);
     d.all_empty_cols = matrix::all_empty_columns(body, ncols);
@@ -296,7 +381,7 @@ fn audit_one(
         .filter(|h| !declared.contains(h.as_str()))
         .cloned()
         .collect();
-    d
+    (d, None)
 }
 
 /// 读回 items.jsonl，跳过坏行。
@@ -430,7 +515,132 @@ mod tests {
             source_name: "数据集甲".into(),
             ..Default::default()
         };
-        audit_one(&rec, 0, &src, &AtomicUsize::new(0))
+        audit_one(&rec, 0, &src).0
+    }
+
+    /// 桩源：按 `mode` 决定在第几层失败，用来分别造三类失败。
+    ///
+    /// 为什么要构造而不是等真平台出错：真出错的批次无法复现，而「三类各自
+    /// 计到了哪个数」是产物里要写死的契约。
+    struct FailSource {
+        mode: FailMode,
+    }
+
+    enum FailMode {
+        Network,
+        Shape,
+        NoPreview,
+        HeaderOnly,
+    }
+
+    impl CatalogSource for FailSource {
+        fn platform(&self) -> &str {
+            "fail-stub"
+        }
+        fn catalog_page(&self, _c: usize) -> crate::Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((0, 0, vec![]))
+        }
+        fn catalog_all(&self, _t: usize) -> crate::Result<Vec<CatalogRecord>> {
+            Ok(vec![])
+        }
+        fn meta(&self, _id: &str) -> crate::Result<DatasetMeta> {
+            match self.mode {
+                FailMode::Network => Err(crate::Error::Http("连接被重置".into())),
+                FailMode::Shape => Err(crate::Error::Other("detail 里没有 result 字段".into())),
+                FailMode::NoPreview => Ok(DatasetMeta {
+                    columns: vec!["序号".into()],
+                    has_preview: false,
+                    description_len: 20,
+                }),
+                FailMode::HeaderOnly => Ok(DatasetMeta {
+                    columns: vec!["序号".into()],
+                    has_preview: true,
+                    description_len: 20,
+                }),
+            }
+        }
+        fn rows(&self, _id: &str, _n: usize) -> crate::Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["序号".into()]])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> crate::Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["序号".into()]])
+        }
+        fn detail_raw(&self, _id: &str) -> crate::Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _n: usize) -> crate::Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    fn run_one(mode: FailMode) -> (Dataset, Option<FailKind>) {
+        let rec = CatalogRecord {
+            id: "S1".into(),
+            source_name: "数据集甲".into(),
+            ..Default::default()
+        };
+        audit_one(&rec, 0, &FailSource { mode })
+    }
+
+    /// 网络失败与形状失败必须分开：前者重跑可能就好，后者要改适配器。
+    #[test]
+    fn network_and_shape_failures_are_told_apart() {
+        assert_eq!(run_one(FailMode::Network).1, Some(FailKind::Network));
+        assert_eq!(run_one(FailMode::Shape).1, Some(FailKind::Shape));
+    }
+
+    /// 平台说「没有样例」是**数据缺**，不是抓取失败。
+    ///
+    /// 这条以前最容易被当成好消息：`failed == 0`，而实际上那批几乎没有样例。
+    #[test]
+    fn no_preview_is_counted_as_empty_not_as_success() {
+        let (d, kind) = run_one(FailMode::NoPreview);
+        assert_eq!(kind, Some(FailKind::Empty));
+        assert_eq!(d.has_preview, 0);
+    }
+
+    /// 只有表头、没有数据行是**事实**（`preview-header-only`），不是失败：
+    /// 算成失败会让一批本来正常的产物整体退出码变红，人就会去关掉这条检查。
+    #[test]
+    fn header_only_is_a_fact_not_a_failure() {
+        let (d, kind) = run_one(FailMode::HeaderOnly);
+        assert_eq!(kind, None, "表头-only 不该进失败计数");
+        assert_eq!(d.sample_rows, 0);
+        assert_eq!(d.sample_cols, 1);
+    }
+
+    /// 三类计数合起来等于原来那个笼统的 `failed`，别让两个数打脸。
+    #[test]
+    fn failure_classes_sum_to_the_old_single_counter() {
+        let mut f = Failures::default();
+        f.add(FailKind::Network);
+        f.add(FailKind::Shape);
+        f.add(FailKind::Empty);
+        f.add(FailKind::Empty);
+        assert_eq!(f.total(), 4);
+        assert_eq!((f.network, f.shape, f.empty), (1, 1, 2));
+    }
+
+    /// 错误类型 → 类别：IO/Http 是网络，Json/Other 是形状。
+    #[test]
+    fn error_types_map_to_the_right_class() {
+        use crate::Error;
+        assert_eq!(
+            FailKind::of_error(&Error::Http("x".into())),
+            FailKind::Network
+        );
+        assert_eq!(
+            FailKind::of_error(&Error::Io(std::io::Error::other("x"))),
+            FailKind::Network
+        );
+        assert_eq!(
+            FailKind::of_error(&Error::Other("x".into())),
+            FailKind::Shape
+        );
+        let json: Error = serde_json::from_str::<serde_json::Value>("{oops")
+            .unwrap_err()
+            .into();
+        assert_eq!(FailKind::of_error(&json), FailKind::Shape);
     }
 
     /// 真实入口也要走同一条优先级：`declaredSource` 是产物里唯一能自证的东西，

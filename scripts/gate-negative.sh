@@ -71,6 +71,8 @@ GATES=(
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
   "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"
   "check-claims|local|真材料里把一个数字改错一位，并删掉一条标注"
+  "check-doctest-selftest|self|即 check-doctest.sh --selftest（零集合 / 编译失败 / 格式漂移）"
+  "check-doctest|local|真源码里把一条示例的断言改错"
   "verify-package-selftest|self|审计包自验的四类反例"
   "offline-selftest|self|断网演练的自测：出网必须被挡住"
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
@@ -407,6 +409,22 @@ p.write_text(t2, encoding="utf-8")
 PY
   run_expect claim-no-marker 1 "没有标注" -- python3 scripts/check-claims.py
   restore docs/SUBMISSION.md
+
+  # ⑮ 真源码里的文档示例：改错一条断言，示例必须跑不过
+  LOCAL_CASES+=("check-doctest")
+  protect crates/core/src/checks.rs
+  python3 - <<'PY'
+import pathlib
+
+p = pathlib.Path("crates/core/src/checks.rs")
+t = p.read_text(encoding="utf-8")
+old = 'assert_eq!(parse_cycle("每周"), CycleKind::Weekly);'
+if old not in t:
+    raise SystemExit("没找到那条 doctest 断言，样本不成立")
+p.write_text(t.replace(old, 'assert_eq!(parse_cycle("每周"), CycleKind::Daily);', 1), encoding="utf-8")
+PY
+  run_expect doctest-broken 1 "示例跑不过" -- bash scripts/check-doctest.sh
+  restore crates/core/src/checks.rs
 
   echo "── 退出码语义 ────────────────────────────"
 

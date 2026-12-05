@@ -14,6 +14,17 @@ use std::path::Path;
 pub const NOW_YMD: (i64, i64, i64) = (2026, 11, 14);
 
 /// 声称的更新频率 → 允许的最大滞后天数。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::aggregate::cycle_threshold;
+///
+/// assert_eq!(cycle_threshold("1"), Some(7));      // 日更：允许滞后 7 天
+/// assert_eq!(cycle_threshold("365"), Some(400));  // 年更：400 天
+/// assert_eq!(cycle_threshold("每年"), Some(400)); // 中文写法同一个阈值
+/// assert_eq!(cycle_threshold("每季"), None);      // 没定阈值 → 不判逾期，不猜
+/// ```
 pub const BAD_CYCLE: [(&str, i64); 5] =
     [("1", 7), ("7", 10), ("30", 45), ("365", 400), ("每年", 400)];
 
@@ -25,6 +36,15 @@ pub fn cycle_threshold(cycle: &str) -> Option<i64> {
 }
 
 /// 两个日期之间的天数（a - b），按公历计算，不引入时间库。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::aggregate::days_between;
+///
+/// assert_eq!(days_between((2026, 12, 5), (2026, 11, 14)), 21);
+/// assert_eq!(days_between((2024, 3, 1), (2024, 2, 28)), 2); // 闰年二月
+/// ```
 ///
 /// 公历→纪元日只有 `util::days_from_civil` 一份实现（不变量 14）。这里原先
 /// 逐字复刻了一遍：两边都在生产路径上（这边算滞后天数，那边算当前时间），

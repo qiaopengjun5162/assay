@@ -987,7 +987,7 @@
       "area": "gates",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "doctest 门禁",
       "why": "文档里的示例代码没人跑，锈掉了也没人知道（README 里的命令同理）",
       "files": [

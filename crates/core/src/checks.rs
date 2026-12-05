@@ -99,6 +99,17 @@ fn lookup(s: &str) -> Option<CycleKind> {
 ///
 /// 为什么必须先查整串：`不更新` 本身就是一个键，先剥尾巴会变成 `不`——
 /// 那正好把「停更」解析成「未知」。这个顺序不是风格问题，是正确性。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::checks::{parse_cycle, CycleKind};
+///
+/// assert_eq!(parse_cycle("每周"), CycleKind::Weekly);
+/// assert_eq!(parse_cycle(" 每周一次 "), CycleKind::Weekly); // 空白与「一次」都剥掉
+/// assert_eq!(parse_cycle("不更新"), CycleKind::Stopped);    // 先查整串，不是先剥「更新」
+/// assert_eq!(parse_cycle("按季"), CycleKind::Unknown);      // 不认识就是 Unknown，不猜
+/// ```
 #[must_use]
 pub fn parse_cycle(raw: &str) -> CycleKind {
     let s = squeeze(raw);
@@ -120,6 +131,18 @@ pub fn parse_cycle(raw: &str) -> CycleKind {
 }
 
 /// 这条是不是停更。全部调用点走这一个函数，不再各自 `contains`。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::checks::is_stopped_cycle;
+///
+/// assert!(is_stopped_cycle("999"));
+/// assert!(is_stopped_cycle("停止更新"));
+/// // 不认识不等于停更：把未知当停更，会让「停更 N 条」凭空变大。
+/// assert!(!is_stopped_cycle("按季"));
+/// assert!(!is_stopped_cycle("不定期")); // 明说没有节奏，但仍在更新
+/// ```
 #[must_use]
 pub fn is_stopped_cycle(raw: &str) -> bool {
     parse_cycle(raw) == CycleKind::Stopped

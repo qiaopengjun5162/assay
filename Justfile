@@ -198,8 +198,16 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
+
+# 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
+# 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。
+check-doctest:
+    bash scripts/check-doctest.sh
+
+check-doctest-selftest:
+    bash scripts/check-doctest.sh --selftest
 
 # 提交材料的数字核对：SUBMISSION 里每个「值得核」的数字都要标注来源，
 # 能机核的当场比对（不一致退出码 1）。口径见 scripts/check-claims.py 顶部注释。

@@ -57,6 +57,18 @@ pub fn verify_seal(
 ///
 /// 落盘、复核、测试都调这里。曾经三处各自 `Sha256::new()` + `update`，
 /// 改一处不会编译失败，只会让另外两处安静地给出不同的答案。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::evidence::evidence_sha256;
+///
+/// let a = evidence_sha256(b"{\"x\":1}", b"{\"y\":2}");
+/// assert_eq!(a.len(), 64);
+///
+/// // 顺序有意义：把两份字节对调，哈希就变——这正是「同一次抓取」能成立的前提。
+/// assert_ne!(a, evidence_sha256(b"{\"y\":2}", b"{\"x\":1}"));
+/// ```
 pub fn evidence_sha256(detail: &[u8], preview: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(detail);

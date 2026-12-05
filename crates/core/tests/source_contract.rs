@@ -34,6 +34,7 @@ use assay_core::fixture_source::FixtureSource;
 use assay_core::hzdata_source::HzdataSource;
 use assay_core::model::{CatalogRecord, EvidenceRequest};
 use assay_core::news_source::NewsSource;
+use assay_core::shenzhen_source::SzSource;
 use assay_core::Result;
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -65,6 +66,7 @@ fn sources() -> Vec<SourceCase> {
         news_case(&root),
         zj_case(),
         hzdata_case(),
+        sz_case(),
     ]
 }
 
@@ -155,6 +157,31 @@ fn hzdata_case() -> SourceCase {
             HZDATA_PREVIEW,
             HZDATA_PREVIEW,
         )),
+        known_ids: ids.iter().map(|s| (*s).to_string()).collect(),
+    }
+}
+
+/// 深圳开放平台的数据行样本：`{"data": [[表头…], [数据…]]}`。
+///
+/// 这是本适配器**认**的形状之一。真实响应形状仍待一把 `appKey` 验证
+/// （`shenzhen_source` 的模块文档写了这件事），所以这里只验「认得的形状
+/// 能被契约满足」，不冒充「真平台已验证」。
+const SZ_DATA: &str = r#"{
+  "data": [
+    ["NF", "NMCZRKS", "地区"],
+    ["2020", "418.6", "深圳市"],
+    ["2021", "425.9", "深圳市"]
+  ]
+}"#;
+
+fn sz_case() -> SourceCase {
+    // 用 `with_key(Some)` 构造：契约要跑的 `meta` / `rows` 在没 key 时按设计报错，
+    // 而契约检查的是「有数据时形状对不对」。key 只在这层外壳里，不发真请求。
+    let inner: Box<dyn CatalogSource> = Box::new(SzSource::with_key(Some("contract-only".into())));
+    let ids = ["29200/00000001", "29200/00000005"];
+    SourceCase {
+        name: "sz(SzSource, fixture transport)",
+        src: Box::new(OfflineWrap::new(inner, &ids, SZ_DATA, SZ_DATA)),
         known_ids: ids.iter().map(|s| (*s).to_string()).collect(),
     }
 }

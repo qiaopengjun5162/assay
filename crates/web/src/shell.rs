@@ -565,15 +565,35 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
     }
 }
 
+/// 页脚那句「数据来源」。
+///
+/// 原来这里是字面量「数据来源 浙江省公共数据开放平台」：`web/data.json` 里明明有
+/// `source` 字段（由 `export` 从 `run.json` 取），页脚却不读它。换成深圳批次后，
+/// 2,781 条深圳数据集的页脚仍然写着浙江——**页面替数据认了一个它没去过的平台**。
+///
+/// 缺字段（老产物）时说「未标注来源」，不补默认值：`docs/FINAL_SPEC_ZH.md`
+/// 第 5 条要求页脚写「实际调用的接口」，而猜一个出来正好违反它。
+fn source_line(source: Option<String>) -> String {
+    match source.map(|s| s.trim().to_string()) {
+        Some(s) if !s.is_empty() => format!("数据来源 {s}"),
+        _ => "数据来源未标注（产物里没有 source 字段）".to_string(),
+    }
+}
+
 /// 页脚三个视图共用。详情页、证明页也要能一眼看到「这是哪天的数据、代码在哪」——
 /// 只挂在榜单页的话，从群里点进来直接落在详情页的读者就找不到出处。
 #[component]
-pub(crate) fn SiteFooter(generated_at: String, total: u64, shown: usize) -> impl IntoView {
+pub(crate) fn SiteFooter(
+    generated_at: String,
+    total: u64,
+    shown: usize,
+    source: Option<String>,
+) -> impl IntoView {
     view! {
         <footer class="site">
             <p>
                 "体检于 " <span class="nw">{generated_at}</span> " · 共 " {fmt_num(total)}
-                " 个数据集，展示前 " {shown.to_string()} " 个 · 数据来源 浙江省公共数据开放平台"
+                " 个数据集，展示前 " {shown.to_string()} " 个 · " {source_line(source)}
             </p>
             <p class="foot-links">
                 <a href="#/checks">"判定规则（10 条检查项）"</a>
@@ -635,7 +655,15 @@ pub(crate) fn compare_validity_text(
 ) -> Option<String> {
     let total: u64 = counts.values().sum();
     if total == 0 {
-        return None;
+        // **最该说话的时候不能沉默。** 页面上「声明列数与实际不符：0」照常印着，
+        // 这里若返回 `None`（整块不渲染），读者只会看到那个 0，并把它读成
+        // 「字段全对」。深圳 2,781 条那批就是：一个字段清单都没有，
+        // `schemaMismatch` 是 0/0，首屏一片安静。
+        return Some(
+            "字段对照：本批没有任何字段清单来源（平台只给了字段数或表头），\
+             所以「声明列数与实际不符」的命中数是 0/0，不是「字段全对」。"
+                .to_string(),
+        );
     }
     let sample_only = counts.get("sample-header").copied().unwrap_or(0);
     let independent: u64 = counts
@@ -656,6 +684,85 @@ pub(crate) fn compare_validity_text(
         text.push_str(&format!("；另有 {unknown} 条来源未标注，未计入有效"));
     }
     Some(format!("{text}。"))
+}
+
+/// 时效性那一行：`claimedCycleOverdue` 的分子必须有分母陪着出现。
+///
+/// 首屏下面有个「超过 90 天未更新（N 个）」，那是**绝对天数**；「逾期」是
+/// **相对各条自己声称的周期**。两个数挨着放会互相打脸（深圳 2,781 条：
+/// 超 90 天 2,381 条，逾期只有 162 条），所以这一行的第一句就要把口径挑明。
+///
+/// `undecided > 0` 时必须写出「判不了不等于没问题」。这不是免责话术：
+/// 判不了的那些条目本轮确实没有时效结论，页面若不写，读者会把它们读进
+/// 「未逾期」的分母里——逾期率被稀释成一个看着很漂亮的假数字。
+pub(crate) fn timeliness_text(t: Option<&crate::model::Timeliness>) -> Option<String> {
+    let t = t?;
+    if t.total == 0 {
+        return None;
+    }
+    let mut text = format!(
+        "时效性：{} 条里可判 {} 条（逾期 {}）——逾期按各条自己声称的周期算，\
+         与上面「超 90 天未更新」的绝对天数不是一回事",
+        t.total, t.decided, t.overdue
+    );
+    if t.undecided > 0 {
+        text.push_str(&format!(
+            "；其余 {} 条判不了，本轮没有时效结论，不能读作「未逾期」",
+            t.undecided
+        ));
+        let writings = top_writings(&t.undecided_by_writing, 4);
+        if !writings.is_empty() {
+            text.push_str(&format!("（主要是这些写法：{writings}）"));
+        }
+    }
+    Some(format!("{text}。"))
+}
+
+/// 取条数最多的前 `n` 种写法。并列时按写法的字典序——排序必须稳定，
+/// 否则同一份数据两次渲染会给出不同的顺序，页面截图没法比对。
+fn top_writings(m: &std::collections::BTreeMap<String, u64>, n: usize) -> String {
+    let mut v: Vec<(&String, &u64)> = m.iter().collect();
+    v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    v.into_iter()
+        .take(n)
+        .map(|(w, c)| format!("「{w}」{c}"))
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+/// 可选百分比 → 页面上的数字位。**`None` 印 `—`，绝不印 `0.0%`**。
+///
+/// `summary.emptyRateMean` 在没有可测样本时是 `null`，而卡片原本写的是
+/// `unwrap_or(0.0)`：一份没有样例的批次，首屏会印出「0.0% 样例级平均空值率」——
+/// 读者读成「数据很干净」，实际是「这条根本没测」。整个产品的卖点是
+/// 「它说的和它给的是不是一回事」，自己先把「没测」说成「满分」，后面的数字
+/// 就都不必看了。
+pub(crate) fn pct_or_dash(v: Option<f64>) -> String {
+    match v {
+        Some(x) => format!("{:.1}%", x * 100.0),
+        None => "—".to_string(),
+    }
+}
+
+/// 可选天数 → 页面上的数字位。`None` 印 `—`，`Some(0)` 照实印 `0`。
+///
+/// 这两个必须分开：滞后中位数 `0` 天是真实结论（全都在今天更新），
+/// `null` 是「一条都算不出滞后天数」——把它们印成同一个 `0`，
+/// 等于把「无法测量」写成「表现最好」。
+pub(crate) fn days_or_dash(v: Option<i64>) -> String {
+    match v {
+        Some(d) => d.to_string(),
+        None => "—".to_string(),
+    }
+}
+
+/// 数字位印 `—` 时，标签要自己说清为什么，不能留一个没头没脑的破折号。
+pub(crate) fn label_with_hint(base: &str, missing: bool, hint: &str) -> String {
+    if missing {
+        format!("{base}（{hint}）")
+    } else {
+        base.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -894,10 +1001,19 @@ mod tests {
         assert!(t.contains("不能读作"), "必须说清重言式那条口径：{t}");
     }
 
-    /// 没有 `declaredSource` 就不渲染——冻结快照正是这种情况，不许编一个。
+    /// 一条声明都没有时，**必须说话**——这是这一行存在的理由。
+    ///
+    /// 原实现返回 `None`（整块不渲染），理由是「不猜」。但版面不会因此变安静：
+    /// 「声明列数与实际不符：0」照常印在下面，读者看到的是一个没有注解的 0。
+    /// 沉默在这里等于替这批数据背书。
     #[test]
-    fn compare_validity_is_silent_without_counts() {
-        assert!(compare_validity_text(&counts(&[])).is_none());
+    fn compare_validity_speaks_up_when_there_is_no_basis_at_all() {
+        let t = compare_validity_text(&counts(&[])).expect("没有基准时更该说话，不是沉默");
+        assert!(t.contains("没有任何字段清单"), "{t}");
+        assert!(
+            t.contains("0/0") && t.contains("不是「字段全对」"),
+            "要明说这个 0 的分母是零：{t}"
+        );
     }
 
     /// 全都取自样例表头时照实说 0/N。那句 0 本身就是要传达的信息，
@@ -929,6 +1045,111 @@ mod tests {
 
         let without: crate::model::Summary =
             serde_json::from_str(r#"{"audited":30,"withPreview":30}"#).unwrap();
-        assert!(compare_validity_text(&without.declared_source).is_none());
+        // 老产物没有 `declaredSource`：不是「不渲染」，而是「说清没有基准」。
+        let text = compare_validity_text(&without.declared_source).unwrap();
+        assert!(text.contains("没有任何字段清单"), "{text}");
+    }
+
+    /// 时效性那行：缺字段就不渲染，有字段才说话。
+    ///
+    /// 老产物没有 `timeliness`，页面不能拿 `lagOver90Days` 顶上去——
+    /// 那会把「绝对天数」冒充成「逾期」，两个口径混成一个。
+    #[test]
+    fn timeliness_needs_the_field_and_does_not_borrow_a_substitute() {
+        let old: crate::model::Summary =
+            serde_json::from_str(r#"{"audited":30,"lagOver90Days":20}"#).unwrap();
+        assert!(old.timeliness.is_none(), "老产物不该凭空长出时效性账");
+        assert!(
+            timeliness_text(old.timeliness.as_ref()).is_none(),
+            "缺账就不渲染，不拿别的数字凑"
+        );
+
+        let empty: crate::model::Timeliness = Default::default();
+        assert!(timeliness_text(Some(&empty)).is_none(), "0 条不是一条结论");
+    }
+
+    /// 判不了必须连原因和「不等于没问题」一起写出来。
+    #[test]
+    fn timeliness_names_what_could_not_be_judged() {
+        let t: crate::model::Timeliness = serde_json::from_str(
+            r#"{"total":2781,"decided":582,"overdue":162,"withinCycle":420,
+                "undecided":2199,
+                "undecidedByReason":{"unknown-cycle":2150,"no-threshold":49},
+                "undecidedByWriting":{"有数据更新时":1824,"存档":326,"半年":35,"按季":14}}"#,
+        )
+        .unwrap();
+        let text = timeliness_text(Some(&t)).unwrap();
+
+        assert!(text.contains("582"), "要写可判条数：{text}");
+        assert!(text.contains("162"), "要写逾期条数：{text}");
+        assert!(text.contains("2199"), "判不了也要写：{text}");
+        assert!(
+            text.contains("绝对天数"),
+            "必须点明与「超 90 天未更新」不是一个口径：{text}"
+        );
+        assert!(
+            text.contains("不能读作") && text.contains("未逾期"),
+            "不写这句，读者会把判不了的算进「未逾期」：{text}"
+        );
+        // 条数最多的两种写法要在，且降序——这是「该补哪个词」的唯一线索。
+        let a = text.find("「有数据更新时」1824").expect("最多的写法要出现");
+        let b = text.find("「存档」326").expect("第二多的要出现");
+        assert!(a < b, "写法应按条数降序：{text}");
+    }
+
+    /// 全判得了的时候不写「判不了」，也不留一个空的括号。
+    #[test]
+    fn timeliness_is_quiet_when_everything_was_judged() {
+        let t: crate::model::Timeliness = serde_json::from_str(
+            r#"{"total":10,"decided":10,"overdue":1,"withinCycle":9,"undecided":0}"#,
+        )
+        .unwrap();
+        let text = timeliness_text(Some(&t)).unwrap();
+        assert!(!text.contains("判不了"), "{text}");
+        assert!(!text.contains("（）"), "别留空括号：{text}");
+    }
+
+    /// `None` 不许被印成 `0`——这是本项目最隐蔽的一类假绿。
+    ///
+    /// 深圳 2,781 条那批 `withPreview = 0`、`lagMedianDays = null`，
+    /// 卡片原本会印成「0.0% 样例空值率」和「0 天 更新滞后中位数」，
+    /// 两个都是最漂亮的读数，而这一批压根没有任何样例。
+    #[test]
+    fn missing_numbers_are_not_rendered_as_zero() {
+        assert_eq!(pct_or_dash(None), "—");
+        assert_eq!(days_or_dash(None), "—");
+
+        // 真的 0 要照实印 0：这里不能为了「避免误读」把真实结论也抹掉。
+        assert_eq!(pct_or_dash(Some(0.0)), "0.0%");
+        assert_eq!(days_or_dash(Some(0)), "0");
+
+        // 数字位是破折号时，标签必须自己解释，否则读者只看到一个空指标。
+        assert!(
+            label_with_hint("样例级平均空值率", true, "本批没有样例").contains("本批没有样例"),
+            "缺数据时标签要说清原因"
+        );
+        assert_eq!(
+            label_with_hint("样例级平均空值率", false, "本批没有样例"),
+            "样例级平均空值率"
+        );
+    }
+
+    /// 页脚不许替数据认平台：`source` 是什么就写什么，没有就说没有。
+    ///
+    /// 原来这里是字面量「数据来源 浙江省公共数据开放平台」。产物里一直有
+    /// `source` 字段，页脚不读它——换成深圳批次后，2,781 条深圳数据的页脚
+    /// 仍然写着浙江。这类错误不会报错，只会让整页的可信度一次性归零。
+    #[test]
+    fn footer_source_follows_the_artifact_and_never_claims_zhejiang() {
+        let sz = source_line(Some("深圳市政府数据开放平台（opendata.sz.gov.cn）".into()));
+        assert!(sz.contains("深圳"), "{sz}");
+        assert!(!sz.contains("浙江"), "别把上一批的平台贴到这一批上：{sz}");
+
+        // 缺字段 / 空串都说「未标注」，不补默认值。
+        for missing in [None, Some(String::new()), Some("   ".into())] {
+            let line = source_line(missing);
+            assert!(line.contains("未标注"), "{line}");
+            assert!(!line.contains("浙江"), "{line}");
+        }
     }
 }

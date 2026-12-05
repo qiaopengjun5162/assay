@@ -81,7 +81,52 @@ pub const CYCLE_TABLE: &[(&str, CycleKind)] = &[
     ("年度", CycleKind::Yearly),
     ("年更新", CycleKind::Yearly),
     ("不定期", CycleKind::Irregular),
+    // 「按X」句式：深圳平台用这一套（`按日`14 / `按月`47 / `按年`514 / `按周`7 /
+    // `按季`14 条，2026-12-05 实测）。原来只认浙江的「每X」，于是同一个平台的
+    // 同一字段，认了三种写法、丢了另外两种——这不是「不认识就不猜」，
+    // 是同一种句式内的口径不一致（T003）。
+    //
+    // 只加**实测见过**的写法：「按天」「按半年」之类等真在数据里出现了再加，
+    // 凭想象补词表会让「词表覆盖了多少」这件事变得不可核对。
+    ("按日", CycleKind::Daily),
+    ("按周", CycleKind::Weekly),
+    ("按月", CycleKind::Monthly),
+    ("按季", CycleKind::Quarterly),
+    ("按年", CycleKind::Yearly),
 ];
+
+/// 语义 → 允许的最大滞后天数。
+///
+/// **为什么阈值要挂在语义上，而不是原始写法上**：原先只有一张
+/// `aggregate::BAD_CYCLE`（字面量 → 天数），那是按浙江的数字编码写死的。
+/// 换个平台（深圳用中文「按日/按月/按年」）就一条也对不上——词表认得出
+/// 「按日 = 日更」，阈值表却还要再认一遍字面量，于是同一件事有两份判断依据。
+/// 2026-12-05 实测：深圳 2,781 条里 `decided = 0`，一条都没判——不是数据没问题，
+/// 是判定根本没用上词表。
+///
+/// **只给有依据的周期定阈值**：`7 / 10 / 45 / 400` 四个数原样来自 `BAD_CYCLE`，
+/// 是同一批阈值的语义化重述，不是新造。`Quarterly`（90 天）与 `Semiannual`
+/// （180 天）**没有现成依据，就不给**——拍一个「3 个月周期给 135 天」出来
+/// 会让报告凭空多出几百条逾期，而且没人能复核这个 135 是怎么来的。
+///
+/// `Realtime` 也不给：实时的数据理论上不该滞后，但「多久算滞后」是业务约定，
+/// 不是我们能替平台定的。
+#[must_use]
+pub fn kind_threshold(kind: CycleKind) -> Option<i64> {
+    match kind {
+        CycleKind::Daily => Some(7),
+        CycleKind::Weekly => Some(10),
+        CycleKind::Monthly => Some(45),
+        CycleKind::Yearly => Some(400),
+        // 认得出语义，但没定阈值 / 本就不该定：见上面。
+        CycleKind::Realtime
+        | CycleKind::Quarterly
+        | CycleKind::Semiannual
+        | CycleKind::Irregular
+        | CycleKind::Stopped
+        | CycleKind::Unknown => None,
+    }
+}
 
 /// 去掉空白（含全角空格）。平台导出的值常带尾空格，`" -1 "` 与原值只差空格。
 fn squeeze(raw: &str) -> String {
@@ -108,7 +153,8 @@ fn lookup(s: &str) -> Option<CycleKind> {
 /// assert_eq!(parse_cycle("每周"), CycleKind::Weekly);
 /// assert_eq!(parse_cycle(" 每周一次 "), CycleKind::Weekly); // 空白与「一次」都剥掉
 /// assert_eq!(parse_cycle("不更新"), CycleKind::Stopped);    // 先查整串，不是先剥「更新」
-/// assert_eq!(parse_cycle("按季"), CycleKind::Unknown);      // 不认识就是 Unknown，不猜
+/// assert_eq!(parse_cycle("按周"), CycleKind::Weekly);       // 「按X」与「每X」同义（T003）
+/// assert_eq!(parse_cycle("6"), CycleKind::Unknown);         // 6 天还是 6 个月？不知道就是不猜
 /// ```
 #[must_use]
 pub fn parse_cycle(raw: &str) -> CycleKind {
@@ -140,7 +186,7 @@ pub fn parse_cycle(raw: &str) -> CycleKind {
 /// assert!(is_stopped_cycle("999"));
 /// assert!(is_stopped_cycle("停止更新"));
 /// // 不认识不等于停更：把未知当停更，会让「停更 N 条」凭空变大。
-/// assert!(!is_stopped_cycle("按季"));
+/// assert!(!is_stopped_cycle("6"));
 /// assert!(!is_stopped_cycle("不定期")); // 明说没有节奏，但仍在更新
 /// ```
 #[must_use]
@@ -348,15 +394,147 @@ impl<'a> Facts<'a> {
         self.update_time.and_then(crate::aggregate::lag_days)
     }
 
-    /// 声称的周期都过了还没更新。周期不在已知词表里（比如「按季」没有阈值）时
+    /// 声称的周期都过了还没更新。算不了（写法不认识 / 认得但没阈值）时
     /// 返回 false：算不了就说算不了，不猜。
+    ///
+    /// 这是 [`Self::overdue_verdict`] 的**二值投影**。判定只在那一个地方实现，
+    /// 这里不再手写一遍 `lag > limit`——两处各写一遍就是下一个分叉点：
+    /// 报表印「逾期 0 条」（判不了的被跳过），详情页写「未逾期」（判不了的显示成
+    /// 没问题），两个说法出自同一份数据却互相打脸，而且没有测试会红。
     pub fn overdue(&self) -> bool {
-        match (
-            crate::aggregate::cycle_threshold(&self.d.cycle_str()),
-            self.lag_days(),
-        ) {
-            (Some(limit), Some(lag)) => lag > limit,
-            _ => false,
+        matches!(self.overdue_verdict(), OverdueVerdict::Overdue)
+    }
+
+    /// 「逾期」的三态判定。
+    ///
+    /// 二值版把两件事压进了同一个 `false`：**「查过了，确实没逾期」** 和
+    /// **「我们判不了」**。产物只印前者时，读者会把后者读成「没问题」——
+    /// 深圳目录 2,781 条里有 2,206 条的周期写法不在词表里，若不说清，
+    /// 报告上的「逾期 162 条」会被当成「全量里只有 162 条逾期」。
+    ///
+    /// 所以三态要一路带到 `summary.json` 与报告正文，且**必须带原因**：
+    /// 不明原因的「判不了 N 条」只让人焦虑，说不出下一步该补什么词。
+    pub fn overdue_verdict(&self) -> OverdueVerdict {
+        // 日期在前：没有可解析的日期，周期认得再准也算不出天数。
+        let lag = match self.lag_days() {
+            Some(d) => d,
+            None => {
+                // 这里区分「没给」与「给了但读不出」：前者是源头的缺口，
+                // 后者是平台换了格式——两种都要人处理，但补的东西不一样。
+                let reason = match self.update_time {
+                    None => NoVerdict::NoUpdateTime,
+                    Some(t) if t.trim().is_empty() => NoVerdict::NoUpdateTime,
+                    Some(_) => NoVerdict::BadDate,
+                };
+                return OverdueVerdict::Undecided(reason);
+            }
+        };
+        let cycle = self.d.cycle_str();
+        if cycle.trim().is_empty() {
+            return OverdueVerdict::Undecided(NoVerdict::NoCycle);
+        }
+        let Some(limit) = crate::aggregate::cycle_threshold(&cycle) else {
+            // 分两件事：词表不认识这个写法（该补词），还是认得但没定阈值（该定阈值）。
+            // 合成一个数就永远不知道该补哪一头。
+            let reason = match parse_cycle(&cycle) {
+                CycleKind::Unknown => NoVerdict::UnknownCycle,
+                _ => NoVerdict::NoThreshold,
+            };
+            return OverdueVerdict::Undecided(reason);
+        };
+        if lag > limit {
+            OverdueVerdict::Overdue
+        } else {
+            OverdueVerdict::WithinCycle
+        }
+    }
+}
+
+/// 「逾期」判定的三态结果。
+///
+/// 只有三态才能把「判不了」从「没问题」里摘出来；两态做不到，因为两态里
+/// 「false」同时承担了两种含义。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverdueVerdict {
+    /// 声称的周期已经过去，而数据没更新。
+    Overdue,
+    /// 在声称的周期之内。
+    WithinCycle,
+    /// 判不了。**必须带原因**——不带原因的三态只是换了个词说「不知道」。
+    Undecided(NoVerdict),
+}
+
+impl OverdueVerdict {
+    /// 稳定短名，进 `summary.json`。改它等于改产物语义，不是改文案。
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Overdue => "overdue",
+            Self::WithinCycle => "within-cycle",
+            Self::Undecided(_) => "undecided",
+        }
+    }
+
+    /// 这一条到底有没有结论。
+    #[must_use]
+    pub fn decided(self) -> bool {
+        !matches!(self, Self::Undecided(_))
+    }
+}
+
+/// 为什么判不了。
+///
+/// 刻意**没有「其他」兜底**：兜底桶会让「词表少了哪个写法」永远查不出来。
+/// 新增一种缺口就加一个变体，让报表按类别计数、让审查方看得出该补什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoVerdict {
+    /// 目录快照里没有更新时间（字段缺失或空串）。
+    NoUpdateTime,
+    /// 有更新时间，但不是可解析的日期（平台换了格式）。
+    BadDate,
+    /// 没有声明更新周期。
+    NoCycle,
+    /// 声明了周期，但写法不在词表里。
+    UnknownCycle,
+    /// 写法认得（词表有），但这个周期没有定阈值——该定阈值，不是该补词。
+    ///
+    /// 单独一类的理由：`Quarterly` / `Semiannual` 的写法我们认识，
+    /// 缺的是「多少天算逾期」这个决策。混进「写法不在词表」会让下一步
+    /// 变成去补一个已经有的词，而阈值永远没人定。
+    NoThreshold,
+}
+
+impl NoVerdict {
+    /// 固定顺序的五个变体。报表按这个顺序印，缺的类别印 0——
+    /// 读者要能看出「这一类我们查过、确实是 0」，而不是「这一类没统计」。
+    pub const ALL: [Self; 5] = [
+        Self::NoUpdateTime,
+        Self::BadDate,
+        Self::NoCycle,
+        Self::UnknownCycle,
+        Self::NoThreshold,
+    ];
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoUpdateTime => "no-update-time",
+            Self::BadDate => "bad-date",
+            Self::NoCycle => "no-cycle",
+            Self::UnknownCycle => "unknown-cycle",
+            Self::NoThreshold => "no-threshold",
+        }
+    }
+
+    /// 给人读的一句话。报告正文用，不复用给机器读的短名。
+    #[must_use]
+    pub fn reason_zh(self) -> &'static str {
+        match self {
+            Self::NoUpdateTime => "目录未给更新时间",
+            Self::BadDate => "更新时间不是可解析的日期",
+            Self::NoCycle => "未声明更新周期",
+            Self::UnknownCycle => "更新周期写法不在词表",
+            Self::NoThreshold => "周期认得但没定阈值",
         }
     }
 }
@@ -715,6 +893,29 @@ mod tests {
         }
     }
 
+    /// 剥尾只在**真的以那两个尾巴结尾时**才发生。
+    ///
+    /// 这条钉的是 `trimmed.len() > tail.len() && trimmed.ends_with(tail)` 里的
+    /// **合取**：把 `&&` 写成 `\|\|` 之后，「不够长但也剥」和「够长但没结尾也剥」
+    /// 都会开始乱剥。后者更毒——`每年2次` 会被削成 `每年`，于是「没见过的写法」
+    /// 静默变成「年更」，词表覆盖率凭空涨一档，而且没有任何一处会报错。
+    ///
+    /// `每年2次` 是真实平台上见过的写法（「每年 N 次」句式），词表里刻意没有它：
+    /// 认不出来就该说认不出来，不能靠削尾猜出来。
+    #[test]
+    fn the_suffix_is_only_stripped_when_it_is_really_the_suffix() {
+        for raw in ["每年2次", "每月更新中", "每季一次（视情况）"] {
+            assert_eq!(
+                parse_cycle(raw),
+                CycleKind::Unknown,
+                "「{raw}」不该靠削尾猜出周期"
+            );
+        }
+        // 真的以尾巴结尾时才剥——这一侧也要钉，别把上面的测试写成「一律不剥」。
+        assert_eq!(parse_cycle("每年更新"), CycleKind::Yearly);
+        assert_eq!(parse_cycle("每季度一次"), CycleKind::Quarterly);
+    }
+
     /// 「不更新」必须在剥尾之前被认出：先剥「更新」会剩一个「不」，
     /// 停更就变成未知。这条钉的是**顺序**，不是文案。
     #[test]
@@ -900,12 +1101,213 @@ mod tests {
         assert!(!Facts::with_catalog(&d, None).overdue());
     }
 
-    /// 周期不在已知词表里（按季没有阈值）时不算逾期——算不了就明说算不了。
+    /// 判不了的两个来源都不算逾期——「算不了就明说算不了」，不猜成逾期。
     #[test]
     fn unknown_cycle_is_not_overdue() {
+        // ① 写法不在词表：`6` 是浙江里真实存在的 635 条，6 天还是 6 个月不知道。
         let mut d = ds(1, 1);
-        d.update_cycle = Some(serde_json::json!("按季"));
+        d.update_cycle = Some(serde_json::json!("6"));
         assert!(!Facts::with_catalog(&d, Some("2020-01-01")).overdue());
+
+        // ② 认得语义但没有阈值：季度是明确的，只是没人定「多少天算逾期」。
+        //    这一条以前混在①里，于是「该补词」和「该定阈值」永远分不开。
+        let mut q = ds(1, 1);
+        q.update_cycle = Some(serde_json::json!("按季"));
+        let f = Facts::with_catalog(&q, Some("2020-01-01"));
+        assert!(!f.overdue());
+        assert_eq!(
+            f.overdue_verdict(),
+            OverdueVerdict::Undecided(NoVerdict::NoThreshold),
+            "认得上但没阈值，要归「该定阈值」而不是「该补词」"
+        );
+    }
+
+    /// 同一语义的两种写法必须共享同一个阈值（T003 的不误判测试）。
+    ///
+    /// 「按日」和「每日」是同一件事的两个名字，不是「平台改了字段口径」。
+    /// 只给其中一个加阈值，会让同一批数据里两个来源的「逾期」不可比——
+    /// 而这种分叉不会让任何测试红，只会让报告上的数字对不上。
+    #[test]
+    fn same_meaning_two_writings_share_one_threshold() {
+        let pairs = [
+            ("按日", "每日"),
+            ("按周", "每周"),
+            ("按月", "每月"),
+            ("按季", "每季"),
+            ("按年", "每年"),
+        ];
+        for (a, b) in pairs {
+            assert_eq!(parse_cycle(a), parse_cycle(b), "{a} 与 {b} 应同语义");
+            assert_ne!(parse_cycle(a), CycleKind::Unknown, "{a} 应在词表里");
+            assert_eq!(
+                crate::aggregate::cycle_threshold(a),
+                crate::aggregate::cycle_threshold(b),
+                "{a} 与 {b} 的阈值不一致"
+            );
+        }
+    }
+
+    /// 阈值只给有依据的周期：认得语义不等于该定阈值。
+    #[test]
+    fn only_cycles_with_a_basis_have_a_threshold() {
+        for kind in [
+            CycleKind::Daily,
+            CycleKind::Weekly,
+            CycleKind::Monthly,
+            CycleKind::Yearly,
+        ] {
+            assert!(kind_threshold(kind).is_some(), "{kind:?} 应有阈值");
+        }
+        for kind in [
+            CycleKind::Quarterly,
+            CycleKind::Semiannual,
+            CycleKind::Realtime,
+            CycleKind::Irregular,
+            CycleKind::Stopped,
+            CycleKind::Unknown,
+        ] {
+            assert!(
+                kind_threshold(kind).is_none(),
+                "{kind:?} 没有依据，不该凭空给阈值"
+            );
+        }
+    }
+
+    /// 二值 `overdue()` 必须与三态判定严格同源。
+    ///
+    /// 这条测试是给「以后有人想再写一遍 `lag > limit`」准备的：只要二值版
+    /// 与三态版出现分歧，它就红。没有这条，两处判定会慢慢漂开，而漂开的那天
+    /// 报表和详情页会同时显示两个不同的「逾期」数。
+    #[test]
+    fn binary_overdue_is_exactly_the_three_state_projection() {
+        let cycles = ["1", "7", "30", "365", "每年", "按季", "", "有数据更新时"];
+        let times = [
+            None,
+            Some(""),
+            Some("2020-01-01"),
+            Some("2026-11-07"),
+            Some("2026-11-06"),
+            Some("不是日期"),
+        ];
+        for c in cycles {
+            for t in times {
+                let mut d = ds(1, 1);
+                d.update_cycle = Some(serde_json::json!(c));
+                let f = Facts::with_catalog(&d, t);
+                let verdict = f.overdue_verdict();
+                assert_eq!(
+                    f.overdue(),
+                    matches!(verdict, OverdueVerdict::Overdue),
+                    "周期 {c:?} / 更新时间 {t:?} 上二值与三态不一致"
+                );
+            }
+        }
+    }
+
+    /// 四种缺口各归各类，不许混成一个「判不了」。
+    #[test]
+    fn undecided_carries_a_specific_reason() {
+        let mut d = ds(1, 1);
+        d.update_cycle = Some(serde_json::json!("1"));
+
+        // 目录里没有这个字段
+        assert_eq!(
+            Facts::with_catalog(&d, None).overdue_verdict(),
+            OverdueVerdict::Undecided(NoVerdict::NoUpdateTime)
+        );
+        // 有字段但是空串：和「没有」是同一件事，都是源头没给
+        assert_eq!(
+            Facts::with_catalog(&d, Some("  ")).overdue_verdict(),
+            OverdueVerdict::Undecided(NoVerdict::NoUpdateTime)
+        );
+        // 有值但解析不出日期：这是平台换了格式，要人去看
+        assert_eq!(
+            Facts::with_catalog(&d, Some("2026年11月")).overdue_verdict(),
+            OverdueVerdict::Undecided(NoVerdict::BadDate)
+        );
+
+        // 没声明周期
+        let mut no_cycle = ds(1, 1);
+        no_cycle.update_cycle = None;
+        assert_eq!(
+            Facts::with_catalog(&no_cycle, Some("2020-01-01")).overdue_verdict(),
+            OverdueVerdict::Undecided(NoVerdict::NoCycle)
+        );
+
+        // 声明了但写法不认识——深圳目录里最常见的就是这一种
+        let mut unknown = ds(1, 1);
+        unknown.update_cycle = Some(serde_json::json!("有数据更新时"));
+        assert_eq!(
+            Facts::with_catalog(&unknown, Some("2020-01-01")).overdue_verdict(),
+            OverdueVerdict::Undecided(NoVerdict::UnknownCycle)
+        );
+    }
+
+    /// 纪律：判不了**不是**「在周期内」。
+    ///
+    /// 两个状态一旦合并，报告就会把 2,206 条没判过的数据算进「未逾期」的分母，
+    /// 于是「逾期率」被稀释成一个看着很漂亮的假数字。
+    #[test]
+    fn undecided_is_not_within_cycle() {
+        // 写法不认识
+        let mut d = ds(1, 1);
+        d.update_cycle = Some(serde_json::json!("6"));
+        let v = Facts::with_catalog(&d, Some("2020-01-01")).overdue_verdict();
+        assert!(!v.decided());
+        assert_ne!(v, OverdueVerdict::WithinCycle);
+
+        // 认得但没有阈值：日期再新也一样判不了——缺的是阈值，不是日期。
+        let mut fresh = ds(1, 1);
+        fresh.update_cycle = Some(serde_json::json!("按季"));
+        assert!(!Facts::with_catalog(&fresh, Some("2026-11-13"))
+            .overdue_verdict()
+            .decided());
+    }
+
+    /// 四类缺口的短名与中文理由都要是固定字符串：它们会进 `summary.json`，
+    /// 改名等于改产物语义，不能顺手改。
+    #[test]
+    fn novdict_labels_are_stable() {
+        assert_eq!(NoVerdict::ALL.len(), 5);
+        let names: Vec<_> = NoVerdict::ALL.iter().map(|n| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "no-update-time",
+                "bad-date",
+                "no-cycle",
+                "unknown-cycle",
+                "no-threshold"
+            ]
+        );
+        for n in NoVerdict::ALL {
+            assert!(!n.reason_zh().is_empty(), "{n:?} 要给中文理由");
+            assert!(!n.reason_zh().contains("其他"), "不许用「其他」兜底");
+        }
+    }
+
+    /// 三态结论的短名与「有没有结论」也必须是固定语义。
+    ///
+    /// `as_str` 的返回值会进 `summary.json`，改名等于改产物语义；`decided` 是
+    /// 「判不了」和「有结论」的唯一分界。两者都只有一处实现，也都必须被钉住——
+    /// 原来只断言了 `Undecided.decided() == false`，于是「永远返回 false」
+    /// 这个变异体能活下来：它把「逾期」和「没逾期」全说成「判不了」，
+    /// 页面上会整体变成「无法判断」，而测试一条不红。
+    #[test]
+    fn overdue_verdict_labels_and_decided_are_stable() {
+        assert_eq!(OverdueVerdict::Overdue.as_str(), "overdue");
+        assert_eq!(OverdueVerdict::WithinCycle.as_str(), "within-cycle");
+        assert_eq!(
+            OverdueVerdict::Undecided(NoVerdict::NoCycle).as_str(),
+            "undecided"
+        );
+        assert!(OverdueVerdict::Overdue.decided(), "逾期是有结论的");
+        assert!(OverdueVerdict::WithinCycle.decided(), "在周期内是有结论的");
+        for n in NoVerdict::ALL {
+            let v = OverdueVerdict::Undecided(n);
+            assert!(!v.decided(), "{n:?} 应当算「判不了」");
+            assert_eq!(v.as_str(), "undecided", "{n:?} 的短名不该随原因变");
+        }
     }
 
     /// 逾期是「严格大于」：允许 7 天，第 7 天不算逾期，第 8 天才算。

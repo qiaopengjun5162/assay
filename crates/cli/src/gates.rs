@@ -371,42 +371,274 @@ pub(crate) fn verify_reports(index: &str, reports_dir: &str, evidence_dir: &str)
 
 /// 证明门禁：等价于原 ci/check_proofs.sh，但用 Rust 实现。
 /// 规则：拒绝 sorry/admit；只有 lean 退出码 0 才算 PASS。
-pub(crate) fn check_proofs(files: &[String]) -> i32 {
+///
+/// 传文件就查那一份；传**目录**就按 `proofs/index.json` 逐片查并汇总（T023）。
+/// 为什么要支持目录：`prove` 现在按数据集分片输出，接口却仍只收单文件，等于逼
+/// 使用者自己拼回合并入口——产物和接口对不上，就会有人拿合并文件当「全部证据」，
+/// 跳过逐片复核这一步。
+pub(crate) fn check_proofs(targets: &[String]) -> i32 {
     let mut fail = 0;
-    for f in files {
-        println!("== {f}");
-        let text = match std::fs::read_to_string(f) {
-            Ok(t) => t,
-            Err(_) => {
-                println!("   FAIL 文件不存在");
-                fail = 1;
-                continue;
-            }
-        };
-        let forbidden = text
-            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .any(|w| w == "sorry" || w == "admit");
-        if forbidden {
-            println!("   FAIL 含 sorry/admit，拒绝接受");
+    for t in targets {
+        if Path::new(t).is_dir() {
+            fail |= check_proof_dir(Path::new(t));
+        } else if !check_one(Path::new(t)) {
             fail = 1;
+        }
+    }
+    fail
+}
+
+/// 内核裁决。抽成枚举而不是 `(bool, String)`：`找不到 lean` 和 `内核拒绝`
+/// 是两回事——一个是环境没装好，一个是证明真错了，打印时必须分开。
+enum Verdict {
+    Pass,
+    Kernel(String),
+    NoLean,
+}
+
+fn lean_verdict(path: &Path) -> Verdict {
+    match assay_core::lean::lean_command().arg(path).output() {
+        Ok(o) if o.status.success() => Verdict::Pass,
+        Ok(o) => {
+            let mut msg = String::from_utf8_lossy(&o.stdout).to_string();
+            msg.push_str(&String::from_utf8_lossy(&o.stderr));
+            Verdict::Kernel(msg)
+        }
+        Err(_) => Verdict::NoLean,
+    }
+}
+
+/// 「假证明」的判定：把文本切成词，逐个比 `sorry` / `admit`。
+///
+/// 不用子串匹配：`nosorry` 这种标识符、注释里的英文句子都会被误杀。
+fn forbidden_proof_word(text: &str) -> bool {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|w| w == "sorry" || w == "admit")
+}
+
+fn print_capped(msg: &str) {
+    for line in msg.lines().take(20) {
+        println!("{line}");
+    }
+}
+
+fn check_one(path: &Path) -> bool {
+    println!("== {}", path.display());
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) => {
+            println!("   FAIL 文件不存在");
+            return false;
+        }
+    };
+    if forbidden_proof_word(&text) {
+        println!("   FAIL 含 sorry/admit，拒绝接受");
+        return false;
+    }
+    match lean_verdict(path) {
+        Verdict::Pass => {
+            println!("   PASS 内核校验通过");
+            true
+        }
+        Verdict::Kernel(msg) => {
+            println!("   FAIL 内核拒绝:");
+            print_capped(&msg);
+            false
+        }
+        Verdict::NoLean => {
+            println!("   FAIL 找不到 lean 可执行文件");
+            false
+        }
+    }
+}
+
+/// 一份分片在清单里的登记。
+struct ShardRef {
+    /// 相对产物根，如 `proofs/abc.lean`
+    rel: String,
+    theorems: usize,
+}
+
+/// 从清单读出来的「该查什么」。
+struct ShardPlan {
+    /// 产物根（`TopProofs.lean` 与 `proofs/` 所在的那一层）
+    root: std::path::PathBuf,
+    shards: Vec<ShardRef>,
+    /// 读清单时就发现的问题（缺文件、孤儿）。交给调用方决定怎么打。
+    problems: Vec<String>,
+}
+
+/// 只读磁盘、不跑内核的那一半：找清单、认版本、点缺片、点孤儿。
+///
+/// 与「跑 lean」分开，是为了让这部分能在没装 lean 的机器上被测试——
+/// 「缺一片即红」这条规则如果只能在装了 elan 的 CI 里验，就等于没验。
+fn plan_shards(dir: &Path) -> Result<ShardPlan, String> {
+    // 两种传法都认：产物目录（里面有 `proofs/index.json`），或直接传 `proofs`。
+    let (root, index_path) = if dir.join(assay_core::proof::INDEX_FILE).is_file() {
+        (dir.to_path_buf(), dir.join(assay_core::proof::INDEX_FILE))
+    } else if dir.join("index.json").is_file() {
+        let root = dir
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| dir.to_path_buf());
+        (root, dir.join("index.json"))
+    } else {
+        return Err(format!(
+            "没找到 {}：分片清单是 `assay prove` 写的，先跑一遍",
+            dir.join(assay_core::proof::INDEX_FILE).display()
+        ));
+    };
+
+    let raw =
+        std::fs::read(&index_path).map_err(|e| format!("读不了 {}：{e}", index_path.display()))?;
+    let v: serde_json::Value = serde_json::from_slice(&raw)
+        .map_err(|e| format!("{} 不是合法 JSON：{e}", index_path.display()))?;
+    let schema = v["schema"].as_str().unwrap_or("");
+    if schema != assay_core::proof::INDEX_SCHEMA {
+        return Err(format!(
+            "分片清单版本 `{schema}` 认不得（本程序只认 `{}`）：\
+             产物可能来自更新的版本，别用旧程序放行",
+            assay_core::proof::INDEX_SCHEMA
+        ));
+    }
+    let entries = v["shards"]
+        .as_array()
+        .ok_or_else(|| "分片清单里没有 shards 数组".to_string())?;
+    if entries.is_empty() {
+        // 空清单当通过就是「0 条定理 PASS」的假绿：证明门禁在零集合上通过。
+        return Err("分片清单里一份都没登记：空集合不能当通过".to_string());
+    }
+
+    let mut shards = Vec::new();
+    let mut problems = Vec::new();
+    for s in entries {
+        let rel = s["file"].as_str().unwrap_or("");
+        if rel.is_empty() {
+            problems.push("清单里有一条没写 file 字段".to_string());
             continue;
         }
-        match assay_core::lean::lean_command().arg(f).output() {
-            Ok(o) if o.status.success() => println!("   PASS 内核校验通过"),
-            Ok(o) => {
-                println!("   FAIL 内核拒绝:");
-                let mut msg = String::from_utf8_lossy(&o.stdout).to_string();
-                msg.push_str(&String::from_utf8_lossy(&o.stderr));
-                for line in msg.lines().take(20) {
-                    println!("{line}");
-                }
-                fail = 1;
+        if !root.join(rel).is_file() {
+            problems.push(format!("清单登记了 {rel}，磁盘上没有"));
+        }
+        shards.push(ShardRef {
+            rel: rel.to_string(),
+            theorems: s["theorems"].as_u64().unwrap_or(0) as usize,
+        });
+    }
+
+    // 孤儿：磁盘上有、清单里没登记。上一批残留最容易这样留下来，
+    // 而且比缺片更危险——它看着「多证了几个数据集」。
+    let shard_dir = root.join(assay_core::proof::SHARDS_DIR);
+    if let Ok(rd) = std::fs::read_dir(&shard_dir) {
+        let mut extras: Vec<String> = Vec::new();
+        for item in rd.flatten() {
+            let p = item.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("lean") {
+                continue;
             }
-            Err(_) => {
-                println!("   FAIL 找不到 lean 可执行文件");
-                fail = 1;
+            let rel = p
+                .strip_prefix(&root)
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| p.to_string_lossy().to_string());
+            if !shards.iter().any(|s| s.rel == rel) {
+                extras.push(rel);
             }
         }
+        extras.sort();
+        for rel in extras {
+            problems.push(format!("{rel} 没在清单里登记（上一批残留？）"));
+        }
+    }
+
+    Ok(ShardPlan {
+        root,
+        shards,
+        problems,
+    })
+}
+
+fn check_proof_dir(dir: &Path) -> i32 {
+    println!("== {}（证明分片）", dir.display());
+    let plan = match plan_shards(dir) {
+        Ok(p) => p,
+        Err(why) => {
+            println!("   FAIL {why}");
+            return 1;
+        }
+    };
+
+    let mut fail = 0;
+    for p in &plan.problems {
+        println!("   FAIL {p}");
+        fail = 1;
+    }
+
+    let mut passed = 0;
+    let mut declared = 0;
+    let mut texts = Vec::new();
+    for s in &plan.shards {
+        declared += s.theorems;
+        if !plan.root.join(&s.rel).is_file() {
+            continue;
+        }
+        match lean_verdict(&plan.root.join(&s.rel)) {
+            Verdict::Pass => {
+                passed += 1;
+                println!("   OK   {}（{} 条定理）", s.rel, s.theorems);
+                if let Ok(t) = std::fs::read_to_string(plan.root.join(&s.rel)) {
+                    texts.push(t);
+                }
+            }
+            Verdict::Kernel(msg) => {
+                println!("   FAIL {} 内核拒绝:", s.rel);
+                print_capped(&msg);
+                fail = 1;
+            }
+            Verdict::NoLean => {
+                println!("   FAIL 找不到 lean 可执行文件");
+                return 1;
+            }
+        }
+    }
+
+    // 合并入口必须还在，而且定理集合要**恰好**等于分片并集。
+    // 这一步不跑内核：它是跨文件的记账问题，纯文本就能判。
+    //
+    // 只在「前面一片都没红」时才比：缺片或内核拒绝时，定理集合当然对不上，
+    // 再报一条「不一致」只是把真正的原因埋在第二行。
+    let merged = plan.root.join("TopProofs.lean");
+    if fail == 0 {
+        match std::fs::read_to_string(&merged) {
+            Err(_) => {
+                println!(
+                    "   FAIL 没有 {}：分片在、合并入口不在，交付件不完整",
+                    merged.display()
+                );
+                fail = 1;
+            }
+            Ok(m) => {
+                if !assay_core::proof::shards_cover_merged(&texts, &m) {
+                    println!("   FAIL 分片定理集合与 TopProofs.lean 不一致");
+                    fail = 1;
+                }
+            }
+        }
+    }
+
+    if fail == 0 {
+        println!(
+            "== {} / {} 份分片通过，合并入口一致（清单登记 {} 条定理）",
+            passed,
+            plan.shards.len(),
+            declared
+        );
+    } else {
+        println!(
+            "== {} / {} 份分片通过（清单登记 {} 条定理），失败项见上方",
+            passed,
+            plan.shards.len(),
+            declared
+        );
     }
     fail
 }
@@ -545,7 +777,7 @@ pub(crate) fn tamper(path: &str) -> assay_core::Result<()> {
 mod gate_tests {
     // 这个模块原来只管 tamper，现在也管 doctor——两者都是「拿到产物的人
     // 第一步会跑的检查」，放在一起比拆两个模块更好找。
-    use super::{doctor, numeric_theorem_value, tamper_rewrite};
+    use super::{doctor, forbidden_proof_word, numeric_theorem_value, plan_shards, tamper_rewrite};
 
     /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
     #[test]
@@ -684,5 +916,148 @@ mod gate_tests {
     fn a_file_without_a_decidable_equality_has_nothing_to_tamper() {
         assert!(tamper_rewrite("-- 只有注释\n").is_none());
         assert!(tamper_rewrite("theorem t : True := by trivial\n").is_none());
+    }
+
+    // ---- check-proofs 目录模式（T023） ----
+
+    /// 造一个最小「产物目录」：`n` 份分片 + 合并入口 + 分片清单。
+    ///
+    /// 分片正文刻意写成 `assay_core::proof::shards_cover_merged` 认得的形状，
+    /// 这样目录模式里「合并入口一致」那一步能在没装 lean 的机器上被验到。
+    fn proof_batch(tag: &str, n: usize) -> std::path::PathBuf {
+        let d = tmp(tag);
+        std::fs::create_dir_all(d.join("proofs")).unwrap();
+        let mut shards = Vec::new();
+        let mut merged_parts = Vec::new();
+        for k in 0..n {
+            let block = format!("def rows_{k} : List (List Nat) := [[0]]");
+            let stmt = format!("theorem empty_{k}_0 : countEmpty rows_{k} 0 = 0 := by decide");
+            std::fs::write(
+                d.join("proofs").join(format!("ds{k}.lean")),
+                format!("def countEmpty (rs : List (List Nat)) (col : Nat) : Nat := 0\n\n{block}\n\n{stmt}\n"),
+            )
+            .unwrap();
+            shards.push(serde_json::json!({
+                "id": format!("ds{k}"),
+                "index": k,
+                "file": format!("proofs/ds{k}.lean"),
+                "theorems": 1,
+                "rows": 1,
+                "cols": 1,
+            }));
+            merged_parts.push(block);
+            merged_parts.push(stmt);
+        }
+        std::fs::write(d.join("TopProofs.lean"), merged_parts.join("\n\n")).unwrap();
+        std::fs::write(
+            d.join("proofs/index.json"),
+            serde_json::to_string(&serde_json::json!({
+                "schema": "assay-proofs/v1",
+                "merged": "TopProofs.lean",
+                "shards": shards,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        d
+    }
+
+    /// 清单是账本：登记了几片就查几片，且合并入口的定理集合要恰好等于分片并集。
+    #[test]
+    fn dir_mode_plans_every_listed_shard() {
+        let d = proof_batch("plan-ok", 3);
+        let plan = plan_shards(&d).expect("清单合法就该读得出来");
+        assert_eq!(plan.shards.len(), 3);
+        assert!(
+            plan.problems.is_empty(),
+            "不该有缺片/孤儿：{:?}",
+            plan.problems
+        );
+
+        let texts: Vec<String> = plan
+            .shards
+            .iter()
+            .map(|s| std::fs::read_to_string(plan.root.join(&s.rel)).unwrap())
+            .collect();
+        let merged = std::fs::read_to_string(d.join("TopProofs.lean")).unwrap();
+        assert!(assay_core::proof::shards_cover_merged(&texts, &merged));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 「缺一片」必须点名是哪一片，不能整体报「验不过」。
+    #[test]
+    fn dir_mode_names_a_missing_shard() {
+        let d = proof_batch("plan-missing", 2);
+        std::fs::remove_file(d.join("proofs/ds1.lean")).unwrap();
+        let plan = plan_shards(&d).expect("清单还在，只是少了一片");
+        assert!(
+            plan.problems.iter().any(|p| p.contains("proofs/ds1.lean")),
+            "没点名缺的是哪片：{:?}",
+            plan.problems
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 磁盘上有、清单里没有的分片同样要红：它看着像「多证了几个数据集」。
+    #[test]
+    fn dir_mode_names_an_orphan_shard() {
+        let d = proof_batch("plan-orphan", 1);
+        std::fs::write(
+            d.join("proofs/last-batch.lean"),
+            "theorem old : True := by decide",
+        )
+        .unwrap();
+        let plan = plan_shards(&d).expect("清单本身没坏");
+        assert!(
+            plan.problems
+                .iter()
+                .any(|p| p.contains("last-batch.lean") && p.contains("残留")),
+            "没点出孤儿分片：{:?}",
+            plan.problems
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 认不得的清单版本要报错，而不是当空清单放过。
+    #[test]
+    fn dir_mode_rejects_an_unknown_index_schema() {
+        let d = proof_batch("plan-schema", 1);
+        std::fs::write(
+            d.join("proofs/index.json"),
+            r#"{"schema":"assay-proofs/v9","merged":"TopProofs.lean","shards":[]}"#,
+        )
+        .unwrap();
+        let err = plan_shards(&d).err().expect("版本不认识必须报错");
+        assert!(err.contains("v9"), "报错没点名版本：{err}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 空清单是最典型的假绿：零条定理也能「全部通过」。
+    #[test]
+    fn dir_mode_refuses_an_empty_index() {
+        let d = proof_batch("plan-empty", 0);
+        let err = plan_shards(&d).err().expect("空清单不能当通过");
+        assert!(err.contains("空集合"), "报错没说清原因：{err}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 传产物目录或直接传 `proofs/` 都要认——否则使用者得先猜该传哪一层。
+    #[test]
+    fn dir_mode_accepts_the_shard_directory_itself() {
+        let d = proof_batch("plan-inner", 2);
+        let plan = plan_shards(&d.join("proofs")).expect("直接传 proofs 目录也该读得出来");
+        assert_eq!(plan.shards.len(), 2);
+        assert_eq!(plan.root, d, "合并入口要回到上一层去找");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 拆词判定不能误杀 `nosorry`；但注释里出现这个词也一律拒收——
+    /// 宁可疑一次，也别让假证明混过去（改一句注释的成本远低于放过一条 sorry）。
+    #[test]
+    fn forbidden_word_matching_is_whole_word_only() {
+        assert!(forbidden_proof_word("theorem t : 1 = 1 := by sorry"));
+        assert!(forbidden_proof_word("admit"));
+        assert!(!forbidden_proof_word("def nosorry := 1"));
+        assert!(forbidden_proof_word("-- we do not admit anything here"));
     }
 }

@@ -354,7 +354,7 @@
       "area": "proof",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "check-proofs 支持目录",
       "why": "分片后仍要求传单文件，等于让使用者自己拼，接口和产物对不上",
       "files": [

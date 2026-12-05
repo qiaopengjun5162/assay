@@ -142,6 +142,9 @@ pub(crate) enum Command {
     },
 
     /// 证明门禁：拒绝 sorry/admit，只接受 Lean 内核 PASS
+    ///
+    /// 传单个 `.lean` 就查那一份；传产物目录（或 `proofs/` 目录）就按
+    /// `proofs/index.json` 逐片校验并汇总，缺一片、多一片都算失败。
     CheckProofs {
         #[arg(required = true)]
         files: Vec<String>,

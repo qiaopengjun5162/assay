@@ -93,6 +93,13 @@ pub struct Summary {
     pub all_empty_column_datasets: u64,
     #[serde(default)]
     pub schema_mismatch: u64,
+    /// 本批有没有任何字段清单声明。
+    ///
+    /// `schemaMismatch == 0` 有两种完全不同的含义：**比过了，没对上** 和
+    /// **压根没有可比的声明**（0/0）。缺了这个标记，页面只会印一个 0，
+    /// 而 0 读起来就是「字段全对」。
+    #[serde(default)]
+    pub schema_no_basis: bool,
     #[serde(default)]
     pub stopped_update: u64,
     #[serde(default)]

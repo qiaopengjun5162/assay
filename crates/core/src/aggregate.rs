@@ -404,6 +404,18 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             "⚠ 警告：这 {n} 条数据的「声明」全部来自样例表头——schema 三条规则的 0 命中是重言式（声明与实际同一份表头），不能当「字段一致」的结论。挂 --field-baseline 或换带字段定义的数据源再跑。"
         ));
     }
+    // 「一份声明都没有」是**第三种**状态，不是「重言式为 false」。
+    //
+    // `tautology` 只对 `Some(origin)` 的条目判断；全为 `None` 时它是 false，
+    // 于是「没有字段清单的批次」在 JSON 里看起来和「对照有效」一模一样。
+    // 深圳 2,781 条正是这种情况：`schemaMismatch: 0`、`schemaTautology: false`，
+    // 两项都漂亮，实际一个字段声明都没有。
+    let no_basis = summary_declared_basis_is_empty(&items);
+    if no_basis {
+        crate::ui::progress(format_args!(
+            "⚠ 警告：这 {n} 条数据没有任何字段清单声明——schema 三条规则的 0 命中是「没得比」（0/0），不是「字段全对」。"
+        ));
+    }
 
     let summary = json!({
         "audited": n,
@@ -432,6 +444,9 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         // 对照是否退化成重言式。放进 summary 而不是只打日志：日志没人存，
         // 这个标记会跟着产物走，页面/报告/评审都能回头查。
         "schemaTautology": tautology,
+        // 第三种状态：连声明都没有。`schemaTautology` 为 false 不代表「对照有效」，
+        // 两个都要读——只看前者会把「没基准」当成「比过了」。
+        "schemaNoBasis": no_basis,
         "stoppedUpdate": stopped.len(),
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         "lagOver90Days": lags.iter().filter(|d| **d > crate::checks::LAG_WARN_DAYS).count(),
@@ -464,6 +479,12 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     md.extend(board_header_lines(platform.as_deref(), &captured_at));
     // 字段清单来源单独拼好再引用：嵌在 `format!` 的实参里会被 clippy 判
     // 「format 套 format」——而且那一行本来也该有名字，方便测试直接断言。
+    //
+    // 「一份声明都没有」与「声明全来自样例表头」是两种不同的「没得比」：
+    // 前者连对照对象都没有，后者比的是同一张表头。原来两种都落到「未标注」，
+    // 读者看到的是「字段不一致：0」加一句无力的「未标注」——一个没有任何字段
+    // 清单的批次，被读成了「字段全对」。这是本项目最贵的一种假绿：数字是真的，
+    // 分母是零，而版面不说这件事。
     let declared_source = format!(
         "字段清单来源：{}",
         summary["declaredSource"]
@@ -474,23 +495,41 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
                 .collect::<Vec<_>>()
                 .join(" / "))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "未标注".to_string())
+            .unwrap_or_else(|| "无（平台没有提供任何字段清单声明）".to_string())
     );
+    // 没有基准时，「字段不一致 0 条」是 0/0，不是「零问题」。
+    let mismatch_cell = if no_basis {
+        "—（没有字段基准）".to_string()
+    } else {
+        mismatch.len().to_string()
+    };
+    // 「超 90 天未更新」的分母是「能算出滞后天数的条目」，不是全部条目。
+    // 一条都算不出时印 0 会被读成「全都刚更新过」——实际是「没有任何一条带
+    // 可用更新时间」。深圳那批 2,781 条、有样例 0 条，正文原本就同时印着
+    // 「平均空值率 0.0%」和「超 90 天未更新 2,381」两个互相矛盾的说法。
+    let lag_cell = if lags.is_empty() {
+        "—（本批没有可用的更新时间）".to_string()
+    } else {
+        summary["lagOver90Days"].as_u64().unwrap_or(0).to_string()
+    };
     md.extend([
         format!(
-            "体检范围：{n} 个数据集；有样例：{}；样例级平均空值率：{:.1}%；字段不一致：{}；停更标注：{}；超 90 天未更新：{}",
+            "体检范围：{n} 个数据集；有样例：{}；样例级平均空值率：{}；字段不一致：{}；停更标注：{}；超 90 天未更新：{lag_cell}",
             with_preview.len(),
-            summary["emptyRateMean"].as_f64().unwrap_or(0.0) * 100.0,
-            mismatch.len(),
+            // 这里原来写的是 `as_f64().unwrap_or(0.0) * 100.0`：`emptyRateMean` 在
+            // 没有可测样本时是诚实的 `null`，被 `unwrap_or(0.0)` 抹成 0，于是正文
+            // 印出「样例级平均空值率 0.0%」——**一份没有任何样例的批次被读成数据完美**。
+            // 展示层不许把 `None` 当 0，这是本项目最容易犯也最难被发现的假绿。
+            pct_or_dash(summary["emptyRateMean"].as_f64()),
+            mismatch_cell,
             stopped.len(),
             // 时效性不进分数（`overdue-claim` 权重 0），但读者必须看得见——
             // 新闻批次里「一年前的旧闻混进今天的日报」比「摘要太短」严重得多，
             // 只把它留在 summary.json 里等于没报。
-            summary["lagOver90Days"].as_u64().unwrap_or(0)
         ),
         // 上面那行「字段不一致：0」是一份会被人当结论引用的产物正文。
-        // 声明全取自样例表头时那个 0 是重言式，必须在同一页说清，
-        // 不能只藏在 summary.json 的布尔值里。
+        // 声明全取自样例表头时那个 0 是重言式；连声明都没有时那个 0 是 0/0。
+        // 两种都必须在同一页说清，不能只藏在 summary.json 的标记里。
         String::new(),
         format!("> {}{declared_source}", {
             // 措辞不写死「恒为 0」：同一批次里可能混着别的来源，
@@ -498,6 +537,10 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             if tautology {
                 "⚠ 本批数据的字段清单**全部取自样例表头**，与样例同源：\
                  schema 三条规则的命中数不是对照结论，不能读作「字段一致」。\n> "
+            } else if no_basis {
+                "⚠ 本批数据**没有任何字段清单**（平台只给了字段数或表头，没有可对照的声明）：\
+                 schema 三条规则的命中数不是结论，它们只是「没得比」——\
+                 别把「字段不一致 0」读成「字段全对」。\n> "
             } else {
                 ""
             }
@@ -511,7 +554,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     ]);
     for (k, i) in ranked.iter().take(50).enumerate() {
         md.push(format!(
-            "| {} | {} | {} | {} | {} | {} | {:.1}% | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             k + 1,
             truncate(&i.name, 28),
             i.dept
@@ -523,7 +566,8 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             i.declared_cols,
             i.sample_cols,
             classify(i).as_str(),
-            i.empty_rate * 100.0,
+            // 没有样例行时 `empty_rate` 是 0/0，不是「0% 空值」。
+            empty_rate_cell(i),
             i.all_empty_cols,
             desc_cell(i.desc_len),
             if crate::checks::is_stopped_cycle(&i.cycle_str()) {
@@ -567,6 +611,53 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
 
 fn truncate(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
+}
+
+/// 这一批到底有没有任何一条声明了字段清单来源。
+///
+/// 与 `schema_tautology` 是两个问题：那个问「声明是不是就是样例表头」，
+/// 这个问「有没有声明」。两个都为假，schema 三条的 0 命中才是真正的「对照有效」。
+///
+/// 空串也算「没有」：平台给了字段却留空，与完全没给在「能不能对照」上是同一件事。
+#[must_use]
+fn summary_declared_basis_is_empty(items: &[Dataset]) -> bool {
+    items.iter().all(|i| {
+        i.declared_source
+            .as_deref()
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+    })
+}
+
+/// 榜单「空值率」列：没有样例行就印 `—`。
+///
+/// 表格里那个 `0.0%` 比首屏那句更隐蔽：首屏只有一行，读者会去看「有样例 0 条」；
+/// 榜单是 50 行 × 每天一眼扫过去，50 个 `0.0%` 组成的观感就是「这批数据很干净」。
+/// 而实际上一条样例行都没有。
+#[must_use]
+fn empty_rate_cell(d: &Dataset) -> String {
+    if d.sample_rows == 0 {
+        "—".to_string()
+    } else {
+        format!("{:.1}%", d.empty_rate * 100.0)
+    }
+}
+
+/// 可选百分比 → 报告正文。**`None` 不许印成 0**。
+///
+/// `summary.json` 里 `emptyRateMean` 在没有可测样本时是诚实的 `null`；
+/// 正文一旦用 `unwrap_or(0.0)` 渲染，读者看到的就是「样例级平均空值率 0.0%」——
+/// 一份没有任何样例的批次，会被读成数据完美。这不是措辞问题，是把
+/// 「没测」翻译成了「满分」。
+///
+/// 用 `—` 而不是省略整项：省略后读者会以为这一项不存在，而它其实是
+/// **这一批最该解释的一项**。
+#[must_use]
+fn pct_or_dash(v: Option<f64>) -> String {
+    match v {
+        Some(x) => format!("{:.1}%", x * 100.0),
+        None => "—（本批没有可测样本）".to_string(),
+    }
 }
 
 /// 时效性那一小段正文。
@@ -1113,7 +1204,73 @@ mod tests {
         );
     }
 
-    /// 「逾期」的分子必须带分母一起落盘，否则读者会自己补一个分母。
+    /// 缺数据不许被印成 0——这是本项目最贵的一类假绿，三种形状一次验完。
+    ///
+    /// 素材取自真实批次（深圳 2,781 条）：`withPreview: 0`、没有任何字段清单。
+    /// 修之前正文写「有样例：0；样例级平均空值率：0.0%；字段不一致：0」——
+    /// 三个漂亮的读数，而这一批一个样例都没有、一个字段声明都没有。
+    #[test]
+    fn missing_samples_and_missing_basis_never_get_printed_as_zero() {
+        let dir = crate::testtmp::TmpDir::new("agg-no-basis");
+        let items = (0..3)
+            .map(|k| {
+                json!({
+                    "id": format!("N{k}"),
+                    "name": format!("无样板数据集{k}"),
+                    // 没有声明的字段清单，也没有样例行
+                    "declaredCols": 0,
+                    "sampleCols": 0,
+                    "sampleRows": 0,
+                    "hasPreview": 0,
+                    "descLen": 40,
+                })
+                .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(dir.join("items.jsonl"), items).unwrap();
+
+        let out = dir.join("out");
+        aggregate(
+            dir.join("items.jsonl").to_str().unwrap(),
+            dir.join("catalog-missing.json").to_str().unwrap(),
+            out.to_str().unwrap(),
+        )
+        .unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap())
+                .unwrap();
+        let md = std::fs::read_to_string(out.join("leaderboard.md")).unwrap();
+
+        // ① 三态里这是「没有基准」，不是「重言式」，也不是「对照有效」。
+        assert_eq!(v["schemaNoBasis"], json!(true), "没有字段清单要标出来：{v}");
+        assert_eq!(
+            v["schemaTautology"],
+            json!(false),
+            "没有声明不等于重言式——两个标记各说各的，别合并：{v}"
+        );
+
+        // ② 正文三处都要说清「没测」，不许给 0 分。
+        assert!(
+            md.contains("—（本批没有可测样本）"),
+            "没有样例时空值率不许印 0.0%：\n{md}"
+        );
+        assert!(
+            md.contains("—（没有字段基准）"),
+            "没有字段清单时「字段不一致」是 0/0，不是 0 条问题：\n{md}"
+        );
+        assert!(
+            md.contains("没有任何字段清单") && md.contains("没得比"),
+            "必须明写这批没有基准，否则「字段不一致 0」会被读成「字段全对」：\n{md}"
+        );
+
+        // ③ 榜单表格里也不许出现「0.0%」——50 行漂亮的 0 比一行更能骗人。
+        assert!(
+            !md.contains("0.0%"),
+            "全批没有样例行时，任何位置都不该出现 0.0%：\n{md}"
+        );
+    }
+
     ///
     /// 三条纪律一次验完：① 账要守恒（可判 + 判不了 = 总数）；② 四类原因全列，
     /// 是 0 也要在（读者要能分出「查过是 0」和「没统计」）；③ 判不了的原始写法

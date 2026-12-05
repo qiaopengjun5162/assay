@@ -156,7 +156,7 @@ function step() {
   }
   if (!doc.querySelector(READY)) {
     if (tries < MAX) { setTimeout(step, 50); }
-    else { out.push('VIEW=' + NAME, 'ERROR=标记元素 ' + READY + ' 等不到（页面没渲染出来）', '===== DONE'); emit(); }
+    else { out.push('VIEW=' + NAME, 'ERROR=标记元素 ' + READY + ' 等不到（先查选择器，再怀疑渲染）', '===== DONE'); emit(); }
     return;
   }
   // 直接测量，不套 requestAnimationFrame：无头 Chrome 配 --virtual-time-budget 时
@@ -272,12 +272,12 @@ while IFS='|' read -r v src ready; do
   fi
   echo
 done <<'ROWS'
-list|/#/|.board a.row
+list|/#/|.board .row
 detail|/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.detail-title
 proof|/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.pass-card
-dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board a.row
+dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row
 depts|/#/depts|.deptcard
-proofs|/#/proofs|.board a.row
+proofs|/#/proofs|.board .row
 checks|/#/checks|.checktable tbody tr
 ROWS
 

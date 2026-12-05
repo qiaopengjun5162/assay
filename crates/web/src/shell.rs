@@ -635,7 +635,15 @@ pub(crate) fn compare_validity_text(
 ) -> Option<String> {
     let total: u64 = counts.values().sum();
     if total == 0 {
-        return None;
+        // **最该说话的时候不能沉默。** 页面上「声明列数与实际不符：0」照常印着，
+        // 这里若返回 `None`（整块不渲染），读者只会看到那个 0，并把它读成
+        // 「字段全对」。深圳 2,781 条那批就是：一个字段清单都没有，
+        // `schemaMismatch` 是 0/0，首屏一片安静。
+        return Some(
+            "字段对照：本批没有任何字段清单来源（平台只给了字段数或表头），\
+             所以「声明列数与实际不符」的命中数是 0/0，不是「字段全对」。"
+                .to_string(),
+        );
     }
     let sample_only = counts.get("sample-header").copied().unwrap_or(0);
     let independent: u64 = counts
@@ -700,6 +708,41 @@ fn top_writings(m: &std::collections::BTreeMap<String, u64>, n: usize) -> String
         .map(|(w, c)| format!("「{w}」{c}"))
         .collect::<Vec<_>>()
         .join(" / ")
+}
+
+/// 可选百分比 → 页面上的数字位。**`None` 印 `—`，绝不印 `0.0%`**。
+///
+/// `summary.emptyRateMean` 在没有可测样本时是 `null`，而卡片原本写的是
+/// `unwrap_or(0.0)`：一份没有样例的批次，首屏会印出「0.0% 样例级平均空值率」——
+/// 读者读成「数据很干净」，实际是「这条根本没测」。整个产品的卖点是
+/// 「它说的和它给的是不是一回事」，自己先把「没测」说成「满分」，后面的数字
+/// 就都不必看了。
+pub(crate) fn pct_or_dash(v: Option<f64>) -> String {
+    match v {
+        Some(x) => format!("{:.1}%", x * 100.0),
+        None => "—".to_string(),
+    }
+}
+
+/// 可选天数 → 页面上的数字位。`None` 印 `—`，`Some(0)` 照实印 `0`。
+///
+/// 这两个必须分开：滞后中位数 `0` 天是真实结论（全都在今天更新），
+/// `null` 是「一条都算不出滞后天数」——把它们印成同一个 `0`，
+/// 等于把「无法测量」写成「表现最好」。
+pub(crate) fn days_or_dash(v: Option<i64>) -> String {
+    match v {
+        Some(d) => d.to_string(),
+        None => "—".to_string(),
+    }
+}
+
+/// 数字位印 `—` 时，标签要自己说清为什么，不能留一个没头没脑的破折号。
+pub(crate) fn label_with_hint(base: &str, missing: bool, hint: &str) -> String {
+    if missing {
+        format!("{base}（{hint}）")
+    } else {
+        base.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -938,10 +981,19 @@ mod tests {
         assert!(t.contains("不能读作"), "必须说清重言式那条口径：{t}");
     }
 
-    /// 没有 `declaredSource` 就不渲染——冻结快照正是这种情况，不许编一个。
+    /// 一条声明都没有时，**必须说话**——这是这一行存在的理由。
+    ///
+    /// 原实现返回 `None`（整块不渲染），理由是「不猜」。但版面不会因此变安静：
+    /// 「声明列数与实际不符：0」照常印在下面，读者看到的是一个没有注解的 0。
+    /// 沉默在这里等于替这批数据背书。
     #[test]
-    fn compare_validity_is_silent_without_counts() {
-        assert!(compare_validity_text(&counts(&[])).is_none());
+    fn compare_validity_speaks_up_when_there_is_no_basis_at_all() {
+        let t = compare_validity_text(&counts(&[])).expect("没有基准时更该说话，不是沉默");
+        assert!(t.contains("没有任何字段清单"), "{t}");
+        assert!(
+            t.contains("0/0") && t.contains("不是「字段全对」"),
+            "要明说这个 0 的分母是零：{t}"
+        );
     }
 
     /// 全都取自样例表头时照实说 0/N。那句 0 本身就是要传达的信息，
@@ -973,7 +1025,9 @@ mod tests {
 
         let without: crate::model::Summary =
             serde_json::from_str(r#"{"audited":30,"withPreview":30}"#).unwrap();
-        assert!(compare_validity_text(&without.declared_source).is_none());
+        // 老产物没有 `declaredSource`：不是「不渲染」，而是「说清没有基准」。
+        let text = compare_validity_text(&without.declared_source).unwrap();
+        assert!(text.contains("没有任何字段清单"), "{text}");
     }
 
     /// 时效性那行：缺字段就不渲染，有字段才说话。
@@ -1033,5 +1087,30 @@ mod tests {
         let text = timeliness_text(Some(&t)).unwrap();
         assert!(!text.contains("判不了"), "{text}");
         assert!(!text.contains("（）"), "别留空括号：{text}");
+    }
+
+    /// `None` 不许被印成 `0`——这是本项目最隐蔽的一类假绿。
+    ///
+    /// 深圳 2,781 条那批 `withPreview = 0`、`lagMedianDays = null`，
+    /// 卡片原本会印成「0.0% 样例空值率」和「0 天 更新滞后中位数」，
+    /// 两个都是最漂亮的读数，而这一批压根没有任何样例。
+    #[test]
+    fn missing_numbers_are_not_rendered_as_zero() {
+        assert_eq!(pct_or_dash(None), "—");
+        assert_eq!(days_or_dash(None), "—");
+
+        // 真的 0 要照实印 0：这里不能为了「避免误读」把真实结论也抹掉。
+        assert_eq!(pct_or_dash(Some(0.0)), "0.0%");
+        assert_eq!(days_or_dash(Some(0)), "0");
+
+        // 数字位是破折号时，标签必须自己解释，否则读者只看到一个空指标。
+        assert!(
+            label_with_hint("样例级平均空值率", true, "本批没有样例").contains("本批没有样例"),
+            "缺数据时标签要说清原因"
+        );
+        assert_eq!(
+            label_with_hint("样例级平均空值率", false, "本批没有样例"),
+            "样例级平均空值率"
+        );
     }
 }

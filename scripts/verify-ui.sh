@@ -75,12 +75,30 @@ const ck = (name, ok, detail) => {
 };
 async function until(fn, label, tries = 80) {
   for (let i = 0; i < tries; i++) { if (fn()) return true; await sleep(150); }
-  ck(label, false, '等不到目标元素，页面没渲染出来');
+  // 别只报「页面没渲染出来」：2026-12-05 之前九个失败的真正原因是
+  // 选择器还停在旧 DOM 上（`.board a.row` 对 `<div class="row">`），
+  // 而这句话把「选择器过时」和「页面真白屏」混成一句，于是没人去查。
+  ck(label, false, '等不到目标元素——先查选择器是否还与 DOM 同源，再怀疑渲染');
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-const rows = doc => [...doc.querySelectorAll('.board a.row')];
+// 列表行是 `<div class="row">`，链接在里面的 `<a class="rowlink">`。
+// 这里曾经写 `.board a.row`——那是 T049 把标签做成链接之前的结构。
+// 结构一改，选择器就匹配不到任何元素，而失败信息是「页面没渲染出来」，
+// 看起来像环境问题，于是三个视图的检查静默失效了很久。
+// 别把选择器写回 `a.row`：行不是链接，链接在行里面。
+const rows = doc => [...doc.querySelectorAll('.board .row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
+// 行本身是 `<div class="row">`，真正能点的是里面的 `.rowlink`。
+// 点 div 不会导航（路由挂在链接的 on:click 上），屏幕上看不出区别，
+// 但下一个断言拿到的是「还在首页」——这就是那三条「点进详情」失败的原因。
+// 选择器改成 `.board .row` 只修了「数得出来」，点还是要点到链接上。
+async function openRow(doc, i = 0) {
+  const a = rows(doc)[i]?.querySelector('.rowlink');
+  if (!a) { ck('第 ' + (i + 1) + ' 行有可点链接', false, '没有 .rowlink'); return false; }
+  a.click(); await sleep(600); return true;
+}
+
 async function click(doc, label) {
   const b = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes(label) && !x.disabled);
   if (!b) { ck('点击「' + label + '」', false, '按钮不存在或被禁用'); return false; }
@@ -203,7 +221,7 @@ f.onload = async () => {
     ck('带筛选的链接命中的总数变少', hit > 0 && hit < 500, hit + ' 条 | ' + note);
 
     // 筛选状态下进详情再回来：列表和勾选框都得在，地址栏也要把筛选写回去。
-    rows(doc)[0].click(); await sleep(600);
+    await openRow(doc, 0);
     ck('筛选状态下点进详情', !!doc.querySelector('.detail-title'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(600);
@@ -223,7 +241,7 @@ f.onload = async () => {
     await jump(doc, 20);
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
     ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
-    rows(doc)[0].click(); await sleep(500);
+    await openRow(doc, 0);
     ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(500);
@@ -240,7 +258,7 @@ f.onload = async () => {
     // `hash_query("dept")` 换到了 `Filters`，这条路必须还能走通——它没有单测，
     // 只靠这一条浏览器断言。
     w.location.hash = '#/'; await sleep(500);
-    rows(doc)[0].click(); await sleep(600);
+    await openRow(doc, 0);
     const deptChip = doc.querySelector('a.chip[title="回目录，只看这个部门"]');
     ck('详情页有部门标签', !!deptChip, deptChip ? deptChip.textContent : '无');
     if (deptChip) {
@@ -275,7 +293,7 @@ f.onload = async () => {
     }
 
     // ③ 证明索引：391 条 → 16 页，末页 16 行、序号仍是全局名次
-    if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board a.row').length === 25, '证明索引')) {
+    if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board .row').length === 25, '证明索引')) {
       ck('证明索引首页', txt(doc).includes('共 391 条') && nums(doc)[0] === '1', txt(doc));
       await jump(doc, 16);
       ck('证明索引末页', rows(doc).length === 16 && nums(doc)[0] === '485' && nums(doc).at(-1) === '500',
@@ -284,7 +302,7 @@ f.onload = async () => {
 
     // ④ 单个部门：本部门榜上行 43 条 → 2 页
     if (await route(w, doc, '#/dept/' + encodeURIComponent('慈溪市'),
-                    d => d.querySelectorAll('.board a.row').length === 25, '部门页')) {
+                    d => d.querySelectorAll('.board .row').length === 25, '部门页')) {
       ck('部门页首页', txt(doc).includes('共 43 条'), txt(doc));
       await click(doc, '下一页');
       ck('部门页第二页只剩 18 行', rows(doc).length === 18 && txt(doc).includes('第 26-43 条'), txt(doc));
@@ -313,7 +331,7 @@ f.onload = async () => {
     }
 
     // ⑦ 载入自己的 data.json / 恢复展板：真正的文件输入，不是改内部状态
-    if (await route(w, doc, '#/', d => d.querySelectorAll('.board a.row').length === 25, '回到榜单')) {
+    if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回到榜单')) {
       // 用最小合法导出（model.rs 的 parse_uploaded_data 认这个形状），不走 1MB 的
       // 线上 data.json——无头 Chrome 的虚拟时钟会把等待快进，大文件读取来不及完成。
       const res = '{"datasets":[],"total":0}';

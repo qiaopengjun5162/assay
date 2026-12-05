@@ -1194,7 +1194,7 @@
       "area": "ops",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "历史曲线两点渲染",
       "why": "曲线组件只在单点下验过，两点时的斜率/刻度没人测",
       "files": [

@@ -299,41 +299,26 @@ pub(crate) fn list_view(
 
             let first = pts.first().map(|p| p.date.clone()).unwrap_or_default();
             let last = pts.last().map(|p| p.date.clone()).unwrap_or_default();
-            let lag: Vec<f64> = pts
-                .iter()
-                .map(|p| {
-                    if p.audited > 0 {
-                        p.lag_over90 as f64 / p.audited as f64 * 100.0
-                    } else {
-                        0.0
-                    }
-                })
-                .collect();
-            let mism: Vec<f64> = pts.iter().map(|p| p.mismatch as f64).collect();
-            let empty: Vec<f64> = pts.iter().map(|p| p.all_empty as f64).collect();
 
-            let cards: Vec<(String, String, String, String)> = [
-                ("超过 90 天未更新", &lag, " 个百分点", true),
-                ("声明列数与实际不符", &mism, " 个", false),
-                ("存在整列全空", &empty, " 个", false),
-            ]
-            .into_iter()
-            .map(|(label, values, unit, is_ratio)| {
-                let cur = *values.last().unwrap_or(&0.0);
-                let prev = *values.get(values.len().saturating_sub(2)).unwrap_or(&0.0);
-                let shown = if is_ratio {
-                    format!("{cur:.1}%")
-                } else {
-                    fmt_num(cur as u64)
-                };
-                (
-                    label.to_string(),
-                    shown,
-                    spark::trend(cur, prev, unit),
-                    spark::path(values, 240.0, 44.0, 4.0),
-                )
-            })
-            .collect();
+            let cards: Vec<(String, String, String, String)> =
+                crate::charts::history_series(&pts)
+                    .into_iter()
+                    .map(|s| {
+                        let cur = *s.values.last().unwrap_or(&0.0);
+                        let prev = *s.values.get(s.values.len().saturating_sub(2)).unwrap_or(&0.0);
+                        let shown = if s.ratio {
+                            format!("{cur:.1}%")
+                        } else {
+                            fmt_num(cur as u64)
+                        };
+                        (
+                            s.label.to_string(),
+                            shown,
+                            spark::trend(cur, prev, s.unit),
+                            spark::path(&s.values, 240.0, 44.0, 4.0),
+                        )
+                    })
+                    .collect();
 
             view! {
                 <section class="history">

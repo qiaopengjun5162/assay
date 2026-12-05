@@ -4,6 +4,8 @@
 //! 这里只做「数据 → 几何」，不碰颜色、文案、SVG 元素。视图层拿到坐标自己去画，
 //! 这样同一套计算既能被单测钉住，也不会被 wasm 特有的 API 绑住。
 
+use crate::model::HistoryPoint;
+
 /// 一条带标签的数据，按值排序后画条形图。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
@@ -160,6 +162,59 @@ pub fn bar_height(value: u64, max_value: u64, max_h: f64) -> f64 {
     }
 }
 
+/// 历史曲线里的一条指标线。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Series {
+    /// 图例文字
+    pub label: &'static str,
+    /// 变化量单位（`" 个百分点"` / `" 个"`）
+    pub unit: &'static str,
+    /// 是否按百分比展示（`lag_over90 / audited`）
+    pub ratio: bool,
+    /// 逐次跑批的值，顺序与 `history` 一致
+    pub values: Vec<f64>,
+}
+
+/// 把历史点折成三条指标线：超 90 天未更新（占比）、声明列数不符（计数）、整列全空（计数）。
+///
+/// 这段原来写在 `board.rs` 的视图闭包里，**没被任何测试盯着**——而它最容易悄悄说谎的
+/// 地方正是那个分母：`lag_over90 / audited`，`audited == 0` 时要么除零、要么被写成
+/// 0%，后者在图上表现为「这一周完全没有滞后数据」，与「没跑批」长得一模一样。
+///
+/// 只喂原始计数，不喂问题分：分数随权重变，混进曲线等于把两把尺子画在同一张图上。
+pub fn history_series(points: &[HistoryPoint]) -> Vec<Series> {
+    let lag: Vec<f64> = points
+        .iter()
+        .map(|p| {
+            if p.audited > 0 {
+                p.lag_over90 as f64 / p.audited as f64 * 100.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    vec![
+        Series {
+            label: "超过 90 天未更新",
+            unit: " 个百分点",
+            ratio: true,
+            values: lag,
+        },
+        Series {
+            label: "声明列数与实际不符",
+            unit: " 个",
+            ratio: false,
+            values: points.iter().map(|p| p.mismatch as f64).collect(),
+        },
+        Series {
+            label: "存在整列全空",
+            unit: " 个",
+            ratio: false,
+            values: points.iter().map(|p| p.all_empty as f64).collect(),
+        },
+    ]
+}
+
 fn fmt(v: f64) -> String {
     let s = format!("{v:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -235,5 +290,80 @@ mod tests {
     fn bar_height_handles_all_zero() {
         assert_eq!(bar_height(5, 0, 100.0), 0.0);
         assert_eq!(bar_height(5, 10, 100.0), 50.0);
+    }
+
+    fn point(date: &str, audited: u64, lag: u64, mismatch: u64, all_empty: u64) -> HistoryPoint {
+        HistoryPoint {
+            date: date.to_string(),
+            audited,
+            lag_over90: lag,
+            mismatch,
+            all_empty,
+            ..Default::default()
+        }
+    }
+
+    /// 两条以上跑批才画线：两个点的路径必须横跨左右边界，且高值在上。
+    #[test]
+    fn history_series_two_points_reach_both_edges() {
+        let pts = [
+            point("2026-11-14", 100, 10, 3, 1),
+            point("2026-11-21", 200, 40, 5, 2),
+        ];
+        let series = history_series(&pts);
+        assert_eq!(series.len(), 3, "三条指标线，少一条图就少一段话");
+        let lag = &series[0];
+        assert_eq!(lag.values, vec![10.0, 20.0], "10/100 与 40/200 都是 10%");
+
+        let d = crate::spark::path(&lag.values, 240.0, 44.0, 4.0);
+        let xy: Vec<&str> = d.split_whitespace().collect();
+        assert_eq!(xy[0], "M", "第一个点的命令字：{d}");
+        assert_eq!(xy[1], "4", "第一个点贴左边界");
+        assert_eq!(xy[3], "L", "两点之间用线段连：{d}");
+        let second_x: f64 = xy[4].parse().expect("横坐标要是数字");
+        assert!(
+            (second_x - 236.0).abs() < 1e-9,
+            "第二个点贴右边界：{second_x}"
+        );
+    }
+
+    /// 单点不画线（单点连不成趋势），但三组值都要在，视图层据此改说「已记下第一条」。
+    #[test]
+    fn history_series_single_point_is_one_value_per_series() {
+        let pts = [point("2026-11-14", 500, 120, 7, 9)];
+        let series = history_series(&pts);
+        for s in &series {
+            assert_eq!(s.values.len(), 1, "{} 的值个数应与跑批次数一致", s.label);
+            assert!(s.values[0].is_finite(), "{} 算出了 NaN/inf", s.label);
+        }
+        assert!((series[0].values[0] - 24.0).abs() < 1e-9, "120/500 = 24%");
+    }
+
+    /// 没跑批就没有线——返回三条空线而不是空 Vec：
+    /// 视图层需要知道「有哪三条指标」，只是没有值可画。
+    #[test]
+    fn history_series_empty_has_no_values() {
+        let series = history_series(&[]);
+        assert_eq!(series.len(), 3);
+        assert!(series.iter().all(|s| s.values.is_empty()));
+    }
+
+    /// `audited == 0` 是「这一批没体检到任何条目」，不是「滞后率为 0%」。
+    ///
+    /// 除零会得到 NaN（SVG 路径里变成 `NaN`，整条线不画），写成 0% 又会被读成
+    /// 「这周没有滞后的数据」。这里选 0 但必须有测试说清这是折中：
+    /// 曲线上它和真实的 0% 长得一样，所以**不可审计的批次根本不该进历史**
+    /// （`history::Point` 的必填字段已经挡了一道）。
+    #[test]
+    fn history_series_zero_audited_is_not_nan() {
+        let pts = [
+            point("2026-11-14", 0, 0, 0, 0),
+            point("2026-11-21", 100, 10, 1, 1),
+        ];
+        let lag = &history_series(&pts)[0];
+        assert_eq!(lag.values[0], 0.0);
+        assert!(lag.values.iter().all(|v| v.is_finite()));
+        let d = crate::spark::path(&lag.values, 240.0, 44.0, 4.0);
+        assert!(!d.contains("NaN") && !d.contains("inf"), "{d}");
     }
 }

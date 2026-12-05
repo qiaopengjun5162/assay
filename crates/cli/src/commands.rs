@@ -51,6 +51,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             thresholds,
             field_baseline,
             ids,
+            prove,
         } => {
             if thresholds.is_some() && !admission {
                 return Err(assay_core::Error::Other(
@@ -197,6 +198,24 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     return Err(assay_core::Error::Other(format!(
                         "封条复核有 {bad} 份不一致"
                     )));
+                }
+                // 可选：接着出 Lean 证明，这样同一个目录能直接 `pack` 出审计包。
+                // 不加 --prove 就停在封条——Lean 不是每台机器都有，默认不强制。
+                if prove {
+                    proof::require_lean()?;
+                    let o = proof::prove_top(&items, items.len(), &out, client.as_ref())?;
+                    println!(
+                        "⑦ 证明：{} 条定理 / {} 个数据集，内核 {}",
+                        o.theorems,
+                        o.entries,
+                        if o.passed { "PASS" } else { "FAIL" }
+                    );
+                    if !o.passed {
+                        return Err(assay_core::Error::Other(format!(
+                            "Lean 内核未通过：\n{}",
+                            o.lean_stdout
+                        )));
+                    }
                 }
             }
         }

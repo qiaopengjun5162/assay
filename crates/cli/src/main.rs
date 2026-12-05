@@ -338,6 +338,11 @@ pub(crate) enum Command {
         /// 单取也不能缺。ID 不在目录里直接报错，不产出空结果。
         #[arg(long = "id", value_name = "sourceCode")]
         ids: Vec<String>,
+        /// 封存后接着跑 Lean 证明（默认不跑：不是每台机器都有 Lean）。
+        ///
+        /// 加了它，同一个输出目录可以直接 `pack` 成审计包——`pack` 要求 proofs.json。
+        #[arg(long)]
+        prove: bool,
     },
 }
 
@@ -430,6 +435,7 @@ mod tests {
                 thresholds,
                 field_baseline,
                 ids,
+                prove,
             } => {
                 assert_eq!(ruleset, "default");
                 assert_eq!(limit, 0, "默认全量");
@@ -437,6 +443,7 @@ mod tests {
                 assert!(!admission && thresholds.is_none(), "准入默认关闭");
                 assert!(field_baseline.is_none(), "默认不挂外部字段基准");
                 assert!(ids.is_empty(), "默认不限定 sourceCode");
+                assert!(!prove, "默认不跑 Lean");
             }
             _ => panic!("解析成了别的子命令"),
         }
@@ -464,6 +471,7 @@ mod tests {
                 thresholds,
                 field_baseline,
                 ids,
+                prove,
             } => {
                 assert_eq!(ruleset, "hard-facts");
                 assert_eq!(limit, 30, "赛事抽样 limit 应解析");
@@ -472,6 +480,7 @@ mod tests {
                 assert_eq!(thresholds.as_deref(), Some("all-empty-column=1"));
                 assert_eq!(field_baseline, None, "不传基准时不挂基准");
                 assert!(ids.is_empty());
+                assert!(!prove, "证明要显式加 --prove，默认不跑");
             }
             _ => panic!("解析成了别的子命令"),
         }

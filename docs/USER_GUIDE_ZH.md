@@ -107,6 +107,9 @@ bash scripts/demo-onstage.sh
 
 # 加独立字段基准：把「声明 vs 实际」变成真对照（接口自己不返回字段清单）
 ./assay check --source hzdata: --limit 30 --field-baseline <目录字段清单.csv>
+
+# 想连证明一起出、出门就能打包：末尾加 --prove（本机需装 Lean）
+./assay check --source hzdata: --limit 30 --field-baseline <目录字段清单.csv> --prove
 ```
 
 ### 3.3 看懂结果

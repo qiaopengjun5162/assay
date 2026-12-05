@@ -683,3 +683,26 @@ DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复
 
 **证据：** PR #172，合并提交 `b801edc` / `1a5d532`；正向 verify-ui 47 条 OK /
 `RESULT=PASS`，负向 `--selftest` 判红。主工作区 HEAD 全程未动。
+
+### 门禁红先排环境：磁盘满会伪装成「编译失败」
+
+**现象：** 全量门禁停在 `proofs`，外层只说 `recipe 'proofs' failed on line 133`。
+往前翻到日志第 2610 行才看见真话：
+`error: failed to write bytecode to .../assay_core-*.rcgu.bc: No space left on device (os error 28)`。
+一个磁盘问题，被 cargo 包装成「编译失败」，再被门禁包装成「证明门禁红」。
+
+**根因：** 同一仓库开了 4 个 worktree，每个一份 `target/`
+（主树 29G + 3.9G + 5.5G + 2.7G ≈ 41G），APFS 只剩 1.5G。cargo 写增量字节码时
+返回 `os error 28`，和代码一个字符的关系都没有。
+
+**修法：** `df -h` 一眼定性；把已经落地、结论已经用完的预演工作树
+`cargo clean`（本例 642.5MiB），macOS 随后回收可清除空间到 13G，原命令立刻通过。
+不需要改任何代码——**先确认「这份红是不是代码的红」**。
+
+**防复发：** ① 门禁失败的输出先往下找第一条 `error:`，别只看最外层那一行 recipe 名；
+② 见到 `os error 28` / `No space left` / `killed`，先查磁盘与内存，再怀疑代码；
+③ 每个 worktree 都是一份独立的 `target/`，开工作树要算进磁盘预算，
+预演类工作树用完就 `cargo clean`（分支留着，产物是再生品）。
+
+**证据：** 同一份代码，`just check` 前两次停在 `proofs`（磁盘 1.5G），
+clean 掉 642.5MiB 后第三次 `40/40 项；全部通过`（620 tests / 6400 行对照 / 500-500）。

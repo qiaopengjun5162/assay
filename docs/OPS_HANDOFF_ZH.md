@@ -182,3 +182,52 @@ bash scripts/news-check.sh --export --gate -o out-news-real
 门禁立刻变 `GATE=BLOCK`、exit 1，并指出具体超标数。说明它真的在判数据，不是一律放行。
 
 > `config.toml` 含凭据，实测时只传路径、未读取或打印内容。
+
+## 10. 三套环境的差异与规避（2026-12-05 实测）
+
+同一条命令在 macOS / CI / 服务器上失败的原因不一样，而且都不在代码里。
+这张表的目标是：**照着复制就能过**，不用重新踩一遍。
+
+| 差异 | macOS（本机） | CI（ubuntu-latest） | 服务器 | 规避 |
+|---|---|---|---|---|
+| shell 初始化报 `ERROR: GVM_ROOT not set` | 会。zsh 启动脚本里的 GVM 钩子在非交互 shell 下爆错，能直接打断命令 | 不会 | 不会 | `env -u GVM_ROOT /bin/zsh -c "cd <repo> && <原命令>"` |
+| 拉 RustSec 库（`cargo deny`） | 直连 GitHub 报 `HTTP2 framing layer` | 正常 | 视出口而定 | `https_proxy=http://127.0.0.1:7890 cargo deny check` |
+| `git push` | 同上，直连超时 | — | — | `https_proxy=http://127.0.0.1:7890 GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=1 git push` |
+| `tar` 打包 / 解包 | 会塞 `._*` 影子条目：5 个文件能数出 11 个，`verify-release --package` 的「孤儿文件」判定全是误报 | 不会 | 不会 | `COPYFILE_DISABLE=1 tar czf ...` / `COPYFILE_DISABLE=1 tar xzf ...` |
+| Lean 4 内核 | 有（`~/.elan/bin/lean`，v4.27.0） | 由独立 `lean` job 的 setup 提供 | **未验证**——不要假设有 | 先 `command -v lean`；没有就跳过 `--prove`，只跑到封条 |
+| 无头 Chrome（`verify-ui` / `a11y` / `ui-shots`） | 有（`/Applications/Google Chrome.app/...`） | 有 | 未验证 | 脚本找不到 Chrome 会 `exit 2`，那是「环境问题」，不是「门禁通过」 |
+| `gh` CLI | 有且已登录 | token 注入 | 视部署 | 先 `gh auth status`，`verify-release` 缺它会 `exit 2` |
+| 换行 | LF（由 `.gitattributes` 管） | LF | 在 Windows 上编辑过会变 CRLF | 复原用 `git checkout -- <file>`，别手改 |
+| 中间产物 | `out-*` 一天堆十几个 | 每次干净 | 累积 | `just clean-out --keep out-hzdata-20261204`（默认 dry-run，`--yes` 才删） |
+
+### 三条最容易误判的
+
+1. **`cargo deny` 失败 ≠ 依赖有问题**。先看报错里有没有 `failed to fetch advisory database`；
+   有就是网络，套代理重跑，别去动 `deny.toml`。
+2. **`tar` 数出来多几个文件 ≠ 包被污染**。看文件名有没有 `._` 前缀；
+   我们自己的 `pack` 是 Rust 写的，不会带这些。
+3. **Lean 缺失时不要「假装证明了」**。`--prove` 是可选的：不加就停在封条（`⑥ 封条复核`），
+   产出的审计包照样可交；加了但没装 Lean 会直接报错——那是**正确行为**，
+   不要为了让链路跑通去注释掉证明步骤。
+
+### 一次性把本机装齐
+
+```bash
+brew install just cargo-nextest cargo-deny taplo typos-cli gh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+```
+
+Lean 4（可选，只影响 `--prove`）：
+
+```bash
+curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y
+```
+
+装完自检（每条都该打印 `ok`）：
+
+```bash
+for t in just cargo-nextest cargo-deny taplo typos gh trunk; do
+  printf "%s: " "$t"; command -v "$t" >/dev/null && echo ok || echo missing
+done
+```

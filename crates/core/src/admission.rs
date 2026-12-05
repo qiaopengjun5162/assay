@@ -279,3 +279,35 @@ mod tests {
         assert_eq!(a, b);
     }
 }
+
+#[cfg(test)]
+mod wording_tests {
+    use super::*;
+
+    #[test]
+    fn verdict_wording_is_exact_and_not_empty() {
+        assert_eq!(Verdict::Pass.as_str(), "达到该阈值");
+        assert_eq!(Verdict::Block.as_str(), "未达到该阈值");
+    }
+
+    #[test]
+    fn json_output_is_the_real_result_not_a_placeholder() {
+        let cfg = AdmissionConfig {
+            enabled: true,
+            thresholds_from_caller: true,
+            ..Default::default()
+        };
+        let mut hits = BTreeMap::new();
+        hits.insert("all-empty-column".to_string(), 1);
+        let r = evaluate(&cfg, RuleSet::Default, &hits).unwrap().unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&to_json(&r).unwrap()).unwrap();
+        assert_eq!(v["title"], "按指定阈值的准入提示");
+        assert!(v["disclaimer"].as_str().unwrap().contains("非尺子结论"));
+        assert_eq!(v["thresholdSource"], "caller");
+        assert_eq!(
+            v["blockedCount"].as_u64().unwrap() as usize,
+            r.blocked_count,
+            "汇总数必须和逐项结果一致"
+        );
+    }
+}

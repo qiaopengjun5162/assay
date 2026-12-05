@@ -283,3 +283,34 @@ mod tests {
         assert_eq!(report.names, 1);
     }
 }
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn total_sums_all_four_kinds() {
+        let r = RedactReport {
+            rule_version: RULE_VERSION.to_string(),
+            redacted: true,
+            phones: 2,
+            id_cards: 3,
+            names: 4,
+            addresses: 5,
+        };
+        assert_eq!(r.total(), 14, "四类之和，不能漏项也不能重复计");
+    }
+
+    #[test]
+    fn header_with_non_string_cell_is_not_a_table() {
+        // 首行夹了数字：不是表头，按表格脱敏会误伤整列，必须判否。
+        let arr = vec![
+            serde_json::json!(["名称", 3]),
+            serde_json::json!(["张三", "1"]),
+        ];
+        assert!(table_sensitive_columns(&arr).is_none());
+        // 空首行同样不是表头
+        let empty: Vec<Value> = vec![serde_json::json!([])];
+        assert!(table_sensitive_columns(&empty).is_none());
+    }
+}

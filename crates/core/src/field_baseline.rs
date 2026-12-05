@@ -324,3 +324,86 @@ mod tests {
         assert!(r.note.contains("声明"), "要说清声明从外部来");
     }
 }
+
+#[cfg(test)]
+mod csv_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn quoted_comma_and_doubled_quote_round_trip() {
+        let row = split_csv_line("A1,\"字段,甲\",\"他说\"\"好\"\"\"");
+        assert_eq!(
+            row,
+            vec![
+                "A1".to_string(),
+                "字段,甲".to_string(),
+                "他说\"好\"".to_string()
+            ],
+            "引号里的逗号不能当分隔符，\"\" 要还原成一个引号"
+        );
+        // 没有引号时按逗号切
+        assert_eq!(
+            split_csv_line("a,b,c"),
+            vec!["a".to_string(), "b".to_string(), "c".to_string()]
+        );
+    }
+
+    #[test]
+    fn load_reads_only_rows_with_fields() {
+        let dir = std::env::temp_dir().join("field-baseline-load");
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("baseline.csv");
+        fs::write(
+            &p,
+            "sourceCode,title,provider,字段1,字段2\n\
+             A1,甲,部门,序号,名称\n\
+             A2,乙,部门,,\n\
+             A3,丙,部门,编号,\n",
+        )
+        .unwrap();
+        let m = load(p.to_str().unwrap()).unwrap();
+        assert_eq!(m.len(), 2, "字段列全空的行不构成基准条目");
+        assert_eq!(
+            m.get("A1").unwrap(),
+            &vec!["序号".to_string(), "名称".to_string()]
+        );
+        assert_eq!(m.get("A3").unwrap(), &vec!["编号".to_string()]);
+        assert!(
+            !m.contains_key("A2"),
+            "字段列全空的行不能进基准（否则会拿空声明去对照）"
+        );
+    }
+
+    #[test]
+    fn compare_counts_agreeing_as_compared_minus_disagreeing() {
+        let dir = std::env::temp_dir().join("field-baseline-count");
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("baseline.csv");
+        fs::write(
+            &p,
+            "sourceCode,title,provider,字段1,字段2\n\
+             A1,甲,部门,序号,名称\n\
+             A2,乙,部门,编号,日期\n",
+        )
+        .unwrap();
+        let rows = vec![
+            (
+                "A1".to_string(),
+                "甲".to_string(),
+                vec!["序号".into(), "名称".into()],
+            ),
+            (
+                "A2".to_string(),
+                "乙".to_string(),
+                vec!["编号".into(), "别的列".into()],
+            ),
+            ("ZZZ".to_string(), "未知".to_string(), vec!["列".into()]),
+        ];
+        let r = compare(p.to_str().unwrap(), &rows).unwrap();
+        assert_eq!(
+            (r.compared, r.agreeing, r.disagreeing, r.not_found),
+            (2, 1, 1, 1)
+        );
+    }
+}

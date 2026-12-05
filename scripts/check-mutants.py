@@ -76,6 +76,7 @@ EXCLUDED: dict[str, str] = {
     "single.rs": "单数据集报告渲染，由 verify-reports 在产物层守",
     "lean.rs": "起 lean 子进程，需要假二进制才能测；由 proofs 门禁守",
     "audit.rs": "快照读写，IO 为主；由 verify-evidence 守",
+    "hzdata_source.rs": "网络 + 赛事 JSON 形状适配，变异体会卡在超时；由适配器单测与产物层守（同 api.rs）",
     "model.rs": "派生类型，几乎没有判定逻辑",
     "lib.rs": "crate 根：只有 `pub mod` 与重导出，没有判定逻辑",
     "testtmp.rs": "只在 `#[cfg(test)]` 下编译的临时目录分配器；是测试基础设施，不是被判定的逻辑",

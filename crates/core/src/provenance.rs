@@ -456,3 +456,134 @@ mod tests {
         assert_eq!(p.compliance.items.len(), 7);
     }
 }
+
+#[cfg(test)]
+mod facts_tests {
+    use super::*;
+
+    fn base(id: &str) -> Dataset {
+        Dataset {
+            id: id.into(),
+            name: "数据集".into(),
+            dept: Some("某机构".into()),
+            open_type: Some("B".into()),
+            declared_cols: 6,
+            declared_source: Some("detail".into()),
+            sample_cols: 6,
+            sample_rows: 5,
+            has_preview: 1,
+            ..Default::default()
+        }
+    }
+
+    fn detail(p: &Provenance, id: &str) -> String {
+        p.rights
+            .items
+            .iter()
+            .chain(p.compliance.items.iter())
+            .find(|i| i.id == id)
+            .map(|i| i.fact.clone())
+            .unwrap_or_else(|| panic!("没有 {id} 这一项"))
+    }
+
+    #[test]
+    fn source_and_open_level_need_both_declaration_and_data() {
+        // 声明了来源，但数据里没有机构字段 → 仍算「查不到」
+        let mut d = base("x");
+        d.dept = None;
+        let p = build(
+            &[d],
+            &Declarations {
+                source_declared: true,
+                open_level_declared: true,
+                authorization_declared: false,
+            },
+        )
+        .unwrap();
+        assert!(
+            detail(&p, "rights-source-marked").contains("无可定位"),
+            "没有机构字段就不能宣称有来源标注"
+        );
+
+        // 声明了开放级别，但字段是空串 → 仍算「查不到」
+        let mut d = base("y");
+        d.open_type = Some(String::new());
+        let p = build(
+            &[d],
+            &Declarations {
+                source_declared: true,
+                open_level_declared: true,
+                authorization_declared: false,
+            },
+        )
+        .unwrap();
+        assert!(
+            detail(&p, "compliance-open-level").contains("无开放级别"),
+            "空字符串不是有效标注"
+        );
+
+        // 两边都有 → 才算「查得到」
+        let p = build(
+            &[base("z")],
+            &Declarations {
+                source_declared: true,
+                open_level_declared: true,
+                authorization_declared: false,
+            },
+        )
+        .unwrap();
+        assert!(detail(&p, "rights-source-marked").contains("有可定位"));
+        assert!(detail(&p, "compliance-open-level").contains("有开放级别"));
+    }
+
+    #[test]
+    fn registration_selfcheck_requires_both_source_and_preview() {
+        let p = build(&[base("x")], &Declarations::default()).unwrap();
+        // 默认 Declarations 全部未声明 → 来源缺失
+        assert!(detail(&p, "rights-registration").contains("不完整"));
+
+        let p = build(
+            &[base("x")],
+            &Declarations {
+                source_declared: true,
+                open_level_declared: true,
+                authorization_declared: false,
+            },
+        )
+        .unwrap();
+        assert!(detail(&p, "rights-registration").contains("已具备来源标注与样例"));
+    }
+
+    #[test]
+    fn zero_columns_is_not_field_identity() {
+        // sample == declared == 0：两边都空，不能算「逐字段相同」
+        let mut d = base("x");
+        d.declared_cols = 0;
+        d.sample_cols = 0;
+        let p = build(&[d], &Declarations::default()).unwrap();
+        assert!(
+            detail(&p, "rights-fields-identical").contains("在列数层面不成立"),
+            "0 == 0 不能当一致性证据"
+        );
+
+        // 列数相同且大于 0 → 在列数层面成立（0 == 0 不算）
+        let p = build(&[base("y")], &Declarations::default()).unwrap();
+        assert!(
+            detail(&p, "rights-fields-identical").contains("在列数层面成立"),
+            "6 == 6 应判成立"
+        );
+    }
+
+    #[test]
+    fn json_and_basis_notes_are_real_content() {
+        let p = build(&[base("x")], &Declarations::default()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&to_json(&p).unwrap()).unwrap();
+        assert_eq!(v["rights"]["id"], "rights-precheck");
+        assert_eq!(v["compliance"]["items"].as_array().unwrap().len(), 7);
+
+        let notes = basis_notes();
+        assert!(notes["A"].as_str().unwrap().contains("衍生数据的产权配置"));
+        assert!(notes["B"].as_str().unwrap().contains("264"));
+        assert!(notes["C"].as_str().unwrap().contains("合法边界"));
+    }
+}

@@ -196,7 +196,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme verify-package-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme verify-package-selftest wasm-offline-selftest
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -251,6 +251,16 @@ bench *ARGS:
 # 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。
 a11y:
     bash scripts/a11y.sh
+
+# wasm 断网构建：trunk 的工具下载管不到 cargo 的 --offline，所以把代理指到死端口再建。
+# 用法：just wasm-offline（约 20s） / just wasm-offline --compare（联网+断网各一次，比产物指纹）
+wasm-offline *ARGS:
+    ./scripts/build-wasm-offline.sh {{ARGS}}
+
+# wasm 离线构建的自测：版本一致过 / 工具版本旧了红 / 没装工具给安装命令。
+# 只查版本，不构建，进 just check。
+wasm-offline-selftest:
+    ./scripts/build-wasm-offline.sh --selftest
 
 # 390px 窄屏回归：七个视图逐页截图并断言无横向溢出（溢出退出 1）。
 # 不进 `check`（要浏览器），但 **CI 的 wasm job 会跑**。跑前先 `just web`。

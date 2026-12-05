@@ -71,6 +71,12 @@ jobs:
       - name: 审计包自验的负向自测
         run: ./scripts/verify-release.sh --package-selftest
 
+      # 现场断网是既定场景。trunk 的工具下载管不到 cargo 的 --offline，
+      # 所以脚本把代理指到死端口再构建——这条自测只查「版本不一致会不会红」，
+      # 真构建留给需要时手动跑（just wasm-offline --compare）。
+      - name: wasm 离线构建的版本检查自测
+        run: ./scripts/build-wasm-offline.sh --selftest
+
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 

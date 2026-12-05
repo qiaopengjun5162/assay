@@ -978,3 +978,58 @@ mode，一律按 `100644` 建，于是 `check-mutants.sh` 落库后失去可执�
 **证据：** 2026-12-06 实测：一次 `git commit` 落到了 `docs/readme-mismatch-breakdown`（远端分支已存在、
 我的提交尚未推送），按上述两步还原后对方分支回到原 tip，我的提交保存在独立分支上，
 对方两个未跟踪文件完好。
+
+### `impl Trait for T` 是另一份代码：测了固有方法不等于测了转发
+
+**现象：** 变异门禁第一次真正跑完（8 片合并判定，955 个结局），`shenzhen_source.rs`
+以 **26 条存活**排在第一位。逐条看：`catalog_page` 改成 `Ok((0, 0, vec![]))`、
+`catalog_all` 改成 `Ok(vec![])`、`detail_raw` 改成 `Ok(vec![0])`、`platform` 改成
+`"xyzzy"`——测试一条都不红。而这个文件本身有 18 个用例，其中还有一组专门起本机
+stub 验表单字节的 HTTP 测试。
+
+**根因：** 26 条里 22 条落在 `impl CatalogSource for SzSource` 这个块里，而它是
+**一层转发**：`fn catalog_page(&self, c) { SzSource::catalog_page(self, c) }`。
+上面所有用例调的都是 `SzSource` 的固有方法（`with_base` 也是固有方法，方便注入
+stub），而管道走的是 `&dyn CatalogSource`。于是「转发写错」这一整层从没被执行过。
+转发坏的后果不是报错：管道拿到空目录、空字节，和「平台真的没给」在下游**长得一模一样**
+——产物照样生成、门禁照样绿，只是少了半份数据。
+
+**修法：** 新增 `mod trait_layer`，一律经 `&dyn CatalogSource` 调用，断言返回值本身：
+目录总数 / 页数 / 记录内容、`detail_raw` 与 `preview_raw` 的字节与 `rows` 参数、
+`meta` 的表头与 `has_preview`、`catalog_record` 的精确命中与缺失报错、
+`has_key` / `platform` / `api_label` 的取值。实测该文件从 26 条存活降到 3 条
+（剩下 3 条是 `post_form` 重试等待的算术，只影响墙钟）。
+
+**防复发：** ① 一个类型实现了 trait 且 trait 方法只是转发时，**必须有一条用例经
+trait 层调用**——否则这层等于没测；② 写 stub/注入用的构造函数时留意它是固有方法，
+方便了测试，也顺手绕开了管道真实走的那条路；③ 判「这个模块有 18 个用例」不等于
+「这个模块被测过」，变异门禁问的是另一件事。
+
+**证据：** run `47567879041` 的合并判定（`shenzhen_source.rs` 26 条存活）；
+本机 `cargo mutants --config`（`examine_globs` 只留该文件）：96 个变异体
+90 killed + 3 unviable，剩 3 条。
+
+### `.get(..N).unwrap_or("")` 在短输入上把哨兵值清空
+
+**现象：** 给深圳源补「`<html` / `<?xml` 开头也要认成 HTML」的边界用例，`<html>`
+那条当场红了：返回的错误是「深圳数据响应不是合法 JSON」，而不是「响应是 HTML/XML」。
+可这两句话的区别正是模块文档里写死的——HTML 分支就是为了不让人看到那句
+`expected value at line 1 column 1`。
+
+**根因：** 嗅探写法是 `head.trim_start().get(..64).unwrap_or("")`。`str::get(..64)`
+在**不足 64 字节**的输入上返回 `None`（越界不是「截断」，是「不合法范围」），
+`unwrap_or("")` 于是把嗅探串清成空串，三个 `starts_with` 全假。31 字节的登录页
+正好落进这个缝里。
+
+**修法：** `get(..64).unwrap_or(trimmed)`——短就全看，长才截前 64 字节。
+补 `<html` 与 `<?xml` 两条用例（`a || b || c` 只改第二个 `||` 时，只有 `a` 为假、
+`b`/`c` 为真的输入才分辨得出来）。
+
+**防复发：** ① `get(..N)` 不是「取前 N 字节」，是「取前 N 字节**或失败**」，
+截断语义要用 `char_indices` / `chars().take(N)` 或显式兜底；② 任何
+`unwrap_or("")` 都要问一句「空串会不会正好是**合法但错误**的值」——这里它把
+「不是 HTML」伪装成了事实；③ 写边界用例时，前缀判断里的每个分支都要有自己的样本。
+
+**证据：** `crates/core/src/shenzhen_source.rs::parse_rows` 的嗅探段；
+`html_response_is_an_error_not_an_empty_table` 新增的两条循环用例；
+修复前该用例红、修复后 25 条全绿。

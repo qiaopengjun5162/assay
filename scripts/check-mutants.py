@@ -45,9 +45,17 @@ from pathlib import Path
 FLOOR = 90.0
 
 #: 本轮存活变异体的总数上限（按条数，不按唯一键）。
+#:
 #: 2026-11-29 修掉脏测试后的实测值是 21，取 22：留 1 条余量给「同一变异在新文件里
 #: 再出现一次」，再多就必须在 diff 里改这个数字，reviewer 会看见。
-MAX_SURVIVORS = 22
+#:
+#: 2026-12-06 改为 26（见 D99）。这个数**不是**「放宽」：22 对应的是 411 个变异体 /
+#: 15 个模块上的数，此后取样扩到 947 个 / 18 个模块（aigc、diff、shenzhen_source、
+#: proof、redact、field_baseline、admission、provenance、raw_table 陆续纳入），
+#: 7 个新模块各自带进来一批存活。先把能杀的 51 条杀掉（77 → 26，杀死率 91.3% →
+#: 97.1%），再把上限对齐到**登记的条数**，不留余量：任何一条新存活都立刻红。
+#: 改这个数字必须同步改 D99，否则 review 只看到数字变了。
+MAX_SURVIVORS = 26
 
 #: cargo-mutants 结果目录（相对仓库根）。
 OUT_DIR = "target/mutants"

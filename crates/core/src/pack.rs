@@ -57,6 +57,8 @@ struct Item {
     source: PathBuf,
     bytes: u64,
     sha256: String,
+    /// `Some(包内目标路径)` 表示这一项是硬链接：字节只在目标那一项里出现一次。
+    link_to: Option<String>,
 }
 
 pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
@@ -84,12 +86,34 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
         }
         items.push(measure(&p, f)?);
     }
-    for p in evidence_files(&out.join("evidence"))? {
+    for (p, link) in evidence_files(&out.join("evidence"))? {
         let rel = p
             .strip_prefix(out)
             .map_err(|_| Error::Other(format!("路径越界：{}", p.display())))?;
         let name = slash(rel);
-        items.push(measure(&p, &name)?);
+        let item = match link {
+            None => measure(&p, &name)?,
+            Some(target) => {
+                let trel = target
+                    .strip_prefix(out)
+                    .map_err(|_| Error::Other(format!("路径越界：{}", target.display())))?;
+                let tname = slash(trel);
+                // 链接项的哈希与字节数跟目标完全一样——包内确实只有一份字节，
+                // 清单照实列两条（解包后两个名字都读得到，`shasum -c` 照样过）。
+                let t = items
+                    .iter()
+                    .find(|i| i.name == tname)
+                    .ok_or_else(|| Error::Other(format!("硬链接目标没进清单：{tname}")))?;
+                Item {
+                    name,
+                    source: p,
+                    bytes: t.bytes,
+                    sha256: t.sha256.clone(),
+                    link_to: Some(tname),
+                }
+            }
+        };
+        items.push(item);
     }
 
     let entries = evidence_entries(&out.join("evidence.json"))?;
@@ -152,7 +176,10 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
     append_bytes(&mut tar, &root, "VERIFY.md", verify_md.as_bytes())?;
     append_bytes(&mut tar, &root, "MANIFEST.sha256", sha_lines.as_bytes())?;
     for i in &items {
-        append_file(&mut tar, &root, &i.name, &i.source)?;
+        match &i.link_to {
+            Some(target) => append_link(&mut tar, &root, &i.name, target)?,
+            None => append_file(&mut tar, &root, &i.name, &i.source)?,
+        }
     }
     let enc = tar.into_inner()?;
     enc.finish()?.flush()?;
@@ -173,6 +200,7 @@ fn measure(path: &Path, name: &str) -> Result<Item> {
         source: path.to_path_buf(),
         bytes,
         sha256,
+        link_to: None,
     })
 }
 
@@ -213,7 +241,24 @@ fn header(size: u64) -> tar::Header {
     h
 }
 
-fn evidence_files(dir: &Path) -> Result<Vec<PathBuf>> {
+/// 硬链接条目：一条记录指向目标，字节不再搬第二遍。
+///
+/// `append_link` 只负责写链接名，entry type 得自己设——不设就是一个 0 字节的
+/// 普通文件，解包后「两个名字内容一样」这件事会静默消失（`shasum -c` 会报
+/// 空文件不匹配，至少不是假绿，但也不是我们要的样子）。
+fn append_link<W: Write>(
+    tar: &mut tar::Builder<W>,
+    root: &str,
+    name: &str,
+    target: &str,
+) -> Result<()> {
+    let mut h = header(0);
+    h.set_entry_type(tar::EntryType::Link);
+    tar.append_link(&mut h, format!("{root}/{name}"), format!("{root}/{target}"))
+        .map_err(|e| Error::Other(format!("打包 {name} 的硬链接失败：{e}")))
+}
+
+fn evidence_files(dir: &Path) -> Result<Vec<(PathBuf, Option<PathBuf>)>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
@@ -225,14 +270,41 @@ fn evidence_files(dir: &Path) -> Result<Vec<PathBuf>> {
     dirs.sort();
     let mut out = Vec::with_capacity(dirs.len() * 2);
     for d in dirs {
-        for name in ["detail.json", "preview.json"] {
-            let p = d.join(name);
-            if p.is_file() {
-                out.push(p);
+        let detail = d.join("detail.json");
+        let preview = d.join("preview.json");
+        if detail.is_file() {
+            out.push((detail.clone(), None));
+            if preview.is_file() {
+                // 只有「同一个 inode」才按硬链接进包——只信文件系统，不信索引里的
+                // `sameBytes` 标记。目录被 `cp -r` 过、链接丢了，这里就照实存两份：
+                // 包大一点不丢人，装作只存一份才是骗。
+                let link = same_inode(&detail, &preview).then(|| detail.clone());
+                out.push((preview, link));
             }
+        } else if preview.is_file() {
+            // 只剩一半（人工裁过的目录 / 旧产物）：照原样搬，不补不猜
+            out.push((preview, None));
         }
     }
     Ok(out)
+}
+
+/// 两个路径是不是同一份字节（硬链接）。非 Unix 平台没有稳定接口读 inode
+/// 序号，一律当「不是」——退化成存两份，正确性不受影响。
+fn same_inode(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::metadata(a), fs::metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (a, b);
+        false
+    }
 }
 
 /// 从 `evidence.json` 里取组合指纹。**原样搬运，不重算**：重算等于在包里放
@@ -315,7 +387,7 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 |---|---|
 | `summary.json` | 本次体检的聚合指标 |
 | `evidence.json` | 证据索引（每条的组合指纹与文件清单）|
-| `evidence/` | 原始接口响应，`detail.json` + `preview.json`，未做任何改写 |
+| `evidence/` | 原始接口响应，`detail.json` + `preview.json`，未做任何改写（两段字节完全相同时磁盘上只占一份，第二个名字是硬链接；`evidence.json` 的 `sameBytes` 标了这件事）|
 | `proofs.json` | 每条证明的结论与哈希 |
 | `TopProofs.lean` | Lean 4 定理源文件，可独立交给 Lean 校验 |
 | `MANIFEST.json` | 清单与元信息 |
@@ -461,6 +533,129 @@ mod tests {
             );
             assert_eq!(hex(&Sha256::digest(body)), want, "{name} 的哈希对不上");
         }
+    }
+
+    /// 造一份「两段字节相同」的证据：可选项 `link` 决定第二个名字是硬链接
+    /// 还是另写一份，用来量化「只存一份」到底省了多少。
+    fn pair_fixture(name: &str, link: bool) -> crate::testtmp::TmpDir {
+        let dir = crate::testtmp::TmpDir::new(name);
+        fs::create_dir_all(dir.join("evidence/abc__")).unwrap();
+        fs::write(dir.join("summary.json"), br#"{"audited":1}"#).unwrap();
+        fs::write(
+            dir.join("evidence.json"),
+            r#"{"items":[{"id":"abc==","name":"样例","sha256":"deadbeef","files":["evidence/abc__/detail.json","evidence/abc__/preview.json"],"sameBytes":true}]}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        fs::write(dir.join("proofs.json"), b"[]").unwrap();
+        // 伪随机字节：gzip 压不动，两份 vs 一份的体积差才量得出来
+        let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+        let body: Vec<u8> = (0..64 * 1024)
+            .map(|_| {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (x >> 33) as u8
+            })
+            .collect();
+        let detail = dir.join("evidence/abc__/detail.json");
+        fs::write(&detail, &body).unwrap();
+        let preview = dir.join("evidence/abc__/preview.json");
+        if link {
+            fs::hard_link(&detail, &preview).unwrap();
+        } else {
+            fs::write(&preview, &body).unwrap();
+        }
+        dir
+    }
+
+    fn pack_to(dir: &crate::testtmp::TmpDir, name: &str) -> Vec<u8> {
+        let dest = dir.join(name).to_string_lossy().to_string();
+        pack(&PackOptions {
+            out_dir: dir.to_str().unwrap(),
+            dest: &dest,
+            captured_at: "2026-11-18",
+            commit: None,
+        })
+        .unwrap();
+        fs::read(dir.join(name)).unwrap()
+    }
+
+    /// 同响应的两个名字都留着，但包里只出现一份字节。
+    #[cfg(unix)]
+    #[test]
+    fn hardlinked_pair_is_packed_once() {
+        let deduped = pair_fixture("pack-dedupe", true);
+        let doubled = pair_fixture("pack-doubled", false);
+        let small = pack_to(&deduped, "a.tar.gz");
+        let big = pack_to(&doubled, "b.tar.gz");
+        assert!(
+            small.len() < big.len(),
+            "去重后的包必须更小：{} vs {}",
+            small.len(),
+            big.len()
+        );
+        // 同样输入打两次，字节一致（链接条目也得是确定的）
+        assert_eq!(small, pack_to(&deduped, "c.tar.gz"));
+
+        let dec = flate2::read::GzDecoder::new(&small[..]);
+        let mut ar = tar::Archive::new(dec);
+        let mut link_seen = false;
+        for e in ar.entries().unwrap() {
+            let e = e.unwrap();
+            let path = e.path().unwrap().to_string_lossy().to_string();
+            let target = e
+                .link_name()
+                .unwrap()
+                .map(|p| p.to_string_lossy().to_string());
+            if path.ends_with("/evidence/abc__/preview.json") {
+                assert_eq!(
+                    e.header().entry_type(),
+                    tar::EntryType::Link,
+                    "同 inode 的一对必须按硬链接进包，不能悄悄存两份"
+                );
+                assert_eq!(
+                    target.as_deref(),
+                    Some("assay-audit-2026-11-18/evidence/abc__/detail.json"),
+                    "链接要指向包内那份，不是指向宿主机的绝对路径"
+                );
+                link_seen = true;
+            }
+        }
+        assert!(link_seen, "包里没找到 preview.json 这一条");
+    }
+
+    /// 目录被 `cp -r` 过、硬链接丢了：**照样正确**，只是回到存两份。
+    /// 这条防的是「按索引里的 sameBytes 直接判链接」——那会打出一个指向
+    /// 不存在字节的包。
+    #[cfg(unix)]
+    #[test]
+    fn broken_link_falls_back_to_two_full_files() {
+        let dir = pair_fixture("pack-broken-link", true);
+        let preview = dir.join("evidence/abc__/preview.json");
+        let body = fs::read(dir.join("evidence/abc__/detail.json")).unwrap();
+        fs::remove_file(&preview).unwrap();
+        fs::write(&preview, &body).unwrap(); // 同一份字节，但不再是同一个 inode
+        let tar_bytes = pack_to(&dir, "x.tar.gz");
+
+        let dec = flate2::read::GzDecoder::new(&tar_bytes[..]);
+        let mut ar = tar::Archive::new(dec);
+        let mut preview_type = None;
+        for e in ar.entries().unwrap() {
+            let e = e.unwrap();
+            if e.path()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with("/evidence/abc__/preview.json")
+            {
+                preview_type = Some(e.header().entry_type());
+            }
+        }
+        assert_eq!(
+            preview_type,
+            Some(tar::EntryType::Regular),
+            "链接已断还当链接打包，等于让包里的 preview 指向不该指的字节"
+        );
     }
 
     #[test]

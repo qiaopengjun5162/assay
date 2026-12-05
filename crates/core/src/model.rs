@@ -135,10 +135,21 @@ pub struct EvidenceEntry {
     pub preview_bytes: usize,
     pub sha256: String,
     pub files: Vec<String>,
+    /// `detail.json` 与 `preview.json` 逐字节相同。为真时磁盘上只占一份
+    /// （第二个名字是硬链接），但两个名字都还在，见 `evidence::capture_one`。
+    /// 记录这个事实不只是为了省空间：它本身说明「该平台详情响应与样例响应
+    /// 是同一份」，评审看得出证据里两个文件为什么一样。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub same_bytes: bool,
     /// 落盘前脱敏报告（规则版本 + 各类命中数）。无 PII 时省略；
     /// 旧 evidence.json 没有这个字段也照样能读（default）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redaction: Option<crate::redact::RedactReport>,
+}
+
+/// serde 的 `skip_serializing_if` 要用一个函数，不能直接写 `bool::not`。
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// 解释层条目。

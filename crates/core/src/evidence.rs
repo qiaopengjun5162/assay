@@ -94,8 +94,8 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
     rd.names += rp.names;
     rd.addresses += rp.addresses;
     rd.redacted = rd.redacted || rp.redacted;
-    fs::write(folder.join("detail.json"), &detail)?;
-    fs::write(folder.join("preview.json"), &preview)?;
+    let same_bytes = detail == preview;
+    write_pair(&folder, &detail, &preview, same_bytes)?;
 
     let sha = evidence_sha256(&detail, &preview);
 
@@ -110,8 +110,37 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
             format!("evidence/{}/detail.json", safe_id(&d.id)),
             format!("evidence/{}/preview.json", safe_id(&d.id)),
         ],
+        same_bytes,
         redaction: rd.redacted.then_some(rd),
     })
+}
+
+/// 落盘两个数据段。两段**逐字节相同**时只存一份，第二个名字做成硬链接：
+/// 磁盘上占一份空间，而 `detail.json` / `preview.json` 两个名字都还在。
+///
+/// 为什么不改成「只写一个文件、索引里少列一项」：`proof`（不变量 2 的读入口）、
+/// 单数据集报告、给评委的手动复核命令全都按这两个名字读。少写一个文件，就得
+/// 让这些读者去猜「缺的那个是不是去重的结果」——猜错一次，要么把正常证据判成
+/// 缺文件，要么把真缺失当成去重放过。两个名字都在，读者一个都不用改。
+///
+/// 硬链接只在同一文件系统内成立。不支持时退化成两份普通文件：体积回到原样，
+/// 校验口径不变。**宁可多占空间，也不伪造「只存一份」**——索引里的
+/// `sameBytes` 写的是「两段字节相同」这个事实，不承诺底层一定省了空间。
+fn write_pair(folder: &Path, detail: &[u8], preview: &[u8], same: bool) -> Result<()> {
+    let dpath = folder.join("detail.json");
+    let ppath = folder.join("preview.json");
+    // 先删 preview 再写 detail：重新抓取时 ppath 可能是指向 dpath 的硬链接
+    // （同一 inode），此时 `fs::write(dpath)` 会顺着链接把旧 preview 一起改掉。
+    fs::remove_file(&ppath).ok();
+    fs::write(&dpath, detail)?;
+    if same {
+        if fs::hard_link(&dpath, &ppath).is_err() {
+            fs::write(&ppath, preview)?;
+        }
+    } else {
+        fs::write(&ppath, preview)?;
+    }
+    Ok(())
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -374,5 +403,189 @@ mod tests {
     fn unreachable_index_is_an_error() {
         let dir = tmp("nope");
         assert!(verify_index(&dir.join("missing.json"), &dir).is_err());
+    }
+
+    /// 详情与样例各返回一份可控字节的源：`detail == preview` 就是「同响应」。
+    struct PairSource {
+        detail: Vec<u8>,
+        preview: Vec<u8>,
+    }
+
+    impl CatalogSource for PairSource {
+        fn platform(&self) -> &str {
+            "测试平台"
+        }
+        fn api_label(&self) -> &'static str {
+            "https://example.org/api/pair"
+        }
+        fn catalog_page(&self, _: usize) -> Result<(usize, usize, Vec<crate::CatalogRecord>)> {
+            unreachable!()
+        }
+        fn catalog_all(&self, _: usize) -> Result<Vec<crate::CatalogRecord>> {
+            unreachable!()
+        }
+        fn meta(&self, _: &str) -> Result<crate::api::DatasetMeta> {
+            unreachable!()
+        }
+        fn rows(&self, _: &str, _: usize) -> Result<Vec<Vec<String>>> {
+            unreachable!()
+        }
+        fn rows_from_raw(&self, _: &[u8]) -> Result<Vec<Vec<String>>> {
+            unreachable!()
+        }
+        fn detail_raw(&self, _: &str) -> Result<Vec<u8>> {
+            Ok(self.detail.clone())
+        }
+        fn preview_raw(&self, _: &str, _: usize) -> Result<Vec<u8>> {
+            Ok(self.preview.clone())
+        }
+    }
+
+    fn one(id: &str) -> Dataset {
+        Dataset {
+            id: id.to_string(),
+            name: format!("样例 {id}"),
+            // pick_top 只挑有样例的数据集，没有这一位会被静默筛掉，
+            // 测试就变成「什么都没抓、什么都没断言」的假绿
+            has_preview: 1,
+            ..Default::default()
+        }
+    }
+
+    fn capture(dir: &Path, src: &PairSource) -> serde_json::Value {
+        let out = capture_top(&[one("s1")], 1, dir.to_str().unwrap(), src, 1).unwrap();
+        assert_eq!(
+            out.captured, 1,
+            "抓取失败时索引是空的，后面的断言都会变成空转"
+        );
+        serde_json::from_slice(&fs::read(dir.join("evidence.json")).unwrap()).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn inode(p: &Path) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(p).unwrap().ino()
+    }
+
+    /// 同响应只占一份字节：磁盘上一个 inode，两个名字都还在。
+    ///
+    /// 「两个名字都在」不是随手加的：`proof`、单数据集报告、手动复核命令
+    /// 都按名字读，少写一个就得让它们猜「缺的那个是不是去重的结果」。
+    #[test]
+    fn identical_pair_is_stored_once() {
+        let dir = tmp("dedupe");
+        let body = br#"{"result":{"data":[["a"],["1"]]}}"#.to_vec();
+        let index = capture(
+            &dir,
+            &PairSource {
+                detail: body.clone(),
+                preview: body,
+            },
+        );
+        let item = &index["items"][0];
+        assert_eq!(
+            item["sameBytes"], true,
+            "同响应这件事要记进索引，别只在磁盘上体现"
+        );
+        assert_eq!(
+            item["files"].as_array().unwrap().len(),
+            2,
+            "两个名字都要留着，读者才不用改"
+        );
+        let folder = dir.join("evidence").join(safe_id("s1"));
+        assert!(folder.join("detail.json").is_file());
+        assert!(folder.join("preview.json").is_file());
+        #[cfg(unix)]
+        assert_eq!(
+            inode(&folder.join("detail.json")),
+            inode(&folder.join("preview.json")),
+            "同一份字节只该占一个 inode"
+        );
+        // 复核口径不变：两个名字照样读得到、哈希照样对得上
+        let report = verify_index(&dir.join("evidence.json"), &dir.join("evidence")).unwrap();
+        assert!(report.passed(), "去重后原有复核必须仍然通过");
+    }
+
+    #[test]
+    fn different_pair_keeps_two_copies() {
+        let dir = tmp("no-dedupe");
+        let index = capture(
+            &dir,
+            &PairSource {
+                detail: br#"{"detail":1}"#.to_vec(),
+                preview: br#"{"preview":2}"#.to_vec(),
+            },
+        );
+        assert!(
+            index["items"][0].get("sameBytes").is_none(),
+            "不同字节时不该写这个字段（false 也省掉，索引不膨胀）"
+        );
+        let folder = dir.join("evidence").join(safe_id("s1"));
+        assert_eq!(
+            fs::read(folder.join("detail.json")).unwrap(),
+            br#"{"detail":1}"#
+        );
+        assert_eq!(
+            fs::read(folder.join("preview.json")).unwrap(),
+            br#"{"preview":2}"#
+        );
+        #[cfg(unix)]
+        assert_ne!(
+            inode(&folder.join("detail.json")),
+            inode(&folder.join("preview.json"))
+        );
+    }
+
+    /// 上一轮留下硬链接、这一轮两段字节不同：必须真的写进 preview，
+    /// 不能顺着链接把 detail 一起改掉（同一 inode 的两个名字会互相污染）。
+    #[test]
+    fn recapture_writes_two_real_files_over_an_old_link() {
+        let dir = tmp("dedupe-recapture");
+        let body = br#"{"same":true}"#.to_vec();
+        capture(
+            &dir,
+            &PairSource {
+                detail: body.clone(),
+                preview: body,
+            },
+        );
+        capture(
+            &dir,
+            &PairSource {
+                detail: br#"{"detail":true}"#.to_vec(),
+                preview: br#"{"preview":true}"#.to_vec(),
+            },
+        );
+        let folder = dir.join("evidence").join(safe_id("s1"));
+        assert_eq!(
+            fs::read(folder.join("detail.json")).unwrap(),
+            br#"{"detail":true}"#,
+            "detail 不该被 preview 的内容串味"
+        );
+        assert_eq!(
+            fs::read(folder.join("preview.json")).unwrap(),
+            br#"{"preview":true}"#
+        );
+        let report = verify_index(&dir.join("evidence.json"), &dir.join("evidence")).unwrap();
+        assert!(report.passed());
+    }
+
+    /// 去重不能让「缺文件」变得无人过问：删掉唯一那份，复核必须红。
+    #[test]
+    fn deleting_the_only_copy_still_fails_the_check() {
+        let dir = tmp("dedupe-missing");
+        let body = br#"{"same":true}"#.to_vec();
+        capture(
+            &dir,
+            &PairSource {
+                detail: body.clone(),
+                preview: body,
+            },
+        );
+        let folder = dir.join("evidence").join(safe_id("s1"));
+        fs::remove_file(folder.join("preview.json")).unwrap();
+        let report = verify_index(&dir.join("evidence.json"), &dir.join("evidence")).unwrap();
+        assert!(!report.passed(), "少了一个名字就必须报不一致");
+        assert_eq!(report.matched, 0);
     }
 }

@@ -341,16 +341,31 @@ jobs:
   # 首跑实测：371 个变异体里 46 个存活 + 8 个超时——`scoring::score` 那条测试
   # 让所有扣分项同时触发并撞上封顶，把 `+=` 改成 `*=` 也全绿。
   # 独立成 job 而不是塞进 check：它比其余门禁慢两个数量级，混在一起只会被绕过。
+  # 变异测试为什么要分片：单跑一轮的实测数据（2026-12-05）
+  #   · 缓存命中（`Cache restored successfully`）：458~604 个变异体 22~34 分钟；
+  #   · 缓存回退到只含依赖的小包（`Cache hit for restore-key`、`~65 MB`）：跑到
+  #     `timeout-minutes: 75` 被杀，日志停在编译 —— run 47552357274 就是这种；
+  #   · 被杀的那轮不会把热缓存存下来，下一轮继续冷 —— 自锁。
+  # 所以不是「偶尔慢」，是**冷缓存 + 单进程 604 个变异体**必然撞 75 分钟。
+  # 分成 8 片：首轮实测单片 230 个变异体要 37 分钟（变异体总数已涨到 ~920），
+  # 4 片只把 75 分钟压到 37~50，还是会撞超时。8 片每片 ~115 个，墙钟 ~20 分钟；
+  # 顺带每片的 target 目录只有原来的 1/8，缓存更容易在 10 GB 配额里活下来。
+  # 判定不放在各片里做：单片「看着还行」没有意义，必须并起来判一次。
   mutants:
-    name: mutants · 测试集有效性（变异测试）
+    name: mutants · 分片 ${{ matrix.shard }}/8
     needs: changes
     # changes 自己失败 / 没产出时照跑（`result != 'success'`）：判不出来不该等于放行。
     if: needs.changes.outputs.mutants == 'true' || needs.changes.result != 'success'
     runs-on: ubuntu-latest
-    # 本机 8 核实测 7~11 分钟；CI 是 4 核且 `--jobs 4`，实测跑到 40 分钟仍在编译。
-    # 原来定 40 分钟，结果是每轮都被砍成 cancelled——**「跑不完」被读成「不过」**，
-    # 而真正的问题（机器慢）谁也没看见。留出余量，慢就明明白白慢。
-    timeout-minutes: 75
+    # 首轮实测（4 片）：单片 37 分钟 / 230 个变异体。8 片预期 ~20 分钟，
+    # 40 是给冷缓存 + 拥挤留余量，不是给「跑不完」留借口。
+    timeout-minutes: 40
+    strategy:
+      # 一片失败不取消其他片：没有其它三片的结果，合并那一步判不了，只会得出
+      # 「不可信」，看不出是第几片出的问题。
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
 
@@ -364,8 +379,44 @@ jobs:
         with:
           tool: cargo-mutants
 
-      - name: 变异测试门禁
-        run: ./scripts/check-mutants.sh --jobs 4
+      - name: 变异测试（本片）
+        run: ./scripts/check-mutants.sh --shard-only ${{ matrix.shard }}/8 --jobs 4
+
+      # 跑失败也要传：合并那一步靠「文件在不在」判断这一片跑完没有。
+      - name: 上传本片结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-shard-${{ matrix.shard }}
+          path: target/mutants-shard${{ matrix.shard }}/mutants.out/outcomes.json
+          if-no-files-found: warn
+
+  mutants-judge:
+    name: mutants · 判定（合并各片结果）
+    needs: mutants
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # 少一片就是少一批变异体，而判定只会看「并起来的结果够不够硬」——
+      # 它不会自己发现「本来该有 4 片」。`--merge-from` 缺一片直接退出 2。
+      - name: 收取各片结果
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-shard-*
+          path: shards
+
+      - name: 合并并判定
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.mutants.result }}" != "success" ]; then
+            echo "分片 job 没跑完（${{ needs.mutants.result }}）：结果不可信，不予判定。" >&2
+            ls -R shards 2>/dev/null | head -40 || true
+            exit 2
+          fi
+          ./scripts/check-mutants.sh --merge-from shards/mutants-shard-*/
 
   wasm:
     name: wasm · Leptos 前端构建

@@ -786,3 +786,37 @@ API 直查 `/git/ref/heads/<b>` 或 `/pulls/<n>` 才准。
 同一时刻 `gh api .../commits/<head>` 显示该合并提交的真实父提交是 `d7df820`；
 `gh pr view 163` 显示 `refactor/raw-table -> main` 为 OPEN。修复前该场景被判 RUN，
 纯文档 PR（#186）修复后判 SKIP、整轮 4 分钟内绿。
+
+### 门禁验的对象不在仓库里，它就只在你那台机器上存在
+
+**现象：** `just check` 停在 `[37/40] 0.2s / 预算 10s fail check-claims`，报 15 处
+`来源文件不存在`，全是 `out-full/…`、`out-hzdata-20261204/…`。CI 那边全绿——因为
+**CI 根本不跑 `just check`**（只有 rust / msrv / coverage / mutants / wasm / lean /
+docs 等独立 job），所以「本机要能跑通」这句话从来没有第二个人验证过。
+
+**根因：** `docs/SUBMISSION.md` 的 15 个数字用 `<!--claim: out-full/summary.json#…-->`
+交代来源，而 `out-*/` 是 `.gitignore` 的跑批目录。作者的判断是「本机有产物就算验过」，
+但入库的只有**引用**，没有被引用的对象。更糟的是报法：「15 处不一致」把「产物不在」
+说成了「数字不对」——读者会去改文档，而不是去生成产物。
+
+还有一层：主干上留着两个指向仓库外的软链（`out-full -> ../../out-full`），是 rehearsal
+合并时 `git add -A` 带进来的本机便利做法。它把「目录不存在」变成「悬空软链」，报错
+更像数据问题；而 `.gitignore` 里的 `out-*/` 带尾斜杠只认目录，软链永远以未跟踪状态
+挂着，下一次 `git add -A` 又能把它带回主干。
+
+**修法（7a36295）：** ① 引用只能落在入库产物（`web/data.json`、`web/TopProofs.lean`、
+`web/evidence/`、`docs/ARTIFACT_FACTS.json`），确实一次性的写 `claim-manual:` 并写明
+出处；② 「缺产物」单独报、退出码 2，不与「数字不一致」共用同一个计数；③ `.gitignore`
+用 `out-*` 而不是 `out-*/`；④ 清掉那两个软链。**4,970 条定理改成直接数
+`web/TopProofs.lean` 里的 `theorem` 行**——数真身比读 `proofs.json` 的汇总数更硬，
+顺手把「汇总数写错了也没人知道」这个洞堵上。
+
+**可迁移的判断：** 问一句「**这条门禁在别人刚 clone 的目录里跑，会红吗**」。会红而你没红，
+说明你验的不是仓库，是你的工作目录。第二个判断：一条报错如果能同时解释成「数据坏了」
+和「环境缺东西」，它一定会被读成前者——因为前者更像「值得修的问题」。所以这两种失败
+必须用不同的措辞、不同的退出码，哪怕结论都是「不许过」。
+
+**证据：** 修复前把 `git archive HEAD` 解到空目录跑 `check-claims` → 15 处
+`来源文件不存在`、rc=1；修复后同一棵树 → 20 条机核全对、0 处缺产物、rc=0。
+`check-doc-facts` 在没有 `dist/` 的树上按记录对账，并明说「未对账记录 ↔ 真包」，
+不假装两段都验了。

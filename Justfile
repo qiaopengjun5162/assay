@@ -185,7 +185,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -202,6 +202,16 @@ check-links:
 # 只统计「这一行确实在调 assay」的选项——cargo/git 的参数不算 CLI 漂移。
 check-help-docs:
     python3 scripts/check-help-docs.py
+
+# 中间跑批目录清理：默认只打印清单，--yes 才真删，--keep 点名保留正式产物。
+# 用法：just clean-out --keep out-hzdata-20261204
+clean-out *ARGS:
+    ./scripts/clean-out.sh {{ARGS}}
+
+# 清理脚本自身的负向自测：dry-run 不动手 / --yes 只删 out-* / keep 生效 / 缺参数会拒。
+# 在临时目录里造样本，不碰真实产物。
+clean-out-selftest:
+    ./scripts/clean-out.sh --selftest
 
 # 本地性能基准（可选，不进 check / CI）：先 --save 存基线，改动后 --check 比中位数。
 # 毫秒级负载在 CI 上会随机抖动，所以这是本机自比工具，详见 docs/PERF_BASELINE.md。

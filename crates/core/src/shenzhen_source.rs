@@ -65,6 +65,9 @@ pub struct SzSource {
     agent: ureq::Agent,
     /// 没有 key 时是 `None`——样例路径据此给出明确错误，而不是发一个注定 10009 的请求。
     app_key: Option<String>,
+    /// 平台根地址。生产恒为 [`BASE`]；测试把它指向本机 stub，
+    /// 否则「重试了几次」「表单发了哪些字段」这类问题只能靠真网猜。
+    base: String,
 }
 
 impl Default for SzSource {
@@ -84,7 +87,20 @@ impl SzSource {
             .timeout(TIMEOUT)
             .user_agent("Mozilla/5.0 assay/0.2")
             .build();
-        Self { agent, app_key }
+        Self {
+            agent,
+            app_key,
+            base: BASE.to_string(),
+        }
+    }
+
+    /// 换成别的根地址（只给测试用：线上没有第二种正确用法）。
+    #[cfg(test)]
+    fn with_base(base: &str) -> Self {
+        Self {
+            base: base.to_string(),
+            ..Self::with_key(None)
+        }
     }
 
     /// 有 key 才走样例路径。
@@ -115,7 +131,7 @@ impl SzSource {
     }
 
     fn post_form(&self, path: &str, body: &str) -> Result<Vec<u8>> {
-        let url = format!("{BASE}{path}");
+        let url = format!("{}{path}", self.base);
         let mut last = String::from("未知错误");
         for attempt in 0..3 {
             match self
@@ -158,7 +174,8 @@ impl SzSource {
             ))
         })?;
         let url = format!(
-            "{BASE}/api/{}/1/service.xhtml?page=1&rows={rows}&appKey={key}",
+            "{}/api/{}/1/service.xhtml?page=1&rows={rows}&appKey={key}",
+            self.base,
             service_path(id)
         );
         let mut buf = Vec::new();
@@ -260,7 +277,8 @@ impl CatalogSource for SzSource {
         Some(EvidenceRequest {
             method: "GET".into(),
             url: format!(
-                "{BASE}/api/{}/1/service.xhtml?page=1&rows=1",
+                "{}/api/{}/1/service.xhtml?page=1&rows=1",
+                self.base,
                 service_path(id)
             ),
             body: None,
@@ -271,7 +289,8 @@ impl CatalogSource for SzSource {
         Some(EvidenceRequest {
             method: "GET".into(),
             url: format!(
-                "{BASE}/api/{}/1/service.xhtml?page=1&rows={size}",
+                "{}/api/{}/1/service.xhtml?page=1&rows={size}",
+                self.base,
                 service_path(id)
             ),
             body: None,
@@ -679,5 +698,170 @@ mod tests {
         );
         let unique: std::collections::BTreeSet<&str> = all.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(unique.len(), all.len(), "id 有重复：分页重叠了");
+    }
+
+    /// HTTP 层：起一个本机 stub，把「真正发出去的字节」当成待验对象。
+    ///
+    /// 解析层已经有一组测试，但它们看不见表单字段、重试次数、翻页顺序——
+    /// 这三件事恰恰是平台**不报错只给错结果**的地方（`pageNo` 写错返回第一页、
+    /// 缺 `X-Requested-With` 返回登录页）。
+    mod http {
+        use super::super::*;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        /// 起一个只服务 `n` 个请求的 stub，按序返回 `(状态码, 响应体)`。
+        fn stub(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本机端口");
+            let addr = listener.local_addr().expect("取端口");
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let sink = Arc::clone(&seen);
+            std::thread::spawn(move || {
+                for (code, body) in responses {
+                    let Ok((mut sock, _)) = listener.accept() else {
+                        break;
+                    };
+                    let mut buf = [0u8; 4096];
+                    let mut req = Vec::new();
+                    // 只读到 body 全到为止：stub 不解析，但要能断言表单字段。
+                    while let Ok(n) = sock.read(&mut buf) {
+                        if n == 0 {
+                            break;
+                        }
+                        req.extend_from_slice(&buf[..n]);
+                        if let Ok(text) = std::str::from_utf8(&req) {
+                            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                                let len = head
+                                    .lines()
+                                    .find_map(|l| {
+                                        l.to_ascii_lowercase()
+                                            .strip_prefix("content-length: ")
+                                            .and_then(|v| v.trim().parse::<usize>().ok())
+                                    })
+                                    .unwrap_or(0);
+                                if body.len() >= len {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    sink.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(String::from_utf8_lossy(&req).to_string());
+                    let resp = format!(
+                        "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                    let _ = sock.flush();
+                }
+            });
+            (format!("http://{addr}"), seen)
+        }
+
+        /// 一页目录的响应体：`apiList` 仍是被转义的字符串，形状与实抓一致。
+        fn catalog_body(n: usize, total: usize, page_no: usize) -> String {
+            let list: Vec<serde_json::Value> = (0..n)
+                .map(|i| {
+                    serde_json::json!({
+                        "resId": format!("29200/{i:08}"),
+                        "resTitle": format!("数据集 {i}"),
+                        "officeName": "某局",
+                        "openLevelName": "无条件开放",
+                        "openFieldCount": "3",
+                        "recordTotal": "10",
+                        "updateCycle": "存档",
+                        "dataUpdateTime": "2026-01-01 00:00:00"
+                    })
+                })
+                .collect();
+            let inner = serde_json::json!({
+                "count": 0, "prev": 0, "last": 0, "next": page_no + 1, "first": 0,
+                "pageSize": PER_PAGE, "pageNo": page_no,
+                "otherData": {"cityCount": total, "countyCount": 0},
+                "list": list
+            });
+            serde_json::json!({"result": "true", "apiList": inner.to_string()}).to_string()
+        }
+
+        fn seen_count(seen: &Arc<Mutex<Vec<String>>>) -> usize {
+            seen.lock().unwrap_or_else(|e| e.into_inner()).len()
+        }
+
+        /// 表单字段是平台的契约：`pageNo` / `pageSize` 写错时平台**不报错**，
+        /// 只安静地给第一页。所以断言的是实际发出的字节，不是我们的意图。
+        #[test]
+        fn catalog_request_carries_page_no_and_size() {
+            let (base, seen) = stub(vec![(200, catalog_body(2, 2, 1))]);
+            let src = SzSource::with_base(&base);
+            let all = src.catalog_all(1).expect("一页就到底");
+            assert_eq!(all.len(), 2);
+            let req = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            assert_eq!(req.len(), 1, "总量只有一页，不该再翻");
+            assert!(
+                req[0].starts_with("POST /data/api/findPageByParams"),
+                "{}",
+                req[0]
+            );
+            assert!(req[0].contains("pageNo=1"), "缺 pageNo=1：{}", req[0]);
+            assert!(
+                req[0].contains(&format!("pageSize={PER_PAGE}")),
+                "缺分页大小：{}",
+                req[0]
+            );
+            assert!(
+                req[0]
+                    .to_ascii_lowercase()
+                    .contains("x-requested-with: xmlhttprequest"),
+                "缺 AJAX 标记：平台会返回登录页 HTML。{}",
+                req[0]
+            );
+        }
+
+        /// 满页之后要拿着 `pageNo=2` 去翻，短页才收尾。
+        #[test]
+        fn full_page_is_followed_by_the_next_page_no() {
+            let total = PER_PAGE + 1;
+            let (base, seen) = stub(vec![
+                (200, catalog_body(PER_PAGE, total, 1)),
+                (200, catalog_body(1, total, 2)),
+            ]);
+            let src = SzSource::with_base(&base);
+            let all = src.catalog_all(1).expect("两页拿全");
+            assert_eq!(all.len(), total);
+            let req = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            assert_eq!(req.len(), 2);
+            assert!(
+                req[1].contains("pageNo=2"),
+                "第二页没带 pageNo=2：{}",
+                req[1]
+            );
+        }
+
+        /// 服务端错误要重试；重试用尽才报错。
+        #[test]
+        fn server_errors_are_retried_before_giving_up() {
+            let (base, seen) = stub(vec![
+                (500, "{}".to_string()),
+                (503, "{}".to_string()),
+                (200, catalog_body(2, 2, 1)),
+            ]);
+            let src = SzSource::with_base(&base);
+            let all = src.catalog_all(1).expect("第三次应该成功");
+            assert_eq!(all.len(), 2);
+            assert_eq!(seen_count(&seen), 3, "两次失败后应该重试");
+        }
+
+        /// 形状错不重试：HTML 不会因为再问两次就变成 JSON，只会让错误晚到一秒。
+        #[test]
+        fn shape_error_is_not_retried() {
+            let (base, seen) = stub(vec![(200, "<html>平台首页</html>".to_string())]);
+            let src = SzSource::with_base(&base);
+            let err = src.catalog_all(1).unwrap_err().to_string();
+            assert!(!err.is_empty());
+            assert_eq!(seen_count(&seen), 1, "形状错不该重试：{err}");
+        }
     }
 }

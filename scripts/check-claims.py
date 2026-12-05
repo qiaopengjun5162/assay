@@ -13,12 +13,20 @@
 2. **什么算「值得核」**：≥100 的计数、任何百分数、任何 `a/b` 比值、任何「万/亿」量级。
    一两位的计数不强制（`5 行样例`、`30 条抽样`）——写错了旁人一眼看得出，
    强制标注只会把文档塞满注释，换不来可信度。这条边界写在下面 `NEEDS_MARK`。
-3. **四种引用写法**（够用为止，不做表达式求值——确定性路径上不开放新语法）：
+3. **五种引用写法**（够用为止，不做表达式求值——确定性路径上不开放新语法）：
    - `path#dotted.key`：读 JSON 的字段；`#len` 取数组长度；`#theorems` 取
      `sum(entries[].cols)`（定理数 = 各数据集列数之和，见 ARCHITECTURE 第 175 行）
+   - `theorems:<path.lean>`：数 `.lean` 文件里的 `theorem` 声明行。数真身，不数摘要——
+     `web/TopProofs.lean` 是随站点发的产物本身，`proofs.json#theorems` 只是它的一个汇总数
+   - `where:<文件>#<数组>.<元素字段>=<值>`：数数组里字段等于该值的条数（只做等值过滤）
    - `a#k / b#k`：比值；末尾加 `%` 就是百分数（保留一位小数）
    - `count:<glob>` / `dircount:<glob>`：文件数 / 目录数
    - `manual:` / `skip:`：不机核，但必须写理由
+
+4. **来源必须随仓库走，或者明说是一次性的**。指向 `out-*/` 这类跑批目录的引用，
+   在干净检出上必然不存在（那是 .gitignore 的产物），门禁就变成「谁本机有产物谁算过」。
+   能用入库产物（`web/`、`docs/ARTIFACT_FACTS.json`）的就用入库产物；
+   确实只有一次性的，写 `claim-manual:` 并把出处写到能复查。
 
 为什么不用「一张 CLAIMS.json 表把所有数字列出来」：那样表和正文会各走各的——
 正文改一个数、表里没改，门禁照样绿。标注必须贴在数字身上才锁得住。
@@ -28,7 +36,9 @@
   python3 scripts/check-claims.py --list     # 只列每条标注的核对结果
   python3 scripts/check-claims.py --selftest # 造坏样本，断言抓得住
 
-退出码：0 全部有交代且机核通过；1 有数字没标注 / 机核不一致 / 引用解析失败；2 环境问题。
+退出码：0 全部有交代且机核通过；1 有数字没标注 / 机核不一致 / 引用写法坏了；
+2 环境问题——**引用指向的文件不在就属于这一类**。缺产物与「数字写错」必须分开报：
+混在一个计数里，读的人只会以为文档在撒谎。
 """
 
 import glob
@@ -121,17 +131,67 @@ def tail_token(body: str, end: int):
     return line_start + found.start(), found.group(0)
 
 
+class MissingSource(ValueError):
+    """引用指向的文件不在：这是「产物没生成」，不是「文档写错了」。
+
+    两者混在同一个 problems 计数里，读者看到的是「15 处不一致」，然后开始怀疑
+    文档里的每个数。缺产物要单独报、单独给退出码，并且不许顺带宣布通过。
+    """
+
+
+#: Lean 定理声明的行首形状。
+THEOREM = re.compile(r"^\s*theorem\s", re.MULTILINE)
+
+
+def count_theorems(path: str) -> int:
+    """数一个 .lean 文件里真实存在多少条 `theorem` 声明。"""
+    p = ROOT / path
+    if not p.exists():
+        raise MissingSource(f"来源文件不存在：{path}")
+    return len(THEOREM.findall(p.read_text(encoding="utf-8")))
+
+
+def count_where(ref: str) -> int:
+    """数数组里某个字段等于给定值的条数：`<文件>#<数组>.<元素字段>=<值>`。
+
+    只支持等值过滤，不是表达式求值。文档里真正需要的是「500 条里有多少条
+    status 是 pass」这种句式；一旦开放表达式，门禁自己就没人读得懂了。
+    """
+    path, _, rest = ref.partition("#")
+    left, sep, want = rest.partition("=")
+    array_key, _, item_key = left.partition(".")
+    if not (sep and array_key and item_key and want):
+        raise ValueError(f"where: 要写成 `<文件>#<数组>.<元素字段>=<值>`：{ref}")
+    p = ROOT / path
+    if not p.exists():
+        raise MissingSource(f"来源文件不存在：{path}")
+    cur = json.loads(p.read_text(encoding="utf-8"))
+    items = cur.get(array_key) if isinstance(cur, dict) else None
+    if not isinstance(items, list):
+        raise ValueError(f"{path}#{array_key} 不是数组")
+    hits = 0
+    for item in items:
+        v = item
+        for part in item_key.split("."):
+            v = v.get(part) if isinstance(v, dict) else None
+            if v is None:
+                break
+        if v is not None and str(v) == want:
+            hits += 1
+    return hits
+
+
 def read_json_ref(ref: str):
     path, _, key = ref.partition("#")
     if not key:
         raise ValueError(f"引用缺 `#字段`：{ref}")
     p = ROOT / path
     if not p.exists():
-        raise ValueError(f"来源文件不存在：{path}")
+        raise MissingSource(f"来源文件不存在：{path}")
     cur = json.loads(p.read_text(encoding="utf-8"))
-    if key == "theorems":
-        if not isinstance(cur, list):
-            raise ValueError(f"{path}#theorems 要求顶层是数组")
+    # `#theorems` 的历史语义只对「顶层是数组」的证明清单成立：按各数据集列数之和算。
+    # 顶层是对象时它就是普通字段（`docs/ARTIFACT_FACTS.json` 里记的 671 就是定理数）。
+    if key == "theorems" and isinstance(cur, list):
         return sum(int(x["cols"]) for x in cur)
     for part in key.split("."):
         if isinstance(cur, dict) and part in cur:
@@ -151,6 +211,10 @@ def resolve_number(ref: str):
         return len([p for p in glob.glob(str(ROOT / ref[6:].strip())) if pathlib.Path(p).is_file()])
     if ref.startswith("dircount:"):
         return len([p for p in glob.glob(str(ROOT / ref[9:].strip())) if pathlib.Path(p).is_dir()])
+    if ref.startswith("theorems:"):
+        return count_theorems(ref[len("theorems:") :].strip())
+    if ref.startswith("where:"):
+        return count_where(ref[len("where:") :].strip())
     return read_json_ref(ref)
 
 
@@ -180,11 +244,16 @@ def normalize(s: str) -> str:
 
 
 def check_doc(path: pathlib.Path):
-    """返回 (findings, problems)。findings 是每条的结论，problems 是退出码 1 的原因。"""
+    """返回 (findings, problems, missing)。
+
+    findings 是每条的结论；problems 是退出码 1 的原因；missing 是「本机没这份
+    产物」（退出码 2）——它们不是文档的错，不能和 problems 挤在一个计数里。
+    """
     raw = path.read_text(encoding="utf-8")
     body = strip_code(raw)
     findings = []
     problems = []
+    missing = []
     covered = []
 
     # 标注本身是 HTML 注释，正文渲染时看不见，但里面的字仍在源文件里。
@@ -209,6 +278,10 @@ def check_doc(path: pathlib.Path):
             continue
         try:
             want = expected_text(arg)
+        except MissingSource as e:
+            missing.append(f"{path.name}:{line} {e}")
+            findings.append((line, text, kind, arg, "本机缺产物", False))
+            continue
         except (ValueError, KeyError, json.JSONDecodeError) as e:
             problems.append(f"{path.name}:{line} 引用解析失败：{e}")
             findings.append((line, text, kind, arg, "引用坏了", False))
@@ -231,14 +304,14 @@ def check_doc(path: pathlib.Path):
             f"{path.name}:{line} 数字 `{m.group(0)}` 没有标注："
             "补 `<!--claim: 来源-->` / `<!--claim-manual: 出处-->` / `<!--claim-skip: 理由-->`"
         )
-    return findings, problems
+    return findings, problems, missing
 
 
 def selftest() -> int:
     """门禁自己也要能被判死：改坏一个数字必须红，少一个标注也必须红。"""
     fails = []
 
-    def run(doc_text: str, files: dict[str, str]):
+    def run_full(doc_text: str, files: dict[str, str]):
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             for rel, content in files.items():
@@ -254,6 +327,11 @@ def selftest() -> int:
                 return check_doc(doc)
             finally:
                 ROOT = old
+
+    def run(doc_text: str, files: dict[str, str]):
+        """只关心「过没过」：缺产物也并进 problems（自测样本里本来就没有产物）。"""
+        findings, problems, missing = run_full(doc_text, files)
+        return findings, problems + missing
 
     src = {"data.json": json.dumps({"summary": {"audited": 24322, "withPreview": 19830}})}
 
@@ -284,6 +362,35 @@ def selftest() -> int:
     _, probs = run("共 24,322 条<!--claim-manual: 2026-11-14 跑批日志-->\n", src)
     if probs:
         fails.append(f"manual 标注被误判：{probs}")
+
+    # 缺产物不是「数字写错」：必须单独分类，否则读者会把 15 处缺产物读成 15 处造假。
+    _, probs, missing = run_full("共 24,322 条<!--claim: gone.json#summary.audited-->\n", src)
+    if not missing:
+        fails.append("引用指向不存在的文件没被归为缺产物")
+    if any("对不上" in p for p in probs):
+        fails.append("缺产物被误判成了数字对不上")
+
+    lean = {"p.lean": "".join(f"theorem t{i} : True := by trivial\n" for i in range(120))}
+    _, probs = run("120 条定理<!--claim: theorems:p.lean-->\n", lean)
+    if probs:
+        fails.append(f"theorems: 正例被误判：{probs}")
+
+    _, probs = run("121 条定理<!--claim: theorems:p.lean-->\n", lean)
+    if not any("对不上" in p for p in probs):
+        fails.append("theorems: 数与文件不符没被判红")
+
+    rows = {
+        "d.json": json.dumps(
+            {"list": [{"s": {"status": "pass"}}, {"s": {"status": "pass"}}, {"s": {"status": "fail"}}]}
+        )
+    }
+    _, probs = run("2 / 3 通过<!--claim: where:d.json#list.s.status=pass / d.json#list.len-->\n", rows)
+    if probs:
+        fails.append(f"where: 正例被误判：{probs}")
+
+    _, probs = run("3 / 3 通过<!--claim: where:d.json#list.s.status=pass / d.json#list.len-->\n", rows)
+    if not any("对不上" in p for p in probs):
+        fails.append("where: 过滤条数算错没被判红")
 
     _, probs = run("共 24,322 条<!--claim-manual: 无-->\n", src)
     if not any("必须写清理由" in p for p in probs):
@@ -319,7 +426,7 @@ def selftest() -> int:
     if failed:
         print(f"自测失败：{len(failed)} 条不对")
         return 1
-    print("自测通过：不一致会红、缺标注会红、年份与代码块不误伤。")
+    print("自测通过：不一致会红、缺标注会红、缺产物单独报、年份与代码块不误伤。")
     return 0
 
 
@@ -330,7 +437,7 @@ def main(argv) -> int:
     if not doc.exists():
         print(f"找不到 {DOC}", file=sys.stderr)
         return 2
-    findings, problems = check_doc(doc)
+    findings, problems, missing = check_doc(doc)
     machine = [f for f in findings if f[2] == "claim"]
     manual = [f for f in findings if f[2] == "manual"]
     skip = [f for f in findings if f[2] == "skip"]
@@ -338,7 +445,9 @@ def main(argv) -> int:
         for line, text, kind, arg, verdict, ok in findings:
             mark = "✓" if ok else "✗"
             print(f"  {mark} {line:>4}  {text:<12} {kind:<7} {verdict:<16} {arg}")
-    bad = [f for f in machine if not f[5]]
+    # 「不一致」只数真不一致的：缺产物另起一行报，不能挤进同一个计数里
+    # （一个词同时回答「文档对不对」和「产物在不在」，读的人必定读反）。
+    bad = [f for f in machine if not f[5] and f[4] != "本机缺产物"]
     print(
         f"数字标注：机核 {len(machine)} 条（{len(bad)} 条不一致）"
         f" / 一次性实测 {len(manual)} 条 / 非我方结果 {len(skip)} 条"
@@ -346,6 +455,15 @@ def main(argv) -> int:
     if problems:
         for p in problems:
             print(f"  ✗ {p}")
+    if missing:
+        for m in missing:
+            print(f"  ⚠ {m}")
+        print(
+            f"缺产物：{len(missing)} 处引用指向本机不存在的文件。"
+            "先出产物（just full / just pack）再来核；不要为此去改文档里的数字。"
+        )
+        return 2
+    if problems:
         print(f"不合格：{len(problems)} 处")
         return 1
     print(f"全部有交代：{len(findings)} 条标注，机核的全对。")

@@ -256,9 +256,32 @@ import tarfile
 root, mode = sys.argv[1], sys.argv[2]
 dist = os.path.join(root, "dist")
 FACTS = os.path.join(root, "docs", "ARTIFACT_FACTS.json")
-REQUIRED = ("pack", "sha256", "files", "evidence", "datasets", "theorems")
-# 能从包里重新数出来的字段。`pack` 是「跟哪一份对账」，不是被对账的值，别混进来。
-MEASURED = ("sha256", "files", "evidence", "datasets", "theorems")
+REQUIRED = (
+    "pack",
+    "sha256",
+    "files",
+    "evidence",
+    "datasets",
+    "theorems",
+    "catalogTotal",
+    "schemaMismatch",
+    "allEmptyColumnDatasets",
+    "stoppedUpdate",
+    "emptyRateOver30",
+)
+# 能从包里重新数出来的字段。`pack` 是「跟哪一份对账」，不是被对账的值，别混进来 。
+MEASURED = (
+    "sha256",
+    "files",
+    "evidence",
+    "datasets",
+    "theorems",
+    "catalogTotal",
+    "schemaMismatch",
+    "allEmptyColumnDatasets",
+    "stoppedUpdate",
+    "emptyRateOver30",
+)
 
 
 def die(msg):
@@ -299,9 +322,18 @@ def numbers(path, pkg):
 
         manifest = as_json("MANIFEST.json")
         proofs = as_json("proofs.json")
+        run = as_json("run.json")
+        summary = as_json("summary.json")
         lean = read("TopProofs.lean")
         if lean is None:
             die(f"{pkg} 里没有 TopProofs.lean，无法数定理")
+
+        def scalar(obj, key, where):
+            """包里的标量。缺了就是包不对，不能默认 0——0 是个合法的结论。"""
+            if key not in obj:
+                die(f"{pkg} 的 {where} 里没有 {key}，无法对账")
+            return int(obj[key])
+
         return {
             "files": sum(1 for m in members if m.isfile()),
             "evidence": len(manifest.get("entries") or []),
@@ -311,6 +343,12 @@ def numbers(path, pkg):
                 for line in lean.decode("utf-8", "replace").splitlines()
                 if line.strip().startswith("theorem")
             ),
+            # 下面五个是赛事批次的结论数：只存在包里，文档却天天引用。
+            "catalogTotal": scalar(run, "catalogTotal", "run.json"),
+            "schemaMismatch": scalar(summary, "schemaMismatch", "summary.json"),
+            "allEmptyColumnDatasets": scalar(summary, "allEmptyColumnDatasets", "summary.json"),
+            "stoppedUpdate": scalar(summary, "stoppedUpdate", "summary.json"),
+            "emptyRateOver30": scalar(summary, "emptyRateOver30", "summary.json"),
         }
 
 
@@ -577,8 +615,10 @@ JSON
   printf 'theorem a : True := by trivial\ntheorem b : True := by trivial\ntheorem c : True := by trivial\n' \
     >"$tmp/pkg/fake-audit-2026-01-01/TopProofs.lean"
   printf 'x\n' >"$tmp/pkg/fake-audit-2026-01-01/VERIFY.md"
-  printf '{"ok":1}\n' >"$tmp/pkg/fake-audit-2026-01-01/summary.json"
-  # COPYFILE_DISABLE=1：macOS 的 tar 会塞 `._*` 影子条目，5 个文件能数出 11 个，
+  printf '{"catalogTotal":3}\n' >"$tmp/pkg/fake-audit-2026-01-01/run.json"
+  printf '{"audited":2,"schemaMismatch":1,"allEmptyColumnDatasets":1,"stoppedUpdate":0,"emptyRateOver30":0}\n' \
+    >"$tmp/pkg/fake-audit-2026-01-01/summary.json"
+  # COPYFILE_DISABLE=1：macOS 的 tar 会塞 `._*` 影子条目，文件数会翻倍，
   # 自测就会假红。我们自己的 pack 是 Rust 写的，不会带这些，所以这里也不带。
   ( cd "$tmp/pkg" && COPYFILE_DISABLE=1 tar czf "$tmp/dist/fake-audit-2026-01-01.tar.gz" \
     fake-audit-2026-01-01 )
@@ -587,7 +627,7 @@ JSON
   out="$(scan_counts "$tmp" record 2>&1)"
   code=$?
   if [[ "$code" -eq 0 ]] && [[ -f "$tmp/docs/ARTIFACT_FACTS.json" ]]; then
-    echo "  ✓ --record 从包生成记录（5 文件 / 2 证据 / 2 数据集 / 3 定理）"
+    echo "  ✓ --record 从包生成记录（6 文件 / 2 证据 / 2 数据集 / 3 定理）"
   else
     echo "  ✗ --record 没能生成记录（退出码 $code）" >&2
     printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
@@ -607,24 +647,24 @@ JSON
   }
 
   # ⑨ 写对了 → 过（包在，两段都验）
-  printf '交付包 5 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
+  printf '交付包 6 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
   expect_counts "正例：计数与审计包一致，不报" 0
 
   # ⑩ 手抄错了 → 红，并指出实际值
   printf '交付包 9 个文件 / 2 条证据。\n' >"$tmp/README.md"
   out="$(scan_counts "$tmp" 2>&1)"
   code=$?
-  if [[ "$code" -eq 1 ]] && [[ "$out" == *"9"* ]] && [[ "$out" == *"5"* ]]; then
+  if [[ "$code" -eq 1 ]] && [[ "$out" == *"9"* ]] && [[ "$out" == *"6"* ]]; then
     echo "  ✓ 反例：手抄的计数会红，并同时给出文档值与实际值"
   else
-    echo "  ✗ 反例没被拦住（退出码 $code，期望 1 且报出 9 与实际 5）" >&2
+    echo "  ✗ 反例没被拦住（退出码 $code，期望 1 且报出 9 与实际 6）" >&2
     printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
     rc=1
   fi
 
   # ⑪ 没有包、记录在（CI 的真实处境）→ 过，但输出必须写明「记录 ↔ 真包」没验。
   #    这一条同时挡住两种退化：把缺包当「通过」不说，或者把缺包当「环境问题」整条红。
-  printf '交付包 5 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
+  printf '交付包 6 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
   mv "$tmp/dist" "$tmp/dist.off"
   out="$(scan_counts "$tmp" 2>&1)"
   code=$?
@@ -643,7 +683,7 @@ JSON
 
   # ⑬ 记录被手改（和包对不上）→ 必须红，且指出是哪个字段。
   #    挡的是「把记录改成跟手抄数字一致」那种自欺：那只是把谎言搬了个地方。
-  printf '交付包 5 个文件 / 2 条证据。\n' >"$tmp/README.md"
+  printf '交付包 6 个文件 / 2 条证据。\n' >"$tmp/README.md"
   python3 - "$tmp/docs/ARTIFACT_FACTS.json" <<'PY'
 import json
 import sys

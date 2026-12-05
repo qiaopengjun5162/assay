@@ -3,9 +3,12 @@ target/
 **/*.rs.bk
 
 # 运行产物（体积大，不入库；需要时用 just audit 重新生成）
-# out-*/ 覆盖所有独立跑批目录：out-full / out-smoke / out-audit / out-日期
+# out-* 覆盖所有独立跑批产物：out-full / out-smoke / out-audit / out-日期。
+# 不带尾斜杠：本机常把真正的跑批目录软链成同名条目，而带斜杠的规则只认目录。
+# 软链会一直以未跟踪状态挂着，然后在某次 `git add -A` 里当成仓库内容混进主干——
+# 这种事已经发生过一次：主干上曾有两个指向仓库外的同名软链。
 out/
-out-*/
+out-*
 *.jsonl
 
 # Python

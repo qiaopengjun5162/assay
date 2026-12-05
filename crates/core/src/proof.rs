@@ -991,6 +991,78 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// 跳过理由与计数：两处都是「少一条就少一格」的表，只断言非空等于没断言。
+    #[test]
+    fn skip_labels_say_what_to_check_next() {
+        let labels: Vec<&str> = [
+            SkipReason::EmptyTable,
+            SkipReason::EmptySample,
+            SkipReason::UnreadableSnapshot,
+            SkipReason::FetchFailed,
+        ]
+        .iter()
+        .map(|r| r.label())
+        .collect();
+        for (i, want) in ["0 行或 0 列", "表头", "样例", "快照"].iter().enumerate() {
+            assert!(
+                labels[i].contains(want),
+                "第 {i} 条理由要提到「{want}」，实际是「{}」",
+                labels[i]
+            );
+        }
+        let unique: std::collections::BTreeSet<&str> = labels.iter().copied().collect();
+        assert_eq!(unique.len(), 4, "四条理由不能重样：{labels:?}");
+    }
+
+    #[test]
+    fn selected_counts_provable_plus_skipped() {
+        let mut t = SkipTally::default();
+        assert_eq!(t.selected(3), 3, "没有跳过时纳入数就是可证数");
+        t.hit(SkipReason::EmptyTable);
+        t.hit(SkipReason::FetchFailed);
+        assert_eq!(t.skipped(), 2);
+        assert_eq!(
+            t.selected(3),
+            5,
+            "纳入 = 真证了的 + 按原因跳过的；少算就把「跳过」说成「没纳入」"
+        );
+    }
+
+    /// 清分片目录：目录不在是正常（第一批跑），路径是文件才是真错误。
+    #[test]
+    fn clear_stale_shards_tolerates_a_missing_dir_and_refuses_a_file() {
+        let dir = tmpdir("clear");
+        assert!(
+            clear_stale_shards(&dir.join("no-such-subdir")).is_ok(),
+            "目录不存在等于没有残留，不该报错"
+        );
+        let file = dir.join("not-a-dir.txt");
+        fs::write(&file, b"x").unwrap();
+        assert!(
+            clear_stale_shards(&file).is_err(),
+            "路径是文件时必须报错：静默跳过等于假装清干净了"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 账平的时候**不能**出现「账不平」警告；跳过表也不能只在空表时才印。
+    #[test]
+    fn the_markdown_prints_the_skip_table_only_when_there_are_skips() {
+        let dir = tmpdir("md-skip");
+        let d = dataset("abc", 1);
+        put_snapshot(&dir, &d, json!({"result": {"data": [["字段A", "字段B"]]}}));
+        let out = prove_top_with(&[d], 10, dir.to_str().unwrap(), &SnapshotSource, |_| {
+            (true, "ok".into())
+        })
+        .unwrap();
+        assert_eq!(out.entries, 0);
+        let md = fs::read_to_string(dir.join("proofs.md")).unwrap();
+        assert!(md.contains("| 跳过原因 |"), "有跳过就该印表：{md}");
+        assert!(md.contains("`empty-sample`"), "原因要具体到键：{md}");
+        assert!(!md.contains("账不平"), "这条已经交代过了，不该报不平：{md}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// 守卫本身要能红：少记一格就不算平。
     #[test]
     fn the_balance_check_rejects_on_accounted_dataset() {

@@ -47,7 +47,7 @@
       "size": "M",
       "status": "todo",
       "title": "拼音缩写 vs 中文字段口径决策",
-      "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,791 条全判成问题",
+      "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,781 条全判成问题（2026-12-05 实测；旧笔记写的是 2,791）",
       "files": [
         "docs/DECISIONS.md"
       ],
@@ -307,7 +307,7 @@
       "area": "rules",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "声明式检查的算子边界",
       "why": "「能声明一半、另一半还得写代码」的 DSL 比不声明更糟，会让人以为改配置就生效",
       "files": [

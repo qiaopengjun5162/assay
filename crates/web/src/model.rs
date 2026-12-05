@@ -146,6 +146,14 @@ pub struct Row {
     pub update_time: Option<String>,
     #[serde(default)]
     pub lag_days: Option<i64>,
+    /// 平台是不是标了停更。**由 core 在导出时算好**（`checks::is_stopped_cycle`）。
+    ///
+    /// 前端以前自己拿 `updateCycle` 去比一张三字符串表——那是第二把尺子。
+    /// 两边哪天对「-1 / 999 / 不更新」之外的写法不一致，页面和报告就会
+    /// 对同一条数据给出两个停更结论，而且都不报错。缺这个字段（旧产物）时
+    /// 按「没标停更」处理，不猜。
+    #[serde(default)]
+    pub stopped: bool,
     #[serde(default)]
     pub overdue: bool,
     #[serde(default)]
@@ -243,15 +251,6 @@ impl Row {
             "" => "未知".into(),
             other => other.to_string(),
         }
-    }
-
-    pub fn stopped(&self) -> bool {
-        let s = match &self.update_cycle {
-            serde_json::Value::String(s) => s.clone(),
-            serde_json::Value::Number(n) => n.to_string(),
-            _ => return false,
-        };
-        crate::constants::STOPPED_CYCLES.contains(&s.as_str())
     }
 
     pub fn empty_pct(&self) -> f64 {

@@ -55,7 +55,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         return view! { <section class="panel"><h2>"找不到这个数据集"</h2><p class="hint">"链接可能来自另一份 data.json。"</p></section> }.into_any();
     };
     let id_for_proof = r.id.clone();
-    let bad = r.declared_cols != r.sample_cols || r.all_empty_cols > 0 || r.stopped();
+    let bad = r.declared_cols != r.sample_cols || r.all_empty_cols > 0 || r.stopped;
     let verdict = if bad { "问题较多" } else { "基本可用" };
     // 判定「问题较多」的依据要写在脸上：只给结论不给理由，读者只能猜。
     let mut reasons: Vec<String> = Vec::new();
@@ -68,7 +68,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     if r.all_empty_cols > 0 {
         reasons.push(format!("{} 列整列全空", r.all_empty_cols));
     }
-    if r.stopped() {
+    if r.stopped {
         reasons.push(format!(
             "平台标了停更，距上次更新 {} 天",
             r.lag_days.unwrap_or(0)

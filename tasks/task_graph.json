@@ -121,7 +121,7 @@
       "area": "facts",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "声明优先级：catalog > detail > sample",
       "why": "三处都能给声明，优先级不写死就会随调用顺序变，同一批数据前后结论不一致",
       "files": [
@@ -198,7 +198,7 @@
       "area": "rules",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "更新周期解析表驱动",
       "why": "-1 / 999 / 每季度 / 不定期混着来，一个分支错就把停更数算错（当前 11/30 依赖它）",
       "files": [

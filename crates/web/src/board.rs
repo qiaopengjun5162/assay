@@ -376,7 +376,7 @@ pub(crate) fn list_view(
                     || r.dept.to_lowercase().contains(&q)
             })
             .filter(|r| dd.is_empty() || r.dept == dd)
-            .filter(|r| !only_stopped.get() || r.stopped())
+            .filter(|r| !only_stopped.get() || r.stopped)
             .filter(|r| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
             .filter(|r| !only_mismatch.get() || r.schema_kind.contains("不一致"))
             .collect();
@@ -598,7 +598,7 @@ pub(crate) fn list_view(
 ///
 /// 早期这里写死「每年更新、两年没动」，但快照里 exhibit 这条的
 /// `update_cycle` 是 `999`（平台语义=停更，被误译成"每年"）、`lag_days` 只有 35。
-/// 现在停更走 `stopped()` 判定、滞后取真实 lag，缺 lag 就不提时效，绝不补假数
+/// 现在停更读 `stopped` 字段（core 判一次）、滞后取真实 lag，缺 lag 就不提时效，绝不补假数
 /// （不变量 9 + 不造假）。
 fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
     match exhibit {
@@ -610,9 +610,10 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
             if e.all_empty_cols > 0 {
                 parts.push(format!("其中 {} 列整列是空的", e.all_empty_cols));
             }
-            // '999'/'不更新' 这类码在平台语义里是停更，前端统一由 stopped() 判定；
-            // 早期写死成「每年更新」是把 999 误译了，这里走同一处判定不重造口径。
-            if e.stopped() {
+            // '999'/'不更新' 这类码在平台语义里是停更。判定只在 core 做一次，
+            // 前端读 `stopped` 字段——早期写死成「每年更新」是把 999 误译了，
+            // 那是第二把尺子；两把尺子迟早给出两个结论。
+            if e.stopped {
                 parts.push("平台标了停更".to_string());
             }
             if let Some(lag) = e.lag_days {
@@ -734,21 +735,44 @@ mod tests {
         assert!(!text.contains("两年"), "绝不补假时效，{text}");
     }
 
-    // 真实 exhibit 的 update_cycle='999' 是平台停更码，绝不能误译成「每年更新」。
+    // 停更判定只在 core 做一次，页面读 `stopped` 字段。
+    // 这条钉的是「页面照抄结论」而不是「页面自己判」。
     #[test]
-    fn hero_claim_reads_stopped_from_real_cycle_code() {
+    fn hero_claim_reads_the_exported_stopped_flag() {
         let e = crate::model::Row {
             declared_cols: 7,
             sample_cols: 92,
-            update_cycle: serde_json::json!("999"),
+            stopped: true,
             lag_days: Some(35),
             ..Default::default()
         };
         let text = hero_claim_text(Some(&e));
-        assert!(text.contains("平台标了停更"), "999 必须判停更，{text}");
+        assert!(text.contains("平台标了停更"), "{text}");
         assert!(text.contains("距上次更新 35 天"), "{text}");
-        assert!(!text.contains("每年更新"), "999 被误译，{text}");
         assert!(!text.contains("两年"), "lag 只有 35 天，{text}");
+    }
+
+    /// 前端不许再从 `updateCycle` 原始值里自己判停更。
+    ///
+    /// 以前这里是第二把尺子：平台多一种停更写法（或用 `999` 之外的码），
+    /// 页面和报告就会对同一条给出两个结论，而且都不报错。现在只有 core 判，
+    /// 页面拿到 `stopped=false` 就照 false 显示——哪怕原始码长得像停更。
+    #[test]
+    fn a_raw_cycle_code_alone_never_becomes_a_stopped_conclusion() {
+        let e = crate::model::Row {
+            declared_cols: 7,
+            sample_cols: 92,
+            update_cycle: serde_json::json!("999"),
+            stopped: false,
+            lag_days: Some(35),
+            ..Default::default()
+        };
+        let text = hero_claim_text(Some(&e));
+        assert!(
+            !text.contains("平台标了停更"),
+            "前端自己判停更了，这是第二把尺子：{text}"
+        );
+        assert!(!text.contains("每年更新"), "999 被误译成更新周期：{text}");
     }
 
     #[test]

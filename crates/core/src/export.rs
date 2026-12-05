@@ -381,7 +381,7 @@ fn light_row(v: &Value, shard: Option<usize>) -> Value {
 /// 供 `assay ingest` 复用：算出与 `index.json` 单行同形的行（不带 `shard`）。
 ///
 /// 为什么不另写一份：字段分类（`scoring::classify`）、评分（`scoring::score`）、
-/// 停更判定（`STOPPED_CYCLES`）、部门取末段这些规则一旦在「导出静态文件」和
+/// 停更判定（`checks::is_stopped_cycle`）、部门取末段这些规则一旦在「导出静态文件」和
 /// 「写数据库」两处各写一遍，迟早分叉——而分叉后表现是前端和接口对同一条数据
 /// 给出不同分数，最难查。所以这里直接走 `row()` + `light_row()`。
 ///
@@ -424,7 +424,9 @@ fn row(
         })
         .unwrap_or(false);
     let cycle = d.cycle_str();
-    let stopped = crate::scoring::STOPPED_CYCLES.contains(&cycle.as_str());
+    // 停更判定只有 `checks::is_stopped_cycle` 一处。前端不再自己判，
+    // 直接读这个字段——两套尺子必然有一天给出两个数。
+    let stopped = crate::checks::is_stopped_cycle(&cycle);
     json!({
         "id": d.id,
         "name": d.name,

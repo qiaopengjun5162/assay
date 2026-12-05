@@ -123,7 +123,8 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
 ```rust
 pub fn classify(d: &Dataset) -> SchemaKind;  // 五类，见 REQUIREMENTS 4.1
 pub fn score(d: &Dataset) -> f64;            // 仅排序
-pub const STOPPED_CYCLES: [&str; 3];
+// 「停更」的写法表在 checks::CYCLE_TABLE，判定只有 checks::is_stopped_cycle 一处；
+// 这里原来有 STOPPED_CYCLES 三字符串副本，前端还有第二份，已合并（D66）。
 ```
 
 唯一口径来源。任何地方要判断「字段是否一致」，都调这里，不要自己写比较。

@@ -12,9 +12,13 @@
 //! 「我们查了什么、阈值多少」不该要求读者去翻 Rust 源码。
 //!
 //! 前端是唯一的例外：`crates/web` 刻意不依赖本 crate（core 带 ureq 等网络依赖，
-//! 拉进 wasm 会撑大产物），所以 `DESC_MIN` / `EMPTY_RATE_HIGH` / `STOPPED_CYCLES`
-//! 在 `crates/web/src/constants.rs` 有一份镜像。**改这里的常量必须同步那份镜像**，
+//! 拉进 wasm 会撑大产物），所以 `DESC_MIN` / `EMPTY_RATE_HIGH` 在
+//! `crates/web/src/constants.rs` 有一份镜像。**改这里的常量必须同步那份镜像**，
 //! `scripts/check-thresholds.sh` 会在 CI 里逐项比对，漂移即红。
+//!
+//! 「停更」不走镜像：`CYCLE_TABLE` 只在这里一份，导出时算成 `stopped` 布尔值，
+//! 前端读字段（见 D66）。镜像只能保证「两份表一样」，保证不了「两份解析一样」；
+//! 平台多一种写法就会一边红一边绿，而且两边都不报错。
 //!
 //! 这里刻意不做「用配置文件写规则」：一个能解释表达式的小引擎会带来新的失败面
 //! （拼错字段名、未知算子、配置与代码版本错位），而它们全都在确定性路径上。
@@ -22,6 +26,104 @@
 
 use crate::model::Dataset;
 use crate::scoring::{classify, SchemaKind};
+
+/// 「更新周期」的语义。平台写法五花八门（`-1` / `999` / `每季度` / `不定期`），
+/// 但下游只关心一件事：**这条到底是不是停更了**。
+///
+/// 为什么要分类而不是只判停更：`每季度` 和 `未知写法` 在「停更」上都是 false，
+/// 但它们是两回事——前者是明确的低频更新，后者是我们没认出来的写法。
+/// 混成一个布尔值，就没法回答「这条为什么没被标停更」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleKind {
+    /// 平台明说不再更新（`-1` / `999` / `不更新`）。
+    Stopped,
+    Realtime,
+    Daily,
+    Weekly,
+    Monthly,
+    Quarterly,
+    Semiannual,
+    Yearly,
+    /// 明说「不定期」——声明了更新但没有节奏，不算停更。
+    Irregular,
+    /// 没见过的写法或空值。**不算停更**：不认识不等于停更，
+    /// 把未知当停更会让「停更 11/30」这种数字凭空变大。
+    Unknown,
+}
+
+/// 写法 → 语义。加一种写法只加一行；判定本身只有 `parse_cycle` 一处。
+///
+/// 这张表是「停更」的唯一来源：原来的 `STOPPED_CYCLES` 三字符串与之合并，
+/// 免得「表里加了新写法、判停更的那份忘了改」。
+pub const CYCLE_TABLE: &[(&str, CycleKind)] = &[
+    ("-1", CycleKind::Stopped),
+    ("999", CycleKind::Stopped),
+    ("不更新", CycleKind::Stopped),
+    ("停止更新", CycleKind::Stopped),
+    ("不再更新", CycleKind::Stopped),
+    ("实时", CycleKind::Realtime),
+    ("实时更新", CycleKind::Realtime),
+    ("每日", CycleKind::Daily),
+    ("每天", CycleKind::Daily),
+    ("日更新", CycleKind::Daily),
+    ("每周", CycleKind::Weekly),
+    ("周更新", CycleKind::Weekly),
+    ("每月", CycleKind::Monthly),
+    ("月度", CycleKind::Monthly),
+    ("月更新", CycleKind::Monthly),
+    ("每季", CycleKind::Quarterly),
+    ("每季度", CycleKind::Quarterly),
+    ("季度", CycleKind::Quarterly),
+    ("每半年", CycleKind::Semiannual),
+    ("半年", CycleKind::Semiannual),
+    ("每年", CycleKind::Yearly),
+    ("每年度", CycleKind::Yearly),
+    ("年度", CycleKind::Yearly),
+    ("年更新", CycleKind::Yearly),
+    ("不定期", CycleKind::Irregular),
+];
+
+/// 去掉空白（含全角空格）。平台导出的值常带尾空格，`" -1 "` 与原值只差空格。
+fn squeeze(raw: &str) -> String {
+    raw.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn lookup(s: &str) -> Option<CycleKind> {
+    CYCLE_TABLE
+        .iter()
+        .find(|(k, _)| *k == s)
+        .map(|(_, kind)| *kind)
+}
+
+/// 解析更新周期。先查整串，再把尾巴上的「一次 / 更新」剥掉重查一次。
+///
+/// 为什么必须先查整串：`不更新` 本身就是一个键，先剥尾巴会变成 `不`——
+/// 那正好把「停更」解析成「未知」。这个顺序不是风格问题，是正确性。
+#[must_use]
+pub fn parse_cycle(raw: &str) -> CycleKind {
+    let s = squeeze(raw);
+    if let Some(kind) = lookup(&s) {
+        return kind;
+    }
+    let mut trimmed = s.as_str();
+    for tail in ["一次", "更新"] {
+        if trimmed.len() > tail.len() && trimmed.ends_with(tail) {
+            trimmed = &trimmed[..trimmed.len() - tail.len()];
+        }
+    }
+    if trimmed != s {
+        if let Some(kind) = lookup(trimmed) {
+            return kind;
+        }
+    }
+    CycleKind::Unknown
+}
+
+/// 这条是不是停更。全部调用点走这一个函数，不再各自 `contains`。
+#[must_use]
+pub fn is_stopped_cycle(raw: &str) -> bool {
+    parse_cycle(raw) == CycleKind::Stopped
+}
 
 /// 基准日之后超过这么多天算「明显滞后」。只用于页面提示与分桶，不参与评分。
 pub const LAG_WARN_DAYS: i64 = 90;
@@ -216,7 +318,7 @@ pub struct PureFacts {
     /// 由 `d.has_preview != 0` 算出。
     pub has_preview: bool,
     pub sample_rows: usize,
-    /// 由 `STOPPED_CYCLES.contains(&d.cycle_str().as_str())` 算出。
+    /// 由 `is_stopped_cycle(&d.cycle_str())` 算出。
     pub stopped: bool,
     /// 由 `Facts::overdue()` 算出。
     pub overdue: bool,
@@ -233,7 +335,7 @@ impl PureFacts {
             desc_len: f.d.desc_len,
             has_preview: f.d.has_preview != 0,
             sample_rows: f.d.sample_rows,
-            stopped: crate::scoring::STOPPED_CYCLES.contains(&f.d.cycle_str().as_str()),
+            stopped: is_stopped_cycle(&f.d.cycle_str()),
             overdue: f.overdue(),
         }
     }
@@ -501,6 +603,65 @@ mod tests {
         }
     }
 
+    /// 表驱动：八种常见写法 + 停更码 + 空值 + 没见过的写法。
+    ///
+    /// 「停更 11/30」这种数字全靠这一处解析。一个分支写错，报告上的停更数
+    /// 就整体偏了一档，而且**不会报错**——数字看起来仍然合理。
+    #[test]
+    fn cycle_table_maps_eight_writings_and_their_kinds() {
+        for (raw, want) in [
+            // 停更码：三种写法，语义一致
+            ("-1", CycleKind::Stopped),
+            ("999", CycleKind::Stopped),
+            ("不更新", CycleKind::Stopped),
+            ("停止更新", CycleKind::Stopped),
+            ("不再更新", CycleKind::Stopped),
+            // 有节奏的八种
+            ("实时", CycleKind::Realtime),
+            ("每日", CycleKind::Daily),
+            ("每周", CycleKind::Weekly),
+            ("每月", CycleKind::Monthly),
+            ("每季度", CycleKind::Quarterly),
+            ("每半年", CycleKind::Semiannual),
+            ("每年", CycleKind::Yearly),
+            ("不定期", CycleKind::Irregular),
+            // 「更新」尾巴与空白不该影响结论
+            ("每月更新一次", CycleKind::Monthly),
+            ("  每周  ", CycleKind::Weekly),
+            ("　每年", CycleKind::Yearly), // 全角空格
+        ] {
+            assert_eq!(parse_cycle(raw), want, "「{raw}」解析错了");
+        }
+        assert!(is_stopped_cycle("不更新"));
+        assert!(!is_stopped_cycle("每季度"));
+        assert!(
+            !is_stopped_cycle("不定期"),
+            "不定期是「声明了但不规律」，不是停更"
+        );
+    }
+
+    /// 未知写法不算停更——不认识不等于停更。
+    ///
+    /// 反过来（未知当停更）会让停更数虚高；而且错得安静：报告里只会多几条
+    /// 「标注停更」，没人会去核对原始字段。
+    #[test]
+    fn unknown_and_empty_are_not_stopped() {
+        for raw in ["", "   ", "按需", "T+1", "半年一次（视情况）", "0"] {
+            assert_eq!(parse_cycle(raw), CycleKind::Unknown, "「{raw}」应当算未知");
+            assert!(!is_stopped_cycle(raw), "「{raw}」被误判成停更");
+        }
+    }
+
+    /// 「不更新」必须在剥尾之前被认出：先剥「更新」会剩一个「不」，
+    /// 停更就变成未知。这条钉的是**顺序**，不是文案。
+    #[test]
+    fn stripping_the_update_suffix_must_not_eat_stopped_codes() {
+        assert_eq!(squeeze("不更新"), "不更新");
+        assert_eq!(parse_cycle("不更新"), CycleKind::Stopped);
+        // 反向用例：确实需要剥才能认出来的写法
+        assert_eq!(parse_cycle("季度更新"), CycleKind::Quarterly);
+    }
+
     /// 重构前 `fires()` 的分支，原样留在测试里当参照物。
     /// 它和 `fires_core` 若对任何输入给出不同答案，就说明抽纯时改了行为。
     fn legacy_core(kind: Kind, f: &PureFacts) -> bool {
@@ -589,10 +750,7 @@ mod tests {
                 assert_eq!(pf.has_preview, has_preview != 0);
                 assert_eq!(pf.desc_len, d.desc_len);
                 assert_eq!(pf.all_empty_cols, d.all_empty_cols);
-                assert_eq!(
-                    pf.stopped,
-                    crate::scoring::STOPPED_CYCLES.contains(&d.cycle_str().as_str())
-                );
+                assert_eq!(pf.stopped, is_stopped_cycle(&d.cycle_str()));
                 assert_eq!(pf.overdue, f.overdue());
             }
         }

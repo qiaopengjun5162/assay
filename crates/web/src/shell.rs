@@ -444,7 +444,7 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
         ""
     };
     let mut chips: Vec<(String, String)> = Vec::new();
-    if r.stopped() {
+    if r.stopped {
         chips.push(("chip bad".into(), "停更".into()));
     }
     if r.empty_rate > 0.0 {

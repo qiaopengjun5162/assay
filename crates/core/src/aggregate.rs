@@ -259,7 +259,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         .collect();
     let stopped: Vec<&Dataset> = items
         .iter()
-        .filter(|i| crate::scoring::STOPPED_CYCLES.contains(&i.cycle_str().as_str()))
+        .filter(|i| crate::checks::is_stopped_cycle(&i.cycle_str()))
         .collect();
 
     let mut kinds = OrderedCount::default();
@@ -303,7 +303,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         if i.desc_len < crate::checks::DESC_MIN {
             s.no_desc += 1;
         }
-        if crate::scoring::STOPPED_CYCLES.contains(&i.cycle_str().as_str()) {
+        if crate::checks::is_stopped_cycle(&i.cycle_str()) {
             s.stopped += 1;
         }
     }
@@ -456,7 +456,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             i.empty_rate * 100.0,
             i.all_empty_cols,
             desc_cell(i.desc_len),
-            if crate::scoring::STOPPED_CYCLES.contains(&i.cycle_str().as_str()) {
+            if crate::checks::is_stopped_cycle(&i.cycle_str()) {
                 "是"
             } else {
                 ""

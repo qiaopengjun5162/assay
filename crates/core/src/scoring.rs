@@ -7,7 +7,8 @@ use crate::model::Dataset;
 use serde::{Deserialize, Serialize};
 
 /// 停更标记：平台用 -1 / 999 / 不更新 三种写法表达同一件事。
-pub const STOPPED_CYCLES: [&str; 3] = ["-1", "999", "不更新"];
+// 「停更」的写法表已并入 `checks::CYCLE_TABLE`：同一件事只留一处。
+// 这里原来有一份三字符串副本，前端还有第二份，三份各改各的就会互相打脸。
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SchemaKind {
@@ -112,7 +113,7 @@ pub fn score(d: &Dataset) -> f64 {
         s += W_ALL_EMPTY;
     }
     s += (d.empty_rate * EMPTY_SLOPE).min(EMPTY_CAP);
-    if STOPPED_CYCLES.contains(&d.cycle_str().as_str()) {
+    if crate::checks::is_stopped_cycle(&d.cycle_str()) {
         s += W_STOPPED;
     }
     if d.desc_len < crate::checks::DESC_MIN {

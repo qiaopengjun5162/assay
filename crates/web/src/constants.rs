@@ -15,11 +15,10 @@ pub const DESC_MIN: usize = 10;
 /// 空值率高于这个比例算「偏高」。对应 `checks::EMPTY_RATE_HIGH`。
 pub const EMPTY_RATE_HIGH: f64 = 0.3;
 
-/// 平台用这几种写法表达「停更」。对应 `scoring::STOPPED_CYCLES`。
-///
-/// 不要从 `cycle_label() == "停更"` 反推——那等于把判定建立在展示文案上，
-/// 改一句翻译就会让筛选器和评分悄悄分叉。
-pub const STOPPED_CYCLES: [&str; 3] = ["-1", "999", "不更新"];
+// 「停更」不再在前端判：`core::checks::CYCLE_TABLE` 是唯一来源，
+// 导出时算成 `Row.stopped` 一个布尔值。这里原来有一份三字符串镜像，
+// 和 core 那份比的是「列表一样不一样」——真正该保证的是「结论一样」，
+// 而两份实现永远做不到这一点，所以镜像连同比对项一起删了。
 
 /// `web/data.json` 的**传输**体积预算（gzip 后）。
 ///

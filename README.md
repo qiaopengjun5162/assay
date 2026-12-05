@@ -86,6 +86,9 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 - **覆盖是前 500 名**：证据 500 份（目录里每一条都能点开自己重算），证明 391 个——
   剩下 109 个数据集平台只给了表头、没有数据行，没有可证的命题。全量存证约 780 MB，不进 git。
 
+六维里**哪一维算、哪一维不算、为什么不算**，逐条写在 [边界页](docs/BOUNDARIES_ZH.md)；
+这一页的每个数字都附了重算命令，对不上就是对不上。
+
 ## 自己跑一遍
 
 需要 Rust（`cargo build --release -p assay` 后二进制在 `target/release/assay`）：
@@ -242,7 +245,7 @@ assay/
 
 ## 关键约定
 
-**指标口径**：对齐 GB/T 36,344-2018 六维（规范性、完整性、准确性、一致性、时效性、可访问性）。
+**指标口径**：对齐 GB/T 36344-2018 六维（规范性、完整性、准确性、一致性、时效性、可访问性）。
 只实现可自动计算的维度；准确性明确写「不评价」。
 
 **字段一致性分三类**（第一版最大的坑）：
@@ -309,6 +312,7 @@ assay explain --probe
 - [docs/PITCH.md](docs/PITCH.md) — 6 分钟路演稿
 - [docs/DEMO_DAY_CARD_ZH.md](docs/DEMO_DAY_CARD_ZH.md) — 赛前作战卡：上台前 60 秒速查、质疑秒回、五句不能说、应急降级
 - [docs/QA_POSITIONING_ZH.md](docs/QA_POSITIONING_ZH.md) — 对外答疑与定位：常见质疑怎么答、技术概念大白话、边界与路线判断
+- [docs/BOUNDARIES_ZH.md](docs/BOUNDARIES_ZH.md) — 边界页：五维怎么算、准确性为什么不评，每个数字都附重算命令
 - [docs/SUBMISSION.md](docs/SUBMISSION.md) — 一页版提交材料
 - [docs/HANDOFF.md](docs/HANDOFF.md) — 给接手的 AI/开发者的工作规则
 - [crates/core/examples/README.md](crates/core/examples/README.md) — 两个可运行示例：把内核接到你自己的数据上

@@ -45,6 +45,12 @@ HAN = r"[\u4e00-\u9fff]"
 #: 都属这类「标识符」，不是数量；脚本只能挡住有固定形状的那部分，剩下的靠人看 diff。
 BIG_NUMBER = re.compile(r"(?<![\w,.\-])(\d{5,})(?![\w,\-])")
 
+#: 标准号整段，用来跳过其中的数字（见 `scan_text` 的 `inside_standard_no`）。
+#:
+#: 光靠 `BIG_NUMBER` 的 `(?!-\d)` 不够：它只认「编号后面紧跟 -年份」的形状，
+#: `GB/T 36344 六维`（写条款号、不写年份）照样被判成没分组的计数。
+STANDARD_NO = re.compile(r"(?:\bGB|\bDB\d{2}|\bISO|\bIEC|\bRFC)(?:\s*/\s*T)?\s*\d[\d.\-]*")
+
 #: R2：数字紧跟英文单位。中文单位（条/个/天）按中文排版习惯留不留空格都行，不查。
 UNIT_TIGHT = re.compile(r"(?<=\d)(ms|s|MB|GB|KB|TB|B)(?![\w])")
 
@@ -127,12 +133,23 @@ def scan_text(text: str) -> list[tuple[int, int, str, str, str]]:
     body = strip_code(text)
     findings: list[tuple[int, int, str, str, str]] = []
 
+    # 标准号里的数字是**编号**，不是计数：`GB/T 36344-2018`、`GB/T 36344 六维`
+    # 都不该加千分位。`BIG_NUMBER` 的 `(?!-\d)` 只挡得住带年份的写法，
+    # 挡不住「GB/T 36344 六维」这种——`--fix` 曾因此把 4 份文档里的标准号
+    # 改成 `GB/T 36,344-2018`（一个不存在的标准号），所以这里按前缀整段跳过。
+    standard_spans = [m.span() for m in STANDARD_NO.finditer(body)]
+
+    def inside_standard_no(at: int) -> bool:
+        return any(s <= at < e for s, e in standard_spans)
+
     def line_col(index: int) -> tuple[int, int]:
         line = body.count("\n", 0, index) + 1
         col = index - (body.rfind("\n", 0, index) + 1) + 1
         return line, col
 
     for m in BIG_NUMBER.finditer(body):
+        if inside_standard_no(m.start()):
+            continue
         digits = m.group(1)
         line, col = line_col(m.start())
         findings.append((line, col, "R1", digits, f"{int(digits):,}"))
@@ -177,6 +194,23 @@ def selftest() -> int:
         ("正例：三千分位、单位带空格、全角标点都不报", scan_text(good), []),
         ("R1：五位以上没分组", [f[3] for f in scan_text(bad_big)], ["24322"]),
         ("R1：四位数不要求分组", [f[3] for f in scan_text("共 1234 条。\n")], []),
+        (
+            # 标准号的数字是编号不是计数。这条例子的由来：`--fix` 曾把 4 份文档里的
+            # `GB/T 36344-2018` 改成 `GB/T 36,344-2018`，而当时的规则只挡得住带年份的写法。
+            "R1：标准号里的数字放过（写年份与写条款号两种）",
+            [
+                f[3]
+                for f in scan_text(
+                    "对齐 GB/T 36344-2018 六维；条款 GB/T 36344 03 是空白；日期按 ISO 8601。\n"
+                )
+            ],
+            [],
+        ),
+        (
+            "R1：但紧挨着标准号的普通计数照样报",
+            [f[3] for f in scan_text("本次 36344 条。\n")],
+            ["36344"],
+        ),
         (
             "R2：数字紧跟英文单位（两处）",
             sorted(f[3] for f in scan_text(bad_unit)),

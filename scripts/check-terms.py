@@ -52,6 +52,8 @@ CURRENT_DOCS = [
     "README.md",
     "docs/PITCH.md",
     "docs/SUBMISSION.md",
+    # 边界页是「不评价」这句承诺的对外门面：它写歪了，前面所有话术都白搭。
+    "docs/BOUNDARIES_ZH.md",
 ]
 
 # 内部规格与交接文档（FINAL_SPEC_ZH / PRODUCT_DEFINITION_ZH / ARCHITECTURE / HANDOFF

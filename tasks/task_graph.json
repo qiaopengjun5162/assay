@@ -1471,7 +1471,7 @@
       "area": "trust",
       "kind": "doc",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "「不评价」边界对外页",
       "why": "我们能算的五维和不算的一维必须写在明面上，否则容易被读成质量评分",
       "files": [

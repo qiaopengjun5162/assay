@@ -162,16 +162,8 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 表现成「历史被清空」，而人往往先看到图、后去查原因。
     let history_json: Vec<crate::history::Point> = match opts.history_path {
         Some(p) => {
-            let mut points = crate::history::read_log(p)?;
-            if looks_like_another_batch(points.last(), total) {
-                let last = points.last().expect("上一句已确认非空");
-                crate::ui::progress(format_args!(
-                    "⚠ 警告：历史日志 {p} 最后一轮体检的是 {} 条，本批 {} 条——判定为另一批数据的历史，不嵌进 data.json。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。",
-                    last.audited, total
-                ));
-                points.clear();
-            }
-            points
+            let points = crate::history::read_log(p)?;
+            keep_only_this_batch(points, origin.0.as_deref(), p, total)
         }
         None => Vec::new(),
     };
@@ -302,24 +294,48 @@ fn captured_at_of(items_path: &str) -> Option<String> {
     v["capturedAt"].as_str().map(str::to_string)
 }
 
-/// 这份历史日志是不是这一批的。
+/// 只留**属于这一批**的历史点：按源身份过滤，不按条数猜。
 ///
-/// 日志是按批次目录攒的，但 `--history` 的默认值曾经是 CWD 相对的
-/// `history/summary.json`：从仓库根导出深圳批次时，它会安静地把浙江那一轮巡检点
-/// （`audited = 24,322`）嵌进 `data.json`，于是页面上出现
-/// 「本周已记下第一条：滞后 > 90 天 13,665 个、字段对不上 1,284 个」——
-/// 而榜上是 2,781 条深圳数据。两批数字并排放在一句话里，比缺一张图糟得多。
+/// 起点是一个真事故：`--history` 的默认值曾是 CWD 相对的 `history/summary.json`，
+/// 从仓库根导出深圳批次时，浙江那一轮巡检点（`audited = 24,322`）被嵌进深圳的
+/// `data.json`，页面上「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条
+/// 深圳数据上方。两批数字在一句话里，读者不可能知道它们不是一回事。
 ///
-/// 判据用日志最后一轮体检了多少条：差 2 倍以上就判定不是同一批。
-/// 不写成「不等就拒」，是因为数据集每周都在涨，涨几百条是常态而不是错误。
-fn looks_like_another_batch(last: Option<&crate::history::Point>, total: usize) -> bool {
-    let Some(last) = last else { return false };
-    if total == 0 {
-        return false;
+/// 第一版修法用「条数差 2 倍就拒」——那是启发式，两个平台都是几千条时什么都拦不住。
+/// 根因是日志点没有**身份**：现在 `Point.platform` 记着「这条是哪个源的」，
+/// 过滤就变成判定而不是猜测：
+///
+/// - 身份一致 → 留；
+/// - 身份不同 → 丢，并说清两边各是谁；
+/// - 任一侧身份未知（老日志 / 没有 run.json）→ 丢。**「不知道」不等于「同一批」**，
+///   把身份不明的东西塞进这一页，等于用版面替它背书。
+fn keep_only_this_batch(
+    points: Vec<crate::history::Point>,
+    current: Option<&str>,
+    path: &str,
+    total: usize,
+) -> Vec<crate::history::Point> {
+    let Some(current) = current.map(str::trim).filter(|s| !s.is_empty()) else {
+        if !points.is_empty() {
+            crate::ui::progress(format_args!(
+                "⚠ 警告：本批没有源标注（{path} 旁边没有 run.json 的 platform），{} 条历史点一律不嵌进 data.json——无法证明它们属于这一批。",
+                points.len()
+            ));
+        }
+        return Vec::new();
+    };
+    let before = points.len();
+    let kept: Vec<_> = points
+        .into_iter()
+        .filter(|p| p.platform.as_deref().map(str::trim) == Some(current))
+        .collect();
+    let dropped = before - kept.len();
+    if dropped > 0 {
+        crate::ui::progress(format_args!(
+            "⚠ 警告：历史日志 {path} 里 {dropped} 条记录不属于「{current}」，已排除（本批 {total} 条）。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。"
+        ));
     }
-    let a = last.audited as f64;
-    let b = total as f64;
-    a / b >= 2.0 || b / a >= 2.0
+    kept
 }
 
 /// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
@@ -829,12 +845,19 @@ mod tests {
         fs::write(&items_path, body).unwrap();
         let summary_path = dir.join("summary.json");
         fs::write(&summary_path, r#"{"audited":5}"#).unwrap();
+        // 这一批的源身份（`source_of` 只认 run.json）。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-12-05T20:14:38+08:00",
+                "platform":"深圳市政府数据开放平台（opendata.sz.gov.cn）"}"#,
+        )
+        .unwrap();
         let log = dir.join("history.json");
-        let point = |audited: u64| {
+        let point = |audited: u64, platform: &str| {
             json!({
                 "date": "2026-11-14", "audited": audited, "withPreview": 0,
                 "lagOver90": 0, "mismatch": 0, "allEmpty": 0, "stopped": 0,
-                "emptyOver30": 0
+                "emptyOver30": 0, "platform": platform
             })
         };
         let run = |log_path: &str| {
@@ -858,20 +881,49 @@ mod tests {
             v["history"].as_array().unwrap().len()
         };
 
-        // ① 日志是另一批的（24,322 vs 5）→ 不嵌。
-        fs::write(&log, serde_json::to_string(&vec![point(24322)]).unwrap()).unwrap();
+        // ① 日志标的是浙江，本批是深圳 → 不嵌。
+        fs::write(
+            &log,
+            serde_json::to_string(&vec![point(24322, "浙江省公共数据开放平台")]).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             run(log.to_str().unwrap()),
             0,
-            "另一批的历史不许嵌进这批的 data.json"
+            "另一个源的历史不许嵌进这批的 data.json"
         );
 
-        // ② 同一批（6 条 vs 5 条，正常增长）→ 照嵌。
-        fs::write(&log, serde_json::to_string(&vec![point(6)]).unwrap()).unwrap();
+        // ② 同一源（条数差 8 倍也照嵌：身份一致就不是串批，涨跌是真实变化）。
+        fs::write(
+            &log,
+            serde_json::to_string(&vec![point(
+                24322,
+                "深圳市政府数据开放平台（opendata.sz.gov.cn）",
+            )])
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             run(log.to_str().unwrap()),
             1,
-            "同一批的历史要照嵌，别把正常增长当串批"
+            "同一源的历史要照嵌，不许拿条数当身份"
+        );
+
+        // ③ 身份未知的老日志 → 也不嵌：不知道不等于同一批。
+        fs::write(
+            &log,
+            serde_json::to_string(&vec![json!({
+                "date": "2026-11-14", "audited": 5, "withPreview": 0,
+                "lagOver90": 0, "mismatch": 0, "allEmpty": 0, "stopped": 0,
+                "emptyOver30": 0
+            })])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            run(log.to_str().unwrap()),
+            0,
+            "没有源标注的历史点不许嵌：无法证明它属于这一批"
         );
     }
 

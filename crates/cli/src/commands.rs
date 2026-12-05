@@ -937,12 +937,15 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 Some(d) => d,
                 None => date_of_run(&current)?,
             };
+            let platform = platform_of_run(&current)?;
             // 缺字段说明这份 summary 不是本工具的产物；不猜、不补 0。
-            let point = history::Point::from_summary(&date, &summary).ok_or_else(|| {
-                assay_core::Error::Other(format!(
-                    "{current} 里缺指标或日期 {date} 不合法，不记这一轮"
-                ))
-            })?;
+            let point = history::Point::from_summary(&date, &summary, Some(&platform)).ok_or_else(
+                || {
+                    assay_core::Error::Other(format!(
+                        "{current} 里缺指标或日期 {date} 不合法，不记这一轮"
+                    ))
+                },
+            )?;
             let points = history::append(&log, point)?;
             let first = points.first().map(|p| p.date.as_str()).unwrap_or("-");
             let last = points.last().map(|p| p.date.as_str()).unwrap_or("-");
@@ -1571,6 +1574,24 @@ fn date_of_run(current: &str) -> assay_core::Result<String> {
             run.display()
         ))),
     }
+}
+
+/// 这一轮的源身份：`run.json` 的 `platform`。
+///
+/// 历史日志按源分开攒，写入前要能说出「这一轮属于哪个源」。拿不到就直接报错，
+/// 不写「未标注」——那条记录以后没人能判断它属于谁，而曲线一混就再也分不开。
+fn platform_of_run(current: &str) -> assay_core::Result<String> {
+    let dir = Path::new(current).parent().unwrap_or(Path::new("."));
+    let run = dir.join("run.json");
+    read_json_value(&run.to_string_lossy())
+        .and_then(|v| v["platform"].as_str().map(str::trim).map(str::to_string))
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            assay_core::Error::Other(format!(
+                "说不清这一轮的源：{} 里没有 platform。历史日志按源分开攒，写之前必须知道属于哪个源。",
+                run.display()
+            ))
+        })
 }
 
 #[cfg(test)]

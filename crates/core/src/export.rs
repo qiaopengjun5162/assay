@@ -94,13 +94,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     let tables = SideTables::load(opts.proofs_path, opts.evidence_path, opts.explanations_path);
     let catalog = load_update_times(opts.catalog_path)?;
 
-    let mut rows: Vec<Value> = items
-        .iter()
-        .map(|d| row(d, &catalog, &tables, opts.reports_dir))
-        .collect();
-    sort_by_score_desc(&mut rows);
-
-    let total = rows.len();
+    let total = items.len();
     let mut summary = summary;
     // 快照日期必须来自这次跑批，不能写死。
     //
@@ -130,6 +124,18 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
             opts.items_path
         ))
     })?;
+
+    // 基准日要等快照日期判完之后再取：快照日期缺了有 `--snapshot-date` 这条出路，
+    // 先报它，调用方才知道怎么补；基准日缺了没有出路，放后面报。
+    // 两者读的是同一个 `capturedAt`，但前一个可以用证据兜底，后一个不能。
+    let base = run_base_date(opts.items_path)?;
+    let mut rows: Vec<Value> = items
+        .iter()
+        .map(|d| row(d, &catalog, &tables, opts.reports_dir, base))
+        .collect();
+    sort_by_score_desc(&mut rows);
+    debug_assert_eq!(total, rows.len(), "一行输入对应一行产物，不许中途丢行");
+
     if let Some(m) = summary.as_object_mut() {
         m.insert("proofCount".into(), json!(tables.proofs.len()));
         m.insert("evidenceCount".into(), json!(tables.evidence.len()));
@@ -140,10 +146,9 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 之前这些阈值只存在于 Rust 源码里，读者想问「你们凭什么说它有问题、门槛多少」
     // 只能去翻代码——而翻代码的人不会相信结论，信结论的人不会去翻代码。
     // 命中数是按这一批全量算的（不受 `--limit` 影响），所以「N/M」两数都对得上。
-    let tally =
-        crate::checks::tally(items.iter().map(|d| {
-            crate::checks::Facts::with_catalog(d, catalog.get(&d.id).map(|s| s.as_str()))
-        }));
+    let tally = crate::checks::tally(items.iter().map(|d| {
+        crate::checks::Facts::with_catalog(d, catalog.get(&d.id).map(|s| s.as_str()), base)
+    }));
     let checks_json: Vec<crate::checks::CheckRow> = tally
         .iter()
         .map(|(c, hits)| crate::checks::CheckRow::new(c, *hits, total))
@@ -268,6 +273,17 @@ fn sort_by_score_desc(rows: &mut [Value]) {
             .partial_cmp(&a["score"].as_f64().unwrap_or(0.0))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+}
+
+/// 这一批的基准日（滞后天数的「今天」），取自 `items.jsonl` 旁边的 `run.json`。
+///
+/// 与 [`captured_at_of`] 读的是同一个字段，但**处理方式相反**：那边缺文件返回
+/// `None`、由调用方退到证据里的抓取时间；这边缺文件直接报错。原因是两者拿这个
+/// 日期做的事不一样——快照日期只是页面上的标注，基准日决定每一条数据的滞后天数。
+/// 拿一个错的基准日算滞后，结果是全表都错，而且看起来很正常。
+fn run_base_date(items_path: &str) -> Result<crate::aggregate::Ymd> {
+    let dir = Path::new(items_path).parent().unwrap_or(Path::new("."));
+    crate::aggregate::base_date_of(&dir.join("run.json").to_string_lossy())
 }
 
 /// 读这次跑批的开跑时间（`audit` 写在 `items.jsonl` 旁边的 `run.json`）。
@@ -397,10 +413,11 @@ pub fn index_rows(
     // 读进来也会被 `light_row` 丢掉，白付一次反序列化。
     let tables = SideTables::load(proofs_path, None, None);
     let catalog = load_update_times(catalog_path)?;
+    let base = run_base_date(items_path)?;
 
     let mut rows: Vec<Value> = items
         .iter()
-        .map(|d| light_row(&row(d, &catalog, &tables, None), None))
+        .map(|d| light_row(&row(d, &catalog, &tables, None, base), None))
         .collect();
     sort_by_score_desc(&mut rows);
     Ok(rows)
@@ -411,9 +428,10 @@ fn row(
     catalog: &HashMap<String, String>,
     tables: &SideTables,
     reports_dir: Option<&str>,
+    base: crate::aggregate::Ymd,
 ) -> Value {
     let update_time = catalog.get(&d.id).cloned();
-    let facts = crate::checks::Facts::with_catalog(d, update_time.as_deref());
+    let facts = crate::checks::Facts::with_catalog(d, update_time.as_deref(), base);
     let lag = facts.lag_days();
     let overdue = facts.overdue();
     let report = reports_dir
@@ -466,6 +484,16 @@ mod tests {
     use super::*;
     use crate::model::Dataset;
     use std::collections::HashSet;
+
+    /// export / index_rows 现在必须有基准日：滞后天数 = 基准日 − 更新时间。
+    /// 夹具统一写一份，漏一条就红得莫名其妙。
+    fn write_base_date(dir: &std::path::Path) {
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-11-14T00:00:00+08:00"}"#,
+        )
+        .unwrap();
+    }
 
     fn ids(n: usize) -> Vec<String> {
         // 前缀高度相似，模拟平台 base64 id 的形状
@@ -647,6 +675,7 @@ mod tests {
         // 但只要有人改了 INDEX_FIELDS 却忘了另一边，这里立刻红——这正是
         // 「字段分类只有一处实现」在跨产物上的落点。
         let dir = crate::testtmp::TmpDir::new("index-rows");
+        write_base_date(&dir);
 
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
@@ -747,6 +776,9 @@ mod tests {
         let summary_path = dir.join("summary.json");
         fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
 
+        // 基准日必须显式给，不能靠常量补齐。
+        write_base_date(&dir);
+
         // 第二条没有 `updateTime`：它不该被塞进表里，也不该把整张表读崩。
         let catalog_path = dir.join("catalog_snapshot.json");
         let stamp = "2019-03-04 00:00:00";
@@ -782,7 +814,7 @@ mod tests {
         assert_eq!(row["updateTime"], stamp, "目录时间没进到行里");
         assert_eq!(
             row["lagDays"],
-            serde_json::json!(crate::aggregate::lag_days(stamp)),
+            serde_json::json!(crate::aggregate::lag_days(stamp, (2026, 11, 14))),
             "滞后天数不是从目录时间算的"
         );
         assert_eq!(
@@ -898,6 +930,7 @@ mod tests {
     #[test]
     fn empty_hash_or_empty_text_is_not_attached() {
         let dir = crate::testtmp::TmpDir::new("export-empty-meta");
+        write_base_date(&dir);
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
         for i in 0..2 {
@@ -991,6 +1024,7 @@ mod tests {
     #[test]
     fn index_rows_drops_proofs_without_hash() {
         let dir = crate::testtmp::TmpDir::new("export-index-hash");
+        write_base_date(&dir);
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
         for i in 0..2 {
@@ -1039,6 +1073,7 @@ mod tests {
     #[test]
     fn zero_shards_means_no_split() {
         let dir = crate::testtmp::TmpDir::new("export-zero-shards");
+        write_base_date(&dir);
         let items_path = dir.join("items.jsonl");
         let d = Dataset {
             id: "id/0".into(),

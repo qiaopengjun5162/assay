@@ -41,7 +41,7 @@
 3. **哈希只算原始字节**，走 `api::post_raw`。字节序（detail ‖ 分隔符 ‖ preview）的
    唯一定义在 `evidence.rs::EVIDENCE_SPLIT`；浏览器重算、复制命令、线上终检三份副本
    由 `check-evidence-marker` 守逐字一致，见 D57。
-4. **基准日 `NOW_YMD` 是常量**，保证今天跑和明天跑结论相同。
+4. **基准日取自本批 `run.json`，不是仓库常量**：读 `capturedAt`，保证同一批重跑结论逐字相同；换批次基准日跟着换，不读系统时间，也不退回写死的常量。见 D63。
 5. **报告、证明、证据同一选择口径**（`has_preview == 1` + `score` 降序 + 截前 N）。
    唯一实现是 `scoring::pick_top`，证据 / 报告 / 证明 / AI 解读四处调用它，
    `check-invariants` 的 `unique` 禁止再写第二遍筛选。**报告集合 == 证据集合**（500/500）；

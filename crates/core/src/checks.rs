@@ -1024,4 +1024,212 @@ mod tests {
         assert_eq!(c.rule, ScoreRule::Slope, "它按斜率计分，不是只标注");
         assert_eq!(c.weight, 0.0, "它没有固定权重，靠斜率算");
     }
+
+    /// 每条规则的正例与反例：`(规则 id, 数据集, 目录更新时间, 期望是否命中)`。
+    ///
+    /// 为什么用表而不是散着写测试：只测「该命中时命中」是没测边界——
+    /// 阈值往哪边偏、`>=` 写成 `>` 都能过。表有两道用法：
+    /// 1. `every_rule_has_a_positive_and_a_negative_case` 数覆盖，缺一面就红；
+    /// 2. `rule_case_table_matches_fires_core` 逐行过 `fires_core`，表不能是摆设。
+    fn rule_cases() -> Vec<(&'static str, Dataset, Option<&'static str>, bool)> {
+        let preview = |declared: usize, sample: usize| Dataset {
+            declared_cols: declared,
+            sample_cols: sample,
+            has_preview: 1,
+            sample_rows: 3,
+            desc_len: 40,
+            ..Default::default()
+        };
+
+        vec![
+            // schema-count：列数不一样 → 命中；一样 → 不命中
+            ("schema-count", preview(5, 6), None, true),
+            ("schema-count", preview(5, 5), None, false),
+            // schema-field-set：列数相同但字段集合不同，且不是前缀差
+            (
+                "schema-field-set",
+                Dataset {
+                    missing_fields: vec!["甲".into()],
+                    extra_fields: vec!["乙".into()],
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            ("schema-field-set", preview(3, 3), None, false),
+            // schema-naming-only：只差部门前缀 → 命中；完全一致 → 不命中
+            (
+                "schema-naming-only",
+                Dataset {
+                    missing_fields: vec!["房间数".into()],
+                    extra_fields: vec!["鹿西乡房间数".into()],
+                    ..preview(1, 1)
+                },
+                None,
+                true,
+            ),
+            ("schema-naming-only", preview(1, 1), None, false),
+            // all-empty-column：整列全空 ≥1 → 命中；0 → 不命中
+            (
+                "all-empty-column",
+                Dataset {
+                    all_empty_cols: 2,
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            (
+                "all-empty-column",
+                Dataset {
+                    all_empty_cols: 0,
+                    ..preview(3, 3)
+                },
+                None,
+                false,
+            ),
+            // empty-rate-high：严格大于 0.3 才命中，0.3 本身不命中
+            (
+                "empty-rate-high",
+                Dataset {
+                    empty_rate: 0.3001,
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            (
+                "empty-rate-high",
+                Dataset {
+                    empty_rate: 0.3,
+                    ..preview(3, 3)
+                },
+                None,
+                false,
+            ),
+            // stopped-update：平台自己标停更 → 命中；正常周期 → 不命中
+            (
+                "stopped-update",
+                Dataset {
+                    update_cycle: Some(serde_json::json!("-1")),
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            (
+                "stopped-update",
+                Dataset {
+                    update_cycle: Some(serde_json::json!("每月")),
+                    ..preview(3, 3)
+                },
+                None,
+                false,
+            ),
+            // overdue-claim：周期「30」（阈值 45 天）配 2000 年的更新时间 → 必然命中；
+            // 周期不在已知词表里（算不了）→ 不命中。基准日固定 2026-11-14，
+            // 所以这条用例不会随今天日期漂移。
+            (
+                "overdue-claim",
+                Dataset {
+                    update_cycle: Some(serde_json::json!("30")),
+                    ..preview(3, 3)
+                },
+                Some("2000-01-01"),
+                true,
+            ),
+            (
+                "overdue-claim",
+                Dataset {
+                    update_cycle: Some(serde_json::json!("按季")),
+                    ..preview(3, 3)
+                },
+                Some("2000-01-01"),
+                false,
+            ),
+            // desc-too-short：不足 10 字命中，正好 10 字不命中
+            (
+                "desc-too-short",
+                Dataset {
+                    desc_len: 9,
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            (
+                "desc-too-short",
+                Dataset {
+                    desc_len: 10,
+                    ..preview(3, 3)
+                },
+                None,
+                false,
+            ),
+            // no-preview：平台不提供样例 → 命中；有样例 → 不命中
+            (
+                "no-preview",
+                Dataset {
+                    has_preview: 0,
+                    sample_cols: 0,
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            ("no-preview", preview(3, 3), None, false),
+            // preview-header-only：有样例接口但只回表头 → 命中；有行 → 不命中
+            (
+                "preview-header-only",
+                Dataset {
+                    sample_rows: 0,
+                    ..preview(3, 3)
+                },
+                None,
+                true,
+            ),
+            ("preview-header-only", preview(3, 3), None, false),
+        ]
+    }
+
+    /// 覆盖检查：`ALL` 里每条规则都必须有正例和反例，缺一面就红。
+    #[test]
+    fn every_rule_has_a_positive_and_a_negative_case() {
+        let cases = rule_cases();
+        for c in ALL {
+            let pos = cases.iter().any(|(id, _, _, want)| *id == c.id && *want);
+            let neg = cases.iter().any(|(id, _, _, want)| *id == c.id && !*want);
+            assert!(
+                pos,
+                "{} 没有正例：只验「不误报」会漏掉整条规则从不触发",
+                c.id
+            );
+            assert!(
+                neg,
+                "{} 没有反例：只验「该报就报」等于没测边界，阈值偏一点也能过",
+                c.id
+            );
+        }
+    }
+
+    /// 表本身也要对账：每一行的期望值必须与 `fires_core` 一致。
+    #[test]
+    fn rule_case_table_matches_fires_core() {
+        for (id, d, update_time, want) in rule_cases() {
+            let check = ALL
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("用例写了不存在的规则 {id}"));
+            let facts = match update_time {
+                Some(t) => Facts::with_catalog(&d, Some(t)),
+                None => Facts::of(&d),
+            };
+            let got = fires_core(check.kind, &PureFacts::from_facts(&facts));
+            assert_eq!(
+                got, want,
+                "{id}：期望 {want}，实际 {got}（数据集 declared={} sample={} empty_rate={} desc_len={}）",
+                d.declared_cols, d.sample_cols, d.empty_rate, d.desc_len
+            );
+        }
+    }
 }

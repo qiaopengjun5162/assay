@@ -607,6 +607,12 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             captured_at,
             commit,
         } => {
+            // 基准日只有一个来源：`--captured-at` 或产物自己的 run.json。
+            // 两者都没有就报错，不拿「今天」顶上——包名会写着一个它没采过的日期。
+            let captured_at = match captured_at {
+                Some(d) => d,
+                None => captured_date_of(&out)?,
+            };
             let dest = dest.unwrap_or_else(|| format!("dist/assay-audit-{captured_at}.tar.gz"));
             let o = pack::pack(&pack::PackOptions {
                 out_dir: &out,
@@ -809,6 +815,23 @@ fn read_json_value(path: &str) -> Option<serde_json::Value> {
 ///
 /// 不用「今天」当默认值：补跑旧快照时「今天」会把横轴写成错的日期，
 /// 而且这个错误没有任何报错——图上只是多了一个不该有的点。
+/// 从产物目录的 `run.json` 推基准日（`pack` 用）。
+///
+/// 和 `history` 的 `date_of_run` 读同一个字段：产物自己记着它是哪天抓的，
+/// 人再抄一遍就有抄错的可能（12-05 实际发生：run.json 12-05、包名 12-04）。
+fn captured_date_of(out: &str) -> assay_core::Result<String> {
+    let run = Path::new(out).join("run.json");
+    let ts = read_json_value(&run.to_string_lossy())
+        .and_then(|v| v["capturedAt"].as_str().map(str::to_string));
+    match ts.as_deref().and_then(|s| s.get(..10)).map(str::to_string) {
+        Some(d) if assay_core::history::is_iso_date(&d) => Ok(d),
+        _ => Err(assay_core::Error::Other(format!(
+            "推不出基准日：{} 里没有合法的 capturedAt；             用 --captured-at YYYY-MM-DD 指定，别用「今天」——             包名会写着一个它没采过的日期。",
+            run.display()
+        ))),
+    }
+}
+
 fn date_of_run(current: &str) -> assay_core::Result<String> {
     let dir = Path::new(current).parent().unwrap_or(Path::new("."));
     let run = dir.join("run.json");
@@ -1237,5 +1260,49 @@ mod arg_matrix_tests {
             let msg = plan.conflict().expect("这组参数应该报错");
             assert!(msg.contains(flag), "报错里要点名 {flag}，实际：{msg}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pack_date_tests {
+    use super::*;
+    use std::fs;
+
+    fn tmp(tag: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("assay-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn pack_date_comes_from_the_artifact_not_from_today() {
+        let dir = tmp("pack-date");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-12-05T09:23:14+08:00","limit":30}"#,
+        )
+        .unwrap();
+        let got = captured_date_of(dir.to_str().unwrap()).unwrap();
+        assert_eq!(got, "2026-12-05", "取的是产物记录，不是今天");
+    }
+
+    #[test]
+    fn pack_without_run_json_asks_for_the_date_instead_of_guessing() {
+        let dir = tmp("pack-date-missing");
+        let err = captured_date_of(dir.to_str().unwrap())
+            .expect_err("没有 run.json 时必须报错，不能拿今天顶上");
+        let msg = err.to_string();
+        assert!(msg.contains("--captured-at"), "要告诉人怎么补：{msg}");
+    }
+
+    #[test]
+    fn pack_rejects_a_malformed_capture_time() {
+        let dir = tmp("pack-date-bad");
+        fs::write(dir.join("run.json"), r#"{"capturedAt":"昨天"}"#).unwrap();
+        assert!(
+            captured_date_of(dir.to_str().unwrap()).is_err(),
+            "非法日期不许落成包名"
+        );
     }
 }

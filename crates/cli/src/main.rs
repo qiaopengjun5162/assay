@@ -238,9 +238,13 @@ pub(crate) enum Command {
         /// 输出文件；省略则 dist/assay-audit-<captured-at>.tar.gz
         #[arg(long)]
         dest: Option<String>,
-        /// 体检基准日 YYYY-MM-DD（写进包内目录名与清单）
+        /// 体检基准日 YYYY-MM-DD（写进包内目录名与清单）。
+        ///
+        /// 省略则取 `<out>/run.json` 的 `capturedAt`——**产物自己记着它是哪天抓的**。
+        /// 让人手抄日期，抄错一次包内目录名就和内容对不上（12-05 实际踩到：
+        /// run.json 写 12-05、包名写 12-04）。
         #[arg(long)]
-        captured_at: String,
+        captured_at: Option<String>,
         /// 产出这批数据的 commit，写进清单供追溯
         #[arg(long)]
         commit: Option<String>,

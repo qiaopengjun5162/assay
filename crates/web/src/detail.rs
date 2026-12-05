@@ -491,6 +491,21 @@ fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
     }
 }
 
+/// 「距上次更新多少天」这句人话。负数是**真实存在**的，得单独说。
+///
+/// 基准日是 `aggregate::NOW_YMD`（2026-11-14 的冻结常量，不变量 4）。深圳那批是
+/// 2026-12-05 抓的，目录里有 221 条更新时间晚于 11-14，`lagDays` 算出来是负数：
+/// 详情页原本会印「距上次更新 -13 天」。读者没法把这句话理解成任何东西——
+/// 「-13 天没更新」不是汉语。负数不是「刚更新」，是「我们的基准日比它旧」，
+/// 必须这么写出来，而不是抹成 0。
+fn lag_phrase(lag: i64) -> String {
+    if lag >= 0 {
+        format!("距上次更新 {lag} 天")
+    } else {
+        format!("更新时间晚于本批基准日（差 {} 天），滞后天数算不出来", -lag)
+    }
+}
+
 /// 时效性那一格。拿不到上次更新时间时印 `—`，不是 `-1 天`，也不是 `0 天`。
 ///
 /// 原来写的是 `unwrap_or(-1)`：读者看到「距上次更新 -1 天」，第一反应是页面
@@ -499,7 +514,7 @@ fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
 /// 详情页漏了这一步——同一件事两处实现，只改一处就是第二把尺子（D57 同类）。
 fn lag_text(lag: Option<i64>) -> String {
     match lag {
-        Some(d) => format!("距上次更新 {d} 天"),
+        Some(d) => lag_phrase(d),
         None => "距上次更新：—（没有可用更新时间）".to_string(),
     }
 }
@@ -511,7 +526,7 @@ fn lag_text(lag: Option<i64>) -> String {
 /// 要么以为「停更」判错了，两种结论都不对。
 fn stopped_reason(lag: Option<i64>) -> String {
     match lag {
-        Some(d) => format!("平台标了停更，距上次更新 {d} 天"),
+        Some(d) => format!("平台标了停更，{}", lag_phrase(d)),
         None => "平台标了停更（没有可用更新时间，说不出停了多久）".to_string(),
     }
 }
@@ -761,6 +776,21 @@ mod tests {
         let none = lag_text(None);
         assert!(!none.contains("-1"), "别印 -1 天：{none}");
         assert!(none.contains("没有可用更新时间"), "{none}");
+    }
+
+    /// 负数滞后是真实数据，不是异常：基准日 2026-11-14，深圳批 2026-12-05 抓，
+    /// 221 条更新时间晚于基准日。这类行的每日详情原本印「距上次更新 -13 天」。
+    #[test]
+    fn negative_lag_is_explained_not_printed_as_a_minus_number() {
+        let t = lag_text(Some(-13));
+        assert!(!t.contains("-13 天"), "别印「-13 天」：{t}");
+        assert!(t.contains("晚于本批基准日"), "{t}");
+        assert!(t.contains("13 天"), "要说清差了多少：{t}");
+
+        // 停更那句话同样不许出现负数。
+        let s = stopped_reason(Some(-3));
+        assert!(!s.contains("-3"), "{s}");
+        assert!(s.contains("晚于本批基准日"), "{s}");
     }
 
     /// 「停更了，距上次更新 0 天」是自相矛盾的一句话，两个出口都要堵住。

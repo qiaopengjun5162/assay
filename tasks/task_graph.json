@@ -22,9 +22,7 @@
         "crates/core/src/shenzhen_source.rs"
       ],
       "accept": "cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果",
-      "deps": [],
-      "external": true,
-      "externalWhy": "样例行要 appKey（提交 web 应用 + 逐个订阅接口），只能账号持有人做；目录部分今天可写"
+      "deps": []
     },
     {
       "id": "T002",
@@ -49,7 +47,7 @@
       "size": "M",
       "status": "todo",
       "title": "拼音缩写 vs 中文字段口径决策",
-      "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,791 条全判成问题",
+      "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,781 条全判成问题（2026-12-05 实测；旧笔记写的是 2,791）",
       "files": [
         "docs/DECISIONS.md"
       ],

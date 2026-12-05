@@ -1056,15 +1056,18 @@
       "area": "gates",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "本地跨平台子集",
       "why": "只在 macOS 验过，Windows 的 CRLF 已经坑过一次发版",
       "files": [
-        "scripts/check-local.sh"
+        "scripts/check-local.sh",
+        "Justfile",
+        "docs/OPS_HANDOFF_ZH.md"
       ],
       "accept": "一条命令跑可在三平台共用的子集；Windows 分支用 wsl/runner 文档说明",
       "deps": [
-        "T065"
+        "T065",
+        "T087"
       ]
     },
     {

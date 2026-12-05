@@ -225,6 +225,12 @@ check:
     python3 scripts/gate-timing.py {{gates}}
     echo "全部通过"
 
+# 跨平台子集：macOS / Linux / WSL 都能跑的那 32 道，一条命令过一遍。
+# 清单外的每一道都写了跳过理由（`bash scripts/check-local.sh --list`）；
+# 新增门禁不给归类，这条命令会直接红——不会悄悄少跑一道。
+check-local *ARGS:
+    bash scripts/check-local.sh {{ARGS}}
+
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
 # 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。
 check-doctest:

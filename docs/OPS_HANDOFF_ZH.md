@@ -210,7 +210,40 @@ bash scripts/news-check.sh --export --gate -o out-news-real
    产出的审计包照样可交；加了但没装 Lean 会直接报错——那是**正确行为**，
    不要为了让链路跑通去注释掉证明步骤。
 
-### 一次性把本机装齐
+### 一条命令跑三平台共用的子集（32 道）
+
+```bash
+just check-local          # 跑子集，逐项打印耗时
+just check-local --list   # 只看清单：哪些跑、哪些跳过、为什么跳过
+```
+
+判据不是「我觉得它能跑」，而是三条硬条件：**只用 bash / python3 / cargo**、
+**不联网**、**不读平台专有路径、不依赖 Lean / Chrome / gh / tar 的影子文件行为**。
+清单外用一张表写明理由，新增门禁不给归类时这条命令会直接红（`exit 2`）——
+防止「新加了一道门禁，子集里悄悄少跑一道」这种事没人发现。
+
+| 不进子集 | 理由 |
+|---|---|
+| `clippy` | 要编整个 workspace，本机预算 300 秒；CI 有独立 job |
+| `deny` | 要联网拉 RustSec advisory 库，国内直连会挂在 HTTP2 framing |
+| `proofs` | 要 Lean 4 内核，Windows / 服务器都不保证有（缺了是 exit 2，不是通过） |
+| `gate-negative` | 破坏性用例依赖 tar 与 sed 细节；macOS 的 `._` 影子条目与 Linux 行为不同 |
+| `verify-package-selftest` | 同上要 tar；同一个包在两平台数出来的文件数就不一样 |
+| `offline-selftest` | 靠网络命名空间断网，macOS 没有对应的东西，三平台不可比 |
+| `wasm-offline-selftest` | 要 `wasm32-unknown-unknown` target 与模型缓存，新环境得先装一轮 |
+
+**Windows 两条路**（本仓库没有 Windows runner，所以务必按下面走，别硬试）：
+
+1. **WSL2**（推荐，和 Linux 等价）：进 Ubuntu 发行版，`cd` 到仓库，直接
+   `bash scripts/check-local.sh`。`env -u GVM_ROOT` 那一层不需要——那是 macOS
+   zsh 启动脚本的 GVM 钩子；但**必须在 WSL 的文件系统里** clone（`/mnt/c/...`
+   下跑 git 会带 CRLF，`.gitattributes` 管不到 checkout 之后被编辑器改过的文件）。
+2. **GitHub Actions `windows-latest`**：目前 CI 只有 `ubuntu-latest`。要在
+   Windows runner 上验，得先解决三件事——`just` 的安装（`extractions/setup-just`）、
+   换行（`git config core.autocrlf false` 必须在 checkout 前生效，或在 job 里显式
+   `git config` 后重跑受影响的门禁）、以及 `shasum` 不存在（用 `sha256sum` 或
+   PowerShell 的 `Get-FileHash`，`VERIFY.md` 已给等价命令）。这三件没落地之前，
+   Windows 只能靠 WSL2 覆盖。
 
 ```bash
 brew install just cargo-nextest cargo-deny taplo typos-cli gh

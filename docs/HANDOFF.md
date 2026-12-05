@@ -1,7 +1,7 @@
 # HANDOFF — 接手须知
 
 > 给接手的 AI 或开发者。读完这份再动代码，能省掉大部分返工。
-> 最后更新：2026-12-05（commit `75d2044`，分支 `refactor/raw-table`）
+> 最后更新：2026-12-05（commit `df04b18`，分支 `refactor/raw-table`；本轮 D84 的改动随本文件一起提交）
 >
 > 这份文档的规矩：**过期的话不删，标日期和取代者**。删掉的是踩过的坑，
 > 后来的人会照着旧结论再踩一次。
@@ -40,7 +40,7 @@
   （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
 - 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
-- 任务图：`tasks/task_graph.json` **68/100 done**（`python3 scripts/task-graph.py` 看现状）。
+- 任务图：`tasks/task_graph.json` **74/100 done**（`python3 scripts/task-graph.py` 看现状）。
   四项受阻的（深圳 appKey / 拼音口径 / 连续四周 / 真人对手方）**不许标 done**。
 
 ## 2. 已完成 / 待办
@@ -86,7 +86,12 @@
   原样存成证据，哈希照样对得上——12-05 实际踩到，靠 prove 的空证明侥幸拦下。
 - **风格门禁补标准号豁免**：`GB/T 36344-2018`、只写条款号的 `GB/T 36344 03`
   不再被当成「没分组的计数」。误报也是一种债，它训练人忽略红色（D73）。
-- 决策记 **D74–D78**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
+- **文档计数分两段验**（D84）：`73 个文件 / 30 条证据` 这类数字原来只能对着 `dist/`
+  里的包验，而 `dist/` 被 gitignore，CI 里没有 → docs job 一直红着（`exit 2`）。
+  现在记录进 `docs/ARTIFACT_FACTS.json`（`just record-facts` 从包生成，连 sha256）：
+  CI 验「文档 ↔ 记录」，出包机器验「记录 ↔ 真包」。没包时输出明写
+  「⚠ 未与真包对账」，不假装两段都验了。自测加了 5 条（缺包、缺记录、记录被手改）。
+- 决策记 **D74–D84**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
 
 已完成（2026-11-20 · 发布工程化 + 当时已发版 v0.2.2）：
 
@@ -311,7 +316,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
    见 ARCHITECTURE 第 8 节。剩下 109 个平台只给表头、没有可证命题，所以证明是**子集**
    （`proof ⊆ evidence`），不是三个集合必须相等。
 
-待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，32 项 todo、
+待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，26 项 todo、
 4 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数，
 **样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 
@@ -336,6 +341,8 @@ just check-claims # 正文数字 ↔ 产物重算，逐条对账（`just check` 
 just check-doctest # 示例代码真跑了，且至少 6 条（`just check` 已含）
 just clippy-wasm  # 前端也在门禁内
 just lint-docs    # Markdown lint
+just record-facts # 出包之后跑：把包的事实（文件/证据/数据集/定理 + sha256）记进
+                  # docs/ARTIFACT_FACTS.json。不跑，本机 `just check` 会红在「记录与包不符」
 just smoke        # 200 条端到端（联网，约 90 秒），产物进 out-smoke/，不覆盖正式产物
 just all          # 全量（联网，约 14 分钟）
 just drift        # 周度漂移对比：基线 vs 本轮 summary.json（0 正常 / 1 漂移 / 2 不可信）

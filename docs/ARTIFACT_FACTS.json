@@ -1,0 +1,10 @@
+{
+  "datasets": 30,
+  "evidence": 30,
+  "files": 73,
+  "note": "文档里「N 个文件 / M 条证据」「N 个数据集 / M 条定理」这类数字以本文件为准。本文件由 `just record-facts` 从 dist/ 里最新的审计包生成，不要手改——手改等于把「文档有没有撒谎」换成「记录有没有撒谎」，而后者没人再查。",
+  "pack": "assay-audit-2026-12-05.tar.gz",
+  "recordedAt": "2026-12-05",
+  "sha256": "c64bcfeb841b23a59f906b044a1d2d8be87af7ced89507e1550e04dc092addc0",
+  "theorems": 671
+}

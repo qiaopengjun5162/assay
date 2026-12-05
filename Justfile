@@ -69,6 +69,10 @@ check-doc-facts:
     ./scripts/check-doc-facts.sh --selftest
     ./scripts/check-doc-facts.sh
 
+# 出包后把包的事实记进 docs/ARTIFACT_FACTS.json（文档里的「N 个文件 / M 条证据」以它为准）
+record-facts:
+    ./scripts/check-doc-facts.sh --record
+
 # 不变量与门禁对齐：AGENTS.md 每条不变量都必须在 invariants.toml 挂上凭据，
 # 且凭据真的在 `just check` 的闸门里。没有门禁的条目要写清为什么、由谁人工守。
 check-invariants:

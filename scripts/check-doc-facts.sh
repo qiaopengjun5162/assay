@@ -15,8 +15,9 @@
 # 用法：
 #   ./scripts/check-doc-facts.sh            # 查本仓库
 #   ./scripts/check-doc-facts.sh --selftest # 证明这条规则真的会红
+#   ./scripts/check-doc-facts.sh --record   # 出包后把包的事实记进 docs/ARTIFACT_FACTS.json
 #
-# 退出码：0 = 一致 / 1 = 有失真 / 2 = 环境问题（取不到权威版本）
+# 退出码：0 = 一致 / 1 = 有失真 / 2 = 环境问题（取不到权威值）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -226,76 +227,176 @@ PY
 }
 
 # ── 第三类事实：产物计数 ─────────────────────────────────────────
-# 为什么需要它：`30 个数据集 / 671 条定理`、`69 个文件 / 30 条证据` 这些数字是
+# 为什么需要它：`30 个数据集 / 671 条定理`、`73 个文件 / 30 条证据` 这些数字是
 # 手抄进文档的。产物一变（换了批次、改了 top、加了字段），文档就开始撒谎，
 # 而它撒的谎恰好落在「我们有多少条证明」这种最容易被追问的地方。
 #
-# 权威来源：`dist/` 里最新的那个审计包。理由不是「最新最好」，而是
-# `dist/` 里躺着两个包（11-18 / 12-05），文档说的是「pack 出了什么」，
-# 那句话只对当时那个包成立。取最新的一个，至少让文档与「现在要交付的包」对账。
+# 权威来源是 `dist/` 里的审计包，但 `dist/` 是构建产物、被 gitignore，CI 里没有。
+# 所以这条事实本来就是两段链路，各在能验的地方验：
+#   ① 文档 ↔ docs/ARTIFACT_FACTS.json   记录随仓库走，CI 与本机都验
+#   ② 记录 ↔ dist/<包>（连 sha256）      只有出过包的机器上才有第二段可验
+# 两段都成立才算真成立。只验①就宣布「计数对得上」，和「门禁在零集合上通过」
+# 是同一种假绿；本机没包时输出的最后一行会写明「未对账②」，不假装两段都验了。
+#
+# `--record` 走同一段计数代码写记录：口径只有一份，检查器与记录器不会各自漂移
+# （两份各自维护的计数逻辑，迟早会一个数目录条目、一个数文件）。
 #
 # 锚点收得很紧：只认两种形状，且必须连着单位。
 # 宁可少抓几条，也不制造误报——会被忽略的门禁等于没有。
 scan_counts() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "${2:-check}" <<'PY'
+import datetime
+import hashlib
 import json
 import os
 import re
 import sys
 import tarfile
 
-root = sys.argv[1]
+root, mode = sys.argv[1], sys.argv[2]
 dist = os.path.join(root, "dist")
-pkgs = sorted(
-    (n for n in (os.listdir(dist) if os.path.isdir(dist) else []) if n.endswith(".tar.gz")),
-    reverse=True,
-)
-if not pkgs:
-    print("  dist/ 里没有审计包，无法确定「N 个文件 / M 条证据」这些数字的权威值", file=sys.stderr)
-    sys.exit(2)
-pkg = pkgs[0]
-path = os.path.join(dist, pkg)
+FACTS = os.path.join(root, "docs", "ARTIFACT_FACTS.json")
+REQUIRED = ("pack", "sha256", "files", "evidence", "datasets", "theorems")
+# 能从包里重新数出来的字段。`pack` 是「跟哪一份对账」，不是被对账的值，别混进来。
+MEASURED = ("sha256", "files", "evidence", "datasets", "theorems")
 
+
+def die(msg):
+    print(f"  {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def packs():
+    if not os.path.isdir(dist):
+        return []
+    return sorted(n for n in os.listdir(dist) if n.endswith(".tar.gz"))
+
+
+def numbers(path, pkg):
+    """数一个包里到底有多少东西。口径就是这里，别处不要再数第二遍。"""
+    try:
+        tf = tarfile.open(path)
+    except (OSError, tarfile.TarError) as exc:
+        die(f"打不开 {pkg}：{exc}")
+    with tf:
+        members = tf.getmembers()
+
+        def read(name):
+            hit = next((m for m in members if m.isfile() and m.name.endswith("/" + name)), None)
+            if hit is None:
+                return None
+            fh = tf.extractfile(hit)
+            return None if fh is None else fh.read()
+
+        def as_json(name):
+            raw = read(name)
+            if raw is None:
+                die(f"{pkg} 里没有 {name}，无法对账")
+            try:
+                return json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                die(f"{pkg} 里的 {name} 不是合法 JSON：{exc}")
+
+        manifest = as_json("MANIFEST.json")
+        proofs = as_json("proofs.json")
+        lean = read("TopProofs.lean")
+        if lean is None:
+            die(f"{pkg} 里没有 TopProofs.lean，无法数定理")
+        return {
+            "files": sum(1 for m in members if m.isfile()),
+            "evidence": len(manifest.get("entries") or []),
+            "datasets": len(proofs) if isinstance(proofs, list) else 0,
+            "theorems": sum(
+                1
+                for line in lean.decode("utf-8", "replace").splitlines()
+                if line.strip().startswith("theorem")
+            ),
+        }
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+if mode == "record":
+    ps = packs()
+    if not ps:
+        die("dist/ 里没有审计包：先出包（assay pack），再来记录")
+    pkg = ps[-1]
+    path = os.path.join(dist, pkg)
+    rec = {"pack": pkg, "sha256": digest(path)}
+    rec.update(numbers(path, pkg))
+    rec["recordedAt"] = datetime.date.today().isoformat()
+    rec["note"] = (
+        "文档里「N 个文件 / M 条证据」「N 个数据集 / M 条定理」这类数字以本文件为准。"
+        "本文件由 `just record-facts` 从 dist/ 里最新的审计包生成，不要手改——"
+        "手改等于把「文档有没有撒谎」换成「记录有没有撒谎」，而后者没人再查。"
+    )
+    os.makedirs(os.path.dirname(FACTS), exist_ok=True)
+    with open(FACTS, "w", encoding="utf-8") as fh:
+        json.dump(rec, fh, ensure_ascii=False, indent=2, sort_keys=True)
+        fh.write("\n")
+    print(
+        f"  ✓ 已记录 {pkg}：{rec['files']} 文件 / {rec['evidence']} 证据 / "
+        f"{rec['datasets']} 数据集 / {rec['theorems']} 定理（sha256 {rec['sha256'][:12]}…）"
+    )
+    print(f"    写入 {os.path.relpath(FACTS, root)}")
+    sys.exit(0)
+
+
+if not os.path.isfile(FACTS):
+    die(
+        "缺少 docs/ARTIFACT_FACTS.json，无法确定「N 个文件 / M 条证据」的权威值"
+        "（生成：just record-facts）"
+    )
 try:
-    tf = tarfile.open(path)
-except (OSError, tarfile.TarError) as exc:
-    print(f"  打不开 {pkg}：{exc}", file=sys.stderr)
-    sys.exit(2)
+    with open(FACTS, encoding="utf-8") as fh:
+        facts = json.load(fh)
+except (OSError, ValueError) as exc:
+    die(f"读不了 docs/ARTIFACT_FACTS.json：{exc}")
+missing = [k for k in REQUIRED if facts.get(k) in (None, "")]
+if missing:
+    die(f"docs/ARTIFACT_FACTS.json 缺 {', '.join(missing)}")
 
-with tf:
-    members = tf.getmembers()
-    files_total = sum(1 for m in members if m.isfile())
+pkg = facts["pack"]
+path = os.path.join(dist, pkg)
+cross_checked = False
+if os.path.isfile(path):
+    real = numbers(path, pkg)
+    real["sha256"] = digest(path)
+    diffs = [(k, facts[k], real[k]) for k in MEASURED if facts[k] != real[k]]
+    if diffs:
+        print(f"  ✗ {pkg} 与 docs/ARTIFACT_FACTS.json 不是一回事：", file=sys.stderr)
+        for k, got, want in diffs:
+            print(f"      记录写 {k}={got}，包里实际是 {want}", file=sys.stderr)
+        print(
+            "      改法：包换了就重记（just record-facts）；包没换就查那份记录是谁手改的。",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    want = real
+    cross_checked = True
+else:
+    others = [p for p in packs() if p != pkg]
+    if others:
+        die(
+            f"dist/ 里有 {', '.join(others)}，但记录写的是 {pkg}，"
+            "无法确定文档该对哪一份（重记：just record-facts）"
+        )
+    want = facts
+    print(
+        f"  · 本机没有 dist/{pkg}：这一项只对账「文档 ↔ docs/ARTIFACT_FACTS.json」，"
+        "未对账「记录 ↔ 真包」（CI 里就是这样）。"
+    )
+    print("    「记录 ↔ 真包」这一段只能在出过包的机器上验：跑 `just record-facts` 时会当场对账。")
 
-    def read(name):
-        hit = next((m for m in members if m.isfile() and m.name.endswith("/" + name)), None)
-        if hit is None:
-            return None
-        fh = tf.extractfile(hit)
-        return None if fh is None else fh.read()
+files_total, evidence = want["files"], want["evidence"]
+datasets, theorems = want["datasets"], want["theorems"]
 
-    def as_json(name):
-        raw = read(name)
-        if raw is None:
-            print(f"  {pkg} 里没有 {name}，无法对账", file=sys.stderr)
-            sys.exit(2)
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError) as exc:
-            print(f"  {pkg} 里的 {name} 不是合法 JSON：{exc}", file=sys.stderr)
-            sys.exit(2)
-
-    manifest = as_json("MANIFEST.json")
-    proofs = as_json("proofs.json")
-    lean = read("TopProofs.lean")
-    if lean is None:
-        print(f"  {pkg} 里没有 TopProofs.lean，无法数定理", file=sys.stderr)
-        sys.exit(2)
-
-datasets = len(proofs) if isinstance(proofs, list) else 0
-evidence = len(manifest.get("entries") or [])
-theorems = sum(
-    1 for line in lean.decode("utf-8", "replace").splitlines() if line.strip().startswith("theorem")
-)
 
 # 只认「数字 + 完整单位」连在一起的形状。
 PATTERNS = [
@@ -362,8 +463,13 @@ if violations:
     print("  改法：数字不要手抄，改成「见 <产物>:<文件>」，或直接引用命令输出。")
     sys.exit(1)
 
+source_desc = (
+    f"{pkg}（并与 docs/ARTIFACT_FACTS.json 对过账）"
+    if cross_checked
+    else "docs/ARTIFACT_FACTS.json（⚠ 未与真包对账：本机没有 dist/ 里那一份）"
+)
 print(
-    f"  ✓ 共查 {checked} 个文件：计数断言与 {pkg} 一致"
+    f"  ✓ 共查 {checked} 个文件：计数断言与 {source_desc} 一致"
     f"（{files_total} 文件 / {evidence} 证据 / {datasets} 数据集 / {theorems} 定理）。"
 )
 sys.exit(0)
@@ -477,6 +583,17 @@ JSON
   ( cd "$tmp/pkg" && COPYFILE_DISABLE=1 tar czf "$tmp/dist/fake-audit-2026-01-01.tar.gz" \
     fake-audit-2026-01-01 )
 
+  # 记录必须由包生成：--record 就是「记录 ↔ 真包」那一段对账的入口。
+  out="$(scan_counts "$tmp" record 2>&1)"
+  code=$?
+  if [[ "$code" -eq 0 ]] && [[ -f "$tmp/docs/ARTIFACT_FACTS.json" ]]; then
+    echo "  ✓ --record 从包生成记录（5 文件 / 2 证据 / 2 数据集 / 3 定理）"
+  else
+    echo "  ✗ --record 没能生成记录（退出码 $code）" >&2
+    printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
+    rc=1
+  fi
+
   expect_counts() { # 名字 期望退出码
     out="$(scan_counts "$tmp" 2>&1)"
     code=$?
@@ -489,7 +606,7 @@ JSON
     fi
   }
 
-  # ⑨ 写对了 → 过
+  # ⑨ 写对了 → 过（包在，两段都验）
   printf '交付包 5 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
   expect_counts "正例：计数与审计包一致，不报" 0
 
@@ -505,9 +622,52 @@ JSON
     rc=1
   fi
 
-  # ⑪ 没有审计包 → 环境问题（码 2），不许当成「文档写对了」
-  rm -rf "$tmp/dist"
-  expect_counts "缺 dist：报环境问题（码 2），不假装通过" 2
+  # ⑪ 没有包、记录在（CI 的真实处境）→ 过，但输出必须写明「记录 ↔ 真包」没验。
+  #    这一条同时挡住两种退化：把缺包当「通过」不说，或者把缺包当「环境问题」整条红。
+  printf '交付包 5 个文件 / 2 条证据；2 个数据集 / 3 条定理。\n' >"$tmp/README.md"
+  mv "$tmp/dist" "$tmp/dist.off"
+  out="$(scan_counts "$tmp" 2>&1)"
+  code=$?
+  if [[ "$code" -eq 0 ]] && [[ "$out" == *"未对账"* ]]; then
+    echo "  ✓ 缺 dist：按记录对账，并明说「记录 ↔ 真包」这一段没验"
+  else
+    echo "  ✗ 缺 dist 时行为不对（退出码 $code，期望 0 且输出含「未对账」）" >&2
+    printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
+    rc=1
+  fi
+
+  # ⑫ 缺包不是免死金牌：文档与记录不符，照样红
+  printf '交付包 7 个文件 / 2 条证据。\n' >"$tmp/README.md"
+  expect_counts "缺 dist 但文档与记录不符：照样红" 1
+  mv "$tmp/dist.off" "$tmp/dist"
+
+  # ⑬ 记录被手改（和包对不上）→ 必须红，且指出是哪个字段。
+  #    挡的是「把记录改成跟手抄数字一致」那种自欺：那只是把谎言搬了个地方。
+  printf '交付包 5 个文件 / 2 条证据。\n' >"$tmp/README.md"
+  python3 - "$tmp/docs/ARTIFACT_FACTS.json" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    facts = json.load(fh)
+facts["files"] = 99
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(facts, fh)
+PY
+  out="$(scan_counts "$tmp" 2>&1)"
+  code=$?
+  if [[ "$code" -eq 1 ]] && [[ "$out" == *"files"* ]] && [[ "$out" == *"99"* ]]; then
+    echo "  ✓ 反例：记录与包不符会红，并指出 files 记的是 99"
+  else
+    echo "  ✗ 手改的记录没被拦住（退出码 $code，期望 1 且报出 files=99）" >&2
+    printf '%s\n' "$out" | head -4 | sed 's/^/      /' >&2
+    rc=1
+  fi
+
+  # ⑭ 连记录都没有 → 环境问题（码 2），不许当成「文档写对了」
+  rm -f "$tmp/docs/ARTIFACT_FACTS.json"
+  expect_counts "缺记录：报环境问题（码 2），不假装通过" 2
 
   return "$rc"
 }
@@ -520,6 +680,14 @@ if [[ "${1:-}" == "--selftest" ]]; then
   fi
   echo "自测失败：这条门禁不可信。" >&2
   exit 1
+fi
+
+# 出包之后跑这个：把「那个包里到底有多少东西」写进 docs/ARTIFACT_FACTS.json。
+# 用法与检查共用同一段计数代码，所以记录的口径不可能和检查的口径不一样。
+if [[ "${1:-}" == "--record" ]]; then
+  echo "记录产物事实（docs/ARTIFACT_FACTS.json）"
+  scan_counts "$ROOT" record
+  exit $?
 fi
 
 VERSION_FILE="$ROOT/.release-please-version"
@@ -539,6 +707,6 @@ rc=0
 scan "$ROOT" "$VERSION" || rc=$?
 echo "  · 快照日期（来自 web/data.json）"
 scan_dates "$ROOT" || rc=$?
-echo "  · 产物计数（来自 dist/ 里最新的审计包）"
+echo "  · 产物计数（来自 docs/ARTIFACT_FACTS.json，本机有包时连包一起对账）"
 scan_counts "$ROOT" || rc=$?
 exit "$rc"

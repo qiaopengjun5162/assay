@@ -197,6 +197,23 @@ fn desc_cell(len: usize) -> String {
     }
 }
 
+/// 整批数据的「声明」是不是全部来自样例表头。
+///
+/// 全 `sample-header` 意味着「声明」和「实际」取自同一份表头，schema 三条规则
+/// 恒为 0——那不是「字段一致」，是**没得比**。一条都没记录来源时返回 false
+/// （不知道不等于重言式，别乱喊）。
+#[must_use]
+pub fn schema_tautology<'a>(origins: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = false;
+    for o in origins {
+        seen = true;
+        if o != crate::api::DeclaredOrigin::SampleHeader.as_str() {
+            return false;
+        }
+    }
+    seen
+}
+
 pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<Value> {
     let items = crate::audit::read_items(items_path)?;
     let catalog = load_catalog(catalog_path)?;
@@ -309,6 +326,16 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         by_dept.insert((*k).clone(), dept_object(v)?);
     }
 
+    // 「声明」全来自样例表头时，schema 三条的 0 命中是重言式。机器不喊，
+    // 读的人只会看到「字段一致」——这是我们自己踩过的坑，必须让产物自己说出来。
+    let tautology =
+        schema_tautology(&mut items.iter().filter_map(|i| i.declared_source.as_deref()));
+    if tautology {
+        crate::ui::progress(format_args!(
+            "⚠ 警告：这 {n} 条数据的「声明」全部来自样例表头——schema 三条规则的 0 命中是重言式（声明与实际同一份表头），不能当「字段一致」的结论。挂 --field-baseline 或换带字段定义的数据源再跑。"
+        ));
+    }
+
     let summary = json!({
         "audited": n,
         "withPreview": with_preview.len(),
@@ -333,6 +360,9 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
                 })
                 .most_common(usize::MAX),
         ),
+        // 对照是否退化成重言式。放进 summary 而不是只打日志：日志没人存，
+        // 这个标记会跟着产物走，页面/报告/评审都能回头查。
+        "schemaTautology": tautology,
         "stoppedUpdate": stopped.len(),
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         "lagOver90Days": lags.iter().filter(|d| **d > crate::checks::LAG_WARN_DAYS).count(),
@@ -376,6 +406,33 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             // 新闻批次里「一年前的旧闻混进今天的日报」比「摘要太短」严重得多，
             // 只把它留在 summary.json 里等于没报。
             summary["lagOver90Days"].as_u64().unwrap_or(0)
+        ),
+        // 上面那行「字段不一致：0」是一份会被人当结论引用的产物正文。
+        // 声明全取自样例表头时那个 0 是重言式，必须在同一页说清，
+        // 不能只藏在 summary.json 的布尔值里。
+        String::new(),
+        format!(
+            "> {}{}",
+            if tautology {
+                // 措辞不写死「恒为 0」：同一批次里可能混着别的来源，
+                // 也不该让一句断言和上面的计数自相矛盾。
+                "⚠ 本批数据的字段清单**全部取自样例表头**，与样例同源：\
+                 schema 三条规则的命中数不是对照结论，不能读作「字段一致」。\n> "
+            } else {
+                ""
+            },
+            format!(
+                "字段清单来源：{}",
+                summary["declaredSource"]
+                    .as_object()
+                    .map(|m| m
+                        .iter()
+                        .map(|(k, v)| format!("{k} {} 条", v.as_u64().unwrap_or(0)))
+                        .collect::<Vec<_>>()
+                        .join(" / "))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "未标注".to_string())
+            )
         ),
         String::new(),
         "| # | 数据集 | 部门 | 声明列 | 样例列 | 类型 | 空值率 | 全空列 | 说明 | 停更 |"
@@ -582,6 +639,120 @@ mod tests {
         for n in [1_000_000usize, 10_000_000, 4_000_000_000] {
             assert!(p90_index(n) < n, "n={n} 越界");
         }
+    }
+
+    /// 声明全来自样例表头 → 整批的 schema 对照是重言式。
+    ///
+    /// 这不是「字段一致」，是「没得比」：声明和实际取自同一份表头，
+    /// `declared == sample` 恒成立，三条 schema 规则必然 0 命中。
+    #[test]
+    fn schema_tautology_is_true_only_when_every_origin_is_the_sample_header() {
+        use crate::api::DeclaredOrigin as O;
+        assert!(schema_tautology(
+            [O::SampleHeader.as_str(), O::SampleHeader.as_str()].into_iter()
+        ));
+        assert!(schema_tautology(std::iter::once(O::SampleHeader.as_str())));
+
+        // 混进任何一条独立声明，对照就重新有意义——哪怕只有一条。
+        assert!(!schema_tautology(
+            [O::SampleHeader.as_str(), O::CatalogCsv.as_str()].into_iter()
+        ));
+        assert!(!schema_tautology(
+            [O::Detail.as_str(), O::SampleHeader.as_str()].into_iter()
+        ));
+        // 一条独立声明的批次不许被扣上重言式的帽子。
+        assert!(!schema_tautology(
+            [O::CatalogCsv.as_str(), O::Detail.as_str()].into_iter()
+        ));
+    }
+
+    /// 没有任何来源记录时返回 false（不知道 ≠ 重言式），
+    /// 也不能因为「一个 sample-header 的都没有」就 vacuous-truth 地喊真。
+    #[test]
+    fn schema_tautology_does_not_fire_on_an_empty_or_unknown_set() {
+        assert!(!schema_tautology(std::iter::empty()));
+        // 老批次没有 declaredSource 字段；未知取值也不许猜成重言式。
+        assert!(!schema_tautology(
+            ["sample-header", "unknown-vendor"].into_iter()
+        ));
+        assert!(!schema_tautology(["nope"].into_iter()));
+    }
+
+    /// 重言式必须进 `summary.json`，不能只打一行日志。
+    ///
+    /// 日志没人存：页面、报告、评审要能回头查「这批数据到底有没有得比」，
+    /// 只能靠产物里的标记。用一次真实 `aggregate()` 落盘验证。
+    #[test]
+    fn summary_records_schema_tautology_on_disk() {
+        /// 返回 (summary, 榜单 Markdown)。榜单是给人读的正文，
+        /// 重言式警示必须也出现在那里——只写进 summary.json 等于没告知读者。
+        fn agg(origins: &[&str]) -> (serde_json::Value, String) {
+            let dir = crate::testtmp::TmpDir::new("agg-tautology");
+            let items = origins
+                .iter()
+                .enumerate()
+                .map(|(k, o)| {
+                    json!({
+                        "id": format!("D{k}"),
+                        "name": format!("数据集{k}"),
+                        "declaredSource": o,
+                        "declaredCols": 3,
+                        "sampleCols": 3,
+                        "sampleRows": 5,
+                        "hasPreview": 1,
+                        "descLen": 40,
+                    })
+                    .to_string()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            std::fs::write(dir.join("items.jsonl"), items).unwrap();
+            // catalog 缺失是允许的（load_catalog 返回空），这条测试只关心标记。
+            let out = dir.join("out");
+            aggregate(
+                dir.join("items.jsonl").to_str().unwrap(),
+                dir.join("catalog-missing.json").to_str().unwrap(),
+                out.to_str().unwrap(),
+            )
+            .unwrap();
+            let raw = std::fs::read_to_string(out.join("summary.json")).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            // 计数按来源分桶，不能拿总条数去比——混批时 sample-header 只有一部分。
+            let n_sample = origins.iter().filter(|o| **o == "sample-header").count();
+            assert_eq!(
+                v["declaredSource"]["sample-header"],
+                json!(n_sample),
+                "sample-header 计数应与输入一致：{v}"
+            );
+            let md = std::fs::read_to_string(out.join("leaderboard.md")).unwrap();
+            (v, md)
+        }
+
+        let (all, all_md) = agg(&["sample-header", "sample-header"]);
+        assert_eq!(
+            all["schemaTautology"],
+            json!(true),
+            "全 sample-header 却把重言式报成 false：{all}"
+        );
+        assert!(
+            all_md.contains("全部取自样例表头") && all_md.contains("不是对照结论"),
+            "榜单正文没交代「没得比」，读者只会看到「字段不一致：0」：\n{all_md}"
+        );
+        assert!(
+            all_md.contains("字段清单来源：sample-header 2 条"),
+            "榜单必须交代字段清单从哪来：\n{all_md}"
+        );
+
+        let (mixed, mixed_md) = agg(&["sample-header", "catalog-csv"]);
+        assert_eq!(
+            mixed["schemaTautology"],
+            json!(false),
+            "有一条独立声明就不算重言式：{mixed}"
+        );
+        assert!(
+            !mixed_md.contains("全部取自样例表头"),
+            "有效对照的批次不该被喊「没得比」：\n{mixed_md}"
+        );
     }
 
     /// 迁移前用**当时的 aggregate 算法**打出的基准值。收敛到 util 后必须逐项相等，

@@ -115,6 +115,12 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
 ```
 
 - `done.txt` 记录已完成条数，用于续跑；结果按索引写回，最后顺序落盘。
+- **落盘是原子的**（T035，D80）：`catalog_snapshot.json` / `run.json` / `done.txt` 走
+  「同目录临时文件 + rename」；`items.jsonl` 是「旧内容 + 新批次」写进临时文件后
+  **一次 rename 提交**。中断只会得到「上一批」或「这一批」，不会得到半批 + 重复行。
+- 续跑以**实际行数**为准：`done.txt` 只是账本缓存。上一轮在「写 items」与「写 done.txt」
+  之间被杀时，行数会多于账本；下次开跑按行数修正并说出来。末尾没写完的半行会被截掉
+  （它不是记录，留着会让读取层拒绝整批）。
 - **必须同时写 `catalog_snapshot.json`**——否则新环境跑 `report` 时滞后天数全空。
 - 分类用的 `missing_fields` / `extra_fields` 保持声明顺序与表头顺序（与旧产物一致）。
 

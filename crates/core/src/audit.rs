@@ -15,8 +15,8 @@ use crate::{Error, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -148,6 +148,129 @@ pub struct AuditOutcome {
     pub failures: Failures,
 }
 
+/// 同目录下的隐藏临时名：`.` 开头，`ls`、产物清单、证据扫描都不会把它当正式产物。
+fn tmp_sibling(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "artifact".into());
+    path.with_file_name(format!(".{name}.tmp-{}", std::process::id()))
+}
+
+/// 原子落盘：先写同目录临时文件，再 rename 覆盖目标。
+///
+/// 为什么不用 `fs::write`：写到一半被杀，留下的是**半份 JSON**。它不是空文件，
+/// 解析会报错，而报错信息指向「文件坏了」，不是「上一轮没跑完」——两种故障
+/// 长得不一样，排查成本差很多。原子写让目标只有两种状态：旧的完整版 / 新的完整版。
+///
+/// rename 在同一文件系统内是原子的；临时文件放在同目录，就是为了保证这一点。
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = tmp_sibling(path);
+    let write = |tmp: &Path| -> std::io::Result<()> {
+        let mut f = fs::File::create(tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    };
+    if let Err(e) = write(&tmp) {
+        fs::remove_file(&tmp).ok();
+        return Err(e.into());
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        // 失败时清掉临时文件：留着它会让人以为「上一轮跑到一半」。
+        fs::remove_file(&tmp).ok();
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+/// 把这一批**一次性**接到 `items.jsonl` 末尾。
+///
+/// 以前是 `OpenOptions::append(true)` 逐行 `writeln!`。中断时后果不是「这一批少几行」，
+/// 而是**行数与 `done.txt` 对不上**：下次续跑从 done.txt 的位置接着写，
+/// 前半批就成了重复行。重复行不会报错，只会让聚合把同一批数两遍。
+///
+/// 现在的写法：旧内容 + 新批次写进临时文件，`rename` 一次落定。要么整批都在，
+/// 要么整批都不在；`done.txt` 在这之后原子写，最坏情况也只是「账本落后于数据」，
+/// 而 [`repair_progress`] 会在下次开跑时把账本按实际行数修正。
+fn commit_batch(jsonl: &Path, batch: &[Dataset]) -> Result<usize> {
+    if batch.is_empty() {
+        return Ok(0);
+    }
+    let tmp = tmp_sibling(jsonl);
+    let run = |tmp: &Path| -> Result<()> {
+        let mut out = fs::File::create(tmp)?;
+        // 先搬旧内容：不做「读进内存再拼接」，2 万条 items 有 40MB，
+        // 复制一份峰值就翻倍，流式拷贝只要一个缓冲区。
+        if jsonl.exists() {
+            let mut old = fs::File::open(jsonl)?;
+            std::io::copy(&mut old, &mut out)?;
+        }
+        for ds in batch {
+            writeln!(out, "{}", serde_json::to_string(ds)?)?;
+        }
+        out.flush()?;
+        out.sync_all()?;
+        Ok(())
+    };
+    if let Err(e) = run(&tmp) {
+        fs::remove_file(&tmp).ok();
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp, jsonl) {
+        fs::remove_file(&tmp).ok();
+        return Err(e.into());
+    }
+    Ok(batch.len())
+}
+
+/// 以「实际的完整行数」为准修正进度账本。
+///
+/// `done.txt` 是缓存，`items.jsonl` 是事实。两者不一致只有两种成因：
+/// - 上一轮在「写 items」与「写 done.txt」之间被杀 → 行数多于账本；
+/// - 有人手改了文件 → 两个方向都可能。
+///
+/// 一律按行数走，并返回是否发生过修正，让调用方把这件事说出来。最后一行的换行
+/// 缺失时把它截掉：半行不是记录，留着会让 [`read_items`] 直接拒绝整批。
+fn repair_progress(jsonl: &Path, done: &Path) -> Result<(usize, bool, bool)> {
+    let mut lines = 0usize;
+    let mut complete_end = 0u64;
+    let mut cut_tail = false;
+    if jsonl.exists() {
+        let mut reader = BufReader::new(fs::File::open(jsonl)?);
+        let mut buf = Vec::new();
+        let mut offset = 0u64;
+        loop {
+            buf.clear();
+            let n = reader.read_until(b'\n', &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            offset += n as u64;
+            if buf.last() == Some(&b'\n') {
+                lines += 1;
+                complete_end = offset;
+            }
+        }
+        if offset > complete_end {
+            // 末尾有半行：截掉。不截的话 read_items 会报「第 N 行读不成记录」，
+            // 而那一行本来就没写完，不是坏数据。
+            let f = fs::OpenOptions::new().write(true).open(jsonl)?;
+            f.set_len(complete_end)?;
+            cut_tail = true;
+        }
+    }
+
+    let recorded: usize = fs::read_to_string(done)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    if recorded != lines {
+        write_atomic(done, lines.to_string().as_bytes())?;
+        return Ok((lines, true, cut_tail));
+    }
+    Ok((lines, false, cut_tail))
+}
+
 /// 跑一次体检。`done.txt` 记录已完成条数，用于续跑。
 pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOutcome> {
     let t0 = Instant::now();
@@ -182,13 +305,14 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     // 带版本落盘，读取侧（`parse_catalog_snapshot`）才能把「格式不认识」和
     // 「这批数据没更新过」分开——两者以前都表现为一张空表。
     let snap_path = Path::new(&opts.out_dir).join("catalog_snapshot.json");
-    fs::write(
+    write_atomic(
         &snap_path,
         serde_json::to_string(&json!({
             "schema": CATALOG_SCHEMA,
             "platform": client.platform(),
             "items": catalog,
-        }))?,
+        }))?
+        .as_bytes(),
     )?;
     crate::ui::progress(format_args!(
         "目录快照: {}（{} 条）",
@@ -233,10 +357,18 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     };
     let jsonl_path = Path::new(&opts.out_dir).join("items.jsonl");
     let done_path = Path::new(&opts.out_dir).join("done.txt");
-    let done_before: usize = fs::read_to_string(&done_path)
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0);
+    // 账本以**实际行数**为准：上一轮可能在「写 items」与「写 done.txt」之间被杀。
+    let (done_before, ledger_fixed, tail_cut) = repair_progress(&jsonl_path, &done_path)?;
+    if tail_cut {
+        crate::ui::progress(format_args!(
+            "items.jsonl 末尾有一段没写完的行，已截掉——它不是记录，留着会让读取层拒绝整批"
+        ));
+    }
+    if ledger_fixed {
+        crate::ui::progress(format_args!(
+            "进度账本已按实际行数修正为 {done_before} 条（done.txt 与实际 items 不一致时以数据为准）"
+        ));
+    }
     if done_before > 0 && !opts.resume {
         return Err(Error::Other(format!(
             "{} 里已有 {done_before} 条体检结果（done.txt）。续跑请显式加 --resume；\
@@ -264,7 +396,10 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             "limit": opts.limit,
             "threads": opts.threads,
         });
-        fs::write(&run_path, serde_json::to_string_pretty(&manifest)?)?;
+        write_atomic(
+            &run_path,
+            serde_json::to_string_pretty(&manifest)?.as_bytes(),
+        )?;
         crate::ui::progress(format_args!("跑批清单: {}", run_path.display()));
     }
 
@@ -295,17 +430,9 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         .into_iter()
         .flatten()
         .collect();
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&jsonl_path)?;
-    let mut written = 0usize;
-    for ds in rows {
-        writeln!(file, "{}", serde_json::to_string(&ds)?)?;
-        written += 1;
-    }
-    file.flush()?;
-    fs::write(&done_path, format!("{}", done_before + written))?;
+    // 整批一次 rename 落地：中断只会得到「上一批」，不会得到「半批 + 重复行」。
+    let written = commit_batch(&jsonl_path, &rows)?;
+    write_atomic(&done_path, format!("{}", done_before + written).as_bytes())?;
 
     let elapsed = t1.elapsed().as_secs_f64() / 60.0;
     let failures = *failures.lock().unwrap_or_else(|e| e.into_inner());
@@ -324,7 +451,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
                 "shape": failures.shape,
                 "empty": failures.empty,
             });
-            fs::write(&run_path, serde_json::to_string_pretty(&m)?)?;
+            write_atomic(&run_path, serde_json::to_string_pretty(&m)?.as_bytes())?;
         }
     }
     Ok(AuditOutcome {
@@ -890,5 +1017,101 @@ mod tests {
                 "不该把这一份读成空表：{bad}"
             );
         }
+    }
+
+    // ---- T035：产物原子写 ----
+
+    /// 原子写的正常路径：目标被整份替换，目录里不留临时文件。
+    #[test]
+    fn write_atomic_replaces_the_file_and_leaves_no_temporary() {
+        let dir = crate::testtmp::TmpDir::new("atomic-ok");
+        let target = dir.join("run.json");
+        fs::write(&target, b"old").unwrap();
+        write_atomic(&target, b"new").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "不该留下临时文件：{leftovers:?}");
+    }
+
+    /// 写不进去时：目标**原样不动**，临时文件也不留。
+    ///
+    /// 用一个同名目录把 rename 挡住——这是最容易造出来的失败，
+    /// 而且它模拟的正是「写到一半发现落不了盘」。
+    #[test]
+    fn a_failed_write_leaves_the_old_artifact_and_no_temporary() {
+        let dir = crate::testtmp::TmpDir::new("atomic-fail");
+        let target = dir.join("done.txt");
+        fs::create_dir(&target).unwrap();
+        let err = write_atomic(&target, b"3").unwrap_err();
+        assert!(!err.to_string().is_empty());
+        assert!(target.is_dir(), "挡住它的目录不能被替换掉");
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "失败也要清掉临时文件：{leftovers:?}");
+    }
+
+    /// 半行 + 账本落后：两条一起修。半行截掉（它不是记录），账本按实际行数改写。
+    #[test]
+    fn a_half_written_tail_is_cut_and_the_ledger_follows_the_data() {
+        let dir = crate::testtmp::TmpDir::new("repair-progress");
+        let jsonl = dir.join("items.jsonl");
+        let done = dir.join("done.txt");
+        fs::write(
+            &jsonl,
+            b"{\"id\":\"a\"}\n{\"id\":\"b\"}\n{\"id\":\"c\"}\n{\"id\":\"d",
+        )
+        .unwrap();
+        fs::write(&done, b"1").unwrap();
+
+        let (lines, repaired, cut) = repair_progress(&jsonl, &done).unwrap();
+        assert_eq!(lines, 3, "只有三行是完整的");
+        assert!(repaired, "账本与数据不一致时要报出来");
+        assert!(cut, "截掉半行这件事也要报出来，不能悄悄做");
+        assert_eq!(
+            fs::read(&jsonl).unwrap(),
+            b"{\"id\":\"a\"}\n{\"id\":\"b\"}\n{\"id\":\"c\"}\n",
+            "半行要截掉，不能留给 read_items 去报「第 4 行读不成记录」"
+        );
+        assert_eq!(
+            fs::read_to_string(&done).unwrap(),
+            "3",
+            "账本按数据修正，下次续跑才不会写出重复行"
+        );
+        // 第二次跑：已经一致了，不该再报「修正过」
+        assert_eq!(repair_progress(&jsonl, &done).unwrap(), (3, false, false));
+    }
+
+    /// 一批要么整批进，要么整批不进：旧内容保留、顺序不变，空批次不碰文件。
+    #[test]
+    fn commit_batch_appends_a_whole_batch_or_nothing() {
+        let dir = crate::testtmp::TmpDir::new("commit-batch");
+        let jsonl = dir.join("items.jsonl");
+        fs::write(&jsonl, b"{\"id\":\"old-1\"}\n").unwrap();
+
+        let batch = vec![
+            Dataset {
+                id: "new-1".into(),
+                ..Default::default()
+            },
+            Dataset {
+                id: "new-2".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(commit_batch(&jsonl, &batch).unwrap(), 2);
+        let text = fs::read_to_string(&jsonl).unwrap();
+        let ids: Vec<&str> = text.lines().map(|l| l.split('"').nth(3).unwrap()).collect();
+        assert_eq!(ids, vec!["old-1", "new-1", "new-2"], "顺序要保住：{text}");
+
+        let before = fs::read(&jsonl).unwrap();
+        assert_eq!(commit_batch(&jsonl, &[]).unwrap(), 0);
+        assert_eq!(fs::read(&jsonl).unwrap(), before, "空批次不该改写文件");
     }
 }

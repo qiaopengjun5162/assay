@@ -542,7 +542,7 @@
       "area": "artifacts",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "产物原子写",
       "why": "上次就是中断留下半截目录（只剩 .prev），状态不一致比失败更难查",
       "files": [

@@ -929,11 +929,14 @@
       "area": "cli",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "shell 补全生成",
       "why": "参数已经多到需要补全；靠人记参数名是效率与出错的双重来源",
       "files": [
-        "crates/cli/src/main.rs"
+        "crates/cli/src/main.rs",
+        "crates/cli/src/commands.rs",
+        "crates/cli/Cargo.toml",
+        "docs/USER_GUIDE_ZH.md"
       ],
       "accept": "生成 bash/zsh 补全并附安装说明；补全项与 --help 同源",
       "deps": [

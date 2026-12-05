@@ -267,6 +267,15 @@ pub(crate) enum Command {
         #[arg(long)]
         empty_rate: Option<f64>,
     },
+    /// 生成 shell 补全脚本（bash / zsh / fish），输出到标准输出
+    ///
+    /// 补全项由本命令自身的定义生成，不是另抄的一份子命令表——新增子命令时
+    /// 补全自动跟上；抄一份的话，缺的那一项没有任何人会察觉。
+    Completions {
+        /// bash / zsh / fish
+        #[arg(long, default_value = "bash")]
+        shell: String,
+    },
     /// 两份产物逐字段对照：哪些 ID 只在一边、哪条记录的哪个字段变了、一致率多少
     ///
     /// 只说「变没变」，不说「谁对」——一致率 100% 不等于数据正确。
@@ -496,6 +505,37 @@ fn run(cli: Cli) -> assay_core::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 补全与 `--help` 必须同源：补全里缺一个子命令，用户就永远敲不到它，
+    /// 而这件事没有任何地方会报错。所以逐个对账，不只抽查一两个。
+    #[test]
+    fn completions_cover_every_subcommand_that_help_lists() {
+        use clap::CommandFactory;
+        let mut cmd = Cli::command();
+        let mut out: Vec<u8> = Vec::new();
+        clap_complete::generate(clap_complete::Shell::Bash, &mut cmd, "assay", &mut out);
+        let script = String::from_utf8(out).expect("补全脚本要是 UTF-8");
+        let names: Vec<String> = Cli::command()
+            .get_subcommands()
+            .map(|c| c.get_name().to_string())
+            .collect();
+        assert!(names.len() > 10, "子命令数看起来不对：{}", names.len());
+        for n in names {
+            assert!(
+                script.contains(&n),
+                "补全里没有子命令「{n}」——补全与 --help 已经不同源了"
+            );
+        }
+    }
+
+    #[test]
+    fn completions_defaults_to_bash_and_parses() {
+        let cli = Cli::try_parse_from(["assay", "completions"]).expect("completions 应能解析");
+        match cli.command {
+            Command::Completions { shell } => assert_eq!(shell, "bash"),
+            _ => panic!("解析成了别的子命令"),
+        }
+    }
 
     fn temp_fixture(tag: &str, body: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!(

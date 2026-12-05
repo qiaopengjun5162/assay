@@ -947,6 +947,20 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 println!("提示：曲线要两点以上才画得出来，等下一次周报");
             }
         }
+        Command::Completions { shell } => {
+            use clap::CommandFactory;
+            let sh = match shell.as_str() {
+                "bash" => clap_complete::Shell::Bash,
+                "zsh" => clap_complete::Shell::Zsh,
+                "fish" => clap_complete::Shell::Fish,
+                other => {
+                    eprintln!("错误: 不认识的 shell「{other}」：只支持 bash / zsh / fish");
+                    std::process::exit(2);
+                }
+            };
+            let mut cmd = Cli::command();
+            clap_complete::generate(sh, &mut cmd, "assay", &mut std::io::stdout());
+        }
         Command::Diff { a, b } => {
             let report = match diff::compare_dirs(&a, &b) {
                 Ok(r) => r,

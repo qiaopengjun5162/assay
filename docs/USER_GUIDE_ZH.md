@@ -241,6 +241,25 @@ bash scripts/demo-onstage.sh
 - `report-one` 是**单条**：给一个数据集 ID，出一份 Markdown（字段差异、原始样例、证据哈希），可以直接贴进评审意见。批量的 `reports` 是一次出前 N 名 N 份，两者不互相替代——想指名看某一条，用它。
 - `bundle-manifest` 给目录拍一张「文件名 + SHA-256」的快照，默认写到 `<root>/manifest.json`。配套的 `verify-bundle` 拿这份清单判「缺了 / 多了 / 被改了」，三个方向都会红。清单**不把自己收进去**，所以产物没变时重跑逐字节相同，能直接提交、diff 里只出现真正变过的条目。
 
+## 五点七、让它自己补全命令
+
+子命令有二十来个，记不全很正常。补全脚本由命令自身的定义生成，所以不会出现
+「帮助里有、补全里没有」：
+
+```bash
+# bash：写进 ~/.bashrc 或单独 source 一下
+./assay completions --shell bash > ~/.assay-completion.bash
+source ~/.assay-completion.bash
+
+# zsh：放进 $fpath（路径按你的安装位置改）
+./assay completions --shell zsh > "${fpath[1]}/_assay"
+
+# fish
+./assay completions --shell fish > ~/.config/fish/completions/assay.fish
+```
+
+支持的 shell 就是这三个；写别的名字会报错（退出码 2），不会安静地给你一份空脚本。
+
 ## 相关
 
 - [README.md](../README.md) — 一句话介绍 + 30 秒看懂

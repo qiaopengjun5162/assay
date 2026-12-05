@@ -332,6 +332,7 @@ AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
 | Aeneas/Charon | safe Rust → Lean 4 函数模型 | 理论最贴合「Lean 里证 Rust」，但生态与改造成本最高 |
 
 **硬障碍（必须正面处理，不能绕）**：
+
 1. `fires()` 现在混了两类逻辑——7 个简单数值/枚举分支，以及 `classify(f.d)`、
    `STOPPED_CYCLES.contains`、`overdue()` 三个字符串解析分支。后者要证全输入等价，
    等于连字符串规范化一起形式化，成本高一个量级。
@@ -361,6 +362,7 @@ AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
   属于判定变更，不能夹在「纯重构」里悄悄做。留到 Verus 阶段单独决策。
 
 行为不变的三重证据：
+
 1. 测试里保留 `legacy_core()`（旧 match 原样），穷举 640 组 `PureFacts` × 10 个 Kind，
    逐项断言新旧一致；新增 `from_facts_keeps_legacy_expressions()` 覆盖 0.3 边界与 has_preview 0/非 0。
 2. `cargo test -p assay-core`：236 + 7 + 1 全绿；`cargo clippy -p assay-core --all-targets -- -D warnings` 通过。
@@ -379,6 +381,7 @@ AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
 并明确「选定一个赛道，做精一个项目」。**用户选择赛道三「AI 基础设施与可信数据」**。
 
 关键发现（改变了方案方向）：
+
 - `docs/SUBMISSION.md:3` 已经写明本项目就是为「第五元素 AI × 数据创新赛（2026-12-04~08）」
   准备的，赛道正是三。既有 PITCH.md / DEMO_DAY_CARD_ZH.md 是 2026-11 赛前底座的说明。
 - 赛制 PDF 第 4 页写「不建议拿之前早已做好或参与过其他黑客松的项目直接参赛」——不能原样搬旧快照。
@@ -387,6 +390,7 @@ AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
   **本次赛事真正的新工作 = 把赛前承诺但做不到的第二平台接入现场补上**，不是编新故事。
 
 实测（2026-12-04）：
+
 - `GET https://hzdata.coze.site/api/tables?page=1&size=100` → total 23,897，size 被服务端钳制为 100。
 - `GET /api/tables/{sourceCode}` → `resource.preview.result.data` 是表头 + 样例行（实测 6 列 × 6 行），
   `sourceInfo` 59 个字段含 `updateTime` / `description` / `instruction` / `dataCount` / `openType`。
@@ -404,7 +408,6 @@ AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
 按最保守口径处理）。→ 方案修正为三条实现约束：落盘前 PII 脱敏再算哈希、B 类原始样例不进公开下载区、
 冒烟选样避开敏感数据集。**脱敏是适配器层的事，不能等产物出来再擦。**
 
-
 ## 11. 尺子落地第一步：真实开放数据集跑通（2026-12-04 晚）
 
 **背景**：用户给的真实数据源是浙江公共平台「市归集_AI摄像头信息」（`6qd_iu5TE26TThQaLD1zmA==`，
@@ -417,6 +420,7 @@ openType A 开放）。实测内置客户端三端点可取，详情给 7 字段
 「静态快照与实际体检表格不是同一份」的静默失真。
 
 **改动（三处，行为有真修复）**：
+
 1. `fixture_source::table()`：item 可选带 `rows`（完整样例表），合法则原样返回，否则退回单行语义。
    加 2 个测试：多行逐格保留 + 编解码往返；坏 `rows` 退回单行。
 2. `raw_table::encode()`：从「只存 table[1]」改为「存 table[1..] 全部行」，与 `parse` 对称。
@@ -436,6 +440,7 @@ Lean 规则规格、两套话术与提交材料。全量 `just check`（含 muta
 ## 11.1 CLI 尺子入口 `assay check`（2026-12-04 晚，续）
 
 用户要的是「别人拿自己的数据一条命令跑」。补上单一入口：
+
 - `crates/cli/src/main.rs`：新增 `Check` 子命令（`--ruleset` / `--json` / `--no-evidence`）。
 - `crates/cli/src/commands.rs`：`Check` 分支编排 audit→aggregate→print_checks→evidence→verify，
   判定全在 core、这里只接力路径；封条复核用纯函数 `evidence::verify_index`

@@ -52,6 +52,7 @@
 | `rows_from_raw()` / `preview_raw()` | 走 `crate::raw_table::{parse,encode}` | 已存在的统一格式 |
 
 注意两点：
+
 - 目录接口的 `size` 实测被服务端钳制在 100，必须分页；详情页 `sourceCode` 含 `+ / =`，走 `api::enc()` 逐字符编码。
 - `updateCycle` 在赛事数据里是字符串（`"365"` / `"每年"` / `"-1"` / `"999"`），
   与旧平台数值口径不同，映射时统一转字符串，别改 `checks.rs` 的阈值。
@@ -70,6 +71,7 @@ assay --source hzdata --out competition/hzdata-2026-12-04 evidence
 assay --source hzdata --out competition/hzdata-2026-12-04 prove
 assay --source hzdata --out competition/hzdata-2026-12-04 export
 ```
+
 先 300 条冒烟，确认链路通，再决定是否全量 23,897 条。
 
 ### 3.4 不做什么（避免踩线）
@@ -87,6 +89,7 @@ assay --source hzdata --out competition/hzdata-2026-12-04 export
 - 12/8 09:00–18:00 Demoday，8–10 分钟/队（演示 5 分钟 + 提问 3–5 分钟）
 
 评分对照（本方案的得分点）：
+
 - 问题与用户价值 25：受限数据「申请前能不能先看质量」是明确用户问题
 - AI 与数据实际作用 20：数据真的被全量抓取分析，AI 只在解释层（诚实说明）
 - 原型完成度与技术可行性 20：现场跑通真实平台接入 + 可复核链路

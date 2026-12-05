@@ -114,6 +114,60 @@ def load_survivors(outcomes_path: Path) -> tuple[list[str], dict[str, int]]:
     return aggregate(data.get("outcomes", []))
 
 
+def load_outcomes_file(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8") as fh:
+        return json.load(fh).get("outcomes", [])
+
+
+def resolve_shard_path(path: Path) -> Path:
+    """把一个分片结果「位置」解析成 outcomes.json。
+
+    目录有两种合法布局：`<dir>/mutants.out/outcomes.json`（本地跑出来的）和
+    `<dir>/outcomes.json`（CI 上传 artifact 时被拍平了——`upload-artifact` 只给一个
+    文件路径时，产物根目录就是那个文件的父目录）。两种都认，但只认这两种：
+    找不到就报错并列出目录里到底有什么，免得下一个人对着「缺失」两个字猜。
+    """
+    if not path.is_dir():
+        return path
+    for candidate in (path / "mutants.out" / "outcomes.json", path / "outcomes.json"):
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        f"{path} 里没有 outcomes.json（找过 mutants.out/outcomes.json 与 outcomes.json），"
+        f"目录内容：{[p.name for p in sorted(path.iterdir())]}"
+    )
+
+
+def merge_shard_outcomes(paths: list[Path]) -> list[dict]:
+    """把多个分片的结局并成一份。
+
+    少一片就报错，不静默合并：分片少一片 = 少了一批变异体，而判定只会看「并起来的
+    结果够不够硬」——它不会发现「本来该有 4 片」。这就是分片方案唯一的新风险，
+    所以在合并这一层挡住，而不是指望下面的人去数。
+    """
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        raise FileNotFoundError("分片结果缺失：" + "、".join(missing))
+    merged: list[dict] = []
+    for p in paths:
+        items = load_outcomes_file(p)
+        if not items:
+            raise ValueError(f"分片结果里没有结局：{p}")
+        merged.extend(items)
+    return merged
+
+
+def parse_shard_spec(spec: str) -> tuple[int, int]:
+    """`K/N`，K 是 0 起始的（cargo-mutants 的 `--shard k/N` 就是这个口径）。"""
+    head, _, tail = spec.partition("/")
+    if not head.isdigit() or not tail.isdigit():
+        raise ValueError(f"--shard-only 要写成 K/N，收到：{spec}")
+    k, n = int(head), int(tail)
+    if n < 2 or not 0 <= k < n:
+        raise ValueError(f"--shard-only 的 K/N 不合法：{spec}")
+    return k, n
+
+
 def aggregate(items: list[dict]) -> tuple[list[str], dict[str, int]]:
     """把（可能是多个分片拼起来的）结局列表汇总成存活清单与计数。"""
     counts = {"caught": 0, "missed": 0, "timeout": 0, "unviable": 0}
@@ -507,6 +561,67 @@ def selftest() -> int:
             EXCLUDED.clear()
             EXCLUDED.update(saved)
 
+        # 分片合并：并起来要跟单片同样判，少一片必须报错（不能静默把门禁缩小）。
+        a = Path(tmp) / "shard0.json"
+        b = Path(tmp) / "shard1.json"
+        a.write_text(
+            json.dumps(
+                {
+                    "outcomes": [
+                        {
+                            "summary": "CaughtMutant",
+                            "scenario": {
+                                "Mutant": {"name": "crates/core/src/a.rs:1:1: replace + with - in f"}
+                            },
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        b.write_text(
+            json.dumps(
+                {
+                    "outcomes": [
+                        {
+                            "summary": "MissedMutant",
+                            "scenario": {
+                                "Mutant": {"name": "crates/core/src/a.rs:2:1: delete ! in g"}
+                            },
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        merged = merge_shard_outcomes([a, b])
+        merged_survivors, merged_counts = aggregate(merged)
+        expected = {"caught": 1, "missed": 1, "timeout": 0, "unviable": 0}
+        if merged_counts != expected or merged_survivors != [
+            "crates/core/src/a.rs: delete ! in g"
+        ]:
+            failures += 1
+            print(f"  FAIL 分片合并：counts={merged_counts} survivors={merged_survivors}")
+        else:
+            print("  OK   分片合并（两片的结局并成一份）")
+
+        try:
+            merge_shard_outcomes([a, Path(tmp) / "shard2-missing.json"])
+        except FileNotFoundError:
+            print("  OK   分片缺失（少一片直接报错）")
+        else:
+            failures += 1
+            print("  FAIL 分片缺失：少一片没有报错")
+
+        for bad in ("2/2", "0/1", "1", "a/4", "-1/4"):
+            try:
+                parse_shard_spec(bad)
+            except ValueError:
+                pass
+            else:
+                failures += 1
+                print(f"  FAIL 分片编号：{bad} 没有被拒绝")
+
     if failures:
         print(f"\n自测失败：{failures} 个场景没有按预期反应", file=sys.stderr)
         return 1
@@ -515,6 +630,39 @@ def selftest() -> int:
 
 
 # ── 入口 ──────────────────────────────────────────────────────
+
+
+def run_one_shard(root: Path, k: int, n: int, jobs: str) -> int:
+    """只跑一片，不判定。判定留给合并那一步——分片各自「看起来还行」没有意义。"""
+    shard_out = f"target/mutants-shard{k}"
+    (root / shard_out).parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "cargo",
+        "mutants",
+        "-p",
+        "assay-core",
+        "--output",
+        shard_out,
+        "--shard",
+        f"{k}/{n}",
+    ]
+    if jobs:
+        cmd += ["--jobs", jobs]
+    print(f"运行：{' '.join(cmd)}（分片 {k}/{n}）", flush=True)
+    completed = subprocess.run(cmd, cwd=root)
+    # 0 全杀死 / 2 有存活 / 3 有超时——三种都是「跑完了」，是否可接受交给合并判定。
+    if completed.returncode not in (0, 2, 3):
+        print(
+            f"cargo-mutants 退出码 {completed.returncode}：这一片结果不可信",
+            file=sys.stderr,
+        )
+        return 2
+    result = root / shard_out / "mutants.out" / "outcomes.json"
+    if not result.exists():
+        print(f"分片 {k} 没有产出结果：{result}", file=sys.stderr)
+        return 2
+    print(f"分片 {k}/{n} 跑完：{result}")
+    return 0
 
 
 def main() -> int:
@@ -533,6 +681,19 @@ def main() -> int:
         type=int,
         default=1,
         help="把变异体切成 N 片依次跑再合并。本机有单进程时长上限时用 2~3",
+    )
+    parser.add_argument(
+        "--shard-only",
+        default="",
+        metavar="K/N",
+        help="只跑第 K 片（0 起始）且不判定。给 CI 用：多个 job 各领一片，跑完再合并判定",
+    )
+    parser.add_argument(
+        "--merge-from",
+        nargs="+",
+        default=[],
+        metavar="路径",
+        help="把各分片的结果（outcomes.json 或它所在的目录）并起来再判定。缺一片直接失败",
     )
     args = parser.parse_args()
 
@@ -557,7 +718,26 @@ def main() -> int:
     out = root / OUT_DIR
     outcomes = out / "mutants.out" / "outcomes.json"
 
-    if not args.report:
+    if args.shard_only:
+        try:
+            k, n = parse_shard_spec(args.shard_only)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        return run_one_shard(root, k, n, args.jobs)
+
+    if args.merge_from:
+        try:
+            paths = [resolve_shard_path(Path(p)) for p in args.merge_from]
+            merged = merge_shard_outcomes(paths)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"合并分片结果失败：{exc}", file=sys.stderr)
+            return 2
+        outcomes.parent.mkdir(parents=True, exist_ok=True)
+        with outcomes.open("w", encoding="utf-8") as fh:
+            json.dump({"outcomes": merged}, fh)
+        print(f"合并 {len(paths)} 片，共 {len(merged)} 条结局 → {outcomes}")
+    elif not args.report:
         # 全新 checkout 里没有 target/（本机早就有了，所以本地永远看不见这个问题）。
         # cargo-mutants 会先建 target/mutants，父目录不存在时直接报
         # `create output parent directory` 并以退出码 1 结束。

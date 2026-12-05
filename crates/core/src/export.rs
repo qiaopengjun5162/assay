@@ -135,6 +135,16 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         m.insert("evidenceCount".into(), json!(tables.evidence.len()));
         m.insert("explainCount".into(), json!(tables.explanations.len()));
     }
+    // 产物向读者声称的「数据来源」与「调过的接口」。
+    //
+    // 原来这两项在下面 `json!` 里是字面量（浙江平台的名字 + 浙江平台的接口路径）。
+    // 对浙江批次恰好是对的，对深圳 2,781 条就是把深圳数据标成浙江平台的——页面
+    // 页脚也跟着说「数据来源 浙江省公共数据开放平台」。这不是笔误，是**产物谎报来源**，
+    // 而 `docs/FINAL_SPEC_ZH.md` 第 5 条明确要求「页脚写实际调用的接口，来源必须与
+    // 适配器真实调用一致」——同一条已经修过一次（12-05 的 hzdata），这里又漏了一处。
+    //
+    // 拿不到就不写（`null`）：页面显示「未标注来源」。宁可承认不知道，也不能默认成浙江。
+    let origin = source_of(opts.items_path);
     // 检查项清单：把「尺子」本身也发布出去。
     //
     // 之前这些阈值只存在于 Rust 源码里，读者想问「你们凭什么说它有问题、门槛多少」
@@ -157,8 +167,8 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     let out = json!({
         "generatedAt": snapshot_date,
         "generatedAtFrom": snapshot_from,
-        "source": "浙江省公共数据开放平台（data.zjzwfw.gov.cn）",
-        "api": "/dopServer/dataCatalog/{dataQueryPage,catalogDetail,catalogDataPreview}",
+        "source": origin.0,
+        "api": origin.1,
         "summary": summary,
         "checks": checks_json,
         "history": history_json,
@@ -279,6 +289,31 @@ fn captured_at_of(items_path: &str) -> Option<String> {
     let path = dir.join("run.json");
     let v = read_json(path.to_str()?).ok().flatten()?;
     v["capturedAt"].as_str().map(str::to_string)
+}
+
+/// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
+///
+/// 只认这次跑批的 `run.json`——它是「这批怎么跑出来的」唯一记录。
+/// **不许有默认值**：默认值一旦存在，换源之后没人会记得改，而产物会安静地
+/// 继续声称自己是上一个平台的数据。`null` 是诚实的，浙江不是默认值。
+fn source_of(items_path: &str) -> (Option<String>, Option<String>) {
+    let Some(dir) = Path::new(items_path).parent() else {
+        return (None, None);
+    };
+    let Some(v) = read_json(dir.join("run.json").to_str().unwrap_or_default())
+        .ok()
+        .flatten()
+    else {
+        return (None, None);
+    };
+    let text = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    (text("platform"), text("api"))
 }
 
 /// 取 ISO-8601 的日期部分；形状不对就当没有。
@@ -670,6 +705,74 @@ mod tests {
             index_ids.iter().all(|i| shard_ids.contains(*i)),
             "分片丢了索引里的某些 id"
         );
+    }
+
+    /// 产物里的「数据来源」和「调过的接口」只能来自这次跑批的 `run.json`。
+    ///
+    /// 这两项原来是字面量（浙江平台名 + 浙江平台接口路径）。对浙江批次碰巧是对的，
+    /// 对深圳 2,781 条就是**产物谎报来源**，而且会一路走到页脚：「数据来源
+    /// 浙江省公共数据开放平台」。规格（`FINAL_SPEC_ZH` 第 5 条）要求页脚写
+    /// 实际调用的接口——这条已经修过一次（hzdata），`data.json` 这一处一直漏着。
+    ///
+    /// 两个方向都要验：认得出的照抄，认不出的**不许补默认值**。
+    #[test]
+    fn source_comes_from_run_json_and_never_defaults_to_zhejiang() {
+        let dir = crate::testtmp::TmpDir::new("export-origin");
+        let items_path = dir.join("items.jsonl");
+        let d = Dataset {
+            id: "sz/1".to_string(),
+            name: "深圳样例".to_string(),
+            ..Default::default()
+        };
+        fs::write(&items_path, serde_json::to_string(&d).unwrap() + "\n").unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
+        let out_path = dir.join("data.json");
+
+        let run = |out: &Path| {
+            export(&ExportOptions {
+                items_path: items_path.to_str().unwrap(),
+                summary_path: summary_path.to_str().unwrap(),
+                proofs_path: None,
+                catalog_path: None,
+                evidence_path: None,
+                explanations_path: None,
+                reports_dir: None,
+                out_path: out.to_str().unwrap(),
+                limit: 5,
+                snapshot_date: Some("2026-12-05"),
+                history_path: None,
+                shards: None,
+            })
+            .unwrap();
+            let v: Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+            (v["source"].clone(), v["api"].clone())
+        };
+
+        // ① 跑批清单说是深圳 → 产物必须说深圳，接口路径也一样。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-12-05T20:14:38+08:00",
+                "platform":"深圳市政府数据开放平台（opendata.sz.gov.cn）",
+                "api":"/sz/{catalog,detail,preview}"}"#,
+        )
+        .unwrap();
+        let (source, api) = run(&out_path);
+        assert_eq!(
+            source,
+            json!("深圳市政府数据开放平台（opendata.sz.gov.cn）"),
+            "来源必须照抄 run.json"
+        );
+        assert_eq!(api, json!("/sz/{catalog,detail,preview}"), "接口路径同理");
+
+        // ② 没有 run.json（老产物 / 手搓 items）→ 两项都缺席，不猜。
+        fs::remove_file(dir.join("run.json")).unwrap();
+        let (source, api) = run(&out_path);
+        assert!(
+            source.is_null(),
+            "不知道来源就写 null，不许默认成浙江：{source}"
+        );
+        assert!(api.is_null(), "接口路径同理：{api}");
     }
 
     #[test]

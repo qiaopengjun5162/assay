@@ -271,13 +271,16 @@ while IFS='|' read -r v src ready; do
     fail=1
   fi
   echo
+# 标记元素用 `div.row`：T049 把榜单行从 `<a class="row">` 改成
+# `<div class="row">` 套 `<a class="rowlink">`，旧选择器在 verify-ui 里修过，
+# 这里却漏了——视图仍渲染，只是等不到标记，被误报成「页面没渲染出来」。
 done <<'ROWS'
-list|/#/|.board a.row
+list|/#/|.board div.row
 detail|/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.detail-title
 proof|/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.pass-card
-dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board a.row
+dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board div.row
 depts|/#/depts|.deptcard
-proofs|/#/proofs|.board a.row
+proofs|/#/proofs|.board div.row
 checks|/#/checks|.checktable tbody tr
 ROWS
 

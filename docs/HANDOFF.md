@@ -40,8 +40,52 @@
   （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
 - 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
-- 任务图：`tasks/task_graph.json` **80/100 done**（`python3 scripts/task-graph.py` 看现状）。
-  四项受阻的（深圳 appKey / 拼音口径 / 连续四周 / 真人对手方）**不许标 done**。
+- 任务图：`tasks/task_graph.json` **93/100 done**（`python3 scripts/task-graph.py` 看现状；
+  2026-12-05 晚在这个分支上实测：93 完成 / 7 待办，其中 4 项标了 `external`）。
+  这 7 项里**只有 3 项是真受阻**：T003（拼音口径，要真实 `appKey` 与真实响应）、
+  T075（连续四周的曲线，短期只有一两个点）、T093（真人复核的对手方记录）。
+  另 4 项（T001 / T002 / T019 / T098）**已经做完，只是还在没合并的 PR 里**，
+  别重做——见下面「并行分支快照」。
+  「不许标 done」那条仍然有效：`--selftest` 全绿、模板字段齐全只证明机制可用，
+  被**准备好**了不等于被**验证**了（这条翻过一次车，见 `docs/ENGINEERING_LESSONS_ZH.md`）。
+
+### 并行分支快照（2026-12-05 晚）
+
+> 这一节一定会过期。读之前先探活：`git worktree list` + `git fetch && gh pr list`。
+> 写它的理由很具体：**主干的 93 项里不含下面这些已经做完、还躺在 PR 里的活**。
+> 同一天里两个 AI 各写了一份深圳适配器（当时 683 行 vs 870 行），就是因为谁都没读到
+> 对方的进度。领活前先看这张表，比翻任务图快。
+
+| PR | 分支 | 做完的事 | 冲突面 |
+|---|---|---|---|
+| #171 | `feat/shenzhen-catalog` | 深圳适配器 **A 版**（主线），决策 D90–D95 | 与 #169 `add/add` |
+| #169 | `feat/rule-parity` | 深圳适配器 B 版 + 两条决策（字段名是标签 / 声明式收不进什么） | 适配器部分已被 #171+#174 取代；**那两条决策没有替代品，别整支关掉** |
+| #174 | `test/sz-http-stubs` | 给 A 版补 4 个 HTTP stub 测试 + `with_base` 注入口 | 叠在 #171 上，随它一起进 |
+| #172 | `fix/ci-unblock` | 解 #163 的 fmt / mutants / wasm 三红 | 与 #169 的 fmt cherry-pick 同内容，取并集 |
+| #175 | `chore/gate-budgets` | 三条门禁预算按实测校准 + 一条排障经验 | 只动 `scripts/gate-timing.py` 与经验库 |
+| #170 | `chore/t098-status` | 把 T098 的成果记进任务图 | 与 #167 同批 |
+| #167 | `feat/ruleset-impact` | `compare_rulesets` + 7 个单测（T098） | 无 |
+| #165 | `feat/weekly-history` | 周报 history 追加脚本（T075） | 无 |
+| #164 | `docs/counterparty-verification` | 对手方记录模板（T093） | 无 |
+| #166 | `docs/shenzhen-fork-analysis` | 双实现对比（只分析，不改分支） | 无 |
+| #168 | `docs/parallel-dev-lessons` | 并行开发经验 | 与经验库其他条目同文件 |
+| #173 | `integrate/train-1205` | **预演列车**：9 个分支并入一棵树，40/40 全绿 | 测量仪，默认**不合** |
+
+合并顺序（冲突面从小到大）：`#164 #165 #166 #168` → `#167 #170` → `#175` → `#172`
+→ `#171`+`#174` → `#169` 里那两条决策。
+
+四处冲突的固定解法（照抄，别临场想）：
+
+| 冲突 | 解法 |
+|---|---|
+| `crates/core/src/shenzhen_source.rs`（`add/add`） | 取 A 版（#171）；B 的 HTTP 测试与 `with_base` 已搬到 #174 |
+| `crates/cli/src/main.rs` | 取 A 版接线 |
+| `docs/DECISIONS.md` | 两份新条目并存，编号**顺延**到对方最大值之后，正文按降序排 |
+| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
+
+**编号纪律**：同一天里，我那两条决策的编号顺延了三次（90/91 → 92/93 → 94/95
+→ 95/96），写这句时对方已经占到 D95——所以合并时还要再顺延一次。结论：别在
+建分支时抢号，把「顺延」当成合并步骤的一部分，比反复改稿便宜。
 
 ## 2. 已完成 / 待办
 

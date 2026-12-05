@@ -20,7 +20,7 @@
 
 已经验证过的事（不要重复怀疑，除非你有新证据）：
 
-- `just check` **37 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
+- `just check` **39 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
   证据·报告·证明·产物清单四道复核 / **每道门禁的负向自测** / 不变量对齐 / 架构边界 /
   文档口径六类（links · style · help-docs · readme · cli-json · terms · claims）。
   具体条数与配方名以 `just --list` 和 Justfile 的 `check:` 行为准，**别抄进文档**。
@@ -32,7 +32,7 @@
 - 前端：WASM 实测数据集目录 500 行、搜索过滤、详情六维、AI 解读、证据包、证明页 PASS、浏览器返回正常
 - 检查项：`assay checks --items out-full/items.jsonl` 出 10 条（GB/T 36344 六维里五维，
   **准确性 0 条**——缺的是对照物，不是「留白」，见 `docs/BOUNDARIES_ZH.md`）
-- 门禁有效性：`just gate-negative` **25 通过 / 0 失败**，并对 `just check` 的 37 道门禁
+- 门禁有效性：`just gate-negative` **25 通过 / 0 失败**，并对 `just check` 的 39 道门禁
   逐道做覆盖对账（每道门禁必须登记「怎么证明它会红」，少登一道、多登一道都红）。
   （2026-11-20 这里写的是「11/11」；12-05 用例翻倍，并把覆盖对账做成了硬约束。）
   正向基线过；改证据 1 字节、删 1 份证据、改一位字节区间、改报告 SHA、证明塞 `sorry`、正文数字改错、
@@ -40,7 +40,7 @@
   （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
 - 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
-- 任务图：`tasks/task_graph.json` **77/100 done**（`python3 scripts/task-graph.py` 看现状）。
+- 任务图：`tasks/task_graph.json` **78/100 done**（`python3 scripts/task-graph.py` 看现状）。
   四项受阻的（深圳 appKey / 拼音口径 / 连续四周 / 真人对手方）**不许标 done**。
 
 ## 2. 已完成 / 待办
@@ -91,6 +91,10 @@
   换了 `--limit` / `--id-file` 的「续跑」直接 `Unusable`（否则是把两批拼成一个
   条数正常、内容混着的产物）。有测试钉着「一次跑完」与「断点后续跑」的
   `items.jsonl` 逐字节相同。
+- **决策索引是生成的**（T087，D88）：`docs/DECISIONS.md` 开头那张表由正文
+  `## D<n>` 渲染而来（`just decisions-index` 重写，`just check-decisions` 核对，
+  已进 `just check`）。跳号不许补：D46 / D63 在任何历史版本里都不存在，
+  重排会让所有「见 D83」指错地方，所以脚本里登记理由、未登记的空号直接红。
 - **shell 补全从命令定义生成**（T060，D87）：`assay completions --shell bash|zsh|fish`。
   不另抄子命令表——抄一份就会安静地过期（新增子命令时补全缺一项，没人会察觉）。
   测试遍历 `Cli::command()` 的每个子命令逐个对账；不认识的 shell 报错退出 2，
@@ -105,7 +109,7 @@
   现在记录进 `docs/ARTIFACT_FACTS.json`（`just record-facts` 从包生成，连 sha256）：
   CI 验「文档 ↔ 记录」，出包机器验「记录 ↔ 真包」。没包时输出明写
   「⚠ 未与真包对账」，不假装两段都验了。自测加了 5 条（缺包、缺记录、记录被手改）。
-- 决策记 **D74–D87**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
+- 决策记 **D74–D88**；写作规则见 `docs/WRITING_STYLE_ZH.md`。
 
 已完成（2026-11-20 · 发布工程化 + 当时已发版 v0.2.2）：
 
@@ -330,7 +334,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
    见 ARCHITECTURE 第 8 节。剩下 109 个平台只给表头、没有可证命题，所以证明是**子集**
    （`proof ⊆ evidence`），不是三个集合必须相等。
 
-待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，23 项 todo、
+待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，22 项 todo、
 4 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数，
 **样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 
@@ -344,7 +348,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 ## 3. 必跑命令
 
 ```bash
-just check        # 37 项（`check:` 行数一遍就是 37）：fmt(Rust+TOML) + clippy + nextest + doctest
+just check        # 39 项（`check:` 行数一遍就是 39）：fmt(Rust+TOML) + clippy + nextest + doctest
                   # + cargo-deny + typos + 证据/报告/证明/产物清单复核 + 每道门禁的负向自测
                   # + 不变量对齐 + 架构边界 + 文档口径（链接/风格/帮助文档/README/CLI JSON/术语/数字出处），必须全绿
 just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐
@@ -586,7 +590,7 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 
 ## 8. 交付前检查清单
 
-- [ ] `just check` 37 项全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
+- [ ] `just check` 39 项全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
 - [ ] `just lint-docs` 全绿（**不在** `just check` 里，CI 的 `docs` job 单独跑它）
 - [ ] 新加的门禁已在 `scripts/gate-negative.sh` 的登记表里写了「怎么证明它会红」——
       少登一道或多登一道，`just gate-negative` 都会红

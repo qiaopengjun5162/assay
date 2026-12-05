@@ -1333,11 +1333,13 @@
       "area": "docs",
       "kind": "doc",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "决策索引",
       "why": "D1..D6x 散在 900 行的 DECISIONS 里，没人能快速知道「为什么当初不那样」",
       "files": [
-        "docs/DECISIONS.md"
+        "docs/DECISIONS.md",
+        "scripts/decisions-index.py",
+        "Justfile"
       ],
       "accept": "开头一张索引表：编号/一句话/状态（有效/被取代）；编号不跳号",
       "deps": [

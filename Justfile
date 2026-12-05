@@ -73,6 +73,18 @@ check-doc-facts:
 record-facts:
     ./scripts/check-doc-facts.sh --record
 
+# 决策索引：开头那张表必须与正文逐条一致（新增/改动决策后先跑这个重写表）
+decisions-index:
+    python3 scripts/decisions-index.py --write
+
+# 决策索引门禁的自测：表过期 / 表消失 / 编号重复 / 未登记空号，都要红
+check-decisions-selftest:
+    python3 scripts/decisions-index.py --selftest
+
+# 决策索引门禁：开头那张表必须与正文逐条一致
+check-decisions:
+    python3 scripts/decisions-index.py
+
 # 不变量与门禁对齐：AGENTS.md 每条不变量都必须在 invariants.toml 挂上凭据，
 # 且凭据真的在 `just check` 的闸门里。没有门禁的条目要写清为什么、由谁人工守。
 check-invariants:
@@ -202,7 +214,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
 
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。

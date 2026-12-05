@@ -119,6 +119,25 @@ def load_outcomes_file(path: Path) -> list[dict]:
         return json.load(fh).get("outcomes", [])
 
 
+def resolve_shard_path(path: Path) -> Path:
+    """把一个分片结果「位置」解析成 outcomes.json。
+
+    目录有两种合法布局：`<dir>/mutants.out/outcomes.json`（本地跑出来的）和
+    `<dir>/outcomes.json`（CI 上传 artifact 时被拍平了——`upload-artifact` 只给一个
+    文件路径时，产物根目录就是那个文件的父目录）。两种都认，但只认这两种：
+    找不到就报错并列出目录里到底有什么，免得下一个人对着「缺失」两个字猜。
+    """
+    if not path.is_dir():
+        return path
+    for candidate in (path / "mutants.out" / "outcomes.json", path / "outcomes.json"):
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(
+        f"{path} 里没有 outcomes.json（找过 mutants.out/outcomes.json 与 outcomes.json），"
+        f"目录内容：{[p.name for p in sorted(path.iterdir())]}"
+    )
+
+
 def merge_shard_outcomes(paths: list[Path]) -> list[dict]:
     """把多个分片的结局并成一份。
 
@@ -708,9 +727,8 @@ def main() -> int:
         return run_one_shard(root, k, n, args.jobs)
 
     if args.merge_from:
-        paths = [Path(p) for p in args.merge_from]
-        paths = [p / "mutants.out" / "outcomes.json" if p.is_dir() else p for p in paths]
         try:
+            paths = [resolve_shard_path(Path(p)) for p in args.merge_from]
             merged = merge_shard_outcomes(paths)
         except (FileNotFoundError, ValueError) as exc:
             print(f"合并分片结果失败：{exc}", file=sys.stderr)

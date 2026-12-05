@@ -709,7 +709,19 @@ mod tests {
     /// 「标注停更」，没人会去核对原始字段。
     #[test]
     fn unknown_and_empty_are_not_stopped() {
-        for raw in ["", "   ", "按需", "T+1", "半年一次（视情况）", "0"] {
+        // 「每周数据」这类值长度够、结尾却不是「一次/更新」，剥尾条件里的
+        // `len > tail.len() && ends_with(tail)` 两个子条件必须同时成立。
+        // 若 `&&` 被改成 `||`，只要长度够就会硬剥 6 字节，「每周数据」被吃成
+        // 「每周」误判成 Weekly——未知写法绝不能靠剥尾猜出来。
+        for raw in [
+            "",
+            "   ",
+            "按需",
+            "T+1",
+            "半年一次（视情况）",
+            "每周数据",
+            "0",
+        ] {
             assert_eq!(parse_cycle(raw), CycleKind::Unknown, "「{raw}」应当算未知");
             assert!(!is_stopped_cycle(raw), "「{raw}」被误判成停更");
         }

@@ -213,6 +213,9 @@ pub(crate) fn list_view(
     // 整批的「字段对照是否有效」也要在首屏可见：读者最先问的往往是「这份报告
     // 的字段对照算不算数」。只读 summary 里的 declaredSource 计数，缺了就整块不渲染。
     let compare_validity = crate::shell::compare_validity_text(&s.declared_source);
+    // 「逾期 162 条」没有分母时，读者会把分母补成全部条目。这行把账摊开；
+    // 老产物没这份账就整行不渲染（`timeliness_text` 返回 `None`）。
+    let timeliness = crate::shell::timeliness_text(s.timeliness.as_ref());
 
     let exhibit_view = exhibit.map(|e| {
         let id = e.id.clone();
@@ -387,6 +390,7 @@ pub(crate) fn list_view(
                 "不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。"
             </p>
             {compare_validity.map(|t| view! { <p class="lede note">{t}</p> })}
+            {timeliness.map(|t| view! { <p class="lede note">{t}</p> })}
         </section>
         {exhibit_view}
 

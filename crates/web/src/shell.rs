@@ -658,6 +658,50 @@ pub(crate) fn compare_validity_text(
     Some(format!("{text}。"))
 }
 
+/// 时效性那一行：`claimedCycleOverdue` 的分子必须有分母陪着出现。
+///
+/// 首屏下面有个「超过 90 天未更新（N 个）」，那是**绝对天数**；「逾期」是
+/// **相对各条自己声称的周期**。两个数挨着放会互相打脸（深圳 2,781 条：
+/// 超 90 天 2,381 条，逾期只有 162 条），所以这一行的第一句就要把口径挑明。
+///
+/// `undecided > 0` 时必须写出「判不了不等于没问题」。这不是免责话术：
+/// 判不了的那些条目本轮确实没有时效结论，页面若不写，读者会把它们读进
+/// 「未逾期」的分母里——逾期率被稀释成一个看着很漂亮的假数字。
+pub(crate) fn timeliness_text(t: Option<&crate::model::Timeliness>) -> Option<String> {
+    let t = t?;
+    if t.total == 0 {
+        return None;
+    }
+    let mut text = format!(
+        "时效性：{} 条里可判 {} 条（逾期 {}）——逾期按各条自己声称的周期算，\
+         与上面「超 90 天未更新」的绝对天数不是一回事",
+        t.total, t.decided, t.overdue
+    );
+    if t.undecided > 0 {
+        text.push_str(&format!(
+            "；其余 {} 条判不了，本轮没有时效结论，不能读作「未逾期」",
+            t.undecided
+        ));
+        let writings = top_writings(&t.undecided_by_writing, 4);
+        if !writings.is_empty() {
+            text.push_str(&format!("（主要是这些写法：{writings}）"));
+        }
+    }
+    Some(format!("{text}。"))
+}
+
+/// 取条数最多的前 `n` 种写法。并列时按写法的字典序——排序必须稳定，
+/// 否则同一份数据两次渲染会给出不同的顺序，页面截图没法比对。
+fn top_writings(m: &std::collections::BTreeMap<String, u64>, n: usize) -> String {
+    let mut v: Vec<(&String, &u64)> = m.iter().collect();
+    v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    v.into_iter()
+        .take(n)
+        .map(|(w, c)| format!("「{w}」{c}"))
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -930,5 +974,64 @@ mod tests {
         let without: crate::model::Summary =
             serde_json::from_str(r#"{"audited":30,"withPreview":30}"#).unwrap();
         assert!(compare_validity_text(&without.declared_source).is_none());
+    }
+
+    /// 时效性那行：缺字段就不渲染，有字段才说话。
+    ///
+    /// 老产物没有 `timeliness`，页面不能拿 `lagOver90Days` 顶上去——
+    /// 那会把「绝对天数」冒充成「逾期」，两个口径混成一个。
+    #[test]
+    fn timeliness_needs_the_field_and_does_not_borrow_a_substitute() {
+        let old: crate::model::Summary =
+            serde_json::from_str(r#"{"audited":30,"lagOver90Days":20}"#).unwrap();
+        assert!(old.timeliness.is_none(), "老产物不该凭空长出时效性账");
+        assert!(
+            timeliness_text(old.timeliness.as_ref()).is_none(),
+            "缺账就不渲染，不拿别的数字凑"
+        );
+
+        let empty: crate::model::Timeliness = Default::default();
+        assert!(timeliness_text(Some(&empty)).is_none(), "0 条不是一条结论");
+    }
+
+    /// 判不了必须连原因和「不等于没问题」一起写出来。
+    #[test]
+    fn timeliness_names_what_could_not_be_judged() {
+        let t: crate::model::Timeliness = serde_json::from_str(
+            r#"{"total":2781,"decided":582,"overdue":162,"withinCycle":420,
+                "undecided":2199,
+                "undecidedByReason":{"unknown-cycle":2150,"no-threshold":49},
+                "undecidedByWriting":{"有数据更新时":1824,"存档":326,"半年":35,"按季":14}}"#,
+        )
+        .unwrap();
+        let text = timeliness_text(Some(&t)).unwrap();
+
+        assert!(text.contains("582"), "要写可判条数：{text}");
+        assert!(text.contains("162"), "要写逾期条数：{text}");
+        assert!(text.contains("2199"), "判不了也要写：{text}");
+        assert!(
+            text.contains("绝对天数"),
+            "必须点明与「超 90 天未更新」不是一个口径：{text}"
+        );
+        assert!(
+            text.contains("不能读作") && text.contains("未逾期"),
+            "不写这句，读者会把判不了的算进「未逾期」：{text}"
+        );
+        // 条数最多的两种写法要在，且降序——这是「该补哪个词」的唯一线索。
+        let a = text.find("「有数据更新时」1824").expect("最多的写法要出现");
+        let b = text.find("「存档」326").expect("第二多的要出现");
+        assert!(a < b, "写法应按条数降序：{text}");
+    }
+
+    /// 全判得了的时候不写「判不了」，也不留一个空的括号。
+    #[test]
+    fn timeliness_is_quiet_when_everything_was_judged() {
+        let t: crate::model::Timeliness = serde_json::from_str(
+            r#"{"total":10,"decided":10,"overdue":1,"withinCycle":9,"undecided":0}"#,
+        )
+        .unwrap();
+        let text = timeliness_text(Some(&t)).unwrap();
+        assert!(!text.contains("判不了"), "{text}");
+        assert!(!text.contains("（）"), "别留空括号：{text}");
     }
 }

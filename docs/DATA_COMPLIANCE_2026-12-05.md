@@ -17,7 +17,7 @@
 
 ### 代码定位（数据来源）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 工具底座：浙江公开接口 | `crates/core/src/api.rs:12`（`BASE`）、`:193`（目录）、`:223`、`:230`（详情/样例） | `rg -n "dataQueryPage" crates/core/src/api.rs` |
 | 赛事新结果：目录分页 + 单条详情 | `crates/core/src/hzdata_source.rs:9-11`（接口说明）、`:38`（`PER_PAGE=100`）、`:108`（`catalog_page`）、`:126`（`detail_json`） | `rg -n "PER_PAGE" crates/core/src/hzdata_source.rs` |
@@ -34,7 +34,7 @@
 
 ### 代码定位（使用方案与边界）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 10 项确定性检查 | `crates/core/src/checks.rs:244-336`（`ALL`）、`:361-374`（唯一判定 `fires_core`） | `rg -n "pub const ALL" crates/core/src/checks.rs` |
 | 不做排名、不评好坏、不判真伪；问题分只排序 | `crates/core/src/scoring.rs:100-125`（`score` 仅排序键）、`crates/core/src/checks.rs:66-80`（`Fixed` / `Slope` / `Annotate`）、`crates/core/src/provenance.rs:407-417`（无 `score` / `grade` 输出测试） | `cargo test -p assay-core no_scores_or_verdicts_anywhere` |
@@ -50,7 +50,7 @@
 
 ### 代码定位（隐私保护）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 四类 PII 按表头关键词识别，整格替换 | `crates/core/src/redact.rs:129-153`（表头定位）、`:163-190`（整格替换） | `rg -n "fn table_sensitive_columns" crates/core/src/redact.rs` |
 | 哈希算脱敏后字节，复核脱敏后快照 | `crates/core/src/evidence.rs:88-100`（先 `redact_bytes`，再 `evidence_sha256`） | `rg -n "redact_bytes" crates/core/src/evidence.rs` |
@@ -67,7 +67,7 @@
 
 ### 代码定位（授权范围）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 只记录声明，不判合规 | `crates/core/src/provenance.rs:235-246`（`compliance-authorization`） | `rg -n "compliance-authorization" crates/core/src/provenance.rs` |
 | 四项留白标 `manual` | `crates/core/src/provenance.rs:178-193`（显著性/增值性）、`:255-270`（实质性替代/收集边界）；测试 `:364-392` | `cargo test -p assay-core leaves_manual_fields_blank_instead_of_concluding` |
@@ -85,7 +85,7 @@
 
 ### 代码定位（算法风险）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 10 条检查项 + 唯一 `fires_core` | `crates/core/src/checks.rs:244-336`、`:361-374`；唯一性测试 `:603-611` | `cargo test -p assay-core ids_and_kinds_are_unique` |
 | 解释层：事实字典 + 数字护栏 | `crates/core/src/guard.rs:61-108`（`dataset_facts`）、`:123-135`（`check`）；`crates/core/src/explain.rs:19`（`MAX_EXPLANATION_NUMBERS=3`）、`:226`（调用） | `cargo test -p assay-core guard` |
@@ -104,7 +104,7 @@
 
 ### 代码定位（成果归属）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 参赛者完成 + 不代表平台，印在产物头 | `crates/core/src/aggregate.rs:389-397` | `rg -n "成果由参赛者完成" crates/core/src/aggregate.rs` |
 | 上游权利保留 | **无代码可指（法律声明）**：工具只读平台，不回写 | `rg -n "upload" crates/core/src/hzdata_source.rs crates/core/src/api.rs`（应为空） |
@@ -121,7 +121,7 @@
 
 ### 代码定位（安全管理措施）
 
-| 本说明的说法 | 代码位置（文件:行号） | 复核命令 |
+| 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 只调用公开目录/详情接口 | `crates/core/src/hzdata_source.rs:9-11`、`:108`、`:126`、`:171`、`:175` | `rg -n "fn detail_raw" crates/core/src/hzdata_source.rs` |
 | 并发可控 | `crates/core/src/audit.rs:23`（`threads`）、`:135`（写进 `run.json`）、`:146`（`parallel_fill`） | `rg -n "parallel_fill" crates/core/src/audit.rs` |

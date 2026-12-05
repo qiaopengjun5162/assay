@@ -58,6 +58,8 @@ GATES=(
   "gate-negative|self|本脚本就是负向自测"
   "task-graph|local|把同波两项任务的 files 改成一样"
   "check-links|local|文档里插一条指向不存在文件的链接"
+  "check-style-selftest|self|即 check-style.py --selftest"
+  "check-style|local|真文档里插一个没分组的五位数"
   "check-help-docs-selftest|self|即 check-help-docs.py --selftest"
   "check-help-docs|local|真文档里插一个不存在的子命令"
   "clean-out-selftest|self|清理脚本自带负向自测（dry-run 不动手等）"
@@ -364,6 +366,13 @@ PY
   printf '\n```bash\n./assay nosuchcmd --limit 3\n```\n' >> docs/USER_GUIDE_ZH.md
   run_expect help-doc-phantom 1 "不是 CLI 的子命令" -- python3 scripts/check-help-docs.py
   restore docs/USER_GUIDE_ZH.md
+
+  # ⑬ 真文档里一个没分组的五位数（规则本身有 --selftest，这里验真接线）
+  LOCAL_CASES+=("check-style")
+  protect docs/WRITING_STYLE_ZH.md
+  printf '\n本次共 24322 条。\n' >> docs/WRITING_STYLE_ZH.md
+  run_expect style-big-number 1 "24322" -- python3 scripts/check-style.py
+  restore docs/WRITING_STYLE_ZH.md
 
   echo "── 退出码语义 ────────────────────────────"
 

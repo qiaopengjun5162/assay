@@ -227,7 +227,7 @@ rustc 1.88），1.88.0 通过。据此把 `rust-version` 定为 1.88，并加 `m
 
 **根因：** `target/llvm-cov-target` 里存着旧构建的 `.profraw` 与 instrumented 产物，
 `cargo llvm-cov report` 会把目录下**所有** profraw 合并进来。`cargo llvm-cov clean --workspace`
-没清干净（实测残留 427MB / 2849 个文件）。
+没清干净（实测残留 427 MB / 2849 个文件）。
 
 **修复：** `cargo clean --target-dir target/llvm-cov-target` 彻底清，再重测：33.63% → **54.16%**。
 `scripts/coverage.sh` 每次测量前先 `cargo llvm-cov clean --workspace`。

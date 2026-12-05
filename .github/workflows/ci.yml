@@ -54,6 +54,11 @@ jobs:
           python3 scripts/check-links.py
           python3 scripts/check-help-docs.py
 
+      # README 的三条命令是陌生人第一次接触的全部。这条会真的执行其中能离线跑的，
+      # 其余逐条列出 SKIP 理由——不静默跳过，也不把「0 条通过」当通过。
+      - name: README 命令实跑
+        run: ./scripts/check-readme-commands.sh
+
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 

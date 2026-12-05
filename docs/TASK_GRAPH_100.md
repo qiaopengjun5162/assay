@@ -37,8 +37,8 @@
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 12 |
-| 待办 | 88 |
+| 已完成 | 15 |
+| 待办 | 85 |
 | 受外部条件阻塞 | 4 |
 | 波次深度 | 6 |
 | 规模分布 | 小 61 / 中 37 / 大 2 |
@@ -65,8 +65,8 @@
 | T001 | 深圳目录适配器（匿名部分） | 补缺口 | 中 | — | cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果 |
 | T002 | resId 斜杠规范化 | 补缺口 | 小 | T001 | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
 | T003 | 拼音缩写 vs 中文字段口径决策 | 口径 | 中 | T002 | 新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿 |
-| T004 | 适配器契约测试套件 | 加固 | 中 | — | cargo nextest run -p assay-core --test source_contract 全绿；新适配器只要加一行注册即可复用 |
-| T005 | rows_from_raw 与 rows 同源 | 加固 | 小 | — | 同一份快照两种入口得到逐字节相同的 Dataset；故意改一个解析分支测试必须红 |
+| T004 | ✅ 适配器契约测试套件 | 加固 | 中 | — | cargo nextest run -p assay-core --test source_contract 全绿；新适配器只要加一行注册即可复用 |
+| T005 | ✅ rows_from_raw 与 rows 同源 | 加固 | 小 | — | 同一份快照两种入口得到逐字节相同的 Dataset；故意改一个解析分支测试必须红 |
 | T006 | ✅ declared_origin 改枚举 | 加固 | 小 | — | 改为 enum 且序列化值仍是 catalog-csv/detail/sample-header；产物字段一字不变 |
 | T007 | ✅ 字段基准 CSV 解析边界 | 加固 | 小 | — | BOM、CRLF、重复 ID（后者覆盖前者并计数）、全空字段列四种情形各有单测 |
 | T008 | 声明优先级：catalog > detail > sample | 补缺口 | 小 | T006 T007 | 构造三处同时有值的用例，断言取 catalog 且 declaredSource=catalog-csv；缺一级降一级 |
@@ -184,7 +184,7 @@
 |---|---|---|---|---|---|
 | T081 | 讲稿逐句对页面 | 口径 | 小 | — | 九个计时节点逐条标注对应页面元素；不一致处列出并修正 |
 | T082 | 提交材料数字自动核对 | 新门禁 | 中 | T066 | 材料中每个数字标注来源文件/字段；脚本比对；不一致退出 1 |
-| T083 | README 命令实跑 | 新门禁 | 小 | — | 抽 README 代码块逐条执行（用临时目录），任一失败退出 1 |
+| T083 | ✅ README 命令实跑 | 新门禁 | 小 | — | 抽 README 代码块逐条执行（用临时目录），任一失败退出 1 |
 | T084 | 指南与 --help 对齐 | 新门禁 | 小 | T057 | 指南中出现的参数名必须存在于 --help；多余或缺失都报错 |
 | T085 | 术语表 | 口径 | 小 | — | 每词一条：用/不用、替代说法、为什么；全仓违例可被脚本扫出 |
 | T086 | 合规七要素对照代码 | 口径 | 中 | — | 七要素每条给文件:行号或命令；缺实现的一项标「未实现」而不是含糊 |
@@ -252,7 +252,7 @@ python3 scripts/task-graph.py --wave 1             # 整波
 Agent 报完成时，逐条对：
 
 1. 贴出 `accept` 那条命令的**真实输出**，不是描述；
-2. `just check` 绿（19 项，含本篇的 `task-graph`）；
+2. `just check` 绿（22 项，含本篇的 `task-graph`）；
 3. 动了判定逻辑的，必须有正例 + 反例测试，并登记变异体归属（D62）；
 4. 动了对外口径的，文档同一 PR 内同步（数字从产物读，不手抄）；
 5. 碰了冻结产物（`web/data.json`、`web/reports`、`web/evidence`、`out-full`、
@@ -290,6 +290,7 @@ Agent 报完成时，逐条对：
 
 ## 与现有门禁的关系
 
-`just task-graph` 是第 19 项门禁，跑的是 `python3 scripts/task-graph.py --check`：
+`just task-graph` 是 `just check` 链上的一道门禁（当前全链 22 项），跑的是
+`python3 scripts/task-graph.py --check`：
 校验任务图 + 校验这份文档的生成块没过期（改了 `tasks/task_graph.json` 忘了
 `--sync` 就会红）。它不联网、不编译、亚秒级，放进 `just check` 不拖时间。

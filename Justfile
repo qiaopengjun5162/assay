@@ -185,7 +185,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -212,6 +212,16 @@ clean-out *ARGS:
 # 在临时目录里造样本，不碰真实产物。
 clean-out-selftest:
     ./scripts/clean-out.sh --selftest
+
+# README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
+# 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。
+# 门禁自己在临时目录里跑，--out 全部重定向，绝不写仓库。
+check-readme:
+    ./scripts/check-readme-commands.sh
+
+# 这条门禁的负向自测：坏子命令 / 只剩 SKIP / 块内后半段出错，三种都必须红。
+check-readme-selftest:
+    ./scripts/check-readme-commands.sh --selftest
 
 # 本地性能基准（可选，不进 check / CI）：先 --save 存基线，改动后 --check 比中位数。
 # 毫秒级负载在 CI 上会随机抖动，所以这是本机自比工具，详见 docs/PERF_BASELINE.md。

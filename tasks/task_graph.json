@@ -937,7 +937,8 @@
       ],
       "accept": "生成 bash/zsh 补全并附安装说明；补全项与 --help 同源",
       "deps": [
-        "T058"
+        "T058",
+        "T094"
       ]
     },
     {
@@ -1441,10 +1442,12 @@
       "area": "trust",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "两份结果 diff 工具",
       "why": "对手方复算完要与我们的结果对齐；靠人工比几百行 JSON 等于没对齐",
       "files": [
+        "crates/core/src/diff.rs",
+        "crates/cli/src/main.rs",
         "crates/cli/src/commands.rs"
       ],
       "accept": "diff 两个产物目录，输出字段级差异与一致率；结构不同则明确报错",

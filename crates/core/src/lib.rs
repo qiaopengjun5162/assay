@@ -13,6 +13,7 @@ pub mod audit;
 pub mod bundle;
 pub mod checks;
 pub mod config;
+pub mod diff;
 pub mod drift;
 pub mod eval;
 pub mod evidence;

@@ -32,6 +32,7 @@ examine_globs = [
   "crates/core/src/admission.rs",      # 准入模式：命中数 vs 阈值，判反了等于把「过」和「不过」互换
   "crates/core/src/provenance.rs",     # 确权卡/合规表：勾错一项就是把「查到了」说成「没有」，或反之
   "crates/core/src/redact.rs",         # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
+  "crates/core/src/diff.rs",           # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。

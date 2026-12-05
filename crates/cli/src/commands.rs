@@ -12,8 +12,8 @@ use crate::serve::serve;
 use crate::term::print_checks;
 use crate::{Cli, Command};
 use assay_core::{
-    aggregate, audit, drift, eval, evidence, explain, export, field_baseline, history, pack, proof,
-    provenance,
+    aggregate, audit, diff, drift, eval, evidence, explain, export, field_baseline, history, pack,
+    proof, provenance,
 };
 use std::path::Path;
 
@@ -946,6 +946,20 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             if points.len() < 2 {
                 println!("提示：曲线要两点以上才画得出来，等下一次周报");
             }
+        }
+        Command::Diff { a, b } => {
+            let report = match diff::compare_dirs(&a, &b) {
+                Ok(r) => r,
+                Err(e) => {
+                    // 比不了就给 2，不给 0：「没比成」和「比过且一致」必须能分开。
+                    eprintln!("错误: {e}");
+                    std::process::exit(2);
+                }
+            };
+            println!("A {a}");
+            println!("B {b}");
+            print!("{}", report.to_text());
+            std::process::exit(report.exit_code());
         }
         Command::Pack {
             dest,

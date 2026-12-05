@@ -257,7 +257,17 @@ jobs:
   # 判据只放行一种情况：改动全部落在 `docs/`、`tasks/` 下，或全是不含目录的 `*.md`。
   # 别的一律照跑——这里用**排除法**而不是列举「哪些算代码」，列举漏一项就是悄悄
   # 把门禁关掉；而排除法漏的那一项只会让它多跑一次。
-  # 判不出基线（首次 push、force push 后 base 已不存在、workflow_dispatch）时按「要跑」处理。
+  #
+  # 基线怎么取（2026-12-06 修正）：**看这次合并自己改了什么**，不看事件里那个 base。
+  # 实跑教训：合并 #185 后那一轮，`event=pull_request` 且 `pull_request.base.sha` 还停在
+  # PR 创建时的 trunk（不含几分钟前刚合的 #187），于是 `base..HEAD` 把 #187 的 `ci.yml`
+  # 也算进改动 → 判成「要跑」，哪怕这次合并只动了 3 个文档。正确的基线是 HEAD 的第一个
+  # 父提交，三种形态都对得上：
+  #   · squash 合并提交：只有 1 个父，第 1 个父就是合并前的 trunk；
+  #   · merge 合并提交：第 1 个父就是合并前的 trunk；
+  #   · PR 的 merge ref：第 1 个父就是 base。
+  # `push` 事件另外优先用 `event.before`：一次推多个提交时它才是全量口径。
+  # 两条都拿不到（首次 push、没有父提交、force push 后 before 已不是祖先）→ 按「要跑」处理。
   changes:
     name: changes · 这次改动要不要跑变异
     runs-on: ubuntu-latest
@@ -272,28 +282,41 @@ jobs:
         id: diff
         run: |
           set -euo pipefail
+          files=""
           base=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.event.pull_request.base.sha }}"
-          else
-            base="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            if [ -n "$before" ] \
+               && [ "$before" != "0000000000000000000000000000000000000000" ] \
+               && git cat-file -e "${before}^{commit}" 2>/dev/null \
+               && git merge-base --is-ancestor "$before" HEAD 2>/dev/null; then
+              base="event.before ($before)"
+              files=$(git diff --name-only "$before" HEAD)
+            fi
           fi
-          if [ -z "$base" ] \
-             || [ "$base" = "0000000000000000000000000000000000000000" ] \
-             || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "判不出基线（\`$base\`），按「要跑」处理。" >> "$GITHUB_STEP_SUMMARY"
-            echo "mutants=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ -z "$base" ]; then
+            if git rev-parse --verify -q 'HEAD^1' >/dev/null; then
+              base="HEAD^1 ($(git rev-parse --short HEAD^1))"
+              files=$(git diff --name-only HEAD^1 HEAD)
+            else
+              echo "判不出基线（没有第一个父提交），按「要跑」处理。"
+              echo "mutants=true" >> "$GITHUB_OUTPUT"
+              echo "判不出基线（没有第一个父提交），按「要跑」处理。" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
           fi
-          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed.txt"
-          grep -vE '^(docs/|tasks/)' "$RUNNER_TEMP/changed.txt" \
-            | grep -vE '\.md$' > "$RUNNER_TEMP/code.txt" || true
-          if [ -s "$RUNNER_TEMP/code.txt" ]; then
+          total=$(printf '%s\n' "$files" | grep -vc '^$' || true)
+          non_doc=$(printf '%s\n' "$files" \
+            | grep -vE '^(docs/|tasks/)' | grep -vE '\.md$' | grep -v '^$' || true)
+          echo "基线：$base；改动 $total 个文件"
+          if [ -n "$non_doc" ]; then
             echo "mutants=true" >> "$GITHUB_OUTPUT"
-            echo "有 $(wc -l < "$RUNNER_TEMP/code.txt") 个非文档改动，变异门禁照跑。" >> "$GITHUB_STEP_SUMMARY"
+            echo "非文档改动 $(printf '%s\n' "$non_doc" | wc -l | tr -d ' ') 个，变异门禁照跑：" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::notice::变异门禁照跑（存在非文档改动）"
           else
             echo "mutants=false" >> "$GITHUB_OUTPUT"
-            echo "这次只有文档 / 任务图改动（$(wc -l < "$RUNNER_TEMP/changed.txt") 个文件），变异门禁**跳过**。跳过不等于通过：这批改动没有跑过变异测试。" >> "$GITHUB_STEP_SUMMARY"
+            echo "这次只有文档 / 任务图改动（$total 个文件），变异门禁**跳过**。跳过不等于通过：这批改动没有跑过变异测试。" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::notice::变异门禁跳过（纯文档改动），跳过不等于通过"
           fi
 
   # 覆盖率问「这行被执行过吗」，变异测试问「断言抓得住错误吗」。

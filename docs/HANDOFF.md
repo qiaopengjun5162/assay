@@ -40,7 +40,7 @@
   （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
 - 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
-- 任务图：`tasks/task_graph.json` **78/100 done**（`python3 scripts/task-graph.py` 看现状）。
+- 任务图：`tasks/task_graph.json` **79/100 done**（`python3 scripts/task-graph.py` 看现状）。
   四项受阻的（深圳 appKey / 拼音口径 / 连续四周 / 真人对手方）**不许标 done**。
 
 ## 2. 已完成 / 待办
@@ -334,7 +334,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
    见 ARCHITECTURE 第 8 节。剩下 109 个平台只给表头、没有可证命题，所以证明是**子集**
    （`proof ⊆ evidence`），不是三个集合必须相等。
 
-待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，22 项 todo、
+待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，21 项 todo、
 4 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数，
 **样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 

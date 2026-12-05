@@ -1497,11 +1497,13 @@
       "area": "trust",
       "kind": "doc",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "误判申诉通道",
       "why": "被我们判成「对不上」的数据集主人有权反驳；没有通道，判定就是独断",
       "files": [
-        "docs/APPEALS_ZH.md"
+        "docs/APPEALS_ZH.md",
+        "docs/USER_GUIDE_ZH.md",
+        "README.md"
       ],
       "accept": "申诉入口、需附材料、处理时限、结果如何回写规则或封条",
       "deps": [

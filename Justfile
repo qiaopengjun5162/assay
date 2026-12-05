@@ -196,7 +196,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms verify-package-selftest offline-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -219,10 +219,16 @@ check-terms-selftest:
 check-links:
     python3 scripts/check-links.py
 
-# 文档里让人敲的选项，CLI 里必须真的有（反方向只提示不计错）。
+# 文档里让人敲的选项/子命令，CLI 里必须真的有，而且得属于那条子命令。
+# 反方向只有「子命令没人提」判红（just 配方算覆盖）；选项级只提示不计错。
 # 只统计「这一行确实在调 assay」的选项——cargo/git 的参数不算 CLI 漂移。
 check-help-docs:
     python3 scripts/check-help-docs.py
+
+# 负向自测：四类破法（幽灵选项 / 幽灵子命令 / 选项错位 / 命令没人提）都会红。
+# 在假帮助与假文档上跑，不编译、不依赖二进制，亚秒级。
+check-help-docs-selftest:
+    python3 scripts/check-help-docs.py --selftest
 
 # 中间跑批目录清理：默认只打印清单，--yes 才真删，--keep 点名保留正式产物。
 # 用法：just clean-out --keep out-hzdata-20261204

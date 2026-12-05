@@ -1283,7 +1283,7 @@
       "area": "docs",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "指南与 --help 对齐",
       "why": "用户指南里的参数名是手写的，CLI 改名后指南开始教人敲错命令",
       "files": [

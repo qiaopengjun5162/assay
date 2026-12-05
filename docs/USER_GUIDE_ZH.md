@@ -200,6 +200,18 @@ bash scripts/demo-onstage.sh
 
 `2` 单独一档是为了防一件事：跑批本身坏了（样例覆盖率骤降、目录条目骤减），却把这一轮的怪数字当成"漂移"写进基线——脏数据一进对照系，之后所有漂移判断全废，而且不会有人发现。
 
+## 五点六、两条不常用、但别丢的命令
+
+这两条不在主流程里，可一旦要回答「这一条凭什么是这个结论」和「这批产物有没有被改过」，就得靠它们：
+
+```bash
+./assay report-one S330000TAB0220210528000532 --out out-mine --to out-mine/report-one.md
+./assay bundle-manifest --root web --dest web/manifest.json
+```
+
+- `report-one` 是**单条**：给一个数据集 ID，出一份 Markdown（字段差异、原始样例、证据哈希），可以直接贴进评审意见。批量的 `reports` 是一次出前 N 名 N 份，两者不互相替代——想指名看某一条，用它。
+- `bundle-manifest` 给目录拍一张「文件名 + SHA-256」的快照，默认写到 `<root>/manifest.json`。配套的 `verify-bundle` 拿这份清单判「缺了 / 多了 / 被改了」，三个方向都会红。清单**不把自己收进去**，所以产物没变时重跑逐字节相同，能直接提交、diff 里只出现真正变过的条目。
+
 ## 相关
 
 - [README.md](../README.md) — 一句话介绍 + 30 秒看懂

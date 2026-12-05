@@ -503,3 +503,25 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **证据：** 本轮四个交付（T093/T075/T098/分叉分析）分别在 `assay-cv`/`assay-wh`/
 `assay-impact`/`assay-fork` 四个独立工作树完成，主工作区 HEAD 始终是 `1629a84`、
 `eval.rs` 保持别人原有改动未动；PR #164–#167 各自 1 文件、MERGEABLE。
+
+### 只跑 `cargo test` 会漏掉 clippy 在非 test 编译里才报的未使用导入
+
+**现象：** 一份 `compare_rulesets` 实现自带 7 个单测，`cargo test -p assay-core eval::tests --lib`
+全绿；但 `just check` 里的 clippy 直接红：`use crate::checks::{self, ...}` 中的 `self`
+在非 test 编译中未被使用，`-D warnings` 判失败。
+
+**根因：** `cfg(test)` 改变了引用图。测试模块里的断言用了 `checks::ALL`，
+于是 `cargo test` 编译测试目标时那个 `use` 是"用到"的；而 clippy 检查普通 lib 目标时，
+测试模块根本不存在，同一个导入就变成未使用。**测试全绿只能证明测试目标能编译，
+证明不了非测试目标也能编译。**
+
+**修法：** 顶层改成 `use crate::checks::{fires_core, Facts, PureFacts, RuleSet, ALL}`（去掉
+`self`），测试模块内单独加 `use crate::checks;`，让引用各归其位。
+
+**防复发：** 接手别人"只跑了单测"的改动时，必须自己补跑 `just check`（至少
+`cargo clippy --all-targets -- -D warnings`）。任何**只**在测试里使用的导入/依赖，
+都要放进测试模块的 `use` 里，不要靠顶层导入 + 测试模块的 `use super::*` 间接命中。
+
+**证据：** `6b4b636` 的提交含 15 行 fmt/clippy 修复；修复后
+`cargo test -p assay-core --lib` 396 单测绿、`cargo clippy -p assay-core --all-targets
+--all-features --tests -- -D warnings` 绿、`just check` 全链绿。

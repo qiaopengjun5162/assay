@@ -30,6 +30,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let client = make_source(source.as_deref())?;
             let o = audit::audit(
                 &audit::AuditOptions {
+                    ids: None,
                     threads,
                     limit,
                     out_dir: out,
@@ -49,6 +50,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             admission,
             thresholds,
             field_baseline,
+            ids,
         } => {
             if thresholds.is_some() && !admission {
                 return Err(assay_core::Error::Other(
@@ -77,6 +79,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let client = make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
             let o = audit::audit(
                 &audit::AuditOptions {
+                    ids: (!ids.is_empty()).then(|| ids.clone()),
                     threads: 4,
                     limit,
                     out_dir: out.clone(),

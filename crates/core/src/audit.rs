@@ -23,6 +23,11 @@ pub struct AuditOptions {
     pub threads: usize,
     pub limit: usize,
     pub out_dir: String,
+    /// 只体检这些 `sourceCode`（输入路径 C：按 ID 单取）。
+    ///
+    /// 仍然先拉全量目录：目录快照是「距上次更新多少天」的唯一来源，单取也不能缺；
+    /// 抓到后按 ID 过滤。ID 不在目录里直接报错，不静默产出空结果。
+    pub ids: Option<Vec<String>>,
 }
 
 pub struct AuditOutcome {
@@ -50,6 +55,32 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     fs::write(&snap_path, serde_json::to_string(&catalog)?)?;
     println!("目录快照: {}（{} 条）", snap_path.display(), catalog.len());
     let catalog_total = catalog.len();
+
+    // 输入路径 C：先拉全量目录（快照要完整），再按 sourceCode 过滤。
+    // 查不到就报错——宁可现场红一次，也不产出「0 条」让人以为这份数据没问题。
+    let catalog = match opts.ids.as_deref() {
+        Some(ids) if !ids.is_empty() => {
+            let want: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+            let picked: Vec<CatalogRecord> = catalog
+                .into_iter()
+                .filter(|r| want.contains(r.id.as_str()))
+                .collect();
+            let missing: Vec<&str> = want
+                .iter()
+                .copied()
+                .filter(|id| !picked.iter().any(|r| r.id == *id))
+                .collect();
+            if !missing.is_empty() {
+                return Err(Error::Other(format!(
+                    "目录里找不到这些 sourceCode：{}",
+                    missing.join(", ")
+                )));
+            }
+            println!("按 ID 单取: {} 条（目录 {catalog_total} 条）", picked.len());
+            picked
+        }
+        _ => catalog,
+    };
 
     let picked: Vec<CatalogRecord> = if opts.limit > 0 {
         catalog.into_iter().take(opts.limit).collect()

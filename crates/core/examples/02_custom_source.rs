@@ -136,6 +136,7 @@ fn main() -> Result<()> {
     let out = std::env::temp_dir().join(format!("assay-example-02-{}", std::process::id()));
     let outcome = audit(
         &AuditOptions {
+            ids: None,
             threads: 2,
             limit: 0,
             out_dir: out.to_string_lossy().into_owned(),

@@ -332,6 +332,12 @@ pub(crate) enum Command {
         /// 挂上之后，声明来自外部目录、实际来自样例，对照才成立。
         #[arg(long)]
         field_baseline: Option<String>,
+        /// 只体检这些 sourceCode（输入路径 C：按 ID 单取），可重复。
+        ///
+        /// 仍会先拉全量目录再过滤——目录快照是「距上次更新多少天」的唯一来源，
+        /// 单取也不能缺。ID 不在目录里直接报错，不产出空结果。
+        #[arg(long = "id", value_name = "sourceCode")]
+        ids: Vec<String>,
     },
 }
 
@@ -423,12 +429,14 @@ mod tests {
                 admission,
                 thresholds,
                 field_baseline,
+                ids,
             } => {
                 assert_eq!(ruleset, "default");
                 assert_eq!(limit, 0, "默认全量");
                 assert!(!json && !no_evidence, "默认都关闭");
                 assert!(!admission && thresholds.is_none(), "准入默认关闭");
                 assert!(field_baseline.is_none(), "默认不挂外部字段基准");
+                assert!(ids.is_empty(), "默认不限定 sourceCode");
             }
             _ => panic!("解析成了别的子命令"),
         }
@@ -455,6 +463,7 @@ mod tests {
                 admission,
                 thresholds,
                 field_baseline,
+                ids,
             } => {
                 assert_eq!(ruleset, "hard-facts");
                 assert_eq!(limit, 30, "赛事抽样 limit 应解析");
@@ -462,7 +471,25 @@ mod tests {
                 assert!(admission);
                 assert_eq!(thresholds.as_deref(), Some("all-empty-column=1"));
                 assert_eq!(field_baseline, None, "不传基准时不挂基准");
+                assert!(ids.is_empty());
             }
+            _ => panic!("解析成了别的子命令"),
+        }
+
+        // 输入路径 C：按 ID 单取（可重复），解析成 ids 列表。
+        let cli = Cli::try_parse_from([
+            "assay",
+            "check",
+            "--source",
+            "hzdata:",
+            "--id",
+            "S330000TAB0220210528000532",
+            "--id",
+            "S330000TAB0220210528000533",
+        ])
+        .expect("--id 应能解析");
+        match cli.command {
+            Command::Check { ids, .. } => assert_eq!(ids.len(), 2, "可重复传多个 sourceCode"),
             _ => panic!("解析成了别的子命令"),
         }
     }

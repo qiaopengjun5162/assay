@@ -40,7 +40,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 
 ## 30 秒看懂
 
-榜上真实的一条，不是我编的例子：
+目录里真实的一条，不是我编的例子：
 
 **票务线上交易明细信息** · 南浔区文旅集团
 
@@ -63,7 +63,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 | **13,665**（56.2%）| 超过 90 天没更新；更新滞后中位数 115 天 |
 | **1,284** | 字段清单和实际数据对不上；另有 **3,976** 个存在「整列全空」的列 |
 
-## 凭什么信这个榜
+## 凭什么信这份结果
 
 不看代码也能验的三条：
 
@@ -80,8 +80,23 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 - **不评价准确性**：没有权威数据源可比，评了就是编。
 - **样例级**：完整性来自表头 + 5 行样例，不是全量 2.26 亿行。
 - **证明证的是推导，不是数据真伪**：快照用 SHA-256 钉住时点，平台数据本身是否真实不在证明范围内。
-- **覆盖是前 500 名**：证据 500 份（榜上每一条都能点开自己重算），证明 391 个——
+- **覆盖是前 500 名**：证据 500 份（目录里每一条都能点开自己重算），证明 391 个——
   剩下 109 个数据集平台只给了表头、没有数据行，没有可证的命题。全量存证约 780MB，不进 git。
+
+## 自己跑一遍
+
+需要 Rust（`cargo build --release -p assay` 后二进制在 `target/release/assay`）：
+
+```bash
+# 批量：赛事接口抽样 30 条，跑完体检→检查项→确权卡/合规表→封存→复核
+./target/release/assay check --source hzdata: --limit 30
+
+# 加独立字段基准（赛事目录导出的字段清单 CSV）：把「声明 vs 实际」变成真对照
+./target/release/assay check --source hzdata: --limit 30 --field-baseline <csv>
+
+# 单份：只查一个 sourceCode（输入 C）
+./target/release/assay check --source hzdata: --id S330000TAB0220210528000532
+```
 
 ---
 
@@ -101,10 +116,10 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 |---|---|
 | 数据接口核验 | 完成：24,322 个数据集，8 线程 26 秒全量枚举，免登录 |
 | 全量体检 | 完成：11.7 分钟，0 条详情失败 |
-| 证据包 | 完成：**500 份**原始响应（榜上每一条都有），逐份重算 SHA-256 通过 |
+| 证据包 | 完成：**500 份**原始响应（目录里每一条都有），逐份重算 SHA-256 通过 |
 | Lean 证明 | 完成：500 名里 391 个可证数据集、4,970 条定理，内核 PASS，全部基于已存证快照 |
 | 单数据集报告 | 完成：500 份 Markdown，页面上可直接下载 |
-| AI 解释层 | 完成：**500 条**解读（榜上全部），数字护栏 500/500 通过；首轮越界数字自动重写 |
+| AI 解释层 | 完成：**500 条**解读（目录里全部），数字护栏 500/500 通过；首轮越界数字自动重写 |
 | 前端 | 完成：Leptos + WASM，数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引七视图，刷新可直达，手机可直接看 |
 | 工程门禁 | 完成：fmt(Rust+TOML) / clippy / nextest / cargo-deny / lean / 密钥扫描 / 文档 lint |
 | 周度巡检 | 完成：每周一全量体检，指标漂移自动开 PR（基线 + 报告），并往 `history/summary.json` 追加一条指标 |
@@ -123,7 +138,7 @@ cargo install cargo-nextest cargo-deny taplo-cli typos-cli just
 just check
 just clippy-wasm
 
-# 2) 小样本端到端自检（联网，约 90 秒）：200 条 → 榜单 → 解读 → 证据 → 证明
+# 2) 小样本端到端自检（联网，约 90 秒）：200 条 → 数据集目录 → 解读 → 证据 → 证明
 just smoke
 
 # 3) 全量跑批（联网，约 14 分钟）
@@ -137,7 +152,7 @@ just serve
 
 ```bash
 just audit 8 0      # 1) 体检：线程数 8，0 = 全部
-just report         # 2) 聚合榜单 → summary.json / leaderboard.md
+just report         # 2) 聚合 → summary.json / leaderboard.md（数据集目录）
 just explain 500    # 3) 解释层（需要 LLM key；先跑 just probe 验证配置）
 just evidence 100   # 4) 证据包：原始响应 + SHA-256
 just prove 100      # 5) 生成定理并跑 Lean 内核
@@ -169,7 +184,7 @@ shasum -a 256 -c MANIFEST.sha256
 同一趟会往 `history/summary.json` 追加一条**原始计数**（不记问题分：权重一改分数就不可比），
 站点在两点以上时画成曲线，见 [D31](docs/DECISIONS.md)。
 
-> **快照已冻结**：榜单对应 2026-11-14 的全量体检（24,322 条）；
+> **快照已冻结**：体检快照对应 2026-11-14 的全量体检（24,322 条）；
 > 证据与证明对应 2026-11-18 的 500 条原始响应复核。
 > 两个日期属于两批动作，页头「体检于」指前者，证据卡里的「抓取时间」指后者
 > （见 [D26](docs/DECISIONS.md)）。
@@ -190,7 +205,7 @@ assay/
 │   │   ├── lean.rs          #   Lean 模块与定理生成
 │   │   ├── proof.rs         #   快照 → 定理 → lean → proofs.json
 │   │   ├── evidence.rs      #   原始响应落盘 + SHA-256
-│   │   ├── aggregate.rs     #   聚合：summary.json / 两张榜单
+│   │   ├── aggregate.rs     #   聚合：summary.json / 数据集目录
 │   │   ├── export.rs        #   导出 web/data.json
 │   │   ├── explain.rs       #   解释层：模型写话 + 重试
 │   │   ├── single.rs        #   单数据集报告（Markdown）

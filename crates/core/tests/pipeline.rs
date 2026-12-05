@@ -138,6 +138,7 @@ fn audit_and_report_run_offline() {
     let src = fixture();
     let outcome = audit(
         &AuditOptions {
+            ids: None,
             threads: 2,
             limit: 0,
             out_dir: out.clone(),
@@ -227,4 +228,55 @@ fn audit_and_report_run_offline() {
     assert!(alt_md.contains("## 证据"), "指定证据根目录没生效");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 输入路径 C：按 ID 单取。目录快照仍要全量（lag 计算靠它），只过滤体检对象；
+/// 查不到的 ID 必须报错，不能静默产出「0 条」。
+#[test]
+fn audit_by_ids_keeps_full_catalog_but_audits_one() {
+    let dir: PathBuf = std::env::temp_dir().join(format!("assay-one-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.to_string_lossy().to_string();
+    let src = fixture();
+
+    let outcome = audit(
+        &AuditOptions {
+            ids: Some(vec!["b".to_string()]),
+            threads: 1,
+            limit: 0,
+            out_dir: out.clone(),
+        },
+        &src,
+    )
+    .unwrap();
+    assert_eq!(outcome.audited, 1, "只体检指定的一条");
+    let items = assay_core::audit::read_items(&format!("{out}/items.jsonl")).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, "b");
+
+    // 目录快照仍是全量 3 条，否则 lag 天数会静默变成空
+    let snap: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{out}/catalog_snapshot.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snap.as_array().map(|a| a.len()), Some(3));
+
+    // 查不到的 ID：报错，不产出空结果
+    let err = match audit(
+        &AuditOptions {
+            ids: Some(vec!["nope".to_string()]),
+            threads: 1,
+            limit: 0,
+            out_dir: format!("{out}-missing"),
+        },
+        &src,
+    ) {
+        Ok(_) => panic!("ID 不在目录里却跑成功了"),
+        Err(e) => e,
+    };
+    assert!(err.to_string().contains("找不到"), "错误要说清缺哪个 ID");
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(format!("{out}-missing"));
 }

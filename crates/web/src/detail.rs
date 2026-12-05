@@ -130,6 +130,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     let evidence = r.evidence.clone();
     let proof = r.proof.clone();
     let report = r.report;
+    let source = source_badge(r.declared_source.as_deref());
 
     let report_href = r.report_path();
 
@@ -172,6 +173,13 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                 </div>
             }).collect_view()}
         </section>
+
+        {source.map(|b| view! {
+            <p class="hint" id="declared-source">
+                <span class=format!("chip {}", if b.independent { "ok" } else { "warn" })>{b.label}</span>
+                " " {b.note}
+            </p>
+        })}
 
         {(!r.missing_fields.is_empty() || !r.extra_fields.is_empty()).then(|| view! {
             <section class="panel mismatch">
@@ -489,4 +497,118 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl I
             <p class="hint">"每一行是一条真实样例记录，1 表示空值；定理断言「第 N 列恰好有 K 条空值」，由 by decide 交给内核穷举。"</p>
         </section>
     }.into_any()
+}
+
+/// 「声明从哪来」的徽标内容。
+pub(crate) struct SourceBadge {
+    pub label: String,
+    pub note: &'static str,
+    /// 对照是不是独立的（声明与实际不同源）。`sample-header` 是重言式，标警示色。
+    pub independent: bool,
+}
+
+/// 把产物里的 `declaredSource` 翻成一句能看的话。
+///
+/// 为什么要在页面上说这件事：`schema-count` / `schema-field-set` /
+/// `schema-naming-only` 三条规则的 0 命中，只有在「声明」独立于「实际」时才有意义。
+/// hzdata 详情接口不返回字段清单，默认只能拿样例表头当声明——那时三条规则恒为 0，
+/// 页面照样显示「字段一致」。产物里已经记了 `declaredSource`，页面不说，
+/// 等于把重言式当结论。
+///
+/// 没有这个字段（旧冻结产物，含当前 `web/data.json`）就返回 `None`，页面什么都不显示：
+/// 宁可不说，也不默认成「声明独立」——猜错一次就是替平台作保。
+pub(crate) fn source_badge(declared_source: Option<&str>) -> Option<SourceBadge> {
+    let src = declared_source?;
+    Some(match src {
+        "catalog-csv" => SourceBadge {
+            label: "声明来源：外部目录 CSV".to_string(),
+            note: "对照成立：声明来自平台导出的字段清单，实际来自样例表头，两者不同源。",
+            independent: true,
+        },
+        "detail" => SourceBadge {
+            label: "声明来源：详情接口".to_string(),
+            note: "对照成立：声明来自详情接口的字段定义，实际来自样例表头。",
+            independent: true,
+        },
+        "sample-header" => SourceBadge {
+            label: "声明来源：样例表头（同源）".to_string(),
+            note: "对照是重言式：声明与实际取自同一份表头，「字段一致」不代表字段真的对——\
+                   这三条 schema 规则的 0 命中不算结论。",
+            independent: false,
+        },
+        other => SourceBadge {
+            label: format!("声明来源：{other}（页面不认识这个值）"),
+            note: "产物出现了页面没定义的来源取值，别据此判断对照是否成立；先对齐取值。",
+            independent: false,
+        },
+    })
+}
+
+#[cfg(test)]
+mod source_badge_tests {
+    use super::*;
+
+    fn frozen() -> Data {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/data.json");
+        let raw = std::fs::read(&path).expect("仓库里应当有冻结的 web/data.json");
+        serde_json::from_slice(&raw).expect("冻结快照必须能被前端模型直接读")
+    }
+
+    /// 当前冻结产物没有 `declaredSource`：页面不许崩，也不许自己编一个来源。
+    #[test]
+    fn frozen_data_json_shows_no_badge() {
+        let d = frozen();
+        assert!(!d.datasets.is_empty(), "空榜会让这条断言变成空转");
+        let with_field = d
+            .datasets
+            .iter()
+            .filter(|r| r.declared_source.is_some())
+            .count();
+        assert_eq!(
+            with_field, 0,
+            "冻结产物里出现 declaredSource 了，徽标文案要跟着核"
+        );
+        for r in &d.datasets {
+            assert!(source_badge(r.declared_source.as_deref()).is_none());
+        }
+    }
+
+    #[test]
+    fn independent_sources_are_marked_ok() {
+        for src in ["catalog-csv", "detail"] {
+            let b = source_badge(Some(src)).unwrap();
+            assert!(b.independent, "{src} 应当算独立对照");
+            assert!(b.note.contains("对照成立"), "{src}: {}", b.note);
+        }
+    }
+
+    /// 同源必须标警示色，而且话说清楚「0 命中不算结论」——
+    /// 这是整个项目最容易被读成「字段全对」的地方。
+    #[test]
+    fn sample_header_is_flagged_as_tautology() {
+        let b = source_badge(Some("sample-header")).unwrap();
+        assert!(!b.independent, "同源不能标成 ok");
+        assert!(b.note.contains("重言式"), "{}", b.note);
+        assert!(b.note.contains("不算结论"), "{}", b.note);
+    }
+
+    /// 页面没定义过的取值：指出来，不猜成任何一种已知来源。
+    #[test]
+    fn unknown_source_is_named_not_guessed() {
+        let b = source_badge(Some("sample-headers")).unwrap();
+        assert!(!b.independent);
+        assert!(b.label.contains("sample-headers"), "{}", b.label);
+        assert!(b.label.contains("不认识"), "{}", b.label);
+    }
+
+    /// 徽标不许说让人放心的话：它出现的前提就是「这条对照可能有诈」。
+    #[test]
+    fn badge_never_promises_everything_is_fine() {
+        for src in ["catalog-csv", "detail", "sample-header", "whatever"] {
+            let b = source_badge(Some(src)).unwrap();
+            for bad in ["一切正常", "无异常", "可以放心", "完全没有问题"] {
+                assert!(!b.note.contains(bad), "{src} 的文案说了「{bad}」");
+            }
+        }
+    }
 }

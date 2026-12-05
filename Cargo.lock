@@ -136,6 +136,7 @@ name = "assay-web"
 version = "0.2.16"
 dependencies = [
  "console_error_panic_hook",
+ "flate2",
  "gloo-net",
  "leptos",
  "serde",

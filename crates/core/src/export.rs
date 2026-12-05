@@ -437,6 +437,10 @@ fn row(
         "overdue": overdue,
         "stopped": stopped,
         "declaredCols": d.declared_cols,
+        // 「声明这一列从哪来」必须跟着行走：详情页要据此判断这次对照是不是
+        // 重言式（声明与实际同源时，schema 三条规则的 0 命中不算结论）。
+        // 旧产物没有这个字段，前端就不显示徽标——不猜。
+        "declaredSource": d.declared_source,
         "sampleCols": d.sample_cols,
         "sampleRows": d.sample_rows,
         "emptyRate": d.empty_rate,
@@ -470,6 +474,31 @@ mod tests {
     fn ids(n: usize) -> Vec<String> {
         // 前缀高度相似，模拟平台 base64 id 的形状
         (0..n).map(|i| format!("Y2F0YWxvZ0lk{i:08}==")).collect()
+    }
+
+    /// 「声明从哪来」必须跟着行走到页面上：详情页据此判断这次对照是不是重言式。
+    /// 丢了这个字段，页面就只能沉默——而沉默会被读成「字段全对」。
+    #[test]
+    fn row_carries_declared_source() {
+        let mut d = Dataset {
+            id: "x".to_string(),
+            name: "样例".to_string(),
+            declared_cols: 2,
+            sample_cols: 2,
+            ..Default::default()
+        };
+        let tables = SideTables::default();
+        let v = row(&d, &HashMap::new(), &tables, None);
+        assert!(
+            v["declaredSource"].is_null(),
+            "没记录来源时是 null，前端据此不显示徽标：{v}"
+        );
+        d.declared_source = Some("sample-header".to_string());
+        let v = row(&d, &HashMap::new(), &tables, None);
+        assert_eq!(
+            v["declaredSource"], "sample-header",
+            "来源必须原样进 data.json，别在导出时丢掉"
+        );
     }
 
     #[test]

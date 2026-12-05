@@ -172,6 +172,13 @@ pub struct Row {
     pub score: f64,
     #[serde(default)]
     pub proof: Option<Proof>,
+    /// 「声明」这一列从哪来：`catalog-csv` / `detail` / `sample-header`。
+    ///
+    /// 只在产物带了这个字段时才有值。旧产物（含当前冻结的 `web/data.json`）
+    /// 没有它，页面就不显示来源徽标——**不猜、不默认成 catalog-csv**：
+    /// 猜错一次，读者会把「重言式对照」当成「字段真的全对」。
+    #[serde(default)]
+    pub declared_source: Option<String>,
     #[serde(default)]
     pub evidence: Option<Evidence>,
     #[serde(default)]

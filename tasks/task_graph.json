@@ -245,11 +245,13 @@
       "area": "rules",
       "kind": "verify",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "fires_core 的 Lean 规格",
       "why": "现在证的是「数据满足阈值」，不是「规则本身正确」；规格是后者的第一步",
       "files": [
-        "lean/FiresSpec.lean"
+        "lean/FiresSpec.lean",
+        "lean/Parity.lean",
+        "lean/lakefile.lean"
       ],
       "accept": "lake build 通过；规格只描述 Bool 语义，不引用 Rust 代码",
       "deps": [
@@ -261,11 +263,12 @@
       "area": "rules",
       "kind": "verify",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "规格↔实现穷举对账",
       "why": "规格和实现各写一遍，不逐组合对账就只是两份互不相干的文本",
       "files": [
-        "scripts/check-rule-parity.py"
+        "scripts/check-rule-parity.py",
+        "crates/core/tests/rule_parity.rs"
       ],
       "accept": "枚举 Facts 布尔域全部组合，Lean 求值与 Rust 逐条一致；任一不一致打印反例",
       "deps": [
@@ -277,7 +280,7 @@
       "area": "rules",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "对账进 CI",
       "why": "不进 CI 的对账，只会在写它的那一天是对的",
       "files": [

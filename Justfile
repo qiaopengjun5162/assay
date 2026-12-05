@@ -214,8 +214,14 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
+
+# 规则规格与实现的穷举对账：`lean/FiresSpec.lean` 是规则的独立描述，
+# `checks::fires_core` 是实现，两侧在 640 组输入 × 10 条规则上逐条比。
+# 门禁自带 --selftest（改结论 / 抽规则 / 空表三种都必须红）。
+check-rule-parity:
+    python3 scripts/check-rule-parity.py
 
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
 # 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。

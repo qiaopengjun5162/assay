@@ -192,6 +192,19 @@ theorem empty_0_3 : countEmpty rows_0 3 = 2 := by decide
   `json.dumps(rows, ensure_ascii=False)` 一致（分隔符带空格），否则历史哈希全变。
 - 定理数 = 每个数据集列数之和（当前 4,970，覆盖 391 个可证数据集）。
 
+### 3.4.1 规则规格：`lean/FiresSpec.lean`
+
+上面的定理证「这批数据满足阈值」，规则本身是前提——`fires_core` 把 `>` 写成 `>=`，
+定理照样全过。规则的独立描述在 `lean/FiresSpec.lean`：十个分支只写 Bool 语义，
+不引用 Rust。`lean/Parity.lean` 在纯事实域的全部 640 组输入上求值
+（5 类 schema × 2^7 个 Bool / 边界取值，× 10 条规则 = 6,400 条结论），
+`crates/core/tests/rule_parity.rs` 用 `checks::fires_core` 逐条重算，不一致就打印反例。
+
+`just check-rule-parity` 串起三段（`lake build` → 生成对照表 → 对账），
+`--selftest` 用「改一条结论 / 抽一条规则 / 空表」三种破坏证明门禁会红；
+CI 是独立的 `rule-parity` job。对照表不入库：它唯一合法的来源是规格的现算结果。
+规格侧刻意复制 `DESC_MIN = 10`——规格若引用实现的常量，就退化成「实现和自己相等」。
+
 ### 3.5 `evidence.rs`
 
 ```rust

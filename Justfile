@@ -196,7 +196,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme verify-package-selftest offline-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -240,6 +240,15 @@ check-readme:
 # 这条门禁的负向自测：坏子命令 / 只剩 SKIP / 块内后半段出错，三种都必须红。
 check-readme-selftest:
     ./scripts/check-readme-commands.sh --selftest
+
+# `check --json` 的契约：stdout 是一个 JSON 文档，每阶段一条事件。
+# 破了这条，编排方 json.loads(stdout) 会失败在「这次体检过没过」这个最要紧的问题上。
+check-cli-json:
+    bash scripts/check-cli-json.sh
+
+# 负向自测：前面多一行人话 / 阶段缺 errors / 失败无人认领，三种都必须红。
+check-cli-json-selftest:
+    bash scripts/check-cli-json.sh --selftest
 
 # 本地性能基准（可选，不进 check / CI）：先 --save 存基线，改动后 --check 比中位数。
 # 毫秒级负载在 CI 上会随机抖动，所以这是本机自比工具，详见 docs/PERF_BASELINE.md。

@@ -59,6 +59,14 @@ jobs:
       - name: README 命令实跑
         run: ./scripts/check-readme-commands.sh
 
+      # `check --json` 的契约是「stdout 是一个 JSON 文档，每阶段一条事件」。
+      # 破了它，编排方 json.loads(stdout) 会失败在「这次体检到底过没过」上——
+      # 看起来只是脚本报错，实际是结论传不出去。先自测：三类破法都要红。
+      - name: check --json 单文档契约
+        run: |
+          bash scripts/check-cli-json.sh --selftest
+          bash scripts/check-cli-json.sh
+
       # 「零容忍」里的每一个例外都要留姓名和理由。散落的 unsafe / #[allow] 不登记，
       # 等于零容忍悄悄开了口子——而且开的口子没人知道在哪。
       - name: unsafe 与 allow 登记表

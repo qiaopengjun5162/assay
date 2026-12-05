@@ -479,10 +479,7 @@ mod tests {
     #[test]
     fn empty_table_is_not_ingested_not_broken() {
         assert_eq!(ApiError::NotIngested.code(), ApiCode::NotIngested);
-        assert_eq!(
-            ApiError::NotIngested.code().status(),
-            StatusCode::NOT_FOUND
-        );
+        assert_eq!(ApiError::NotIngested.code().status(), StatusCode::NOT_FOUND);
     }
 
     /// 404 要带上「为什么没有」，否则前端只能显示一个空榜。

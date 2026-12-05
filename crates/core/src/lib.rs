@@ -34,6 +34,7 @@ pub mod raw_table;
 pub mod redact;
 pub mod scoring;
 pub mod single;
+pub mod ui;
 pub mod util;
 
 pub use model::{CatalogRecord, Dataset};

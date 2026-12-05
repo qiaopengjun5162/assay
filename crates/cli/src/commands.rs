@@ -16,6 +16,78 @@ use assay_core::{
     provenance,
 };
 use std::path::Path;
+
+/// `check --json` 的阶段事件收集器：一条命令 = **一个** JSON 文档，每阶段一条事件。
+///
+/// 为什么不是每阶段打一行 NDJSON：调用方要的是「这次体检整体什么结果」，
+/// 行流得自己拼，还会漏掉「没有输出的阶段」。单文档 `json.loads` 一次就够。
+///
+/// 终端模式下 `begin/field` 什么都不做——人话由调用点自己打（表格、多行提示
+/// 都不是一行能表达的），这里只负责 JSON 那一侧。
+struct StageLog {
+    json: bool,
+    events: Vec<serde_json::Value>,
+    current: Option<usize>,
+}
+
+impl StageLog {
+    fn new(json: bool) -> Self {
+        Self {
+            json,
+            events: Vec::new(),
+            current: None,
+        }
+    }
+
+    /// 开一个阶段：`{"stage": name, "errors": []}`，后面的字段往里填。
+    fn begin(&mut self, name: &str) {
+        if !self.json {
+            return;
+        }
+        self.events
+            .push(serde_json::json!({ "stage": name, "errors": [] }));
+        self.current = Some(self.events.len() - 1);
+    }
+
+    /// 给当前阶段填字段。没开阶段（`begin` 之前）就丢弃——那种错由 `fail` 兜。
+    fn field(&mut self, detail: serde_json::Value) {
+        if !self.json {
+            return;
+        }
+        let Some(i) = self.current else { return };
+        if let (serde_json::Value::Object(ev), serde_json::Value::Object(add)) =
+            (&mut self.events[i], detail)
+        {
+            ev.extend(add);
+        }
+    }
+
+    /// 把失败写进当前阶段的 `errors`。第一个阶段就炸（`current` 为空）时补一条
+    /// `precheck` 事件——否则错误没有落脚处，文档会显示 `ok:false` 却一条原因都没有。
+    fn fail(&mut self, msg: &str) {
+        if self.current.is_none() {
+            self.begin("precheck");
+        }
+        if let Some(i) = self.current {
+            if let Some(errs) = self.events[i]
+                .get_mut("errors")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                errs.push(serde_json::Value::String(msg.to_string()));
+            }
+        }
+    }
+
+    fn finish(&self, ok: bool) -> String {
+        let doc = serde_json::json!({ "ok": ok, "stages": self.events });
+        serde_json::to_string(&doc).unwrap_or_else(|e| {
+            // 序列化自己的 JSON 失败只可能是内部 bug；给一个还能被解析的兜底，
+            // 别让调用方收到空 stdout。
+            format!(r#"{{"ok":false,"stages":[],"error":"序列化失败：{e}"}}"#)
+        })
+    }
+}
+
 /// 全部子命令的编排入口。
 ///
 /// 每个分支的纪律：**判定交给 core，输出与退出码留在这里**。
@@ -69,164 +141,268 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 ids: &ids,
                 prove,
             };
-            if let Some(msg) = plan.conflict() {
-                return Err(assay_core::Error::Other(msg));
-            }
-            // 文件是否存在是 I/O，不是参数语义，放在纯校验之后查。
-            if let Some(csv) = field_baseline.as_deref() {
-                if !std::path::Path::new(csv).is_file() {
-                    return Err(assay_core::Error::Other(format!(
-                        "字段基准 CSV 不存在: {csv}"
-                    )));
+            // `--json` 的契约：stdout 是**一个** JSON 文档，每个阶段一条事件。
+            // 以前只有 ③ 打数组、前后还是中文——编排方得先剥人话再用正则捞数组，
+            // 而「捞到的数组缺了哪几个阶段」它自己也不知道。
+            let mut log = StageLog::new(json);
+            // JSON 模式下把 core 的进度行关掉：stdout 只留那一个文档，
+            // 否则调用方 `json.loads(stdout)` 会被「目录拉取完成」这类行顶掉。
+            assay_core::ui::set_quiet(json);
+            let items_path = Path::new(&out)
+                .join("items.jsonl")
+                .to_string_lossy()
+                .to_string();
+            let catalog_path = Path::new(&out)
+                .join("catalog_snapshot.json")
+                .to_string_lossy()
+                .to_string();
+
+            // 闭包包住整条流水线：失败时才能把错误挂到「当前阶段」的 `errors` 上。
+            // 不包的话，Err 一路冒到 main 往 stderr 打一段，stdout 只剩半截 JSON。
+            let outcome: assay_core::Result<()> = (|| {
+                if let Some(msg) = plan.conflict() {
+                    return Err(assay_core::Error::Other(msg));
                 }
-            }
-            // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
-            // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
-            let rs = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
-                assay_core::Error::Other(format!(
-                    "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
-                ))
-            })?;
-            let client = make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
-            let o = audit::audit(
-                &audit::AuditOptions {
-                    ids: (!ids.is_empty()).then(|| ids.clone()),
-                    resume,
-                    threads: 4,
-                    limit,
-                    out_dir: out.clone(),
-                },
-                client.as_ref(),
-            )?;
-            println!("① 体检：audited={} failed={}", o.audited, o.failed);
-            let summary = aggregate::aggregate(
-                &Path::new(&out).join("items.jsonl").to_string_lossy(),
-                &Path::new(&out)
-                    .join("catalog_snapshot.json")
-                    .to_string_lossy(),
-                &out,
-            )?;
-            println!(
-                "② 聚合：withPreview={} schemaMismatch={}",
-                summary["withPreview"], summary["schemaMismatch"]
-            );
-            println!("③ 检查项（规则集 {}）：", rs.as_str());
-            print_checks(
-                &Path::new(&out).join("items.jsonl").to_string_lossy(),
-                &Path::new(&out)
-                    .join("catalog_snapshot.json")
-                    .to_string_lossy(),
-                json,
-                rs,
-            )?;
-            // 独立字段基准：声明取自外部目录 CSV，实际取自样例表头。
-            // 产物和规则命中是同一批事实，读者可以拿 CSV 自己复核。
-            if let Some(csv) = field_baseline.as_deref() {
-                let items =
-                    audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
-                let rep = field_baseline::report_from_items(csv, &items)?;
-                std::fs::write(
-                    Path::new(&out).join("field_baseline.json"),
-                    serde_json::to_vec_pretty(&rep)?,
+                // 文件是否存在是 I/O，不是参数语义，放在纯校验之后查。
+                if let Some(csv) = field_baseline.as_deref() {
+                    if !std::path::Path::new(csv).is_file() {
+                        return Err(assay_core::Error::Other(format!(
+                            "字段基准 CSV 不存在: {csv}"
+                        )));
+                    }
+                }
+                // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
+                // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
+                let rs = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
+                    assay_core::Error::Other(format!(
+                        "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
+                    ))
+                })?;
+                let client =
+                    make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
+                let o = audit::audit(
+                    &audit::AuditOptions {
+                        ids: (!ids.is_empty()).then(|| ids.clone()),
+                        resume,
+                        threads: 4,
+                        limit,
+                        out_dir: out.clone(),
+                    },
+                    client.as_ref(),
                 )?;
-                println!(
-                    "   字段基准：对照 {} 条，一致 {}，不一致 {}（无样例 {}，CSV 查不到 {}）",
-                    rep.compared, rep.agreeing, rep.disagreeing, rep.skipped, rep.not_found
-                );
-            }
-            if !no_evidence {
-                let items =
-                    audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
-                // 产品包第 5、6 项：确权预检卡 + 合规自查表。逐项事实 + 留白，
-                // 不给结论。来源/开放级别的声明按平台标注的事实勾选，
-                // 授权声明默认「未提供」——工具不替人宣称有授权。
-                let decl = provenance::Declarations {
-                    source_declared: true,
-                    open_level_declared: true,
-                    authorization_declared: false,
-                };
-                let prov = provenance::build(&items, &decl)?;
-                let prov_path = Path::new(&out).join("provenance.json");
-                std::fs::write(&prov_path, provenance::to_json(&prov)?)?;
-                println!(
-                    "④ 确权卡/合规表：{} / {} 项（留白 {} 项）",
-                    prov.rights.items.len(),
-                    prov.compliance.items.len(),
-                    prov.rights
+                log.begin("audit");
+                log.field(serde_json::json!({ "audited": o.audited, "failed": o.failed }));
+                if !json {
+                    println!("① 体检：audited={} failed={}", o.audited, o.failed);
+                }
+
+                let summary = aggregate::aggregate(&items_path, &catalog_path, &out)?;
+                log.begin("aggregate");
+                log.field(serde_json::json!({
+                    "withPreview": summary["withPreview"],
+                    "schemaMismatch": summary["schemaMismatch"],
+                }));
+                if !json {
+                    println!(
+                        "② 聚合：withPreview={} schemaMismatch={}",
+                        summary["withPreview"], summary["schemaMismatch"]
+                    );
+                }
+
+                log.begin("checks");
+                if json {
+                    // 规则集标识必须进产物：否则调用方拿到子集计数，却以为是 default 全表。
+                    log.field(serde_json::json!({
+                        "ruleset": rs.as_str(),
+                        "items": crate::term::checks_rows(&items_path, &catalog_path, rs)?,
+                    }));
+                } else {
+                    println!("③ 检查项（规则集 {}）：", rs.as_str());
+                    print_checks(&items_path, &catalog_path, false, rs)?;
+                }
+
+                // 独立字段基准：声明取自外部目录 CSV，实际取自样例表头。
+                // 产物和规则命中是同一批事实，读者可以拿 CSV 自己复核。
+                if let Some(csv) = field_baseline.as_deref() {
+                    let items = audit::read_items(&items_path)?;
+                    let rep = field_baseline::report_from_items(csv, &items)?;
+                    std::fs::write(
+                        Path::new(&out).join("field_baseline.json"),
+                        serde_json::to_vec_pretty(&rep)?,
+                    )?;
+                    log.begin("fieldBaseline");
+                    log.field(serde_json::json!({
+                        "compared": rep.compared,
+                        "agreeing": rep.agreeing,
+                        "disagreeing": rep.disagreeing,
+                        "skipped": rep.skipped,
+                        "notFound": rep.not_found,
+                    }));
+                    if !json {
+                        println!(
+                            "   字段基准：对照 {} 条，一致 {}，不一致 {}（无样例 {}，CSV 查不到 {}）",
+                            rep.compared, rep.agreeing, rep.disagreeing, rep.skipped, rep.not_found
+                        );
+                    }
+                }
+
+                if !no_evidence {
+                    let items = audit::read_items(&items_path)?;
+                    // 产品包第 5、6 项：确权预检卡 + 合规自查表。逐项事实 + 留白，
+                    // 不给结论。来源/开放级别的声明按平台标注的事实勾选，
+                    // 授权声明默认「未提供」——工具不替人宣称有授权。
+                    let decl = provenance::Declarations {
+                        source_declared: true,
+                        open_level_declared: true,
+                        authorization_declared: false,
+                    };
+                    let prov = provenance::build(&items, &decl)?;
+                    let prov_path = Path::new(&out).join("provenance.json");
+                    std::fs::write(&prov_path, provenance::to_json(&prov)?)?;
+                    let manual = prov
+                        .rights
                         .items
                         .iter()
                         .chain(prov.compliance.items.iter())
                         .filter(|i| i.state == provenance::CheckState::Manual)
-                        .count()
-                );
-                // 准入模式（应用层，默认关）：调用方阈值 → 逐份提示，非尺子结论。
-                if admission {
-                    use assay_core::admission;
-                    use assay_core::checks;
-                    let cfg = admission::AdmissionConfig {
-                        enabled: true,
-                        thresholds_from_caller: thresholds.is_some(),
-                        thresholds: match thresholds.as_deref() {
-                            Some(s) => admission::parse_thresholds(s, rs)?,
-                            None => std::collections::BTreeMap::new(),
-                        },
-                    };
-                    let selected: Vec<_> = checks::ALL.iter().filter(|c| rs.contains(c)).collect();
-                    let mut results = Vec::with_capacity(items.len());
-                    for d in &items {
-                        let facts = checks::Facts::of(d);
-                        let hits: std::collections::BTreeMap<String, usize> = selected
-                            .iter()
-                            .map(|c| (c.id.to_string(), usize::from(checks::fires(c, &facts))))
-                            .collect();
-                        if let Some(r) = admission::evaluate(&cfg, rs, &hits)? {
-                            results.push(r);
+                        .count();
+                    log.begin("provenance");
+                    log.field(serde_json::json!({
+                        "rights": prov.rights.items.len(),
+                        "compliance": prov.compliance.items.len(),
+                        "manual": manual,
+                    }));
+                    if !json {
+                        println!(
+                            "④ 确权卡/合规表：{} / {} 项（留白 {} 项）",
+                            prov.rights.items.len(),
+                            prov.compliance.items.len(),
+                            manual
+                        );
+                    }
+
+                    // 准入模式（应用层，默认关）：调用方阈值 → 逐份提示，非尺子结论。
+                    if admission {
+                        use assay_core::admission;
+                        use assay_core::checks;
+                        let cfg = admission::AdmissionConfig {
+                            enabled: true,
+                            thresholds_from_caller: thresholds.is_some(),
+                            thresholds: match thresholds.as_deref() {
+                                Some(s) => admission::parse_thresholds(s, rs)?,
+                                None => std::collections::BTreeMap::new(),
+                            },
+                        };
+                        let selected: Vec<_> =
+                            checks::ALL.iter().filter(|c| rs.contains(c)).collect();
+                        let mut results = Vec::with_capacity(items.len());
+                        for d in &items {
+                            let facts = checks::Facts::of(d);
+                            let hits: std::collections::BTreeMap<String, usize> = selected
+                                .iter()
+                                .map(|c| (c.id.to_string(), usize::from(checks::fires(c, &facts))))
+                                .collect();
+                            if let Some(r) = admission::evaluate(&cfg, rs, &hits)? {
+                                results.push(r);
+                            }
+                        }
+                        let adm_path = Path::new(&out).join("admission.json");
+                        std::fs::write(&adm_path, serde_json::to_vec_pretty(&results)?)?;
+                        log.begin("admission");
+                        log.field(serde_json::json!({
+                            "flagged": results.len(),
+                            "thresholdsFrom": if thresholds.is_some() { "caller" } else { "demo" },
+                        }));
+                        if !json {
+                            println!(
+                                "   准入提示（非尺子结论）：{} 份，阈值来源 {}",
+                                results.len(),
+                                if thresholds.is_some() {
+                                    "调用方"
+                                } else {
+                                    "演示"
+                                }
+                            );
                         }
                     }
-                    let adm_path = Path::new(&out).join("admission.json");
-                    std::fs::write(&adm_path, serde_json::to_vec_pretty(&results)?)?;
-                    println!(
-                        "   准入提示（非尺子结论）：{} 份，阈值来源 {}",
-                        results.len(),
-                        if thresholds.is_some() {
-                            "调用方"
-                        } else {
-                            "演示"
-                        }
-                    );
-                }
-                let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
-                println!("⑤ 证据封存：{}/{} 条", ev.captured, ev.total);
-                // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，
-                // 在这里会把「尺子」整条命令提前截断，连退出码都表达不了。
-                let report = evidence::verify_index(
-                    &Path::new(&out).join("evidence.json"),
-                    &Path::new(&out).join("evidence"),
-                )?;
-                let bad = report.listed - report.matched;
-                println!("⑥ 封条复核：{} / {} 份一致", report.matched, report.listed);
-                if !report.passed() {
-                    return Err(assay_core::Error::Other(format!(
-                        "封条复核有 {bad} 份不一致"
-                    )));
-                }
-                // 可选：接着出 Lean 证明，这样同一个目录能直接 `pack` 出审计包。
-                // 不加 --prove 就停在封条——Lean 不是每台机器都有，默认不强制。
-                if prove {
-                    proof::require_lean()?;
-                    let o = proof::prove_top(&items, items.len(), &out, client.as_ref())?;
-                    println!(
-                        "⑦ 证明：{} 条定理 / {} 个数据集，内核 {}",
-                        o.theorems,
-                        o.entries,
-                        if o.passed { "PASS" } else { "FAIL" }
-                    );
-                    if !o.passed {
+
+                    let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
+                    log.begin("evidence");
+                    log.field(serde_json::json!({
+                        "captured": ev.captured,
+                        "total": ev.total,
+                    }));
+                    if !json {
+                        println!("⑤ 证据封存：{}/{} 条", ev.captured, ev.total);
+                    }
+
+                    // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，
+                    // 在这里会把「尺子」整条命令提前截断，连退出码都表达不了。
+                    let report = evidence::verify_index(
+                        &Path::new(&out).join("evidence.json"),
+                        &Path::new(&out).join("evidence"),
+                    )?;
+                    let bad = report.listed - report.matched;
+                    log.begin("verifyEvidence");
+                    log.field(serde_json::json!({
+                        "listed": report.listed,
+                        "matched": report.matched,
+                        "mismatched": bad,
+                    }));
+                    if !json {
+                        println!("⑥ 封条复核：{} / {} 份一致", report.matched, report.listed);
+                    }
+                    if !report.passed() {
                         return Err(assay_core::Error::Other(format!(
-                            "Lean 内核未通过：\n{}",
-                            o.lean_stdout
+                            "封条复核有 {bad} 份不一致"
                         )));
                     }
+
+                    // 可选：接着出 Lean 证明，这样同一个目录能直接 `pack` 出审计包。
+                    // 不加 --prove 就停在封条——Lean 不是每台机器都有，默认不强制。
+                    if prove {
+                        log.begin("proof");
+                        proof::require_lean()?;
+                        let o = proof::prove_top(&items, items.len(), &out, client.as_ref())?;
+                        log.field(serde_json::json!({
+                            "theorems": o.theorems,
+                            "entries": o.entries,
+                            "passed": o.passed,
+                        }));
+                        if !json {
+                            println!(
+                                "⑦ 证明：{} 条定理 / {} 个数据集，内核 {}",
+                                o.theorems,
+                                o.entries,
+                                if o.passed { "PASS" } else { "FAIL" }
+                            );
+                        }
+                        if !o.passed {
+                            return Err(assay_core::Error::Other(format!(
+                                "Lean 内核未通过：\n{}",
+                                o.lean_stdout
+                            )));
+                        }
+                    }
+                }
+                Ok(())
+            })();
+
+            match outcome {
+                Ok(()) => {
+                    if json {
+                        println!("{}", log.finish(true));
+                    }
+                }
+                Err(e) => {
+                    if json {
+                        log.fail(&e.to_string());
+                        println!("{}", log.finish(false));
+                        // 文档已经按契约输出了，失败由退出码表达。
+                        // 再 `return Err` 会让 main 往 stderr 补一段，与 stdout 的文档不同步。
+                        std::process::exit(1);
+                    }
+                    return Err(e);
                 }
             }
         }
@@ -1304,5 +1480,62 @@ mod pack_date_tests {
             captured_date_of(dir.to_str().unwrap()).is_err(),
             "非法日期不许落成包名"
         );
+    }
+}
+
+#[cfg(test)]
+mod stage_log_tests {
+    use super::*;
+
+    fn doc(text: &str) -> serde_json::Value {
+        serde_json::from_str(text).expect("整条输出必须能被 json 一次解析")
+    }
+
+    /// 契约：每阶段一条事件，事件里一定有 `errors` 数组；失败挂在**当前**阶段上。
+    #[test]
+    fn one_event_per_stage_and_failures_land_on_the_current_one() {
+        let mut log = StageLog::new(true);
+        log.begin("audit");
+        log.field(serde_json::json!({ "audited": 30, "failed": 0 }));
+        log.begin("verifyEvidence");
+        log.field(serde_json::json!({ "listed": 30 }));
+        log.fail("封条复核有 1 份不一致");
+
+        let d = doc(&log.finish(false));
+        assert_eq!(d["ok"], false);
+        let stages = d["stages"].as_array().unwrap();
+        assert_eq!(stages.len(), 2, "每阶段一条，不多不少");
+        assert_eq!(stages[0]["stage"], "audit");
+        assert_eq!(stages[0]["audited"], 30);
+        assert_eq!(stages[1]["stage"], "verifyEvidence");
+        for s in stages {
+            assert!(s["errors"].is_array(), "每阶段都必须有 errors：{s}");
+        }
+        assert_eq!(stages[0]["errors"].as_array().unwrap().len(), 0);
+        assert_eq!(stages[1]["errors"][0], "封条复核有 1 份不一致");
+    }
+
+    /// 第一个阶段就炸时错误没有落脚处，必须补一条 `precheck`——
+    /// 否则文档显示 `ok:false` 却一条原因都没有，调用方只能猜。
+    #[test]
+    fn failure_before_any_stage_gets_a_precheck_event() {
+        let mut log = StageLog::new(true);
+        log.fail("未知规则集 x");
+        let d = doc(&log.finish(false));
+        let stages = d["stages"].as_array().unwrap();
+        assert_eq!(stages.len(), 1);
+        assert_eq!(stages[0]["stage"], "precheck");
+        assert_eq!(stages[0]["errors"][0], "未知规则集 x");
+    }
+
+    /// 终端模式不许往文档里塞任何事件：人类看的输出由调用点自己打。
+    #[test]
+    fn terminal_mode_collects_nothing() {
+        let mut log = StageLog::new(false);
+        log.begin("audit");
+        log.field(serde_json::json!({ "audited": 1 }));
+        let d = doc(&log.finish(true));
+        assert_eq!(d["ok"], true);
+        assert_eq!(d["stages"].as_array().unwrap().len(), 0);
     }
 }

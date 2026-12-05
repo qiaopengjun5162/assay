@@ -5,16 +5,15 @@
 use assay_core::{aggregate, audit, checks};
 use std::path::Path;
 
-/// 打检查项清单：定义 + 本批命中数。
+/// 检查项清单的命中数：`(检查项, 本批命中数)` + 本批条数。
 ///
-/// 命中数按整批算，不受 `export --limit` 影响——「2,791 条里 163 条」这种句子
-/// 两边的数必须来自同一个分母，否则又是一处「看起来对、对不上」。
-pub(crate) fn print_checks(
+/// 抽出来是为了让 `print_checks`（终端表格）与 `checks_rows`（`check --json`
+/// 的事件）算的是同一份东西——各算一遍，迟早一个分母变了另一个没变。
+fn checks_tally(
     items_path: &str,
     catalog_path: &str,
-    as_json: bool,
     ruleset: checks::RuleSet,
-) -> assay_core::Result<()> {
+) -> assay_core::Result<(Vec<(&'static checks::Check, usize)>, usize)> {
     let items: Vec<assay_core::Dataset> = if Path::new(items_path).is_file() {
         audit::read_items(items_path)?
     } else {
@@ -35,26 +34,59 @@ pub(crate) fn print_checks(
             .iter()
             .map(|d| checks::Facts::with_catalog(d, update.get(&d.id).map(|s| s.as_str()))),
     );
-    let total = items.len();
+    Ok((tally, items.len()))
+}
+
+/// 检查项清单的 JSON 行。`check --json` 把它嵌进单文档的 `checks` 事件里。
+pub(crate) fn checks_rows(
+    items_path: &str,
+    catalog_path: &str,
+    ruleset: checks::RuleSet,
+) -> assay_core::Result<Vec<serde_json::Value>> {
+    let (tally, total) = checks_tally(items_path, catalog_path, ruleset)?;
+    Ok(rows_of(&tally, total, ruleset))
+}
+
+fn rows_of(
+    tally: &[(&'static checks::Check, usize)],
+    total: usize,
+    ruleset: checks::RuleSet,
+) -> Vec<serde_json::Value> {
+    tally
+        .iter()
+        .map(|(c, hits)| {
+            serde_json::json!({
+                "ruleset": ruleset.as_str(),
+                "id": c.id,
+                "title": c.title,
+                "dim": c.dim,
+                "weight": c.weight,
+                "note": c.note,
+                "hits": hits,
+                "of": total,
+            })
+        })
+        .collect()
+}
+
+/// 打检查项清单：定义 + 本批命中数。
+///
+/// 命中数按整批算，不受 `export --limit` 影响——「2,791 条里 163 条」这种句子
+/// 两边的数必须来自同一个分母，否则又是一处「看起来对、对不上」。
+pub(crate) fn print_checks(
+    items_path: &str,
+    catalog_path: &str,
+    as_json: bool,
+    ruleset: checks::RuleSet,
+) -> assay_core::Result<()> {
+    let (tally, total) = checks_tally(items_path, catalog_path, ruleset)?;
 
     if as_json {
         // 规则集标识必须进产物：否则调用方拿到子集计数，却以为是 default 全表。
-        let rows: Vec<serde_json::Value> = tally
-            .iter()
-            .map(|(c, hits)| {
-                serde_json::json!({
-                    "ruleset": ruleset.as_str(),
-                    "id": c.id,
-                    "title": c.title,
-                    "dim": c.dim,
-                    "weight": c.weight,
-                    "note": c.note,
-                    "hits": hits,
-                    "of": total,
-                })
-            })
-            .collect();
-        println!("{}", serde_json::to_string_pretty(&rows)?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows_of(&tally, total, ruleset))?
+        );
         return Ok(());
     }
 

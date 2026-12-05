@@ -322,7 +322,10 @@ pub(crate) enum Command {
         /// 现场用 --limit 抽样；目录快照仍全量落盘。
         #[arg(long, default_value_t = 0)]
         limit: usize,
-        /// 检查项只输出 JSON
+        /// 整条输出为一个 JSON 文档：每阶段一条事件，失败挂在对应阶段的 errors 上
+        ///
+        /// 不是「检查项那一坨是 JSON」——那样 stdout 是中文散文夹一段数组，
+        /// 编排方得先剥人话再解析。加了它 stdout 只有这个文档，进度行按静默处理。
         #[arg(long)]
         json: bool,
         /// 跳过证据封存与复核（只想快速看结论时）

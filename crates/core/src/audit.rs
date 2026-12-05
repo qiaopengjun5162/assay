@@ -49,18 +49,25 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     fs::create_dir_all(&opts.out_dir)?;
 
     let (total, pages, _) = client.catalog_page(1)?;
-    println!("目录: total={total} pages={pages} threads={}", opts.threads);
+    crate::ui::progress(format_args!(
+        "目录: total={total} pages={pages} threads={}",
+        opts.threads
+    ));
     let catalog = client.catalog_all(opts.threads)?;
-    println!(
+    crate::ui::progress(format_args!(
         "目录拉取完成: {} 条，耗时 {:.1}s",
         catalog.len(),
         t0.elapsed().as_secs_f64()
-    );
+    ));
 
     // 目录快照必须落盘：aggregate 靠 updateTime 算滞后天数
     let snap_path = Path::new(&opts.out_dir).join("catalog_snapshot.json");
     fs::write(&snap_path, serde_json::to_string(&catalog)?)?;
-    println!("目录快照: {}（{} 条）", snap_path.display(), catalog.len());
+    crate::ui::progress(format_args!(
+        "目录快照: {}（{} 条）",
+        snap_path.display(),
+        catalog.len()
+    ));
     let catalog_total = catalog.len();
 
     // 输入路径 C：先拉全量目录（快照要完整），再按 sourceCode 过滤。
@@ -83,7 +90,10 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
                     missing.join(", ")
                 )));
             }
-            println!("按 ID 单取: {} 条（目录 {catalog_total} 条）", picked.len());
+            crate::ui::progress(format_args!(
+                "按 ID 单取: {} 条（目录 {catalog_total} 条）",
+                picked.len()
+            ));
             picked
         }
         _ => catalog,
@@ -109,7 +119,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         )));
     }
     if done_before > 0 {
-        println!("检测到已完成 {done_before} 条，续跑");
+        crate::ui::progress(format_args!("检测到已完成 {done_before} 条，续跑"));
     }
 
     // 快照清单：给 `export` 一个不靠人记的时间来源。
@@ -125,7 +135,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             "threads": opts.threads,
         });
         fs::write(&run_path, serde_json::to_string_pretty(&manifest)?)?;
-        println!("跑批清单: {}", run_path.display());
+        crate::ui::progress(format_args!("跑批清单: {}", run_path.display()));
     }
 
     let t1 = Instant::now();
@@ -141,11 +151,11 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             if n.is_multiple_of(500) {
                 let rate = n as f64 / t1.elapsed().as_secs_f64().max(1.0);
                 let remain = (picked.len().saturating_sub(n)) as f64 / rate.max(0.01) / 60.0;
-                println!(
+                crate::ui::progress(format_args!(
                     "  进度 {n}/{} ({:.1}%) {rate:.1} 条/秒 预计剩余 {remain:.1} 分钟",
                     picked.len(),
                     n as f64 / picked.len().max(1) as f64 * 100.0
-                );
+                ));
             }
             Some(ds)
         })
@@ -166,7 +176,9 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
 
     let elapsed = t1.elapsed().as_secs_f64() / 60.0;
     let failed = failed.load(Ordering::SeqCst);
-    println!("体检完成: {written} 条，详情失败 {failed} 条，耗时 {elapsed:.1} 分钟");
+    crate::ui::progress(format_args!(
+        "体检完成: {written} 条，详情失败 {failed} 条，耗时 {elapsed:.1} 分钟"
+    ));
     Ok(AuditOutcome {
         audited: written,
         failed,

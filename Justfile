@@ -196,7 +196,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme verify-package-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -251,6 +251,16 @@ bench *ARGS:
 # 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。
 a11y:
     bash scripts/a11y.sh
+
+# 断网全链演练：把「会场没网」当既定场景跑一遍并留档（日志在 target/offline-rehearsal）。
+# A 段：fixture 从零体检（不需要网络）；B 段：用既有快照打包 + 验包。
+# 断网**不能**重新抓证据——这一条会写在结论里，不含糊成「全部能跑」。
+offline-rehearsal *ARGS:
+    ./scripts/offline-rehearsal.sh {{ARGS}}
+
+# 断网演练的自测：先证明死代理真的挡住了出网（挡不住的「断网演练」是自欺）。
+offline-selftest:
+    ./scripts/offline-rehearsal.sh --selftest
 
 # wasm 断网构建：trunk 的工具下载管不到 cargo 的 --offline，所以把代理指到死端口再建。
 # 用法：just wasm-offline（约 20s） / just wasm-offline --compare（联网+断网各一次，比产物指纹）

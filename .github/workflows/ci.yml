@@ -74,6 +74,11 @@ jobs:
       # 现场断网是既定场景。trunk 的工具下载管不到 cargo 的 --offline，
       # 所以脚本把代理指到死端口再构建——这条自测只查「版本不一致会不会红」，
       # 真构建留给需要时手动跑（just wasm-offline --compare）。
+      # 「断网当天能跑」是既定要求。先证明死代理确实挡住出网，
+      # 否则所谓断网演练只是演给自己看的。
+      - name: 断网演练的环境自测
+        run: ./scripts/offline-rehearsal.sh --selftest
+
       - name: wasm 离线构建的版本检查自测
         run: ./scripts/build-wasm-offline.sh --selftest
 

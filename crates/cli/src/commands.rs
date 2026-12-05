@@ -4,7 +4,7 @@
 //! 自己只做路径拼接与输出格式。`make_source` 是唯一知道「有几种数据源」的地方。
 
 use crate::gates::{
-    bundle_manifest, check_proofs, tamper, verify_bundle, verify_evidence, verify_reports,
+    bundle_manifest, check_proofs, doctor, tamper, verify_bundle, verify_evidence, verify_reports,
 };
 use crate::make_source;
 use crate::make_source_with_baseline;
@@ -629,6 +629,9 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 }
                 None => println!("{json}"),
             }
+        }
+        Command::Doctor => {
+            std::process::exit(doctor(&out));
         }
         Command::CheckProofs { files } => {
             std::process::exit(check_proofs(&files));

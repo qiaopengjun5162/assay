@@ -98,6 +98,10 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 ./target/release/assay check --source hzdata: --id S330000TAB0220210528000532
 ```
 
+拿到别人的一批产物想先看「缺什么、能不能复核」，用 `assay doctor --out <产物目录>`：
+只读、不改文件，缺必需件退出码 1，能跑但结论会变弱的（缺目录快照、证明来自实时抓取）
+逐条列出来——它需要一个现成的产物目录，所以不放在上面这段可直接照抄的命令里。
+
 ---
 
 <details>

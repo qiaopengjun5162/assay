@@ -574,7 +574,7 @@
       "area": "artifacts",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "assay doctor（产物自检）",
       "why": "拿到别人给的产物目录，现在只能靠一个个子命令猜哪里缺；缺文件时报错还很晚",
       "files": [

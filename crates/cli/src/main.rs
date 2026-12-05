@@ -192,6 +192,11 @@ pub(crate) enum Command {
         #[arg(long, default_value = "web")]
         root: String,
     },
+    /// 产物自检：拿到一批产物先看「缺什么、能不能复核」
+    ///
+    /// 只读，不改任何文件。缺必需件退出码 1；只有「提醒」（缺快照、证明来自实时抓取等）
+    /// 时退出码 0——提醒是结论会变弱，不是产物坏了。
+    Doctor,
     /// 篡改演示：把一条定理的计数 +1，确认内核会拒绝
     Tamper {
         /// 证明文件（默认读 --out 下的 TopProofs.lean）

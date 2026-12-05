@@ -127,6 +127,9 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     let run_path = Path::new(&opts.out_dir).join("run.json");
     if done_before == 0 || !run_path.exists() {
         let manifest = serde_json::json!({
+            // 产物格式版本。`doctor` 靠它判断「这批产物是哪一版程序写的」；
+            // 没有这个字段说明是更早的产物——那时候格式还没被当成契约。
+            "schema": RUN_SCHEMA,
             "capturedAt": crate::util::now_iso8601(),
             // 数据源名：聚合阶段的榜单标题要用它，避免换源后标题还印着浙江。
             "platform": client.platform(),
@@ -213,6 +216,9 @@ pub fn pick_declaration(
     };
     (fallback.to_vec(), origin)
 }
+
+/// `run.json` 的格式版本。改产物字段含义时 +1，别复用旧号。
+pub const RUN_SCHEMA: &str = "assay-run/v1";
 
 fn audit_one(
     rec: &CatalogRecord,

@@ -7,6 +7,175 @@
 use assay_core::bundle;
 use std::path::Path;
 
+/// 产物自检：拿到别人给的一批产物，先回答「缺什么、能不能复核」。
+///
+/// 为什么要有这个命令：以前只能一个个子命令试——`verify-evidence` 缺文件报的是
+/// 「哈希不符」，`report` 缺快照报的是「滞后天数为空」，`export` 缺 summary 直接 Err。
+/// 三种报错都在很久之后出现，而且都不说「你少了哪个文件」。人拿到一个陌生目录，
+/// 第一件事本该是「先看它完整不完整」。
+///
+/// 分两档：
+/// - **缺件**（退出码 1）：没有它下游结论就是错的，必须补
+/// - **提醒**（不影响退出码）：能跑但结论会变弱（缺快照 → 时效性全空；缺 platform
+///   → 报告头写「未标注平台」；证明来自实时抓取 → 不是针对快照的证明）
+///
+/// 不做的事：不猜「这应该是哪一批数据」，不替人决定能不能用。
+pub(crate) fn doctor(out: &str) -> i32 {
+    let root = Path::new(out);
+    if !root.is_dir() {
+        println!("FAIL {out} 不是目录（--out 指错了？）");
+        return 1;
+    }
+
+    let mut missing: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    let mut oks: Vec<String> = Vec::new();
+
+    // ---- 必需件 ----
+    // 每个都写清「没有它会怎样」，否则「缺文件」只是一个待办，不是风险。
+    for (name, why) in [
+        ("items.jsonl", "体检结果本体，后面所有产物都从它算"),
+        ("summary.json", "聚合指标，页面与报告的数字来源"),
+        (
+            "run.json",
+            "这批产物是哪次跑批、哪个平台——没有它日期与平台只能猜",
+        ),
+    ] {
+        if root.join(name).is_file() {
+            oks.push(format!("{name} 在"));
+        } else {
+            missing.push(format!("缺 {name}：{why}"));
+        }
+    }
+
+    // ---- 条目数自洽 ----
+    if root.join("items.jsonl").is_file() && root.join("summary.json").is_file() {
+        let rows = std::fs::read_to_string(root.join("items.jsonl"))
+            .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+            .unwrap_or(0);
+        let audited = std::fs::read_to_string(root.join("summary.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| v["audited"].as_u64());
+        match audited {
+            Some(a) if a == rows as u64 => {
+                oks.push(format!("条目数自洽：{rows} 行 = summary.audited"))
+            }
+            Some(a) => missing.push(format!(
+                "items.jsonl {rows} 行，但 summary.audited={a}：summary 是上一轮算的，数字对不上"
+            )),
+            None => notes.push("summary.json 没有 audited 字段：老格式，页面会显示 0".to_string()),
+        }
+    }
+
+    // ---- 版本 ----
+    if root.join("run.json").is_file() {
+        let run = std::fs::read_to_string(root.join("run.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+        match run.as_ref().and_then(|v| v["schema"].as_str()) {
+            Some("assay-run/v1") => oks.push("产物格式 assay-run/v1".to_string()),
+            Some(other) => notes.push(format!(
+                "产物格式 `{other}`：本程序只认 `assay-run/v1`，字段含义可能已变"
+            )),
+            None => notes.push("run.json 没有 schema 字段：老产物（本程序仍按 v1 读）".to_string()),
+        }
+        if run
+            .as_ref()
+            .and_then(|v| v["platform"].as_str())
+            .is_none_or(str::is_empty)
+        {
+            notes.push("run.json 没有 platform：报告头会写成「未标注平台」".to_string());
+        }
+        if run
+            .as_ref()
+            .and_then(|v| v["capturedAt"].as_str())
+            .is_none()
+        {
+            notes.push("run.json 没有 capturedAt：产物日期无从查证".to_string());
+        }
+    }
+
+    // ---- 可选件：缺了不算错，但要说清结论会弱在哪 ----
+    if !root.join("catalog_snapshot.json").is_file() {
+        notes.push("缺 catalog_snapshot.json：滞后天数与逾期标注全空（时效性不可算）".to_string());
+    }
+    if root.join("proofs.json").is_file() {
+        let proofs = std::fs::read_to_string(root.join("proofs.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+        if let Some(list) = proofs.as_ref().and_then(|v| v.as_array()) {
+            let live = list
+                .iter()
+                .filter(|p| p["source"].as_str().is_some_and(|s| s != "snapshot"))
+                .count();
+            if live > 0 {
+                notes.push(format!(
+                    "有 {live} 条证明的来源不是快照：证明的是「重抓的那份」，不是证据包里那份"
+                ));
+            } else {
+                oks.push(format!("{} 条证明全部针对快照", list.len()));
+            }
+        } else {
+            notes.push("proofs.json 读不出数组：证明索引格式不认识".to_string());
+        }
+        if !root.join("TopProofs.lean").is_file() {
+            notes.push("有 proofs.json 却没有 TopProofs.lean：内核这一步没法重跑".to_string());
+        }
+    } else {
+        notes.push(
+            "没有 proofs.json：这批产物没有机器证明（不是错误，但别在材料里写「有证明」）"
+                .to_string(),
+        );
+    }
+
+    // ---- 证据：有索引就真验一遍，别只看文件在不在 ----
+    if root.join("evidence.json").is_file() {
+        match assay_core::evidence::verify_index(
+            &root.join("evidence.json"),
+            &root.join("evidence"),
+        ) {
+            Ok(r) if r.passed() && r.listed > 0 => {
+                oks.push(format!("证据 {}/{} 份一致", r.matched, r.listed))
+            }
+            Ok(r) if r.listed == 0 => {
+                missing.push("evidence.json 里一条证据都没有：空索引不能算「验过」".to_string())
+            }
+            Ok(r) => missing.push(format!(
+                "证据只有 {} / {} 份一致：{} 份缺文件或哈希不符",
+                r.matched,
+                r.listed,
+                r.listed - r.matched
+            )),
+            Err(e) => missing.push(format!("证据复核不了：{e}")),
+        }
+    } else {
+        notes.push("没有 evidence.json：不能现场重算哈希（没有封条可验）".to_string());
+    }
+
+    // ---- 输出 ----
+    println!("自检 {}", root.display());
+    for s in &oks {
+        println!("  OK   {s}");
+    }
+    for s in &notes {
+        println!("  注意 {s}");
+    }
+    for s in &missing {
+        println!("  FAIL {s}");
+    }
+    if missing.is_empty() {
+        println!(
+            "== 必需件齐全（{} 项提醒）。下一步：assay verify-evidence {out}/evidence.json {out}/evidence",
+            notes.len()
+        );
+        0
+    } else {
+        println!("== 缺 {} 件：补不齐就别说「这批产物能复核」", missing.len());
+        1
+    }
+}
+
 /// 产物清单：扫描 → 建清单 → 写文件。
 ///
 /// 空目录算失败。「一个产物都没扫到」与「产物确实全删了」在退出码上必须能分开，
@@ -373,8 +542,10 @@ pub(crate) fn tamper(path: &str) -> assay_core::Result<()> {
 }
 
 #[cfg(test)]
-mod tamper_tests {
-    use super::{numeric_theorem_value, tamper_rewrite};
+mod gate_tests {
+    // 这个模块原来只管 tamper，现在也管 doctor——两者都是「拿到产物的人
+    // 第一步会跑的检查」，放在一起比拆两个模块更好找。
+    use super::{doctor, numeric_theorem_value, tamper_rewrite};
 
     /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
     #[test]
@@ -438,6 +609,74 @@ mod tamper_tests {
             !out.ends_with('\n'),
             "原文件没有行尾换行，改写后也不该凭空加一个"
         );
+    }
+
+    // ---- doctor ----
+
+    /// 每个测试独占一个目录：并发跑时同名目录会互相删文件。
+    fn tmp(tag: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let p =
+            std::env::temp_dir().join(format!("assay-doctor-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    /// 一份最小但完整的产物目录。`audited` 由调用方给，方便造「数字对不上」。
+    fn batch(tag: &str, rows: usize, audited: usize) -> std::path::PathBuf {
+        let d = tmp(tag);
+        std::fs::write(d.join("items.jsonl"), "{\"id\":\"a\"}\n".repeat(rows)).unwrap();
+        std::fs::write(d.join("summary.json"), format!("{{\"audited\":{audited}}}")).unwrap();
+        std::fs::write(
+            d.join("run.json"),
+            r#"{"schema":"assay-run/v1","platform":"测试平台","capturedAt":"2026-12-05T10:00:00+08:00"}"#,
+        )
+        .unwrap();
+        d
+    }
+
+    #[test]
+    fn doctor_passes_a_complete_batch() {
+        let d = batch("ok", 2, 2);
+        assert_eq!(doctor(d.to_str().unwrap()), 0, "必需件齐全应当通过");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 缺必需件必须点名是哪一个，而不是「验不过」。
+    #[test]
+    fn doctor_names_the_missing_file() {
+        let d = batch("missing", 2, 2);
+        std::fs::remove_file(d.join("summary.json")).unwrap();
+        assert_eq!(doctor(d.to_str().unwrap()), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// items 与 summary 的条数对不上 = summary 是上一轮算的。
+    /// 这种产物「文件齐全」，但结论是旧的——正好是 doctor 该抓的。
+    #[test]
+    fn doctor_catches_a_stale_summary() {
+        let d = batch("stale", 2, 3);
+        assert_eq!(doctor(d.to_str().unwrap()), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 空证据索引不能算「验过」：0/0 一致是最典型的假绿。
+    #[test]
+    fn doctor_rejects_an_empty_evidence_index() {
+        let d = batch("empty-evidence", 2, 2);
+        std::fs::create_dir_all(d.join("evidence")).unwrap();
+        std::fs::write(d.join("evidence.json"), r#"{"items":[]}"#).unwrap();
+        assert_eq!(doctor(d.to_str().unwrap()), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `--out` 指到不存在的地方要报「指错了」，不能像空批次一样通过。
+    #[test]
+    fn doctor_rejects_a_path_that_is_not_a_directory() {
+        assert_eq!(doctor("/nonexistent/assay-doctor-probe"), 1);
     }
 
     /// 找不到可篡改的定理时返回 None（调用方据此报「演不了」而不是假装改了）。

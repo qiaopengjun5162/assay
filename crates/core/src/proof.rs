@@ -22,14 +22,134 @@ pub const SHARDS_DIR: &str = "proofs";
 pub const INDEX_FILE: &str = "proofs/index.json";
 /// 分片清单格式版本。
 pub const INDEX_SCHEMA: &str = "assay-proofs/v1";
+/// 「哪些没进证明、为什么」的账本（相对产物根）。
+pub const SKIPPED_FILE: &str = "proofs_skipped.json";
+/// 跳过账本格式版本。
+pub const SKIPPED_SCHEMA: &str = "assay-proofs-skipped/v1";
 
 pub struct ProofOutcome {
     pub theorems: usize,
     pub entries: usize,
     /// 落盘的分片数。正常情况下与 `entries` 相等；不等就是生成缺陷。
     pub shards: usize,
+    /// 本批纳入证明、但按原因跳过的条数。
+    pub skipped: usize,
     pub passed: bool,
     pub lean_stdout: String,
+}
+
+/// 一个数据集为什么没进证明。**有穷枚举**：想加一类理由必须先改这里，
+/// 而不是在调用处随手拼一句字符串（那样统计表永远对不上）。
+///
+/// 「平台没给样例」不在此列：它由 `pick_top` 在进循环之前就过滤掉了，
+/// 把它写成枚举成员只会得到一条永远进不去的分支。那一类在全量账上单列
+/// （见 [`SkipTally::no_sample`]）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SkipReason {
+    /// 解析出来的表**一行一列都没有**。线上实测最常见的原因是适配器与快照对不上
+    /// （换 `--source` 后同一份字节解析出空表），而不是平台真的没数据——
+    /// 所以它必须和「只有表头」分开记，否则排查方向会错。
+    EmptyTable,
+    /// 有表头但没有数据行：平台给了字段名，没给记录。
+    EmptySample,
+    /// 证据包里的 `preview.json` 解析不出表格，实时重取也没成功——
+    /// 存证对象与适配器对不上，这种要优先查证据包，不是查网络。
+    UnreadableSnapshot,
+    /// 既没有可用快照，实时重取也失败。
+    FetchFailed,
+}
+
+impl SkipReason {
+    /// 机器读的键。改键等于改口径，`balanced` 的自检会跟着变。
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::EmptyTable => "empty-table",
+            Self::EmptySample => "empty-sample",
+            Self::UnreadableSnapshot => "unreadable-snapshot",
+            Self::FetchFailed => "fetch-failed",
+        }
+    }
+
+    /// 人读的一句话，`proofs.md` 里直接用。
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EmptyTable => "解析出的表 0 行或 0 列（多半是适配器与快照对不上）",
+            Self::EmptySample => "样例只有表头，没有数据行",
+            Self::UnreadableSnapshot => "证据包里的样例解析不出表格，实时重取也失败",
+            Self::FetchFailed => "没有可用快照，实时重取也失败",
+        }
+    }
+}
+
+/// 全量账本：每条数据集最后落到哪一格。
+///
+/// 四个格子的和必须等于全量，缺一格就说明「有数据集的去向没人记」：
+///
+/// ```text
+/// 全量 = 没给样例 + 被 --top 截断 + 纳入证明（= 生成定理 + 按原因跳过）
+/// ```
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkipTally {
+    /// 全量里平台没给样例（`has_preview != 1`）的条数。
+    pub no_sample: usize,
+    /// 有样例、但被 `--top N` 截断没进本批的条数。**不是**「不可证」。
+    pub not_selected: usize,
+    pub empty_table: usize,
+    pub empty_sample: usize,
+    pub unreadable_snapshot: usize,
+    pub fetch_failed: usize,
+}
+
+impl SkipTally {
+    fn hit(&mut self, why: SkipReason) {
+        match why {
+            SkipReason::EmptyTable => self.empty_table += 1,
+            SkipReason::EmptySample => self.empty_sample += 1,
+            SkipReason::UnreadableSnapshot => self.unreadable_snapshot += 1,
+            SkipReason::FetchFailed => self.fetch_failed += 1,
+        }
+    }
+
+    /// 本批纳入证明、但按原因跳过的总数。
+    #[must_use]
+    pub fn skipped(&self) -> usize {
+        self.empty_table + self.empty_sample + self.unreadable_snapshot + self.fetch_failed
+    }
+
+    /// 本批纳入证明的条数。
+    #[must_use]
+    pub fn selected(&self, provable: usize) -> usize {
+        provable + self.skipped()
+    }
+
+    /// 有非零项的理由，按固定顺序。
+    #[must_use]
+    pub fn reasons(&self) -> Vec<(SkipReason, usize)> {
+        [
+            (SkipReason::EmptyTable, self.empty_table),
+            (SkipReason::EmptySample, self.empty_sample),
+            (SkipReason::UnreadableSnapshot, self.unreadable_snapshot),
+            (SkipReason::FetchFailed, self.fetch_failed),
+        ]
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .collect()
+    }
+
+    /// 账是否平：四格之和 == 全量。
+    ///
+    /// 这条等式就是 T030 的验收线。它不平只有两种可能：跳过的理由漏记了一类，
+    /// 或者 `--top` 截断没算进去——两种都是产物在说假话，必须当场红。
+    #[must_use]
+    pub fn balanced(&self, provable: usize, audited: usize) -> bool {
+        provable + self.skipped() + self.no_sample + self.not_selected == audited
+    }
+}
+
+fn skip_note(d: &Dataset, why: SkipReason) -> serde_json::Value {
+    serde_json::json!({"id": d.id, "name": d.name, "reason": why.key()})
 }
 
 /// 一个数据集对应的那一份：行定义块 + 它的定理 + 落盘文件名。
@@ -129,21 +249,54 @@ where
     let picked = crate::scoring::pick_top(items, top);
 
     let mut pieces: Vec<Piece> = Vec::new();
+    let mut skipped: Vec<serde_json::Value> = Vec::new();
+    // 全量在进循环**之前**就得切开：`pick_top` 已经把「没给样例」的过滤掉了，
+    // 所以在循环里数它们只会数到 0。两格（没给样例 / 被 --top 截断）在这里定，
+    // 另两格（生成定理 / 按原因跳过）在循环里定，四格加起来必须等于全量。
+    //
+    // 「有样例的条数」故意问 `pick_top(usize::MAX)`，而不是自己再写一遍
+    // 「had_preview 等于 1」那种筛选：不变量 5 要求选择规则只有一份，
+    // 门禁 `check-invariants` 会把第二份当场抓出来（连注释里抄一遍都算）。
+    let with_preview = crate::scoring::pick_top(items, usize::MAX).len();
+    let mut tally = SkipTally {
+        no_sample: items.len() - with_preview,
+        not_selected: with_preview - picked.len(),
+        ..Default::default()
+    };
     // 分片文件名由 id 派生，而 `safe_id` 会把非 [A-Za-z0-9-_] 一律折成 `_`
     // 并截到 64 位——不同 id 撞同一个文件名是可能的（`a/b` 与 `a:b`）。
     // 撞了就加序号，而不是让后写的那份静默盖掉前一份。
     let mut taken: Vec<(String, String)> = Vec::new();
 
     for (k, d) in picked.iter().enumerate() {
+        // 每个被跳过的数据集都要有**理由**，理由必须来自一个有穷枚举。
+        // 以前这里是 `_ => continue`：跳过就跳过了，事后没人说得清「391 个可证」
+        // 背后那几百条为什么不可证，看起来像是在挑着证（T030）。
         let rows = match load_rows(d, out_dir, client) {
-            Some(r) if !r.is_empty() => r,
-            _ => continue,
+            Ok(r) => r,
+            Err(why) => {
+                tally.hit(why);
+                skipped.push(skip_note(d, why));
+                continue;
+            }
         };
-        let header = &rows[0];
-        let body = &rows[1..];
-        if body.is_empty() {
+        // 空表与「只有表头」分开记：前者线上实测最常见的原因是适配器与快照
+        // 对不上（换 `--source` 后同一份字节解析出 0 行），后者是平台确实没给记录。
+        // 混成一格，排查时会往「平台没数据」方向走，白查一圈。
+        let why = if rows.is_empty() || rows[0].is_empty() {
+            Some(SkipReason::EmptyTable)
+        } else if rows.len() == 1 {
+            Some(SkipReason::EmptySample)
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            tally.hit(why);
+            skipped.push(skip_note(d, why));
             continue;
         }
+        let header = &rows[0];
+        let body = &rows[1..];
         let ncols = header.len();
         let block = lean::rows_block(&d.name, k, body, ncols, d.empty_rate * 100.0);
         let mut theorems = Vec::new();
@@ -237,9 +390,11 @@ where
     let merged_on_disk = fs::read_to_string(&lean_path)?;
     let consistent = shards_cover_merged(&shard_sources, &merged_on_disk);
 
-    let (passed, stdout) = if consistent {
-        verify(&lean_path)
-    } else {
+    // 账要平：四格之和 == 全量。
+    // 不平就是「产物在说假话」，比内核拒绝更该红——内核至少还会报错。
+    let balanced = tally.balanced(pieces.len(), items.len());
+
+    let (passed, stdout) = if !consistent {
         (
             false,
             format!(
@@ -248,6 +403,21 @@ where
                 pieces.len()
             ),
         )
+    } else if !balanced {
+        (
+            false,
+            format!(
+                "全量账不平：生成定理 {} + 按原因跳过 {} + 没给样例 {} + 被 --top 截断 {} ≠ 全量 {}。\
+                 有数据集既没证也没记理由。",
+                pieces.len(),
+                tally.skipped(),
+                tally.no_sample,
+                tally.not_selected,
+                items.len()
+            ),
+        )
+    } else {
+        verify(&lean_path)
     };
     fs::write(
         Path::new(out_dir).join("verify.txt"),
@@ -260,6 +430,30 @@ where
     fs::write(
         Path::new(out_dir).join("proofs.json"),
         serde_json::to_string_pretty(&meta)?,
+    )?;
+
+    // 没进证明的那些单独一份账。它不塞进 `proofs.json`：那个文件是**裸数组**，
+    // `export` / `doctor` / `api ingest` 三个读者按数组契约读它，改成对象要么
+    // 弄坏旧产物，要么给每个读者加一层兼容。分类回答的是另一个问题
+    // （哪些没证、为什么），schema 自己演进（见 `docs/DECISIONS.md` D68）。
+    let mut counts = serde_json::Map::new();
+    for (why, n) in tally.reasons() {
+        counts.insert(why.key().into(), serde_json::json!(n));
+    }
+    fs::write(
+        Path::new(out_dir).join(SKIPPED_FILE),
+        serde_json::to_string_pretty(&serde_json::json!({
+            "schema": SKIPPED_SCHEMA,
+            "audited": items.len(),
+            "noSample": tally.no_sample,
+            "selected": picked.len(),
+            "notSelected": tally.not_selected,
+            "provable": pieces.len(),
+            "skipped": tally.skipped(),
+            "counts": counts,
+            "balanced": balanced,
+            "reasons": skipped,
+        }))?,
     )?;
 
     let mut md = vec![
@@ -278,9 +472,41 @@ where
             theorems.len()
         ),
         String::new(),
-        "| # | 数据集 | 样例 | 空值率 | 定理数 | 快照 SHA-256 |".into(),
-        "|---|---|---|---|---|---|".into(),
     ];
+
+    // 读者最先问的往往不是「证了什么」，而是「剩下那些是不是挑着没证」。
+    // 这一段把账摆在证明表**前面**：先交代全量怎么切，再看逐条。
+    md.push(format!(
+        "全量 {} 条 = 平台没给样例 {} 条 + 有样例 {} 条；有样例里被 `--top {}` 截断 {} 条，本批纳入 {} 条。\
+         纳入的 {} 条里，{} 条生成了定理，{} 条按原因跳过。",
+        items.len(),
+        tally.no_sample,
+        with_preview,
+        top,
+        tally.not_selected,
+        tally.selected(pieces.len()),
+        tally.selected(pieces.len()),
+        pieces.len(),
+        tally.skipped()
+    ));
+    md.push(String::new());
+    if !tally.reasons().is_empty() {
+        md.push("| 跳过原因 | 条数 | 含义 |".into());
+        md.push("|---|---|---|".into());
+        for (why, n) in tally.reasons() {
+            md.push(format!("| `{}` | {} | {} |", why.key(), n, why.label()));
+        }
+        md.push(String::new());
+    }
+    if !balanced {
+        md.push(
+            "> ⚠ 账不平：上面几项加起来不等于纳入数。这份产物不能当作「全部条目都有交代」。".into(),
+        );
+        md.push(String::new());
+    }
+
+    md.push("| # | 数据集 | 样例 | 空值率 | 定理数 | 快照 SHA-256 |".into());
+    md.push("|---|---|---|---|---|---|".into());
     for m in &meta {
         md.push(format!(
             "| {} | {} | {}×{} | {:.1}% | {} | `{}…` |",
@@ -299,6 +525,7 @@ where
         theorems: theorems.len(),
         entries: meta.len(),
         shards: pieces.len(),
+        skipped: tally.skipped(),
         passed,
         lean_stdout: stdout,
     })
@@ -312,18 +539,32 @@ fn evidence_exists(d: &Dataset, out_dir: &str) -> bool {
         .exists()
 }
 
-fn load_rows(d: &Dataset, out_dir: &str, client: &dyn CatalogSource) -> Option<Vec<Vec<String>>> {
+/// 取样例：快照优先，快照读不出来才回退实时抓。
+///
+/// 返回 `Err` 时已经把「为什么」区分到 [`SkipReason`]：快照解析失败与网络抓不到
+/// 是两个完全不同的排查方向，不能都写成一句「取样例失败」。
+fn load_rows(
+    d: &Dataset,
+    out_dir: &str,
+    client: &dyn CatalogSource,
+) -> std::result::Result<Vec<Vec<String>>, SkipReason> {
     let path = Path::new(out_dir)
         .join("evidence")
         .join(safe_id(&d.id))
         .join("preview.json");
+    let mut snapshot_broken = false;
     if let Ok(bytes) = fs::read(&path) {
-        // 快照优先，且由适配器解析——证明对象必须和存证对象是同一份字节。
-        if let Ok(rows) = client.rows_from_raw(&bytes) {
-            return Some(rows);
+        match client.rows_from_raw(&bytes) {
+            // 快照优先，且由适配器解析——证明对象必须和存证对象是同一份字节。
+            Ok(rows) => return Ok(rows),
+            Err(_) => snapshot_broken = true,
         }
     }
-    client.rows(&d.id, 10).ok()
+    match client.rows(&d.id, 10) {
+        Ok(rows) => Ok(rows),
+        Err(_) if snapshot_broken => Err(SkipReason::UnreadableSnapshot),
+        Err(_) => Err(SkipReason::FetchFailed),
+    }
 }
 
 /// 与 Python `json.dumps(rows, ensure_ascii=False)` 同格式：分隔符带空格。
@@ -610,6 +851,158 @@ mod tests {
 
         // 同一条出现两次：集合比较会放过，多重集比较必须红。
         assert!(!shards_cover_merged(&[shard.clone(), shard], &merged));
+    }
+
+    /// T030：全量账本。每条数据集必须落到四个格子之一，加起来等于全量。
+    fn skipped_json(dir: &Path) -> serde_json::Value {
+        serde_json::from_slice(&fs::read(dir.join(SKIPPED_FILE)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn header_only_preview_is_counted_as_empty_sample() {
+        let dir = tmpdir("skip-empty");
+        let d = dataset("abc", 1);
+        put_snapshot(&dir, &d, json!({"result": {"data": [["字段A", "字段B"]]}}));
+
+        let out = prove_top_with(&[d], 10, dir.to_str().unwrap(), &SnapshotSource, |_| {
+            (true, "ok".into())
+        })
+        .unwrap();
+        assert_eq!(out.skipped, 1, "只有表头应记为跳过");
+        assert!(out.passed, "账是平的、内核也没报错，不该红");
+
+        let v = skipped_json(&dir);
+        assert_eq!(v["schema"], SKIPPED_SCHEMA);
+        assert_eq!(v["audited"], 1);
+        assert_eq!(v["provable"], 0);
+        assert_eq!(v["skipped"], 1);
+        assert_eq!(v["counts"]["empty-sample"], 1);
+        assert_eq!(v["balanced"], true);
+        assert_eq!(v["reasons"][0]["id"], "abc");
+        assert_eq!(v["reasons"][0]["reason"], "empty-sample");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 解析出 0 行的表和「只有表头」必须分开：线上实测前者多半是适配器对不上
+    /// （同一份快照换个 `--source` 就解析出空表），后者是平台真没给记录。
+    #[test]
+    fn an_empty_table_is_not_the_same_as_a_header_only_sample() {
+        let dir = tmpdir("skip-empty-table");
+        let d = dataset("abc", 1);
+        put_snapshot(&dir, &d, json!({"result": {"data": []}}));
+
+        prove_top_with(&[d], 10, dir.to_str().unwrap(), &SnapshotSource, |_| {
+            (true, "ok".into())
+        })
+        .unwrap();
+        let v = skipped_json(&dir);
+        assert_eq!(v["counts"]["empty-table"], 1);
+        assert!(
+            v["counts"].get("empty-sample").is_none(),
+            "不该记成只有表头"
+        );
+        assert_eq!(v["balanced"], true);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 没有快照、实时也取不到 → `fetch-failed`；快照存在但解析不出来 → 另一格。
+    /// 两者混成一格，排查方向就错了（一个查网络，一个查证据包）。
+    #[test]
+    fn fetch_failures_and_unreadable_snapshots_are_counted_separately() {
+        let dir = tmpdir("skip-fetch");
+        let no_snapshot = dataset("no-snap", 1);
+        let broken = dataset("broken-snap", 1);
+        let p = dir
+            .join("evidence")
+            .join(safe_id(&broken.id))
+            .join("preview.json");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, b"{ this is not json").unwrap();
+
+        let out = prove_top_with(
+            &[no_snapshot, broken],
+            10,
+            dir.to_str().unwrap(),
+            &SnapshotSource,
+            |_| (true, "ok".into()),
+        )
+        .unwrap();
+        assert_eq!(out.skipped, 2);
+        let v = skipped_json(&dir);
+        assert_eq!(v["counts"]["fetch-failed"], 1);
+        assert_eq!(v["counts"]["unreadable-snapshot"], 1);
+        assert_eq!(v["balanced"], true);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 没给样例的那一类在进循环之前就数好：`pick_top` 会把它们过滤掉，
+    /// 在循环里数只会数到 0，账就永远不平。
+    #[test]
+    fn catalog_rows_without_samples_are_counted_before_the_loop() {
+        let dir = tmpdir("skip-nosample");
+        let with = dataset("with", 1);
+        put_snapshot(&dir, &with, sample_rows());
+
+        let out = prove_top_with(
+            &[dataset("without", 0), with],
+            10,
+            dir.to_str().unwrap(),
+            &SnapshotSource,
+            |_| (true, "ok".into()),
+        )
+        .unwrap();
+        assert_eq!(out.entries, 1);
+        let v = skipped_json(&dir);
+        assert_eq!(v["audited"], 2);
+        assert_eq!(v["noSample"], 1);
+        assert_eq!(v["selected"], 1);
+        assert_eq!(v["provable"], 1);
+        assert_eq!(v["balanced"], true);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 被 `--top` 截断的**不是**「不可证」：它们只是没被这一批试过。
+    #[test]
+    fn the_top_cut_is_counted_apart_from_unprovable() {
+        let dir = tmpdir("skip-top");
+        let a = dataset("aa", 1);
+        let b = dataset("bb", 1);
+        let c = dataset("cc", 1);
+        for d in [&a, &b, &c] {
+            put_snapshot(&dir, d, sample_rows());
+        }
+
+        let out = prove_top_with(
+            &[a, b, c],
+            2,
+            dir.to_str().unwrap(),
+            &SnapshotSource,
+            |_| (true, "ok".into()),
+        )
+        .unwrap();
+        assert_eq!(out.entries, 2);
+        let v = skipped_json(&dir);
+        assert_eq!(v["notSelected"], 1);
+        assert_eq!(v["selected"], 2);
+        assert_eq!(v["skipped"], 0);
+        assert_eq!(v["balanced"], true);
+        let md = fs::read_to_string(dir.join("proofs.md")).unwrap();
+        assert!(md.contains("截断"), "md 里要交代被截断的那些：{md}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 守卫本身要能红：少记一格就不算平。
+    #[test]
+    fn the_balance_check_rejects_on_accounted_dataset() {
+        let mut t = SkipTally::default();
+        assert!(t.balanced(0, 0), "空批次是平的");
+        assert!(!t.balanced(0, 1), "全量有 1 条却一格都没记，必须不平");
+
+        t.no_sample = 1;
+        assert!(t.balanced(0, 1));
+
+        t.not_selected = 1;
+        assert!(!t.balanced(0, 1));
     }
 
     /// Lean 失败时要把内核输出原样落盘，而不是只写 FAIL 让人猜。

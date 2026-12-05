@@ -393,14 +393,16 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                             "theorems": o.theorems,
                             "entries": o.entries,
                             "shards": o.shards,
+                            "skipped": o.skipped,
                             "passed": o.passed,
                         }));
                         if !json {
                             println!(
-                                "⑦ 证明：{} 条定理 / {} 个数据集（{} 份分片），内核 {}",
+                                "⑦ 证明：{} 条定理 / {} 个数据集（{} 份分片），跳过 {} 条已记账，内核 {}",
                                 o.theorems,
                                 o.entries,
                                 o.shards,
+                                o.skipped,
                                 if o.passed { "PASS" } else { "FAIL" }
                             );
                         }
@@ -498,10 +500,11 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 return Err(assay_core::Error::Other(msg));
             }
             println!(
-                "定理 {} 条 / {} 个数据集 / {} 份分片，lean 校验: {}",
+                "定理 {} 条 / {} 个数据集 / {} 份分片 / 跳过 {} 条（明细 proofs_skipped.json），lean 校验: {}",
                 o.theorems,
                 o.entries,
                 o.shards,
+                o.skipped,
                 if o.passed { "PASS" } else { "FAIL" }
             );
             if !o.passed {

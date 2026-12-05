@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 ///
 /// `provenance.json`（确权卡 + 合规表）是比赛版新增产物，旧跑批目录没有：
 /// 存在就纳入封条，缺失则跳过，不破坏历史包的可重现性。
-const ROOT_FILES: [&str; 7] = [
+const ROOT_FILES: [&str; 8] = [
     "summary.json",
     "evidence.json",
     "proofs.json",
@@ -31,6 +31,7 @@ const ROOT_FILES: [&str; 7] = [
     "provenance.json",
     "admission.json",
     "field_baseline.json",
+    "proofs_skipped.json",
 ];
 
 pub struct PackOptions<'a> {
@@ -70,12 +71,17 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
     for f in ROOT_FILES {
         let p = out.join(f);
         // TopProofs.lean（没跑 prove 时）、provenance.json（旧跑批）、
-        // admission.json（默认不开准入）、field_baseline.json（没挂外部字段清单）
+        // admission.json（默认不开准入）、field_baseline.json（没挂外部字段清单）、
+        // proofs_skipped.json（T030 之前跑的批次没有这份账）
         // 是可选产物，其余是硬要求。可选文件存在就纳入封条，不降低新产物的可追溯性。
         if !p.is_file() {
             if matches!(
                 f,
-                "TopProofs.lean" | "provenance.json" | "admission.json" | "field_baseline.json"
+                "TopProofs.lean"
+                    | "provenance.json"
+                    | "admission.json"
+                    | "field_baseline.json"
+                    | "proofs_skipped.json"
             ) {
                 continue;
             }
@@ -389,6 +395,7 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 | `evidence.json` | 证据索引（每条的组合指纹与文件清单）|
 | `evidence/` | 原始接口响应，`detail.json` + `preview.json`，未做任何改写（两段字节完全相同时磁盘上只占一份，第二个名字是硬链接；`evidence.json` 的 `sameBytes` 标了这件事）|
 | `proofs.json` | 每条证明的结论与哈希 |
+| `proofs_skipped.json` | 全量账：多少条没给样例、多少条被 `--top` 截断、纳入的里多少条按原因没证（四格之和等于全量）|
 | `TopProofs.lean` | Lean 4 定理源文件，可独立交给 Lean 校验 |
 | `MANIFEST.json` | 清单与元信息 |
 | `MANIFEST.sha256` | 标准 shasum 清单 |

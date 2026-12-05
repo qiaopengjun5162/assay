@@ -423,6 +423,7 @@ GET /v1/datasets/{ext_id}/history
 | `explanations.json` | explain | export | 需 API |
 | `evidence.json` | evidence | export / proof | **哈希敏感** |
 | `proofs.json` | proof | export | **哈希敏感** |
+| `proofs_skipped.json` | proof | doctor / 人 | 可重生成；**全量账**，四格之和必须等于 `audited` |
 | `TopProofs.lean` | proof | lean | 可重生成 |
 | `proofs/<safe_id>.lean` | proof | lean（单数据集复核） | 可重生成；**合并入口仍是 `TopProofs.lean`** |
 | `proofs/index.json` | proof | check-proofs 目录模式 / 人 | 可重生成 |
@@ -464,6 +465,20 @@ GET /v1/datasets/{ext_id}/history
 
 一片都不红时才比「分片定理多重集 == `TopProofs.lean`」：缺片或内核拒绝时集合
 当然对不上，再报一条「不一致」只会把真正的原因埋到第二行。
+
+**「没进证明」也是一笔账（T030）**：`proofs.json` 里只有证成了的条目，于是
+「N 个可证」背后那几百条为什么不可证没人说得清，最容易被读成挑着证。所以另立
+`proofs_skipped.json`（不改 `proofs.json` 的裸数组契约，理由见 D68），四格之和
+必须等于全量：
+
+```text
+全量 = 平台没给样例 + 被 --top 截断 + 纳入证明（= 生成定理 + 按原因跳过）
+```
+
+账不平比内核拒绝更该红——内核至少会报错，账不平只会安静地把「没交代的那几条」藏起来。
+“没给样例”在进循环**之前**数：`pick_top` 先把它过滤掉了，在循环里数只会数到 0。
+「空表」（解析出 0 行或 0 列）与「只有表头」分开记：线上实测前者多半是适配器与快照
+对不上，后者才是平台没给记录。
 
 **但分层解决不了历史**：每周存一份全量是 19MB，只存索引也要 7.3MB，一年 380MB 进 git。
 「时间序列」这件事静态托管天生装不下——它是后续引入查询后端的硬理由，

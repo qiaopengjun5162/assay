@@ -122,6 +122,28 @@ pub(crate) fn doctor(out: &str) -> i32 {
         if !root.join("TopProofs.lean").is_file() {
             notes.push("有 proofs.json 却没有 TopProofs.lean：内核这一步没法重跑".to_string());
         }
+        // 全量账：说不出「剩下那些为什么没证」，材料里的「N 个可证」就会被读成挑着证。
+        match root.join("proofs_skipped.json").is_file() {
+            false => notes.push(
+                "缺 proofs_skipped.json：说不出没进证明的那些为什么没进（T030 之前的产物）"
+                    .to_string(),
+            ),
+            true => {
+                let book = std::fs::read_to_string(root.join("proofs_skipped.json"))
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+                match book {
+                    None => notes.push("proofs_skipped.json 读不出 JSON：跳过账本坏了".to_string()),
+                    Some(v) if v["balanced"] == serde_json::json!(false) => notes.push(
+                        "proofs_skipped.json 自己写着账不平：有数据集既没证也没记理由".to_string(),
+                    ),
+                    Some(v) => oks.push(format!(
+                        "全量账平：全量 {} = 没给样例 {} + 纳入 {} + 截断 {}",
+                        v["audited"], v["noSample"], v["selected"], v["notSelected"]
+                    )),
+                }
+            }
+        }
     } else {
         notes.push(
             "没有 proofs.json：这批产物没有机器证明（不是错误，但别在材料里写「有证明」）"

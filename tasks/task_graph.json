@@ -307,7 +307,7 @@
       "area": "rules",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "声明式检查的算子边界",
       "why": "「能声明一半、另一半还得写代码」的 DSL 比不声明更糟，会让人以为改配置就生效",
       "files": [

@@ -11,10 +11,12 @@ use crate::make_source_with_baseline;
 use crate::serve::serve;
 use crate::term::print_checks;
 use crate::{Cli, Command};
+use assay_core::model::EvidenceEntry;
 use assay_core::{
     aggregate, audit, diff, drift, eval, evidence, explain, export, field_baseline, history, pack,
     proof, provenance,
 };
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// 用 GPG 对整包做 detached 签名。
@@ -1022,6 +1024,29 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 }
             }
         }
+        Command::Kit {
+            dest,
+            ids,
+            id_file,
+            commit,
+        } => {
+            let ids = merge_ids(ids, id_file.as_deref())?;
+            // 基准日只从产物推，不拿「今天」顶上：包名写着一个它没采过的日期，
+            // 之后所有引用都会跟着错（pack 踩过同一个坑，见 D26）。
+            let captured_at = captured_date_of(&out)?;
+            let dest = dest.unwrap_or_else(|| format!("dist/assay-kit-{captured_at}"));
+            let o = build_kit(&out, &dest, &ids, commit.as_deref(), &captured_at)?;
+            println!("复算包 → {dest}");
+            println!(
+                "  {} 条数据 / {} 个文件；原始字节 {:.1} KB；不含可执行文件",
+                o.entries,
+                o.files,
+                o.bytes as f64 / 1024.0
+            );
+            // 这两行就是转给对方的话，别让人再去翻文档里找命令。
+            println!("  验：cd {dest} && shasum -a 256 -c MANIFEST.sha256");
+            println!("  算：按 RECOMPUTE.md 第二步复算封条（只用 cat / printf / shasum）");
+        }
         Command::Serve { dir, port } => serve(&dir, port)?,
         Command::Checks {
             items,
@@ -1195,6 +1220,314 @@ fn write_text(dest: &str, text: &str) -> assay_core::Result<()> {
 fn today() -> String {
     let s = assay_core::util::now_iso8601();
     s.get(..10).unwrap_or(&s).to_string()
+}
+
+// ── 第三方复算最小包 ────────────────────────────────────────────
+//
+// 审计包是「一批产物的搬运工」：适合归档，但重几十兆，还夹着一整套判定结论。
+// 对方若只想验**一条结论**，最小的一套其实是三样东西：
+// **原始字节 + 一份清单 + 一段能照抄的命令**。
+//
+// 这个包里没有可执行文件、没有我们的代码，封条的合成顺序只用
+// `cat` / `printf` / `shasum` 就能复现——所以「装不了 Rust」不再是一道门槛。
+//
+// 有一条硬规矩：进包前拿索引里记的封条**重算一遍**，对不上就整单失败。
+// 允许「包里的封条和索引不一样」等于把不一致搬进了交付物，
+// 而对方只会看包里那份——那才是最难发现的一种假。
+
+#[derive(Debug)]
+pub(crate) struct KitOutcome {
+    pub entries: usize,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+/// 一条数据的进包计划：原始字节的落地路径、字节数、应当对上的封条。
+struct KitEntry {
+    id: String,
+    name: String,
+    safe: String,
+    detail_bytes: usize,
+    preview_bytes: usize,
+    seal: String,
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    evidence::hex(&Sha256::digest(bytes))
+}
+
+fn read_evidence_index(out: &str) -> assay_core::Result<Vec<EvidenceEntry>> {
+    let path = Path::new(out).join("evidence.json");
+    let raw = std::fs::read(&path).map_err(|e| {
+        assay_core::Error::Unusable(format!(
+            "读不了 {}：{e}。复算包要搬原始字节，先跑 `assay evidence` 生成证据",
+            path.display()
+        ))
+    })?;
+    let v: serde_json::Value = serde_json::from_slice(&raw)?;
+    let items = v.get("items").cloned().unwrap_or(serde_json::Value::Null);
+    let entries: Vec<EvidenceEntry> = serde_json::from_value(items).map_err(|e| {
+        assay_core::Error::Unusable(format!("{} 的 items 不是证据条目：{e}", path.display()))
+    })?;
+    if entries.is_empty() {
+        // 空索引 → 空包 → `shasum -c` 在空清单上「通过」。这正是零集合上的假绿。
+        return Err(assay_core::Error::Unusable(format!(
+            "{} 里一条证据都没有。空包会在空清单上「验证通过」，但那什么都没证明——\
+             先跑 `assay evidence` 再打包",
+            path.display()
+        )));
+    }
+    Ok(entries)
+}
+
+/// 生成复算包：`raw/<id>/{detail,preview}.json` + `seals.txt` + 清单 + 说明。
+pub(crate) fn build_kit(
+    out: &str,
+    dest: &str,
+    ids: &[String],
+    commit: Option<&str>,
+    captured_at: &str,
+) -> assay_core::Result<KitOutcome> {
+    let all = read_evidence_index(out)?;
+    let picked: Vec<&EvidenceEntry> = if ids.is_empty() {
+        all.iter().collect()
+    } else {
+        let mut missing: Vec<String> = Vec::new();
+        let mut hit: Vec<&EvidenceEntry> = Vec::new();
+        for id in ids {
+            match all.iter().find(|e| &e.id == id) {
+                Some(e) => hit.push(e),
+                None => missing.push(id.clone()),
+            }
+        }
+        if !missing.is_empty() {
+            // 缺一条就整单失败：少打一条的包看起来「完整」，验的人不会去数少了谁。
+            return Err(assay_core::Error::Unusable(format!(
+                "这些 id 不在证据索引里：{}。先确认它们真的抓过证据（`assay evidence --id`）",
+                missing.join(" ")
+            )));
+        }
+        hit
+    };
+
+    let mut entries: Vec<KitEntry> = picked
+        .iter()
+        .map(|e| KitEntry {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            safe: assay_core::util::safe_id(&e.id),
+            detail_bytes: e.detail_bytes,
+            preview_bytes: e.preview_bytes,
+            seal: e.sha256.clone(),
+        })
+        .collect();
+    entries.sort_by(|a, b| a.id.cmp(&b.id));
+
+    std::fs::create_dir_all(dest)
+        .map_err(|e| assay_core::Error::Other(format!("建目录 {dest} 失败：{e}")))?;
+
+    let mut seals_txt = String::new();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut bytes_total: u64 = 0;
+
+    for e in &entries {
+        let src_dir = Path::new(out).join("evidence").join(&e.safe);
+        let detail_path = src_dir.join("detail.json");
+        let preview_path = src_dir.join("preview.json");
+        let detail = std::fs::read(&detail_path).map_err(|err| {
+            assay_core::Error::Unusable(format!("读不了 {}：{err}", detail_path.display()))
+        })?;
+        let preview = std::fs::read(&preview_path).map_err(|err| {
+            assay_core::Error::Unusable(format!("读不了 {}：{err}", preview_path.display()))
+        })?;
+
+        // 索引自己说的字节数先对一遍：索引写 300 字节、文件是 299，说明索引和落盘不是
+        // 同一次动作。这种不一致进包之后就再也看不出来了。
+        if detail.len() != e.detail_bytes || preview.len() != e.preview_bytes {
+            return Err(assay_core::Error::Unusable(format!(
+                "{} 的字节数与索引不符（detail {} 对 {}、preview {} 对 {}）：\
+                 证据目录和 evidence.json 不是同一次动作的产物",
+                e.id,
+                detail.len(),
+                e.detail_bytes,
+                preview.len(),
+                e.preview_bytes
+            )));
+        }
+
+        // 封条必须能由这两份字节算回来。对不上就停：包里的「结论」和「字节」已经不一致了。
+        let seal = evidence::evidence_sha256(&detail, &preview);
+        if seal != e.seal {
+            return Err(assay_core::Error::Unusable(format!(
+                "{} 的封条对不上：索引写 {}，按包内字节算出来是 {}。\
+                 要么证据被动过、要么索引被改过——两种都不许打包",
+                e.id, e.seal, seal
+            )));
+        }
+
+        bytes_total += (detail.len() + preview.len()) as u64;
+        seals_txt.push_str(&format!("{seal}  {}\n", e.id));
+        files.push((format!("raw/{}/detail.json", e.safe), detail));
+        files.push((format!("raw/{}/preview.json", e.safe), preview));
+    }
+
+    files.push(("seals.txt".to_string(), seals_txt.into_bytes()));
+    // 复算说明也进清单：它是包里唯一教人怎么做的文件，被改过同样得红。
+    files.push((
+        "RECOMPUTE.md".to_string(),
+        recompute_doc(out, captured_at, commit, entries.first(), entries.len()).into_bytes(),
+    ));
+
+    // 落盘原始字节：**逐字节照搬**，不做任何序列化往返。
+    for (rel, body) in &files {
+        let p = Path::new(dest).join(rel);
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| {
+                assay_core::Error::Other(format!("建目录 {} 失败：{e}", dir.display()))
+            })?;
+        }
+        std::fs::write(&p, body)
+            .map_err(|e| assay_core::Error::Other(format!("写不到 {}：{e}", p.display())))?;
+    }
+
+    // 清单：每条数据的封条 + 每个文件的字节数与哈希。顺序固定 = 两次打包字节一致。
+    let entry_json: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "id": e.id,
+                "name": e.name,
+                "detailBytes": e.detail_bytes,
+                "previewBytes": e.preview_bytes,
+                "seal": e.seal,
+                "files": [
+                    format!("raw/{}/detail.json", e.safe),
+                    format!("raw/{}/preview.json", e.safe),
+                ],
+            })
+        })
+        .collect();
+    let file_json: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(rel, body)| {
+            serde_json::json!({
+                "path": rel,
+                "bytes": body.len(),
+                "sha256": sha256_hex(body),
+            })
+        })
+        .collect();
+    let manifest = serde_json::json!({
+        "kit": 1,
+        "capturedAt": captured_at,
+        "sealAlgo": evidence::SEAL_ALGO_V1,
+        "source": { "out": out, "commit": commit },
+        "note": "封条 = SHA-256(detail 字节 ‖ \"\\n--split--\\n\" ‖ preview 字节)。\
+                 这个包不含可执行文件；按 RECOMPUTE.md 用系统 shasum 即可复算。",
+        "entries": entry_json,
+        "files": file_json,
+    });
+    let manifest_text = serde_json::to_string_pretty(&manifest)?;
+    let manifest_path = Path::new(dest).join("MANIFEST.json");
+    std::fs::write(&manifest_path, manifest_text.as_bytes()).map_err(|e| {
+        assay_core::Error::Other(format!("写不到 {}：{e}", manifest_path.display()))
+    })?;
+
+    // 标准 shasum 清单。`MANIFEST.json` 自己也在里面——最后一条，覆盖前面全部的链。
+    let mut lines: Vec<String> = files
+        .iter()
+        .map(|(rel, body)| format!("{}  {rel}", sha256_hex(body)))
+        .collect();
+    lines.push(format!(
+        "{}  MANIFEST.json",
+        sha256_hex(manifest_text.as_bytes())
+    ));
+    lines.sort();
+    let sha_path = Path::new(dest).join("MANIFEST.sha256");
+    std::fs::write(&sha_path, format!("{}\n", lines.join("\n")))
+        .map_err(|e| assay_core::Error::Other(format!("写不到 {}：{e}", sha_path.display())))?;
+
+    let recompute = recompute_doc(out, captured_at, commit, entries.first(), entries.len());
+    let md_path = Path::new(dest).join("RECOMPUTE.md");
+    std::fs::write(&md_path, recompute)
+        .map_err(|e| assay_core::Error::Other(format!("写不到 {}：{e}", md_path.display())))?;
+
+    Ok(KitOutcome {
+        entries: entries.len(),
+        // +2 = MANIFEST.json / MANIFEST.sha256（`files` 里已含 raw/、seals.txt、RECOMPUTE.md）
+        files: files.len() + 2,
+        bytes: bytes_total,
+    })
+}
+
+/// 复算说明。**命令必须是能直接照抄的**：带占位符的「把 id 换成你的」等于没给。
+fn recompute_doc(
+    out: &str,
+    captured_at: &str,
+    commit: Option<&str>,
+    example: Option<&KitEntry>,
+    total: usize,
+) -> String {
+    let one = match example {
+        Some(e) => format!(
+            "只想验一条，把 `<id>` 换成 `{id}`：\n\n\
+             ```sh\n\
+             (cat raw/{safe}/detail.json; printf '\\n--split--\\n'; cat raw/{safe}/preview.json) \\\n\
+             \x20 | shasum -a 256\n\
+             ```\n\n\
+             输出要与 `seals.txt` 里 `{id}` 那一行的哈希相同。",
+            id = e.id,
+            safe = e.safe
+        ),
+        None => String::new(),
+    };
+    format!(
+        "# 复算说明（第三方，不需要装我们的东西）\n\n\
+         这个包里没有可执行文件，也没有我们的判定代码。所有检查只用系统自带命令：\n\
+         `shasum`（macOS / Linux）、`cat`、`printf`、`diff`。\n\n\
+         ## 包里有什么\n\n\
+         | 路径 | 是什么 |\n\
+         |---|---|\n\
+         | `raw/<id>/detail.json` | 平台详情接口的原始响应字节，未经重新序列化 |\n\
+         | `raw/<id>/preview.json` | 表头 + 样例接口的原始响应字节 |\n\
+         | `seals.txt` | 每条数据的合成封条，格式 `<64 位十六进制>  <id>` |\n\
+         | `MANIFEST.json` | 每条数据的字节数、封条；每个文件的字节数、哈希；来源与基准日 |\n\
+         | `MANIFEST.sha256` | 标准 shasum 清单，覆盖上面所有文件（含 `MANIFEST.json` 自己） |\n\n\
+         本包共 {total} 条数据。来源目录 `{out}`，基准日 {captured_at}，commit {}。\n\n\
+         ## 第一步：字节没被改过\n\n\
+         ```sh\n\
+         shasum -a 256 -c MANIFEST.sha256\n\
+         ```\n\n\
+         每一行都要以 `OK` 结尾。Linux 把 `shasum -a 256` 换成 `sha256sum`，输出格式一致。\n\
+         任何一行 `FAILED`，就是那个文件被改过——**先别往下走**，先把文件名发回来。\n\n\
+         ## 第二步：自己复算封条（这一步才叫复算）\n\n\
+         封条 = `SHA-256(detail 的字节 ‖ \"\\n--split--\\n\" ‖ preview 的字节)`。\n\
+         顺序不能换：先 detail、再分隔符、最后 preview。\n\n\
+         ```sh\n\
+         for d in raw/*/; do\n\
+         \x20 id=$(basename \"$d\")\n\
+         \x20 got=$( (cat \"$d/detail.json\"; printf '\\n--split--\\n'; cat \"$d/preview.json\") \\\n\
+         \x20   | shasum -a 256 | cut -d' ' -f1 )\n\
+         \x20 printf '%s  %s\\n' \"$got\" \"$id\"\n\
+         done | sort > /tmp/got.txt\n\
+         sort seals.txt | diff - /tmp/got.txt && echo \"全部一致\"\n\
+         ```\n\n\
+         没有输出、并打印「全部一致」，说明每一条封条都能从原始字节独立算回来。\n\n\
+         {one}\n\n\
+         ## 它能证明什么、不能证明什么\n\n\
+         - **能**：包内每个字节没被动过；每条封条与原始字节一致；我们给你的结论不是\n\
+         \x20 另写一份、而是从这两份字节算出来的。\n\
+         - **不能**：平台数据本身是真的（哈希钉的是抓取时点）；\n\
+         \x20 我们的判定口径对不对（列数怎么数、什么算空值，见仓库里的规则说明）；\n\
+         \x20 这一批之外还有什么（这是本批的完整清单，不是平台的完整目录）。\n\n\
+         ## 对不上怎么办\n\n\
+         1. 第一步就 `FAILED`：那个文件被改过，或下载不完整。\n\
+         2. 第一步全绿、第二步不一致：清单与封条不是同一次生成的——这是我们的错，\n\
+         \x20 把 `diff` 的输出发回来，我们按新跑批纠正，**不改历史产物**。\n\
+         3. Windows：第一步可以用 `Get-FileHash` 逐文件比对；第二步需要 Git Bash 或 WSL，\n\
+         \x20 PowerShell 的管道不是字节级的 `cat`。\n",
+        commit.unwrap_or("未记录"),
+    )
 }
 
 fn read_json_value(path: &str) -> Option<serde_json::Value> {
@@ -1809,5 +2142,229 @@ mod stage_log_tests {
         let merged = merge_ids(vec!["a-1".into(), "b-2".into()], Some(&p)).unwrap();
         assert_eq!(merged, vec!["a-1", "b-2", "c-3"]);
         std::fs::remove_file(&p).ok();
+    }
+}
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn tmp(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "assay-kit-{tag}-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    /// 目录里所有文件（递归），排序后返回，便于「两次打包逐字节相同」的断言。
+    fn walk(dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else {
+                    out.push(p);
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// 造一份「证据目录 + evidence.json」：两条数据，字节与封条都自洽。
+    fn fixture(dir: &Path) -> Vec<(String, String)> {
+        let ev = dir.join("evidence");
+        let mut items = Vec::new();
+        let mut sums = Vec::new();
+        for id in ["alpha-1", "beta/2"] {
+            let safe = assay_core::util::safe_id(id);
+            let folder = ev.join(&safe);
+            fs::create_dir_all(&folder).unwrap();
+            let detail = format!(r#"{{"id":"{id}","cols":[1,2,3]}}"#).into_bytes();
+            let preview = format!(r#"{{"id":"{id}","rows":[]}}"#).into_bytes();
+            let sha = assay_core::evidence::evidence_sha256(&detail, &preview);
+            fs::write(folder.join("detail.json"), &detail).unwrap();
+            fs::write(folder.join("preview.json"), &preview).unwrap();
+            items.push(serde_json::json!({
+                "id": id,
+                "name": format!("数据集 {id}"),
+                "fetchedAt": "2026-11-18T00:00:00+08:00",
+                "detailBytes": detail.len(),
+                "previewBytes": preview.len(),
+                "sha256": sha,
+                "sealAlgo": "v1",
+                "files": [
+                    format!("evidence/{safe}/detail.json"),
+                    format!("evidence/{safe}/preview.json"),
+                ],
+            }));
+            sums.push((id.to_string(), sha));
+        }
+        fs::write(
+            dir.join("evidence.json"),
+            serde_json::to_vec(&serde_json::json!({ "items": items })).unwrap(),
+        )
+        .unwrap();
+        sums
+    }
+
+    /// 复算包的核心承诺：清单能验、封条能自己算回来、里面没有可执行文件。
+    #[test]
+    fn kit_verifies_with_shasum_and_recomputes_every_seal() {
+        let out = tmp("ok");
+        let sums = fixture(&out);
+        let dest = out.join("kit");
+        let dest_s = dest.to_string_lossy().to_string();
+        let o = build_kit(
+            &out.to_string_lossy(),
+            &dest_s,
+            &[],
+            Some("abc1234"),
+            "2026-11-18",
+        )
+        .unwrap();
+        assert_eq!(o.entries, 2);
+
+        // ① 清单：每一行都能由包内文件算回来。
+        let sha_list = fs::read_to_string(dest.join("MANIFEST.sha256")).unwrap();
+        for line in sha_list.lines() {
+            let (want, rel) = line.split_once("  ").unwrap();
+            let body = fs::read(dest.join(rel)).unwrap();
+            assert_eq!(want, sha256_hex(&body), "{rel} 的哈希与清单不符");
+        }
+        // 清单覆盖了除它自己以外的所有文件：少列一个就是「有文件没进清单」。
+        // `MANIFEST.sha256` 是唯一没被列的文件——它没法包含自己的哈希。
+        let on_disk = walk(&dest);
+        let listed: Vec<String> = sha_list
+            .lines()
+            .map(|l| l.split_once("  ").unwrap().1.to_string())
+            .collect();
+        for p in &on_disk {
+            let rel = p.strip_prefix(&dest).unwrap().to_string_lossy().to_string();
+            if rel == "MANIFEST.sha256" {
+                continue;
+            }
+            assert!(listed.contains(&rel), "{rel} 没进 MANIFEST.sha256");
+        }
+        assert_eq!(
+            sha_list.lines().count(),
+            on_disk.len() - 1,
+            "清单条数不对：只差 MANIFEST.sha256 自己那一条"
+        );
+
+        // ② 封条：按 RECOMPUTE.md 第二步的算法，从原始字节独立算回来。
+        let seals = fs::read_to_string(dest.join("seals.txt")).unwrap();
+        for (id, want) in &sums {
+            let safe = assay_core::util::safe_id(id);
+            let detail = fs::read(dest.join(format!("raw/{safe}/detail.json"))).unwrap();
+            let preview = fs::read(dest.join(format!("raw/{safe}/preview.json"))).unwrap();
+            assert_eq!(*want, evidence::evidence_sha256(&detail, &preview));
+            assert!(
+                seals.lines().any(|l| l == format!("{want}  {id}")),
+                "seals.txt 缺 {id} 那一行"
+            );
+        }
+
+        // ③ 说明里给的是能直接照抄的命令，不是「把 id 换成你的」。
+        let doc = fs::read_to_string(dest.join("RECOMPUTE.md")).unwrap();
+        assert!(doc.contains("shasum -a 256 -c MANIFEST.sha256"));
+        assert!(doc.contains("--split--"));
+        assert!(doc.contains("alpha-1"), "示例要用包里真实存在的 id");
+        assert!(doc.contains("abc1234"), "commit 要写进复算说明");
+
+        // ④ 不含可执行文件：只有 json / md / txt / sha256 四类文本。
+        for p in walk(&dest) {
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
+            assert!(
+                ["json", "md", "txt", "sha256"].contains(&ext),
+                "包内混进了非文本文件：{}",
+                p.display()
+            );
+        }
+    }
+
+    /// 同样的输入打两次，字节必须一致——否则「包的哈希」当不了指纹。
+    #[test]
+    fn kit_is_byte_identical_when_built_twice() {
+        let out = tmp("twice");
+        fixture(&out);
+        let a = out.join("a").to_string_lossy().to_string();
+        let b = out.join("b").to_string_lossy().to_string();
+        build_kit(&out.to_string_lossy(), &a, &[], None, "2026-11-18").unwrap();
+        build_kit(&out.to_string_lossy(), &b, &[], None, "2026-11-18").unwrap();
+        let (fa, fb) = (walk(Path::new(&a)), walk(Path::new(&b)));
+        assert_eq!(fa.len(), fb.len());
+        for (x, y) in fa.iter().zip(fb.iter()) {
+            assert_eq!(
+                fs::read(x).unwrap(),
+                fs::read(y).unwrap(),
+                "{} 两次打包不一致",
+                x.strip_prefix(&a).unwrap().display()
+            );
+        }
+    }
+
+    /// 证据被动过一个字节（长度不变）→ 封条对不上 → 整单失败。
+    #[test]
+    fn kit_refuses_when_bytes_disagree_with_the_recorded_seal() {
+        let out = tmp("tampered");
+        fixture(&out);
+        let p = out.join("evidence").join("alpha-1").join("detail.json");
+        let mut body = fs::read(&p).unwrap();
+        body[0] = b'X'; // 换一个字节、不改长度：先撞封条，不该先撞字节数
+        fs::write(&p, &body).unwrap();
+        let err = build_kit(
+            &out.to_string_lossy(),
+            &out.join("kit").to_string_lossy(),
+            &[],
+            None,
+            "2026-11-18",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("封条对不上"), "{err}");
+    }
+
+    /// 指定的 id 不在索引里 → 报错，不悄悄打个少一条的包。
+    #[test]
+    fn kit_with_an_unknown_id_fails_instead_of_shipping_fewer_entries() {
+        let out = tmp("missing-id");
+        fixture(&out);
+        let err = build_kit(
+            &out.to_string_lossy(),
+            &out.join("kit").to_string_lossy(),
+            &["没抓过".to_string()],
+            None,
+            "2026-11-18",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("不在证据索引里"), "{err}");
+        assert!(err.to_string().contains("没抓过"), "要点名是哪个 id：{err}");
+    }
+
+    /// 空索引 → 拒绝。空包在空清单上「通过」，那是最容易骗过自己的假绿。
+    #[test]
+    fn kit_refuses_an_empty_evidence_index() {
+        let out = tmp("empty");
+        fs::write(out.join("evidence.json"), r#"{"items":[]}"#).unwrap();
+        let err = build_kit(
+            &out.to_string_lossy(),
+            &out.join("kit").to_string_lossy(),
+            &[],
+            None,
+            "2026-11-18",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("一条证据都没有"), "{err}");
     }
 }

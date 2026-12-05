@@ -1410,15 +1410,17 @@
       "area": "trust",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "第三方复算最小包",
       "why": "现在能自证，别人要复算仍得装我们的工具；这是信任闭环最后一段路",
       "files": [
+        "crates/cli/src/main.rs",
         "crates/cli/src/commands.rs"
       ],
       "accept": "一条命令生成「原始字节+清单+复算说明」，不含二进制；按说明用系统 shasum 可验",
       "deps": [
-        "T054"
+        "T054",
+        "T058"
       ]
     },
     {

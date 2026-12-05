@@ -328,6 +328,24 @@ pub(crate) enum Command {
         #[arg(long)]
         date: Option<String>,
     },
+    /// 生成第三方复算最小包：原始字节 + 清单 + 复算说明，不含二进制
+    ///
+    /// 对方只要系统自带的 `shasum`：先验包内每个字节，再用同一条命令复算合成封条。
+    /// 装不了 Rust、也不想读我们的代码，也能把结论自己算一遍。
+    Kit {
+        /// 输出目录；省略则 dist/assay-kit-<captured-at>
+        #[arg(long)]
+        dest: Option<String>,
+        /// 只挑这些 id（可重复）。省略则取证据索引里的全部条目
+        #[arg(long = "id")]
+        ids: Vec<String>,
+        /// 从文件读 id（一行一个），与 --id 合并
+        #[arg(long)]
+        id_file: Option<String>,
+        /// 产出这批数据的 commit，写进清单供追溯
+        #[arg(long)]
+        commit: Option<String>,
+    },
     /// 本地静态服务（替代 python -m http.server）
     Serve {
         #[arg(long, default_value = "web")]

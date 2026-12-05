@@ -111,6 +111,12 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 只读、不改文件，缺必需件退出码 1，能跑但结论会变弱的（缺目录快照、证明来自实时抓取）
 逐条列出来——它需要一个现成的产物目录，所以不放在上面这段可直接照抄的命令里。
 
+只想让对方复算**一条**结论，用 `assay kit --out <产物目录> --dest <目录>`：包里只有原始字节
+（`raw/<id>/{detail,preview}.json`）、`seals.txt`（合成封条）、标准 shasum 清单和一份
+`RECOMPUTE.md`，**不含二进制**。对方用系统自带的 `shasum` 就能把每条封条自己算一遍，
+不用装 Rust、也不用读我们的代码。索引与磁盘字节对不上时它直接拒绝出包，不会打一个
+「看起来完整」的包。
+
 ---
 
 <details>

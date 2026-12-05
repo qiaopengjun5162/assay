@@ -247,7 +247,36 @@ bash scripts/demo-onstage.sh
 - `report-one` 是**单条**：给一个数据集 ID，出一份 Markdown（字段差异、原始样例、证据哈希），可以直接贴进评审意见。批量的 `reports` 是一次出前 N 名 N 份，两者不互相替代——想指名看某一条，用它。
 - `bundle-manifest` 给目录拍一张「文件名 + SHA-256」的快照，默认写到 `<root>/manifest.json`。配套的 `verify-bundle` 拿这份清单判「缺了 / 多了 / 被改了」，三个方向都会红。清单**不把自己收进去**，所以产物没变时重跑逐字节相同，能直接提交、diff 里只出现真正变过的条目。
 
-## 五点七、让它自己补全命令
+## 五点七、把手上的结论交给别人复算：`kit`
+
+你要把「这条数据的空值率是 37.4%」发给别人，而对方不装 Rust、也不打算读你的代码。
+光发一个结论没有意义，发整包又太重。`kit` 出的是最小那套：
+
+```bash
+./assay kit --out out-mine --dest dist/kit-mine
+# 复算包 → dist/kit-mine
+#   30 条数据 / 64 个文件；原始字节 563.9 KB；不含可执行文件
+#   验：cd dist/kit-mine && shasum -a 256 -c MANIFEST.sha256
+#   算：按 RECOMPUTE.md 第二步复算封条（只用 cat / printf / shasum）
+```
+
+包里只有四样：`raw/<id>/{detail,preview}.json`（平台接口的原始字节，一个字节没动）、
+`seals.txt`（每条数据的合成封条）、`MANIFEST.json` + `MANIFEST.sha256`（标准 shasum 清单）、
+`RECOMPUTE.md`（对方照着做的说明）。**没有二进制、没有我们的代码。**
+
+对方的两步，都不需要装东西：
+
+```bash
+cd dist/kit-mine
+shasum -a 256 -c MANIFEST.sha256          # 每一步都要 OK：字节没被改
+# 再按 RECOMPUTE.md 第二步，用 cat / printf / shasum 把每条封条自己算一遍
+```
+
+出处不对齐时它会**拒绝出包**，不会安静地打一个「看起来完整」的包：索引里记的字节数或封条
+与磁盘上的原始字节不一致、指定的 ID 不在索引里、证据索引是空的——三种都直接报错。
+`--id` 可以重复，`--id-file` 一行一个；都不给就是索引里的全部条目。
+
+## 五点八、让它自己补全命令
 
 子命令有二十来个，记不全很正常。补全脚本由命令自身的定义生成，所以不会出现
 「帮助里有、补全里没有」：

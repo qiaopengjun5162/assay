@@ -224,6 +224,11 @@ pub struct Evidence {
     pub preview_bytes: usize,
     #[serde(default)]
     pub files: Vec<String>,
+    /// 封条用的是哪一版算法。老产物没有这个字段（那时只有 v1），
+    /// 页面按 `v1` 校验——但**不许把「不认识」当成「通过」**：
+    /// 未知版本要明说页面不会算，让人用 CLI 复核。
+    #[serde(default)]
+    pub seal_algo: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

@@ -222,7 +222,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                 <p class="hint">
                     "不用装我们的东西。先在本页点按钮，浏览器会把两个原始文件取回来，在本地重算哈希并跟上表的 SHA-256 逐字符比对；也可以把原始文件下到同一个目录，跑下面这条命令，输出必须与上表相同。对不上，就是这份证据被动过。"
                 </p>
-                <VerifyButton sha256=e.sha256.clone() files=e.files.clone() />
+                <VerifyButton sha256=e.sha256.clone() files=e.files.clone() seal_algo=e.seal_algo.clone() />
                 {{
                     // 页头地址 = origin + pathname。命令要复制到评委自己的电脑上跑，
                     // 相对路径 `evidence/...` 会 curl 报 Could not resolve host，
@@ -260,13 +260,19 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 /// 等于把 `assay verify-evidence` 跑在页面里——评委不用装 Rust、不用开终端，
 /// 只用看页面自己的结果。取值必须走原始字节（`binary()`），转成文本再算会漂。
 #[component]
-fn VerifyButton(sha256: String, files: Vec<String>) -> impl IntoView {
+fn VerifyButton(sha256: String, files: Vec<String>, seal_algo: Option<String>) -> impl IntoView {
     let state = RwSignal::new(State::Idle);
     let expected = sha256.clone();
 
     let run = move |_| {
         let files = files.clone();
         let expected = expected.clone();
+        // 页面只实现了 v1 的字节序。别的版本不猜：猜错会让一份新产物显示「一致」，
+        // 而它其实是用另一版输入顺序算的。
+        if let Some(msg) = seal_algo_error(seal_algo.as_deref()) {
+            state.set(State::Failed(msg));
+            return;
+        }
         state.set(State::Running);
         leptos::task::spawn_local(async move {
             state.set(match recompute(&files).await {
@@ -397,6 +403,20 @@ enum State {
 /// 下面这个字面量是**副本**，由 `scripts/check-evidence-marker.sh` 守它与 core 逐字一致（D57）。
 ///
 /// 只依赖 `sha2`，不引 `assay-core`——core 拖着 ureq/rustls，进 wasm 不值当。
+/// 页面能重算的封条版本。
+///
+/// 只有 `v1`（以及没有声明版本的老产物）。不做「未知就按 v1 试一下」——
+/// 试对了是运气，试错了会把一份新格式的证据显示成「不一致」或更糟的「一致」。
+/// 返回 `Some(人话)` 表示不重算，并说明为什么。
+fn seal_algo_error(algo: Option<&str>) -> Option<String> {
+    match algo {
+        None | Some("v1") => None,
+        Some(other) => Some(format!(
+            "封条算法版本 {other}，页面只实现了 v1：请用 `assay verify-evidence` 复核"
+        )),
+    }
+}
+
 async fn recompute(files: &[String]) -> Result<String, String> {
     let [detail_url, preview_url] = files else {
         return Err(format!("证据条目只给了 {} 个文件", files.len()));
@@ -610,5 +630,25 @@ mod source_badge_tests {
                 assert!(!b.note.contains(bad), "{src} 的文案说了「{bad}」");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 老产物没有版本字段，页面必须照 v1 算（那时只有 v1）。
+    #[test]
+    fn unversioned_seal_is_computed_as_v1() {
+        assert_eq!(seal_algo_error(None), None);
+        assert_eq!(seal_algo_error(Some("v1")), None);
+    }
+
+    /// 认不出的版本不重算，并说清「请用 CLI」——不把「没算」装成「算过」。
+    #[test]
+    fn unknown_seal_version_refuses_instead_of_guessing() {
+        let msg = seal_algo_error(Some("v2")).expect("必须拒绝");
+        assert!(msg.contains("v2"), "要点名版本：{msg}");
+        assert!(msg.contains("verify-evidence"), "要给出下一步：{msg}");
     }
 }

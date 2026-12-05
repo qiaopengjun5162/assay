@@ -25,6 +25,34 @@ pub struct EvidenceOutcome {
 /// 而 `verify-evidence` 照样绿。见 D57。
 pub const EVIDENCE_SPLIT: &[u8] = b"\n--split--\n";
 
+/// 封条算法版本。产物里写进 `sealAlgo`，复核时按它选算法。
+///
+/// 为什么要有版本号：封条哈希的**输入**不只取决于原始字节——脱敏规则变一次
+/// （比如多识别一类 PII），同一份响应算出的哈希就变了。没有版本号时，这种变化
+/// 的表现是「所有旧证据突然不一致」或者更糟：新旧混着用同一个算法去比，
+/// 一部分安静地通过。版本号让「这是哪一版算法算的」成为产物里的事实。
+pub const SEAL_ALGO_V1: &str = "v1";
+
+/// 按封条声明的算法校验一段证据。
+///
+/// - 没有声明（老产物）→ 按 `v1` 校验，因为那时只有 v1
+/// - 声明 `v1` → 重算并比对
+/// - 声明了别的版本 → **报错**，不猜、不退回 v1。退回会让「换了算法」变成
+///   一次沉默的通过；报错至少让人知道自己手里拿的是新版本产物。
+pub fn verify_seal(
+    recorded_algo: Option<&str>,
+    recorded_sha: &str,
+    detail: &[u8],
+    preview: &[u8],
+) -> Result<bool> {
+    match recorded_algo.unwrap_or(SEAL_ALGO_V1) {
+        SEAL_ALGO_V1 => Ok(evidence_sha256(detail, preview) == recorded_sha),
+        other => Err(crate::Error::Other(format!(
+            "封条算法版本 `{other}` 无法识别（本程序只认 `{SEAL_ALGO_V1}`）：产物可能来自更新的版本，请用生成它的那一版程序复核"
+        ))),
+    }
+}
+
 /// 对两份**原始响应字节**算证据哈希；哈希不经过 JSON 重新序列化（不变量 3）。
 ///
 /// 落盘、复核、测试都调这里。曾经三处各自 `Sha256::new()` + `update`，
@@ -106,6 +134,7 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
         detail_bytes: detail.len(),
         preview_bytes: preview.len(),
         sha256: sha,
+        seal_algo: Some(SEAL_ALGO_V1.to_string()),
         files: vec![
             format!("evidence/{}/detail.json", safe_id(&d.id)),
             format!("evidence/{}/preview.json", safe_id(&d.id)),
@@ -187,7 +216,13 @@ pub fn verify_index(index_path: &Path, evidence_dir: &Path) -> Result<CheckRepor
             fs::read(dir.join("detail.json")),
             fs::read(dir.join("preview.json")),
         ) {
-            (Ok(detail), Ok(preview)) => evidence_sha256(&detail, &preview) != e.sha256,
+            // 未知算法版本会在这里返回 Err，整批复核中止并点名是哪一条——
+            // 把它算成「不一致」会让人以为证据被动过，实际是程序版本旧了。
+            (Ok(detail), Ok(preview)) => {
+                !verify_seal(e.seal_algo.as_deref(), &e.sha256, &detail, &preview).map_err(
+                    |err| crate::Error::Other(format!("证据 {}（{}）：{err}", e.name, e.id)),
+                )?
+            }
             // 缺文件按「不一致」上报，比沉默略过安全
             _ => true,
         };
@@ -233,6 +268,36 @@ mod tests {
 
     /// 来源标注必须跟适配器走，不能写死某一平台（12-05 修的 hzdata 谎报来源）。
     /// 空批次不会调用取数方法，正好只验索引头部的来源字段。
+    ///
+    /// 老产物没有 `sealAlgo`：按 v1 校验，且必须通过。
+    ///
+    /// 这是升级路径的硬约束——不然一改版本，历史证据包全被判成「被动过」，
+    /// 评审只会得出「你们自己都验不过」的结论。
+    #[test]
+    fn legacy_seal_without_algo_still_verifies_as_v1() {
+        let d = b"{\"a\":1}";
+        let p = b"{\"b\":2}";
+        let sha = evidence_sha256(d, p);
+        assert!(verify_seal(None, &sha, d, p).unwrap());
+        assert!(verify_seal(Some("v1"), &sha, d, p).unwrap());
+        // 字节被改过 → 不一致（不是错误）
+        assert!(!verify_seal(None, &sha, d, b"{\"b\":3}").unwrap());
+    }
+
+    /// 认不出的版本必须显式报错：退回 v1 会把「换了算法」变成一次沉默的通过。
+    #[test]
+    fn unknown_seal_version_is_an_error_not_a_pass() {
+        let (d, p) = (b"x", b"y");
+        let sha = evidence_sha256(d, p);
+        let err = verify_seal(Some("v9"), &sha, d, p).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("v9"), "报错要点名版本：{msg}");
+        assert!(
+            msg.contains("无法识别"),
+            "报错要说清是「不认识这个版本」而不是「证据不一致」：{msg}"
+        );
+    }
+
     struct LabelOnlySource(&'static str, &'static str);
     impl CatalogSource for LabelOnlySource {
         fn platform(&self) -> &str {

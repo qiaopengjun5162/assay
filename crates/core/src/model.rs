@@ -181,6 +181,13 @@ pub struct EvidenceEntry {
     /// 旧 evidence.json 没有这个字段也照样能读（default）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redaction: Option<crate::redact::RedactReport>,
+    /// 封条用的是哪一版算法。写进产物，复核时按它选算法，不靠猜。
+    ///
+    /// 老产物没有这个字段：那时只有一种算法，按 `v1` 校验（见
+    /// `evidence::verify_seal`）。**不许默认成「当前版本」**——那样换个哈希输入
+    /// （比如脱敏顺序变了）之后，所有旧封条会安静地继续「验证通过」。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal_algo: Option<String>,
 }
 
 /// serde 的 `skip_serializing_if` 要用一个函数，不能直接写 `bool::not`。

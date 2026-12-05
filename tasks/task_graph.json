@@ -386,7 +386,7 @@
       "area": "proof",
       "kind": "harden",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "封条算法版本化",
       "why": "改哈希输入（如脱敏顺序）会让所有旧封条失效，却不报错地继续「验证通过」",
       "files": [

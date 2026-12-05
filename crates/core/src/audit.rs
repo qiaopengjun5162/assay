@@ -544,6 +544,10 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             "capturedAt": crate::util::now_iso8601(),
             // 数据源名：聚合阶段的榜单标题要用它，避免换源后标题还印着浙江。
             "platform": client.platform(),
+            // 真实调用的接口路径：`data.json` 的 `api` 字段从这里取。
+            // 以前 `export` 把它写死成浙江平台的 `/dopServer/dataCatalog/...`，
+            // 深圳 / 赛事批次也跟着印那串路径——产物谎报了它根本没调过的接口。
+            "api": client.api_label(),
             "catalogTotal": catalog_total,
             // —— 以下按「怎么跑出来的」补齐（T036）——
             // 复核者拿到产物要能回答四件事：哪一版程序、哪一版规则、哪个源、

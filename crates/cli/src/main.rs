@@ -121,9 +121,14 @@ pub(crate) enum Command {
         /// 快照日期（YYYY-MM-DD）。默认从 `<out>/run.json` 推，没有就从证据时间推
         #[arg(long)]
         snapshot_date: Option<String>,
-        /// 跑批历史日志（默认 history/summary.json）。只读，嵌进 data.json 的 history
-        #[arg(long, default_value = "history/summary.json")]
-        history: String,
+        /// 跑批历史日志。只读，嵌进 data.json 的 history。
+        ///
+        /// 默认是 `<out>/history/summary.json`（跟着产物目录走，不是跟着当前目录）。
+        /// 原来默认 `history/summary.json` 是 CWD 相对的：从仓库根导出深圳批次时，
+        /// 它安静地把浙江那一轮巡检嵌进深圳的 data.json，页面上就会出现
+        /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条深圳数据上方。
+        #[arg(long)]
+        history: Option<String>,
     },
     /// 批量生成单数据集报告（前 N 名，Markdown，写进站点目录）
     Reports {

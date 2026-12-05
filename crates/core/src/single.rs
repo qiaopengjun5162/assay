@@ -224,6 +224,9 @@ pub fn render(
             crate::aigc::KIND_EXPLANATION,
             &id,
         )));
+        // 注释块与后面的小节之间留一行空行：紧贴 `## 证据` 时，有些 Markdown
+        // 渲染器会把标题吞进注释块（注释以 `-->` 结尾，但换行边界不稳）。
+        s.push('\n');
     }
 
     if let Some(e) = ev {
@@ -448,6 +451,10 @@ mod tests {
         assert_eq!(label.provider, crate::aigc::PROVIDER);
         crate::aigc::verify(ai, &label).expect("标识里的编号必须对得上正文");
         assert!(md.contains("## AI 解读"), "显式标识也要在：{md}");
+        assert!(
+            md.contains("-->\n\n"),
+            "注释块后面要留空行，别和下一节粘在一起：{md}"
+        );
     }
 
     /// 没有 AI 正文的报告**不能**带这个标识。

@@ -214,7 +214,7 @@
       "area": "rules",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "三套规则集命中矩阵快照",
       "why": "改阈值会悄悄改结论；没有矩阵快照，改动只会在演示当天被发现",
       "files": [

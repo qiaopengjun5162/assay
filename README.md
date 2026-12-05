@@ -32,6 +32,9 @@ tar xzf assay-macos-arm64.tar.gz                     # 解出 assay 二进制
 
 把 `macos-arm64` 换成你的平台，`~/Downloads` 换成实际下载目录。两条门禁都输出
 `500 / 500 份一致`，即离线复核通过——不需要信网页，也不需要联网。
+要接进自己的流水线就在 `verify-evidence` 后面加 `--json`：stdout 只出一个文档，
+带 `listed` / `matched` / `bad` / `ok` 和逐条结果，退出码与文本模式完全一致
+（`ok: false` 与退出码 1 说的同一件事，脚本不用解析人话）。
 Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 与发布页的
 `.sha256` 对一下，解压得 `assay.exe`，再在仓库根目录跑上面两条 verify（把 `~/Downloads/assay`
 换成 `assay.exe` 的完整路径）。

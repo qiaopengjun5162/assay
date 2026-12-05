@@ -156,6 +156,9 @@ pub(crate) enum Command {
         index: String,
         /// 证据根目录
         evidence_dir: String,
+        /// 机器可读输出：一个 JSON 文档（汇总 + 逐条结果）；退出码与文本模式一致
+        #[arg(long)]
+        json: bool,
     },
     /// 报告复核：报告里印的 SHA-256 必须等于证据文件重算的结果
     ///

@@ -673,8 +673,9 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
         Command::VerifyEvidence {
             index,
             evidence_dir,
+            json,
         } => {
-            std::process::exit(verify_evidence(&index, &evidence_dir));
+            std::process::exit(verify_evidence(&index, &evidence_dir, json));
         }
         Command::VerifyReports {
             index,

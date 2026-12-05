@@ -332,19 +332,75 @@ fn push_entry(root: &Path, path: &Path, out: &mut Vec<bundle::Entry>) -> Result<
     Ok(())
 }
 
+/// JSON 文档的唯一构造点。抽出来是为了能单测：否则「`--json` 的字段齐不齐」
+/// 只能靠人眼看终端输出，而这类契约最爱在重构里悄悄少一个字段。
+///
+/// `ok` 直接取 `report.passed()`，不在这里另算一遍——两份判定迟早会分叉。
+fn evidence_json(
+    index: &str,
+    evidence_dir: &str,
+    report: Option<&assay_core::evidence::CheckReport>,
+    error: Option<&str>,
+) -> serde_json::Value {
+    let listed = report.map_or(0, |r| r.listed);
+    let matched = report.map_or(0, |r| r.matched);
+    let items: Vec<serde_json::Value> = report
+        .map(|r| {
+            r.checks
+                .iter()
+                .map(|c| serde_json::json!({"name": c.name, "mismatched": c.mismatched}))
+                .collect()
+        })
+        .unwrap_or_default();
+    let bad = report.map_or(0, |r| r.checks.iter().filter(|c| c.mismatched).count());
+    let mut doc = serde_json::json!({
+        "command": "verify-evidence",
+        "index": index,
+        "evidenceDir": evidence_dir,
+        "listed": listed,
+        "matched": matched,
+        "bad": bad,
+        "ok": report.is_some_and(assay_core::evidence::CheckReport::passed),
+        "items": items,
+    });
+    if let Some(why) = error {
+        doc["error"] = serde_json::json!(why);
+    }
+    doc
+}
+
 /// 证据复核：逻辑在 `evidence::verify_index`，这里只打结果与给退出码。
 /// 索引里一条都没识别出来也算失败——空跑不能当通过。
-pub(crate) fn verify_evidence(index: &str, evidence_dir: &str) -> i32 {
+///
+/// `json` 时只往 stdout 写**一个**文档（与 `check --json` 同一契约），
+/// 逐条结果全在里面；退出码两种模式完全一致，脚本不必为了读结论去解析文本。
+pub(crate) fn verify_evidence(index: &str, evidence_dir: &str, json: bool) -> i32 {
     let report = match assay_core::evidence::verify_index(
         std::path::Path::new(index),
         std::path::Path::new(evidence_dir),
     ) {
         Ok(r) => r,
         Err(e) => {
-            println!("FAIL 复核不了 {index}：{e}");
+            if json {
+                println!(
+                    "{}",
+                    evidence_json(index, evidence_dir, None, Some(&e.to_string()))
+                );
+            } else {
+                println!("FAIL 复核不了 {index}：{e}");
+            }
             return 1;
         }
     };
+
+    if json {
+        println!(
+            "{}",
+            evidence_json(index, evidence_dir, Some(&report), None)
+        );
+        return i32::from(!report.passed());
+    }
+
     for c in &report.checks {
         if c.mismatched {
             println!("   FAIL {} 缺文件或哈希不符", c.name);
@@ -353,11 +409,7 @@ pub(crate) fn verify_evidence(index: &str, evidence_dir: &str) -> i32 {
         }
     }
     println!("== {} / {} 份一致", report.matched, report.listed);
-    if report.passed() {
-        0
-    } else {
-        1
-    }
+    i32::from(!report.passed())
 }
 
 /// 报告复核：逻辑在 `single::verify_reports`，这里只打结果与给退出码。
@@ -799,7 +851,10 @@ pub(crate) fn tamper(path: &str) -> assay_core::Result<()> {
 mod gate_tests {
     // 这个模块原来只管 tamper，现在也管 doctor——两者都是「拿到产物的人
     // 第一步会跑的检查」，放在一起比拆两个模块更好找。
-    use super::{doctor, forbidden_proof_word, numeric_theorem_value, plan_shards, tamper_rewrite};
+    use super::{
+        doctor, evidence_json, forbidden_proof_word, numeric_theorem_value, plan_shards,
+        tamper_rewrite,
+    };
 
     /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
     #[test]
@@ -931,6 +986,68 @@ mod gate_tests {
     #[test]
     fn doctor_rejects_a_path_that_is_not_a_directory() {
         assert_eq!(doctor("/nonexistent/assay-doctor-probe"), 1);
+    }
+
+    // ---- verify-evidence --json（T026） ----
+
+    fn report(
+        listed: usize,
+        matched: usize,
+        checks: &[(&str, bool)],
+    ) -> assay_core::evidence::CheckReport {
+        assay_core::evidence::CheckReport {
+            listed,
+            matched,
+            checks: checks
+                .iter()
+                .map(|(name, bad)| assay_core::evidence::Check {
+                    name: (*name).to_string(),
+                    mismatched: *bad,
+                })
+                .collect(),
+        }
+    }
+
+    /// JSON 模式要把「程序化判生死」需要的东西全给出来：汇总数 + 逐条结果 + ok。
+    #[test]
+    fn evidence_json_carries_summary_and_every_item() {
+        let r = report(2, 1, &[("a", false), ("b", true)]);
+        let doc = evidence_json("evidence.json", "evidence", Some(&r), None);
+        assert_eq!(doc["command"], "verify-evidence");
+        assert_eq!(doc["listed"], 2);
+        assert_eq!(doc["matched"], 1);
+        assert_eq!(doc["bad"], 1);
+        assert_eq!(doc["ok"], false);
+        assert_eq!(doc["items"].as_array().unwrap().len(), 2);
+        assert_eq!(doc["items"][1]["name"], "b");
+        assert_eq!(doc["items"][1]["mismatched"], true);
+        assert!(doc.get("error").is_none(), "成功路径不该带 error 字段");
+    }
+
+    /// 全对时 ok=true；`bad` 与 `matched` 不许互相矛盾。
+    #[test]
+    fn evidence_json_marks_a_clean_batch_ok() {
+        let r = report(2, 2, &[("a", false), ("b", false)]);
+        let doc = evidence_json("idx", "ev", Some(&r), None);
+        assert_eq!(doc["ok"], true);
+        assert_eq!(doc["bad"], 0);
+    }
+
+    /// 复核跑不起来（索引读不出）也要给一个文档：脚本不该为了拿错误信息去解析文本。
+    #[test]
+    fn evidence_json_reports_the_error_in_the_document() {
+        let doc = evidence_json("idx", "ev", None, Some("读不了 idx"));
+        assert_eq!(doc["ok"], false);
+        assert_eq!(doc["listed"], 0);
+        assert_eq!(doc["error"], "读不了 idx");
+        assert_eq!(doc["items"].as_array().unwrap().len(), 0);
+    }
+
+    /// 索引里一条都没识别出来（0/0）不算通过——空集合上的门禁通过是最典型的假绿。
+    #[test]
+    fn evidence_json_does_not_pass_an_empty_index() {
+        let doc = evidence_json("idx", "ev", Some(&report(0, 0, &[])), None);
+        assert_eq!(doc["ok"], false, "0 / 0 一致不能算 ok");
     }
 
     /// 找不到可篡改的定理时返回 None（调用方据此报「演不了」而不是假装改了）。

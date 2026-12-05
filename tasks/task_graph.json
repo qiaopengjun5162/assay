@@ -402,7 +402,7 @@
       "area": "proof",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "verify-evidence 出 JSON",
       "why": "现在只有人读的输出，别的工具（含对手方脚本）没法程序化判生死",
       "files": [

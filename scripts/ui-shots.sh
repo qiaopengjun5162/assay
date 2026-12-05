@@ -246,8 +246,11 @@ echo
 fail=0
 # 顺序按 Route 枚举：榜单 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 判定规则。
 # 每行：视图名 | iframe src | 就绪标记选择器
+# T049 把榜单行从 a.row 拆成 div.row > a.rowlink。就绪标记用精确结构而非
+# `.board .row`：后者连旧的 a.row 也能命中，结构再漂移时门禁会静默失准。
+# 不用子选择器 `>`：它经过 HTML 注入会被转义成 &gt;，querySelector 认不出来。
 while IFS='|' read -r v src ready; do
-  [[ -z "$v" ]] && continue
+  [[ -z "$v" || "$v" == \#* ]] && continue
   dom="$(shoot "$v" "$src" "$ready")"
   echo "── $v ──────────────────────────────"
   echo "$dom" | grep -v '^SHOT'
@@ -272,12 +275,12 @@ while IFS='|' read -r v src ready; do
   fi
   echo
 done <<'ROWS'
-list|/#/|.board a.row
+list|/#/|.board div.row a.rowlink
 detail|/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.detail-title
 proof|/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.pass-card
-dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board a.row
+dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board div.row a.rowlink
 depts|/#/depts|.deptcard
-proofs|/#/proofs|.board a.row
+proofs|/#/proofs|.board div.row a.rowlink
 checks|/#/checks|.checktable tbody tr
 ROWS
 

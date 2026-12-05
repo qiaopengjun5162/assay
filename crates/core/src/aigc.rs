@@ -91,7 +91,12 @@ pub fn parse_label(md: &str) -> Option<Label> {
     let body = rest.get(..end)?;
     let field = |name: &str| -> Option<String> {
         body.lines()
-            .find_map(|l| l.strip_prefix(name)?.trim().strip_prefix(':').map(str::trim))
+            .find_map(|l| {
+                l.strip_prefix(name)?
+                    .trim()
+                    .strip_prefix(':')
+                    .map(str::trim)
+            })
             .map(str::to_string)
             .filter(|v| !v.is_empty())
     };
@@ -128,7 +133,10 @@ mod tests {
     #[test]
     fn label_roundtrips_through_markdown() {
         let id = content_id_of(TEXT);
-        let md = format!("## AI 解读\n\n{TEXT}\n\n{}", label_block(&Label::new(KIND_EXPLANATION, &id)));
+        let md = format!(
+            "## AI 解读\n\n{TEXT}\n\n{}",
+            label_block(&Label::new(KIND_EXPLANATION, &id))
+        );
         let got = parse_label(&md).expect("刚写进去的标识必须读得回来");
         assert_eq!(got.kind, KIND_EXPLANATION);
         assert_eq!(got.provider, PROVIDER);
@@ -155,15 +163,54 @@ mod tests {
 
     #[test]
     fn malformed_content_id_is_named_as_such() {
-        let label = Label::new(KIND_EXPLANATION, "42");
-        let err = verify(TEXT, &label).unwrap_err();
+        // 两条反例各违反一个条件：只测 "42"（前缀错且长度错）抓不住把 `||`
+        // 改成 `&&` 的变异——那时「前缀对、长度错」会被当成形状合法，
+        // 落到下一条检查报「不符」。错误信息必须点名「形状不对」，
+        // 才守得住「说清错在哪」这个承诺（变异测试实测抓到过）。
+        for bad in ["42", "sha256:42"] {
+            let label = Label::new(KIND_EXPLANATION, bad);
+            let err = verify(TEXT, &label).unwrap_err();
+            assert!(err.contains("形状不对"), "编号 {bad} 的错误信息：{err}");
+        }
+    }
+
+    /// 「前缀对」与「长度对」是两个条件，不能合成一个。
+    ///
+    /// 判形状用的是 `!starts_with("sha256:") || len != 66`。把 `||` 写成 `&&`，
+    /// 则「长度刚好 66 但前缀不是 sha256:」这一种会绕过形状检查，直接掉进
+    /// 「与正文不符」——两种错误的处置不一样：形状不对说明这条编号根本不是我们
+    /// 发的（要查谁写的），不符说明正文被改过（要查改了什么）。合成一条就是把
+    /// 这两种事故混成一个说法。
+    #[test]
+    fn a_right_length_id_with_the_wrong_prefix_is_a_shape_error() {
+        // 长度正好等于「sha256: + 64 位」，但前缀不是 sha256:
+        let want_len = "sha256:".len() + 64;
+        let impostor = "x".repeat(want_len);
+        assert_eq!(impostor.len(), want_len);
+        let err = verify(TEXT, &Label::new(KIND_EXPLANATION, &impostor)).unwrap_err();
+        assert!(
+            err.contains("形状不对"),
+            "前缀不对就是形状不对，不能报成「与正文不符」：{err}"
+        );
+
+        // 反过来：前缀对、长度不对，也必须是形状错误。
+        let short = format!("sha256:{}", "0".repeat(63));
+        let err = verify(TEXT, &Label::new(KIND_EXPLANATION, &short)).unwrap_err();
         assert!(err.contains("形状不对"), "{err}");
+
+        // 前缀对、长度也对，只是值不同 —— 这一种才是「与正文不符」。
+        let wrong = format!("sha256:{}", "0".repeat(64));
+        let err = verify(TEXT, &Label::new(KIND_EXPLANATION, &wrong)).unwrap_err();
+        assert!(err.contains("不符"), "{err}");
     }
 
     #[test]
     fn half_a_label_reads_as_no_label() {
         // 少 provider：读出来是 None，而不是一个看起来完整、其实缺字段的标识。
-        let md = format!("{MARKER}\nkind: {KIND_EXPLANATION}\ncontent-id: sha256:{}\n-->\n", "0".repeat(64));
+        let md = format!(
+            "{MARKER}\nkind: {KIND_EXPLANATION}\ncontent-id: sha256:{}\n-->\n",
+            "0".repeat(64)
+        );
         assert!(parse_label(&md).is_none());
         assert!(parse_label("没有任何标识的报告").is_none());
         // 有起始标记没结束标记：同样当没有，别把后面整篇都吃掉

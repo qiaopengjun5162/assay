@@ -323,12 +323,13 @@ def emit_md(doc: dict) -> str:
                 "卡在外部条件、只能先做准备的："
                 + " ".join(t["id"] for t in blocked_now)
             )
-        out.append("")
-        out.append(
-            "一条命令取它们的交货单：`python3 scripts/task-graph.py --packet "
-            + ",".join(t["id"] for t in open_now)
-            + "`"
-        )
+        if open_now:
+            out.append("")
+            out.append(
+                "一条命令取它们的交货单：`python3 scripts/task-graph.py --packet "
+                + ",".join(t["id"] for t in open_now)
+                + "`"
+            )
         out.append("")
 
     out.append("### 波次（由依赖算出，不能手写）")

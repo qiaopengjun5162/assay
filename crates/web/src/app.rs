@@ -297,6 +297,7 @@ pub fn App() -> impl IntoView {
                     generated_at=d.generated_at.clone()
                     total=d.total as u64
                     shown=d.datasets.len()
+                    source=d.source.clone()
                 />
             })}
         </div>

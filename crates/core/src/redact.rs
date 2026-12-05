@@ -218,7 +218,14 @@ const ADDRESS_KEYS: [&str; 4] = ["地址", "住址", "住所", "所在地"];
 
 const IDCARD_EN: [&str; 4] = ["id_card", "idcard", "identity_card", "identity_no"];
 /// `tel` 单独列出来是因为 `telephone` 已含 `tel`，但 `tel_no` 不含 `telephone`。
-const PHONE_EN: [&str; 6] = ["phone", "mobile", "tel", "cellphone", "contact_way", "linktel"];
+const PHONE_EN: [&str; 6] = [
+    "phone",
+    "mobile",
+    "tel",
+    "cellphone",
+    "contact_way",
+    "linktel",
+];
 const ADDRESS_EN: [&str; 4] = ["address", "addr", "residence", "domicile"];
 
 /// 「这一列是谁」的词根。进了这张表，配 `_name` 才算人名列。

@@ -625,6 +625,10 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   目录只给 `openFieldCount`（数量），给不出字段名与说明字数，硬跑会把 2,781 条
   全判成「说明过短」：抽象没漏，是尺子缺一格（任务图 T003）。
   证据请求也故意不给：把 `appKey` 写进 `EvidenceRequest` 等于把凭据随产物提交。
+  接法是 `--source sz:`（与其他源一样的前缀路由，`make_source` 是唯一认平台名单的地方）；
+  `appKey` 只从环境变量 `SZ_APP_KEY` 读——写进参数会留在 shell 历史与 `ps` 里，
+  而这个 key 还会随调试输出扩散。实测：不带 key 枚举 2,781 条 + 落快照，
+  随后每条的 `detailError` 点名缺什么，不返回空结论。
 - **加指标**：在 `Dataset` 增加字段 → `audit` 计算 → `aggregate` 统计 → `export` 透出 → 前端展示。
 - **扩证明**：`prove --top N`。实测（2026-11-18，M2 Pro，D23）：
   500 条 → 4,970 定理 / 19.7 s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、

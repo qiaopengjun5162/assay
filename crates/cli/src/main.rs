@@ -15,6 +15,7 @@ mod term;
 use assay_core::api::{CatalogSource, Client};
 use assay_core::{
     fixture_source::FixtureSource, hzdata_source::HzdataSource, news_source::NewsSource,
+    shenzhen_source::SzSource,
 };
 use clap::{Parser, Subcommand};
 use std::path::Path;
@@ -53,8 +54,9 @@ pub(crate) struct Cli {
     #[arg(long, global = true, default_value = "out-full")]
     out: String,
 
-    /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口。
-    /// 省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
+    /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口 /
+    /// `sz:`深圳目录。省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
+    /// `sz:` 的 appKey 只从环境变量 `SZ_APP_KEY` 读——写进参数会留在 shell 历史里。
     #[arg(long, global = true)]
     source: Option<String>,
 
@@ -472,7 +474,10 @@ fn main() {
     }
 }
 
-/// 按 --source 构造数据源：给了路径走离线 fixture，否则用内置浙江客户端。
+/// 深圳 `appKey` 的环境变量名。凭据只走环境，不走参数与产物。
+const SZ_KEY_ENV: &str = "SZ_APP_KEY";
+
+/// 按 `--source` 构造数据源：给了路径走离线 fixture，否则用内置浙江客户端。
 ///
 /// 内核（audit/evidence/prove）只认 `&dyn CatalogSource`，所以这里是我们唯一
 /// 需要知道「有哪几种数据源」的地方——换平台时只动这一处。
@@ -508,7 +513,20 @@ pub(crate) fn make_source_with_baseline(
                         None => Ok(Box::new(src)),
                     }
                 }
-                None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+                None => match s.strip_prefix("sz:") {
+                    // 深圳目录匿名可读，但样例要 appKey。key 不写进参数（会留在
+                    // shell 历史与 `ps` 里，也会随调试输出扩散），只从环境变量读；
+                    // 没有 key 时目录照常枚举，逐条样例给出明确的「缺什么」错误。
+                    Some(_) => {
+                        let src = SzSource::new();
+                        let src = match std::env::var(SZ_KEY_ENV) {
+                            Ok(key) => src.with_key(key),
+                            Err(_) => src,
+                        };
+                        Ok(Box::new(src))
+                    }
+                    None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+                },
             },
         },
         None => Ok(Box::new(Client::new())),
@@ -732,6 +750,22 @@ mod tests {
             "应切到 HzdataSource，实际 platform={}",
             src.platform()
         );
+    }
+
+    /// `sz:` 前缀必须切到深圳目录适配器，不触网（构造不发起请求）。
+    ///
+    /// 这里只断言「路由对了」：目录与样例都要真网，属于 `--ignored` 那边的活。
+    /// `sz:` 后的串同样忽略（可写备注），与 `hzdata:` 一致。
+    #[test]
+    fn make_source_switches_to_shenzhen_prefix() {
+        for spec in ["sz:", "sz:备注"] {
+            let src = make_source(Some(spec)).expect("sz: 前缀应走深圳目录适配器");
+            assert!(
+                src.platform().contains("深圳"),
+                "{spec} 应切到 SzSource，实际 platform={}",
+                src.platform()
+            );
+        }
     }
 
     /// 裸数组不带 `news:` 前缀仍走 fixture，并明确报错——两种格式不能混，

@@ -241,6 +241,12 @@ bench *ARGS:
 a11y:
     bash scripts/a11y.sh
 
+# 390px 窄屏回归：七个视图逐页截图并断言无横向溢出（溢出退出 1）。
+# 不进 `check`（要浏览器），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# --selftest 是门禁负向自测：造一个 2000px 宽的页面，证明它真的会红。
+ui-shots *ARGS:
+    bash scripts/ui-shots.sh {{ARGS}}
+
 # 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 筛选 / 翻页 / 三种详情 / 上传自己的数据）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分，提交前会跑十几次，40 秒攒起来很可观），
 # 但 **CI 会跑**：wasm job 构建完 dist 之后单独跑一遍。

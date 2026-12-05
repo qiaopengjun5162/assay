@@ -251,7 +251,7 @@ while IFS='|' read -r v src ready; do
   dom="$(shoot "$v" "$src" "$ready")"
   echo "── $v ──────────────────────────────"
   echo "$dom" | grep -v '^SHOT'
-  shot_line="$(echo "$dom" | grep '^SHOT' || true)"
+  shot_line="$(echo "$dom" | grep '^SHOT')"
   if [[ "$shot_line" == SHOT_BAD=* ]]; then
     echo "  ❌ 截图异常：$shot_line" >&2
     fail=1

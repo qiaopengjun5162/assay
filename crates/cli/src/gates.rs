@@ -242,43 +242,107 @@ pub(crate) fn check_proofs(files: &[String]) -> i32 {
     fail
 }
 
+/// 在一行里找「等式定理的数字」，返回它在该行里的字节区间与数值。
+///
+/// 为什么不用 `trimmed.starts_with("theorem empty_")`：定理名是随批次生成的
+/// （`empty_…`、`lag_…`、`blank_col_…`），写死前缀等于把演示绑死在某一次产物上。
+/// 换一批数据定理名变了，现场就只剩「没找到可篡改的定理」——而观众正看着。
+///
+/// 判定条件留得很紧：必须是 `theorem` 行、必须带 `:= by decide`、` = ` 后面
+/// 必须紧跟十进制数字、数字后面必须紧跟 `:= by decide`。宁可找不到，
+/// 也不改到一行「改了内核也不会红」的注释或命题上——那种演示会当场翻车。
+fn numeric_theorem_value(line: &str) -> Option<(usize, usize, usize)> {
+    let lead = line.len() - line.trim_start().len();
+    let t = line.trim_start();
+    if !t.starts_with("theorem ") || !t.contains(":= by decide") {
+        return None;
+    }
+    // 等式左边可能有 `(h : a = 3)` 这种干扰，所以逐个 ` = ` 试到能对上为止。
+    let mut search = 0;
+    while let Some(pos) = t[search..].find(" = ") {
+        let after_eq = search + pos + 3;
+        let tail = &t[after_eq..];
+        let num_rel = after_eq + (tail.len() - tail.trim_start().len());
+        let digits: usize = t[num_rel..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .count();
+        if digits > 0
+            && t[num_rel + digits..]
+                .trim_start()
+                .starts_with(":= by decide")
+        {
+            let old: usize = t[num_rel..num_rel + digits].parse().ok()?;
+            return Some((lead + num_rel, lead + num_rel + digits, old));
+        }
+        search = after_eq;
+    }
+    None
+}
+
+/// 把第一条可篡改的定理数字 +1，其余字节原样保留。
+///
+/// 返回 `(改写后的全文, 原值, 新值)`。用 `split_inclusive('\n')` 而不是 `lines()`：
+/// `lines()` 会吞掉行尾差异，改写后的文件跟原文件比就不止「一个数字不同」了，
+/// 而演示要的正是「只差一个数字，内核就拒绝」。
+fn tamper_rewrite(text: &str) -> Option<(String, usize, usize)> {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut done: Option<(usize, usize)> = None;
+    for line in text.split_inclusive('\n') {
+        if done.is_none() {
+            if let Some((start, end, old)) = numeric_theorem_value(line) {
+                out.push_str(&line[..start]);
+                out.push_str(&(old + 1).to_string());
+                out.push_str(&line[end..]);
+                done = Some((old, old + 1));
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    done.map(|(old, new)| (out, old, new))
+}
+
+/// 文件里前几条 `theorem` 行，用来在演不出来时告诉人「你的文件长什么样」。
+fn theorem_preview(text: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| l.trim_start().starts_with("theorem "))
+        .take(3)
+        .collect();
+    if lines.is_empty() {
+        "  （文件里连一行 theorem 都没有）".to_string()
+    } else {
+        lines
+            .iter()
+            .map(|l| format!("  {}", l.trim()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 /// 篡改演示：把一条定理的计数 +1，确认内核会拒绝。
 ///
 /// 内核拒绝是预期结果——返回 Err 表示「证明确实有约束力」，不是失败。
 pub(crate) fn tamper(path: &str) -> assay_core::Result<()> {
     use std::io::Write;
-    let text = std::fs::read_to_string(path)?;
-    let mut changed: Option<(String, usize, usize)> = None;
-    let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
-        let trimmed = line.trim_start();
-        if changed.is_none()
-            && trimmed.starts_with("theorem empty_")
-            && trimmed.ends_with(":= by decide")
-        {
-            if let Some(eq) = trimmed.find(" = ") {
-                let rest = &trimmed[eq + 3..];
-                if let Some(end) = rest.find(" := by decide") {
-                    let old: usize = rest[..end].trim().parse().unwrap_or(0);
-                    let new_line = format!(
-                        "{}{}{}{}",
-                        &line[..line.find(trimmed).unwrap_or(0)],
-                        &trimmed[..eq + 3],
-                        old + 1,
-                        &rest[end..]
-                    );
-                    changed = Some((trimmed.to_string(), old, old + 1));
-                    out.push_str(&new_line);
-                    out.push('\n');
-                    continue;
-                }
-            }
-        }
-        out.push_str(line);
-        out.push('\n');
+    if !std::path::Path::new(path).exists() {
+        return Err(assay_core::Error::Other(format!(
+            "找不到证明文件：{path}\n\
+             默认路径是 <--out>/TopProofs.lean。先跑 `prove`（或整条 `just all`），\
+             也可以用 `--file` 指到具体文件。\n\
+             这里宁可停下也不「随便找个文件改一下」——改了不红的东西，\
+             等于在台上演了一场什么都没证明的戏。"
+        )));
     }
-    let Some((_t, old, new)) = changed else {
-        return Err(assay_core::Error::Other("没找到可篡改的定理".into()));
+    let text = std::fs::read_to_string(path)?;
+    let Some((out, old, new)) = tamper_rewrite(&text) else {
+        return Err(assay_core::Error::Other(format!(
+            "在 {path} 里没找到「theorem … = <数字> := by decide」形式的定理，演不了篡改。\n\
+             这个文件里的 theorem 行：\n{}\n\
+             篡改演示需要一个内核判得死的等式定理；只有注释或纯命题的文件演不出来。",
+            theorem_preview(&text)
+        )));
     };
     let tmp = std::env::temp_dir().join(format!("assay-tamper-{}.lean", std::process::id()));
     std::fs::File::create(&tmp)?.write_all(out.as_bytes())?;
@@ -306,4 +370,80 @@ pub(crate) fn tamper(path: &str) -> assay_core::Result<()> {
         None => println!("\n内核拒绝（预期）—— lean 被信号终止"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tamper_tests {
+    use super::{numeric_theorem_value, tamper_rewrite};
+
+    /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
+    #[test]
+    fn any_named_theorem_is_tamperable() {
+        for name in ["empty_0", "lag_7", "blank_col_12", "one_shot"] {
+            let line = format!("theorem {name} : 3 = 3 := by decide");
+            let (s, e, old) = numeric_theorem_value(&line).expect("应能识别");
+            assert_eq!(&line[s..e], "3");
+            assert_eq!(old, 3, "取到的应是等号右边的数字");
+        }
+    }
+
+    /// 等式左边带 `(h : a = 3)` 这种干扰时，要取右边那个数字，不能取左边。
+    #[test]
+    fn a_parameterised_hypothesis_does_not_fool_the_picker() {
+        let line = "theorem x (h : a = 3) : 7 = 7 := by decide";
+        let (s, e, old) = numeric_theorem_value(line).expect("应能识别");
+        assert_eq!(&line[s..e], "7");
+        assert_eq!(old, 7);
+    }
+
+    /// 不是「内核判得死的等式定理」就不许碰——碰了也不会红，等于白演。
+    #[test]
+    fn non_numeric_or_non_decidable_theorems_are_left_alone() {
+        for line in [
+            "theorem prop : True := by trivial",
+            "theorem empty_0 : 3 = 3 := by simp",
+            "theorem empty_0 : n = n := by decide",
+            "-- theorem empty_0 : 3 = 3 := by decide",
+            "",
+        ] {
+            assert!(
+                numeric_theorem_value(line).is_none(),
+                "不该认这一行：{line:?}"
+            );
+        }
+    }
+
+    /// 只改一个数字，其余字节一个不动（含行尾与缩进）。
+    #[test]
+    fn rewrite_changes_exactly_one_number_and_keeps_every_other_byte() {
+        let text = "import Mathlib\n\ntheorem empty_0 : 3 = 3 := by decide\n  theorem lag_7 : 12 = 12 := by decide";
+        let (out, old, new) = tamper_rewrite(text).expect("应改写第一条");
+        assert_eq!((old, new), (3, 4));
+        assert_eq!(
+            out,
+            "import Mathlib\n\ntheorem empty_0 : 3 = 4 := by decide\n  theorem lag_7 : 12 = 12 := by decide"
+        );
+        // 只差一个字符长度（"3" → "4"）。
+        assert_eq!(out.len(), text.len());
+    }
+
+    /// 原文件末尾没有换行时，不许凭空加一个——那是「多改了一处」。
+    #[test]
+    fn missing_trailing_newline_is_preserved() {
+        let text = "theorem a_1 : 1 = 1 := by decide";
+        let (out, old, new) = tamper_rewrite(text).expect("应改写");
+        assert_eq!((old, new), (1, 2));
+        assert_eq!(out, "theorem a_1 : 1 = 2 := by decide");
+        assert!(
+            !out.ends_with('\n'),
+            "原文件没有行尾换行，改写后也不该凭空加一个"
+        );
+    }
+
+    /// 找不到可篡改的定理时返回 None（调用方据此报「演不了」而不是假装改了）。
+    #[test]
+    fn a_file_without_a_decidable_equality_has_nothing_to_tamper() {
+        assert!(tamper_rewrite("-- 只有注释\n").is_none());
+        assert!(tamper_rewrite("theorem t : True := by trivial\n").is_none());
+    }
 }

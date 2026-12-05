@@ -294,6 +294,11 @@ jobs:
       - name: 无障碍扫描（axe-core，七个视图）
         run: bash scripts/a11y.sh
 
+      # 390px 窄屏回归：手机上横向溢出会让右侧内容直接消失，而这种问题
+      # 桌面浏览器永远不会暴露。「无横向溢出」原来是人工看过一次，改完没人再验。
+      - name: 390px 窄屏不溢出（七个视图）
+        run: bash scripts/ui-shots.sh
+
   lean:
     name: lean · 证明内核校验
     runs-on: ubuntu-latest

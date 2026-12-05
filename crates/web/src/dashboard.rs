@@ -205,6 +205,11 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
 pub(crate) fn checks_page(data: Data) -> impl IntoView {
     let total_checked = data.checks.first().map(|c| c.of).unwrap_or(0);
     let shown = data.datasets.len();
+    // 从榜单的小标签点进来时，`?hl=<id>` 指名要看哪一条。滚过去，
+    // 让「这条结论的阈值哪来的」一步到位——不滚的话读者得自己在十行里找。
+    if let Some(hl) = crate::shell::highlight_id(&crate::shell::hash_query_string()) {
+        crate::shell::scroll_to_rule(&hl);
+    }
     view! {
         <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 判定规则"</nav>
         <h1 class="detail-title">"判定规则：每条结论的出处"</h1>

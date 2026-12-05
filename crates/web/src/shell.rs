@@ -237,12 +237,13 @@ pub(crate) fn fmt_num(n: u64) -> String {
 ///
 /// 偏移由 CSS 的 `scroll-margin-top` 负责——顶栏与筛选条是 sticky 的，
 /// 直接 `scrollIntoView` 会让它们盖住目标的前 76px。
-fn scroll_to_id_after_render(id: &'static str) {
+fn scroll_to_id_after_render(id: impl Into<String>) {
     use wasm_bindgen::prelude::*;
+    let id: String = id.into();
     let cb = Closure::<dyn FnMut()>::new(move || {
         let el = web_sys::window()
             .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id(id));
+            .and_then(|d| d.get_element_by_id(&id));
         if let Some(el) = el {
             let _ = el.dyn_ref::<web_sys::Element>().map(|e| {
                 e.scroll_into_view_with_bool(true);
@@ -259,6 +260,59 @@ fn scroll_to_id_after_render(id: &'static str) {
 /// 首屏 CTA → 详情页的证据锚点。
 pub(crate) fn scroll_to_evidence() {
     scroll_to_id_after_render("evidence");
+}
+
+/// 规则视图里被 `?hl=` 点名的那一条，滚过去并高亮。
+///
+/// 为什么用查询参数而不是 `#/checks#check-xxx`：我们已经有一个 `#` 在 hash 里，
+/// 再写一个 `#` 浏览器会当成第二个片段标识，路由拿到的还是 `#/checks`，
+/// 高亮信息在到路由之前就丢了。查询参数进得去 `hash_query_string`，也就进得去测试。
+pub(crate) fn scroll_to_rule(hl: &str) {
+    scroll_to_id_after_render(format!("check-{hl}"));
+}
+
+/// 从查询串里取要高亮的规则 id。**纯函数**，native 可测。
+///
+/// 只有字符集合法的 id 才认（小写字母、数字、连字符）：地址栏是手改得动的，
+/// `?hl=<script>` 会被拼进 `id` 属性，虽然 Leptos 会转义，但「多一条莫名其妙的
+/// 高亮」比「什么都不高亮」更难排查。空串与缺键都返回 `None`。
+pub(crate) fn highlight_id(query: &str) -> Option<String> {
+    let raw = query.split('&').find_map(|kv| {
+        kv.split_once('=')
+            .filter(|(k, _)| *k == "hl")
+            .map(|(_, v)| v)
+    })?;
+    let ok = !raw.is_empty()
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    ok.then(|| raw.to_string())
+}
+
+/// 榜单行的每个小标签都指向一条判定规则。id 只写在这里——`row_view` 引用常量，
+/// 单测拿 `RULE_IDS` 去和 `crates/core/src/checks.rs` 对账。
+///
+/// 为什么要绕这一道：写错一个字母不会编译失败，页面上只会得到一个点过去
+/// 滚不到任何地方的高亮，比不给链接更糟。表在只一处，才有「对账」这件事可做。
+pub(crate) const RULE_STOPPED: &str = "stopped-update";
+pub(crate) const RULE_EMPTY_RATE: &str = "empty-rate-high";
+pub(crate) const RULE_ALL_EMPTY: &str = "all-empty-column";
+pub(crate) const RULE_SCHEMA_COUNT: &str = "schema-count";
+
+/// 上面四条规则的全集，只给单测对账用（`const fn` 拼不出来，只能手写一遍再断言不重复）。
+/// `cfg(test)` 是故意的：生产代码里没有任何地方该遍历它们——用得上的是上面四个常量，
+/// 留一个没人用的全集在产物里，只会诱使后来的人「顺手」再抄一份。
+#[cfg(test)]
+pub(crate) const RULE_IDS: &[&str] = &[
+    RULE_STOPPED,
+    RULE_EMPTY_RATE,
+    RULE_ALL_EMPTY,
+    RULE_SCHEMA_COUNT,
+];
+
+/// 某个规则在规则视图里的地址。
+pub(crate) fn rule_href(check_id: &str) -> String {
+    format!("#/checks?hl={check_id}")
 }
 
 /// 分页条：报清「第几条到第几条 / 共几条」，再给翻页。
@@ -374,6 +428,10 @@ pub(crate) fn checks_section(
     total_checked: u64,
     shown: usize,
 ) -> impl IntoView {
+    // 被 `?hl=` 点名的那一条：加 `id` 是为了能被滚到，加 `hit` 是为了落地后看得见。
+    // 两个都做：只滚不亮，读者会以为自己点错了；只亮不滚，规则表一屏就四五行，
+    // 高亮落在屏幕外等于没做。
+    let hl = highlight_id(&hash_query_string());
     let rows_view = checks
         .iter()
         .map(|c| {
@@ -392,8 +450,13 @@ pub(crate) fn checks_section(
                 "slope" => "按斜率".to_string(),
                 _ => format!("+{}", c.weight),
             };
+            let highlight = if hl.as_deref() == Some(c.id.as_str()) {
+                "hit"
+            } else {
+                ""
+            };
             view! {
-                <tr>
+                <tr id=format!("check-{}", c.id) class=highlight>
                     <td class="c-dim">{c.dim.clone()}</td>
                     <td class="c-title">
                         {c.title.clone()}
@@ -434,8 +497,15 @@ pub(crate) fn checks_section(
     }
 }
 
+/// 榜单一行。
+///
+/// 行不再是整块 `<a>`：小标签要各自跳到规则表，而 `<a>` 里套 `<a>` 是非法嵌套，
+/// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
+/// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
+/// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
 pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoView {
     let id = r.id.clone();
+    let href = format!("#/detail/{}", urlencoding(&id));
     let flash = if r.score >= 8.0 {
         " bad"
     } else if r.score >= 5.0 {
@@ -443,37 +513,55 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
     } else {
         ""
     };
-    let mut chips: Vec<(String, String)> = Vec::new();
+    // (样式, 文案, 规则 id)。规则 id 为 `None` 的标签不是结论，只是状态
+    // （「已证」说的是这份数据有证明，不是哪条检查项命中），不做成链接——
+    // 让人点进规则表找不到东西，比不给链接更糟。
+    let mut chips: Vec<(&str, String, Option<&'static str>)> = Vec::new();
     if r.stopped {
-        chips.push(("chip bad".into(), "停更".into()));
+        chips.push(("chip bad", "停更".into(), Some(RULE_STOPPED)));
     }
     if r.empty_rate > 0.0 {
-        chips.push(("chip".into(), format!("空值 {:.1}%", r.empty_pct())));
+        chips.push((
+            "chip",
+            format!("空值 {:.1}%", r.empty_pct()),
+            Some(RULE_EMPTY_RATE),
+        ));
     }
     if r.all_empty_cols > 0 {
-        chips.push(("chip".into(), format!("{} 列全空", r.all_empty_cols)));
+        chips.push((
+            "chip",
+            format!("{} 列全空", r.all_empty_cols),
+            Some(RULE_ALL_EMPTY),
+        ));
     }
     if r.declared_cols != r.sample_cols {
         chips.push((
-            "chip".into(),
+            "chip",
             format!("列数 {}→{}", r.declared_cols, r.sample_cols),
+            Some(RULE_SCHEMA_COUNT),
         ));
     }
     if r.proof.is_some() {
-        chips.push(("chip ok".into(), "已证".into()));
+        chips.push(("chip ok", "已证".into(), None));
     }
     view! {
-        <a class=format!("row{flash}") href=format!("#/detail/{}", urlencoding(&id))
-            on:click=move |_| { route.set(Route::Detail(id.clone())); }>
+        <div class=format!("row{flash}")>
             <span class="num">{i + 1}</span>
             <div class="main">
-                <div class="name">{r.name.clone()}</div>
-                <div class="meta">{r.dept.clone()} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}</div>
+                <a class="rowlink" href=href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
+                    <div class="name">{r.name.clone()}</div>
+                    <div class="meta">{r.dept.clone()} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}</div>
+                </a>
             </div>
             <div class="chips">
-                {chips.into_iter().map(|(c, t)| view! { <span class=c>{t}</span> }).collect_view()}
+                {chips.into_iter().map(|(c, t, rule)| match rule {
+                    Some(rule) => view! {
+                        <a class=c href=rule_href(rule) title="这条标签出自哪条判定规则">{t}</a>
+                    }.into_any(),
+                    None => view! { <span class=c>{t}</span> }.into_any(),
+                }).collect_view()}
             </div>
-        </a>
+        </div>
     }
 }
 
@@ -573,6 +661,66 @@ pub(crate) fn compare_validity_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 榜单标签指向的规则必须真的存在。写错一个字母不会编译失败，
+    // 页面上只会得到一个滚不到任何地方的高亮——比不给链接更糟。
+    // 规则 id 在 core 里，前端刻意不依赖 core（wasm 体积），所以按源码文本核：
+    // `include_str!` 在编译期把两边的字面量对上，多引一套类型依赖换不来这条断言。
+    #[test]
+    fn every_chip_rule_is_a_real_registered_check() {
+        let registry = include_str!("../../core/src/checks.rs");
+        for id in RULE_IDS {
+            assert!(
+                registry.contains(&format!("id: \"{id}\"")),
+                "榜单标签指向的规则 {id} 不在 crates/core/src/checks.rs 里注册过"
+            );
+        }
+    }
+
+    #[test]
+    fn chip_rule_ids_are_unique_and_complete() {
+        let mut ids: Vec<&str> = RULE_IDS.to_vec();
+        assert_eq!(ids.len(), 4, "四个标签各一条规则，少一条就是漏了哪个标签");
+        ids.sort_unstable();
+        let before = ids.len();
+        ids.dedup();
+        assert_eq!(before, ids.len(), "RULE_IDS 里有重复的规则 id");
+    }
+
+    // 规则表每行都要有锚点，否则 `?hl=` 滚不到。这条断言防的是「重构表格时顺手
+    // 把 id 去掉」：去掉之后页面照常渲染，只是再点标签也滚不动，没人会发现。
+    #[test]
+    fn checks_table_rows_carry_anchor_ids() {
+        let page = include_str!("shell.rs");
+        assert!(
+            page.contains(r#"id=format!("check-{}", c.id)"#),
+            "规则表的行没有 id=check-<规则id>，榜单标签点过来无处可落"
+        );
+    }
+
+    #[test]
+    fn highlight_id_accepts_only_plain_slugs() {
+        assert_eq!(
+            highlight_id("hl=stopped-update").as_deref(),
+            Some("stopped-update")
+        );
+        assert_eq!(
+            highlight_id("p=2&hl=schema-count").as_deref(),
+            Some("schema-count")
+        );
+        assert_eq!(highlight_id("hl="), None);
+        assert_eq!(highlight_id("hl=Stopped"), None, "大写不是合法 id");
+        assert_eq!(highlight_id("hl=a%20b"), None, "编码过的值不解码就当没有");
+        assert_eq!(highlight_id("p=2"), None);
+        assert_eq!(highlight_id(""), None);
+    }
+
+    #[test]
+    fn rule_href_points_at_the_checks_view() {
+        // 这个地址能被路由认成 checks 由 app.rs 的 parse_route 测试兜着
+        // （`assert_eq!(parse_route("#/checks?x=1"), Route::Checks)`）。
+        assert_eq!(rule_href("stopped-update"), "#/checks?hl=stopped-update");
+    }
 
     // 边界声明是产品的诚实底线：四条必须都在，且不得出现「证明数据没问题」这类反向承诺。
     #[test]

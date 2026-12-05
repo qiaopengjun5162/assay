@@ -772,11 +772,13 @@
       "area": "site",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "规则说明锚点可点开",
       "why": "评委看到「28/30」会问阈值哪来的；点了能到登记表，才算自洽",
       "files": [
-        "crates/web/src/board.rs"
+        "crates/web/src/shell.rs",
+        "crates/web/src/dashboard.rs",
+        "crates/web/style.css"
       ],
       "accept": "每个检查项可跳到 rules 视图对应条目；锚点存在性测试",
       "deps": [

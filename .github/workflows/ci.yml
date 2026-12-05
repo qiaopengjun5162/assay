@@ -9,6 +9,13 @@ on:
 permissions:
   contents: read
 
+# 同一分支上只跑最新一轮：以前每次 push 都起一整轮（8 个 job），几轮并行之后
+# 4 核运行器被抢光，mutants 排队到 40 分钟被 timeout 砍掉——日志看着像
+# 「变异测试不过」，其实是**根本没跑完**。取消旧的比让它烂尾诚实。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   # `.cargo/config.toml` 给本机加了 `-C target-cpu=native`（macOS 上编得快）。
@@ -245,7 +252,10 @@ jobs:
   mutants:
     name: mutants · 测试集有效性（变异测试）
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 本机 8 核实测 7~11 分钟；CI 是 4 核且 `--jobs 4`，实测跑到 40 分钟仍在编译。
+    # 原来定 40 分钟，结果是每轮都被砍成 cancelled——**「跑不完」被读成「不过」**，
+    # 而真正的问题（机器慢）谁也没看见。留出余量，慢就明明白白慢。
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 

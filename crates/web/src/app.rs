@@ -7,6 +7,7 @@ use crate::board::{list_view, Filters};
 use crate::dashboard::{checks_page, dept_view, depts_index};
 use crate::detail::{detail_view, proof_view, proofs_index};
 use crate::model::Data;
+use crate::pager;
 use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route, SiteFooter};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -231,15 +232,17 @@ pub fn App() -> impl IntoView {
                         }
                         .into_any()
                     } else {
+                        // 先算好句子，再让它进视图：`{err}` 会在视图里被移动，
+                        // 之后再借 `err` 就编译不过了。
+                        let fail_notice = pager::load_failed_notice(&err);
                         view! {
                             <section class="panel" role="alert">
                                 <h2>"展板数据没能载入"</h2>
                                 <p class="hint"><code>"data.json"</code>" · "{err}</p>
                                 <p class="hint">
-                                    "目录、图表、判定规则都来自站点根目录的 "
-                                    <code>"data.json"</code>
-                                    "。取不到它，这里就没有内容可显示——这不是「还在加载」，是真的失败了。"
-                                    "读到这段说明要么站点部署缺了这个文件，要么此刻网络取不到它。"
+                                    {fail_notice}
+                                    " 目录、图表、判定规则都来自站点根目录的 " <code>"data.json"</code>
+                                    "；读到这段说明要么站点部署缺了这个文件，要么此刻网络取不到它。"
                                 </p>
                                 <p class="verify">
                                     <button type="button" class="btn btn-primary"
@@ -250,11 +253,41 @@ pub fn App() -> impl IntoView {
                         .into_any()
                     }
                 },
-                (Some(d), Route::List) => list_view(d, route, page, filters).into_any(),
+                (Some(d), Route::List) => {
+                    // 读到数据但一条都没有：单独说清「空不等于没问题」。
+                    // 交给 board 的空白列表区去表达的话，读者只看到一个空表格，
+                    // 很容易读成「这里没事」。
+                    let no_rows = d.datasets.is_empty();
+                    view! {
+                        {no_rows.then(|| {
+                            let (title, body) = pager::empty_state_notice();
+                            view! {
+                                <div class="load-notice" role="status">
+                                    <strong>{title}"："</strong>{body}
+                                </div>
+                            }
+                        })}
+                        {list_view(d, route, page, filters)}
+                    }
+                    .into_any()
+                }
                 (Some(d), Route::Detail(id)) => detail_view(d, &id, route).into_any(),
                 (Some(d), Route::Proof(id)) => proof_view(d, &id, route).into_any(),
                 (Some(d), Route::Dept(n)) => dept_view(d, &n, route, dept_page).into_any(),
-                (Some(d), Route::Depts) => depts_index(d, route, depts_page, dept_page).into_any(),
+                (Some(d), Route::Depts) => {
+                    // 页码越界时给出「共几页、实际显示第几页」，而不是被 clamp 后
+                    // 静默显示末页、让地址栏的 dp 与眼前的页号对不上。
+                    let dept_total = d.summary.by_dept.len();
+                    let page_sig = depts_page;
+                    view! {
+                        {move || pager::out_of_range_notice(page_sig.get(), dept_total)
+                            .map(|msg| view! {
+                                <p class="load-notice" role="status">{msg}</p>
+                            })}
+                        {depts_index(d, route, depts_page, dept_page)}
+                    }
+                    .into_any()
+                }
                 (Some(d), Route::Proofs) => proofs_index(d, route, proofs_page).into_any(),
                 (Some(d), Route::Checks) => checks_page(d).into_any(),
             }}
@@ -292,4 +325,183 @@ async fn fetch_data() -> Result<Data, String> {
     resp.json::<Data>()
         .await
         .map_err(|e| format!("返回的不是一份展板数据：{e}"))
+}
+
+/// 七视图路由回归。
+///
+/// 路由全是手写的 `strip_prefix` / 精确相等，改一处 href 或前缀顺序就可能让某个
+/// 视图 404（其实是静默落回榜单），而不会报错。这里用一张**用例表**逐条钉住
+/// 「hash → 视图 + 字段」，并额外加一道门禁：用例表必须覆盖全部视图种类，
+/// 新增视图没补断言就红。
+#[cfg(test)]
+mod route_regression {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// 路由「种类」名。**穷尽匹配**——`shell.rs` 里给 `Route` 加变体时，这里会
+    /// 编译失败。这是「新增视图必须补路由断言」的第一道、也是硬性的门禁：
+    /// 编译不过，就别谈合并。
+    fn kind_name(r: &Route) -> &'static str {
+        match r {
+            Route::List => "list",
+            Route::Detail(_) => "detail",
+            Route::Proof(_) => "proof",
+            Route::Dept(_) => "dept",
+            Route::Depts => "depts",
+            Route::Proofs => "proofs",
+            Route::Checks => "checks",
+        }
+    }
+
+    /// 全部视图种类。新增视图要在 `kind_name` 里加分支（否则编译失败），
+    /// 也要在这里登记；下面的覆盖测试拿它和用例表比对，缺一个就点名。
+    /// 它紧挨着 `kind_name` 放，改一处很难漏掉另一处。
+    const ALL_KINDS: [&str; 7] = [
+        "list", "detail", "proof", "dept", "depts", "proofs", "checks",
+    ];
+
+    struct Case {
+        hash: &'static str,
+        want: Route,
+        /// 这条用例在说什么；失败时连同 hash 一起打出来。
+        note: &'static str,
+    }
+
+    fn cases() -> Vec<Case> {
+        vec![
+            Case {
+                hash: "#/",
+                want: Route::List,
+                note: "榜单首页",
+            },
+            Case {
+                hash: "#/detail/abc",
+                want: Route::Detail("abc".into()),
+                note: "详情页带 id",
+            },
+            Case {
+                hash: "#/proof/abc",
+                want: Route::Proof("abc".into()),
+                note: "单条证明带 id",
+            },
+            Case {
+                hash: "#/dept/foo",
+                want: Route::Dept("foo".into()),
+                note: "部门页带部门名",
+            },
+            Case {
+                hash: "#/depts",
+                want: Route::Depts,
+                note: "部门索引",
+            },
+            Case {
+                hash: "#/proofs",
+                want: Route::Proofs,
+                note: "证明索引",
+            },
+            Case {
+                hash: "#/checks",
+                want: Route::Checks,
+                note: "判定规则",
+            },
+        ]
+    }
+
+    /// 七条路由逐条断言：解析出的视图对、携带的字段也对。
+    #[test]
+    fn each_view_parses_to_its_own_route() {
+        for c in cases() {
+            assert_eq!(
+                parse_route(c.hash),
+                c.want,
+                "{}（{}）解析错了",
+                c.hash,
+                c.note
+            );
+        }
+    }
+
+    /// 覆盖门禁：用例表必须覆盖 `ALL_KINDS` 的每一个种类。
+    ///
+    /// 新增视图若忘了补用例，`missing` 会点名那个视图并让测试变红。
+    #[test]
+    fn every_view_kind_has_a_route_case() {
+        let covered: BTreeSet<&str> = cases().iter().map(|c| kind_name(&c.want)).collect();
+        let registered: BTreeSet<&str> = ALL_KINDS.into_iter().collect();
+        let missing: Vec<&str> = registered.difference(&covered).copied().collect();
+        assert!(
+            missing.is_empty(),
+            "这些视图还没有路由断言（新增视图必须补一条 Case）：{missing:?}"
+        );
+        let unknown: Vec<&str> = covered.difference(&registered).copied().collect();
+        assert!(
+            unknown.is_empty(),
+            "用例里出现未登记的视图种类（先加进 ALL_KINDS）：{unknown:?}"
+        );
+        // 登记表本身不许有重复，否则 `difference` 会掩盖一个漏掉的视图。
+        assert_eq!(registered.len(), ALL_KINDS.len(), "ALL_KINDS 有重复项");
+    }
+
+    /// 带参视图携带的 id / 部门名要与输入一致（包括 `%20` 解成空格）。
+    #[test]
+    fn ids_and_dept_names_carry_the_input() {
+        match parse_route("#/detail/ds-42") {
+            Route::Detail(id) => assert_eq!(id, "ds-42"),
+            other => panic!("应为 Detail，实际 {other:?}"),
+        }
+        match parse_route("#/proof/prf-7") {
+            Route::Proof(id) => assert_eq!(id, "prf-7"),
+            other => panic!("应为 Proof，实际 {other:?}"),
+        }
+        match parse_route("#/dept/foo%20bar") {
+            Route::Dept(name) => assert_eq!(name, "foo bar", "部门名里的 %20 要解成空格"),
+            other => panic!("应为 Dept，实际 {other:?}"),
+        }
+    }
+
+    /// 未知路由必须有明确兜底：回榜单，而不是白屏或 panic。
+    #[test]
+    fn unknown_routes_fall_back_to_the_board() {
+        for hash in [
+            "#/nope", "#/dept", "#/detail", "#/proof", "#/depts/", "", "#/?",
+        ] {
+            assert_eq!(parse_route(hash), Route::List, "{hash} 应兜底回榜单");
+        }
+    }
+
+    /// 空 id：前缀在、id 为空时保留空串，不升级成列表、也不 panic。
+    #[test]
+    fn empty_ids_are_kept_as_empty_not_list() {
+        assert_eq!(parse_route("#/detail/"), Route::Detail(String::new()));
+        assert_eq!(parse_route("#/proof/"), Route::Proof(String::new()));
+        assert_eq!(parse_route("#/dept/"), Route::Dept(String::new()));
+    }
+
+    /// 部门名带中文，链接是 encodeURIComponent 过的：必须解回来，不能留一串 %E5…
+    #[test]
+    fn encoded_dept_name_round_trips() {
+        assert_eq!(
+            parse_route("#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80"),
+            Route::Dept("宁波市统计局".into())
+        );
+    }
+
+    /// 单条路由与列表路由后面的 query 都不能改变视图。
+    #[test]
+    fn query_string_does_not_change_the_view() {
+        assert_eq!(parse_route("#/dept/foo?x=1"), Route::Dept("foo".into()));
+        assert_eq!(parse_route("#/detail/abc?p=3"), Route::Detail("abc".into()));
+        assert_eq!(parse_route("#/depts?dp=2"), Route::Depts);
+        assert_eq!(parse_route("#/proofs?pp=16"), Route::Proofs);
+        assert_eq!(parse_route("#/checks?x=1"), Route::Checks);
+        assert_eq!(parse_route("#/?p=20"), Route::List);
+    }
+
+    /// 畸形的百分号编码不能让地址栏变成白屏入口：要么解出来，要么原样保留。
+    #[test]
+    fn malformed_percent_escapes_do_not_panic() {
+        assert_eq!(parse_route("#/detail/%"), Route::Detail("%".into()));
+        assert_eq!(parse_route("#/detail/%中"), Route::Detail("%中".into()));
+        assert_eq!(parse_route("#/dept/%zz"), Route::Dept("%zz".into()));
+    }
 }

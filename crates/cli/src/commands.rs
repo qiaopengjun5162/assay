@@ -652,6 +652,8 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             snapshot_date,
             history,
         } => {
+            // 历史日志跟着产物目录走：默认 `<out>/history/summary.json`。
+            let history_path = history.unwrap_or_else(|| format!("{out}/history/summary.json"));
             let reports_dir = Path::new(&dest).parent().map(|p| p.join("reports"));
             let reports_dir = reports_dir
                 .as_ref()
@@ -673,7 +675,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 out_path: &dest,
                 limit,
                 snapshot_date: snapshot_date.as_deref(),
-                history_path: Some(&history),
+                history_path: Some(&history_path),
                 shards: split.then_some(shards),
             })?;
             println!(

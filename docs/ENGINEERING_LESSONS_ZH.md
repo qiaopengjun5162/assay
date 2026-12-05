@@ -478,3 +478,232 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **证据**：`just verify-bundle` 在 `web/` 上实测——加一个孤儿文件 rc=1 并点名，
 给 `TopProofs.lean` 追加一个换行 rc=1 并点名，复原后 rc=0；聚合哈希
 `5aaa375dd352`，登记 1502 项。
+
+### 多 AI 并行：任务图的「可开工」不含实时占用，先探活再领活
+
+**现象：** 任务图显示 T001/T045/T098 都「可开工」，实际每一件都有人正在做：T045 的
+`ci.yml`/`a11y.sh` 在 19:43 被改、T098 的 `eval.rs` 正被写、T001 的 `wt-shenzhen`
+工作树与 `feat/shenzhen-catalog` 分支在 19:49:10 创建——与我建工作树同一秒。
+照任务图直接领活必然撞车，而且两个 AI 已经各写了一份深圳适配器（683 行 vs 870 行），
+分叉后才被发现。
+
+**根因：** 任务图的 `todo` 是**拓扑判断**（依赖完成没有），不含**实时占用**（谁此刻在写哪个
+文件）。这两件事在单 AI 时重合，多 AI 并行时立刻分离。更隐蔽的是状态滞后：代码已提交到
+分支、任务图却还显示未完成，于是「看起来没做」和「其实做完了」同时存在。
+
+**修法：** 领活前先探活三件事：`git status --short`（工作区未提交改动）、
+`git worktree list`（每个工作树 = 一个 AI 的据点，分支名就是「谁在做」的直接证据）、
+目标文件 `stat` 时间戳与当前时间比对。`docs/START_HERE_ZH.md` 和任务图只读来理解全局，
+不用来判断占用。发现工作树已存在就换任务，不要用「我先写、大不了合并」赌。
+
+**防复发：** 每个新会话/每次「继续」都重新探活一遍，别复用上次的结论——
+别人可能在这几分钟里刚提交或刚开新工作树。自己写的代码一律放独立工作树，
+交付分支推远端 + 开 PR，不直接写主工作区。
+
+**证据：** 本轮四个交付（T093/T075/T098/分叉分析）分别在 `assay-cv`/`assay-wh`/
+`assay-impact`/`assay-fork` 四个独立工作树完成，主工作区 HEAD 始终是 `1629a84`、
+`eval.rs` 保持别人原有改动未动；PR #164–#167 各自 1 文件、MERGEABLE。
+
+### 只跑 `cargo test` 会漏掉 clippy 在非 test 编译里才报的未使用导入
+
+**现象：** 一份 `compare_rulesets` 实现自带 7 个单测，`cargo test -p assay-core eval::tests --lib`
+全绿；但 `just check` 里的 clippy 直接红：`use crate::checks::{self, ...}` 中的 `self`
+在非 test 编译中未被使用，`-D warnings` 判失败。
+
+**根因：** `cfg(test)` 改变了引用图。测试模块里的断言用了 `checks::ALL`，
+于是 `cargo test` 编译测试目标时那个 `use` 是"用到"的；而 clippy 检查普通 lib 目标时，
+测试模块根本不存在，同一个导入就变成未使用。**测试全绿只能证明测试目标能编译，
+证明不了非测试目标也能编译。**
+
+**修法：** 顶层改成 `use crate::checks::{fires_core, Facts, PureFacts, RuleSet, ALL}`（去掉
+`self`），测试模块内单独加 `use crate::checks;`，让引用各归其位。
+
+**防复发：** 接手别人"只跑了单测"的改动时，必须自己补跑 `just check`（至少
+`cargo clippy --all-targets -- -D warnings`）。任何**只**在测试里使用的导入/依赖，
+都要放进测试模块的 `use` 里，不要靠顶层导入 + 测试模块的 `use super::*` 间接命中。
+
+**证据：** `6b4b636` 的提交含 15 行 fmt/clippy 修复；修复后
+`cargo test -p assay-core --lib` 396 单测绿、`cargo clippy -p assay-core --all-targets
+--all-features --tests -- -D warnings` 绿、`just check` 全链绿。
+
+### 适配器实现了却没进契约测试名单，就等于没过门禁
+
+**现象：** 两个 AI 各写了一份深圳适配器：A 版 683 行、`feat/shenzhen-catalog`；
+B 版 870 行、`feat/rule-parity`。B 版单测还更多（16 vs 14），有 stub HTTP 服务器测重试、
+形状错误、分页参数，看着更扎实。但 A 版把深圳接进了 `tests/source_contract.rs`
+（4→5 个源），B 版**根本没接进去**（grep 不到 `sz`/`SzSource`/深圳，仍是 4 个源）。
+
+**根因：** B 版的 `detail_request` / `preview_request` 走的是 trait 默认 `None`，而
+`api.rs` 明文规定这两个方法只为测试桩默认，生产适配器必须实现，`source_contract.rs`
+逐源检查、缺一个就红。B 版没进名单，那套检查（证据出处、字节同源、坏字节报错等十条）
+**一次都没跑到它头上**——代码看着完整，实际逃逸了项目最关键的适配器门禁。
+单测数量和门禁覆盖是两回事：前者测自己想测的，后者测项目要求所有源必须满足的。
+
+**修法：** 合并时以 A 版为底（契约已接），把 B 版的 stub 服务器测试和 `with_base()`
+注入迁过去，别丢。两版还有环境变量名分叉（`SZ_APPKEY` vs `SZ_APP_KEY`）、
+"有 key 后要不要逐条体检"给出相反行为——这类口径要回决策条目定，不能由两个 worker 各写各的。
+
+**防复发：** 新增任何适配器/数据源，先问「它进 `source_contract.rs` 的 `sources()` 了吗」，
+没进就是没接门禁。review 适配器 PR 时第一条看名单，不要先数单测——
+单测多恰恰会掩盖门禁没覆盖这件事。
+
+**可执行复核：** `git show <分支>:crates/core/tests/source_contract.rs | grep -i sz`；
+`api.rs` 的 trait 注释；`docs/audit/SHENZHEN_FORK_ANALYSIS.md`（PR #166，含逐项对比与数字来源）。
+
+**证据：** A 版 `sources()` 实测 5 源（fixture/news/zj/hzdata/sz）、B 版 4 源；
+两版 `shenzhen_source.rs` 分别 683 / 870 行、`#[test]` 14 / 16 个。
+初稿用 `grep -c 'case()'` 误写成"7 源 vs 5 源"，回源码定点复核才改正。
+
+### git 走代理卡在 HTTP/2 framing：清沙盒代理 + 强制 HTTP/1.1
+
+**现象：** `git ls-remote` / `git push` 全失败：走本机 7890 报
+`LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443`，
+走沙盒默认代理 `52124` 和直连都是超时（`RC=124`）。Clash 控制面 socket 不可达，
+`lsof` 看不到 7890 的监听进程（沙盒把网络层隔开了）。但同一时刻 `gh api` 能正常访问仓库。
+
+**根因：** 两层叠加。一是沙盒注入的 `HTTP_PROXY/HTTPS_PROXY` 指向 `52124`，
+它不支持 GitHub，覆盖了手动设置；二是 HTTP/2 通过代理时连接被掐断（framing error），
+`gh` 的 API 通道走不同网络栈所以没事。**不是权限问题、不是 token 问题**——
+误判成凭据问题会白白折腾认证。
+
+**修法：** 先清掉沙盒注入的全部代理变量，再显式指定本机代理，并强制 HTTP/1.1：
+
+```bash
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+    HTTPS_PROXY=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 \
+    git -c http.version=HTTP/1.1 push origin <分支>
+```
+
+**防复发：** Git 操作失败先看错误文本里的协议层：`SSL_ERROR_SYSCALL` / `HTTP2 framing`
+是传输层，`401/403` 才是凭据层。本仓库的 CI 也因同样原因必须置空 `RUSTFLAGS`（见
+`docs/ENGINEERING_LESSONS_ZH.md` 的 `target-cpu=native` 条目）——
+**环境类故障先怀疑代理和协议版本，不要先怀疑代码或权限。**
+
+**证据：** 同一条命令加 `http.version=HTTP/1.1` 前 `ls-remote` 返回 0 行、后返回 53 行；
+4 个分支随后全部 `[new branch]` 推送成功，远端 SHA 与本地逐字一致。
+
+### 用 `--jq` 取值判断「存在与否」，错误对象会被当成存在
+
+**现象：** 查远端是否已有同名分支，写的是
+`gh api /repos/.../branches/$b --jq '.name'`，拿到输出就判「已存在」；
+结果 4 条分支全被判成"远端已存在"，差点放弃推送或改成覆盖式的危险操作。
+
+**根因：** 分支不存在时 API 返回的是 404 错误对象 `{"message":"Branch not found","status":404}`，
+它不是分支对象，但 `--jq '.name'` 对任何对象求值都会成功（缺字段返回 `null`，
+非空字符串），于是 `[ -n "$r" ]` 恒真。**命令退出码被 `2>/dev/null` 和管道吞掉，
+jq 的 `null` 输出又看起来像"有结果"**——工具"没报错"不等于"查到了你要的东西"。
+
+**修法：** 判断存在性不要只取一个字段，要校验返回值的**形状**：
+用 `/git/ref/heads/<分支>` 取 `.object.sha`，再用 `[[ "$sha" =~ ^[0-9a-f]{40}$ ]]`
+确认是 40 位十六进制；或者直接看 `gh` 的退出码（404 会非 0，别把它重定向掉）。
+凡是「有则返回值、无则报错」的查询，都要显式处理报错分支，不能假设输出即结果。
+
+**防复发：** 写脚本判断远端/API 资源存在性时，先拿一个**确定不存在**的名字试一次，
+看脚本会不会误判成存在。这是这类 bug 最快的自检——比读 API 文档还快。
+同样适用于 `grep` 计数：本轮另一处把 `grep -c 'case()'` 当成契约源数，数出
+"7 源 vs 5 源"，实际是 5 vs 4。**取数和判空都要回到数据源定点核对。**
+
+**证据：** 同一批 4 条分支，用 `/branches/$b --jq '.name'` 全判"已存在"，
+改用 `/git/ref/heads/$b` + 40 位 hex 校验后全判"不存在"，随后 `git push` 返回
+`[new branch]` × 4，证实第二次判断正确。
+
+### 机制自测通过，不等于目标达成
+
+**现象：** 合并列车里看到 `weekly-history.sh --selftest` 全过、
+`COUNTERPARTY_VERIFICATION.md` 模板字段齐全，就把 T075（连续四周）、
+T093（真人对手方）标成了 done。HANDOFF 第 1 节明文写着「三项受阻的
+（拼音口径 / 连续四周 / 真人对手方）**不许标 done**」。
+
+**根因：** 验收标准写的是**目标**（曲线攒到四个点 / 有人真的复核过），
+自测覆盖的是**机制**（幂等、退出码、模板字段）。机制绿只是必要条件。把
+「它能工作」读成「目标已达成」，和「清单一致不等于数据是真的」是同一种失真：
+两边都拿一个容易满足的指标，替换了真正要回答的问题。
+
+**修法：** 标 done 前把 packet 的 `accept` 逐字读一遍，问一句「这一条是被
+**验证**了，还是被**准备好**了」。受阻项只能在外部条件真的发生后才翻状态；
+交付物本身可以先进仓库——模板 + 显式「待发生」就是合格交付，伪造一条记录不是。
+
+**防复发：** 改任务状态前先 `grep` HANDOFF 的「不许标 done」，比翻 packet 快；
+受阻项的状态变更应当单独成一个提交，理由写进提交信息，方便事后质疑。
+
+**证据：** 本轮先标 done 把图推到 99/100，撤回后回到 97/100；撤回提交写明
+两项各自缺的那一步（T075 一个点都没攒到；T093 没有人真的复核过）。
+
+### 门禁长期「全绿」可能是它根本没执行到——把本地门禁搬进 CI 会撕开这个口子
+
+**现象：** PR #163（149 文件）卡了一天，CI 三项红：rust 的 fmt、mutants 的
+「aigc.rs 既不在 examine_globs 也不在 EXCLUDED」、wasm 的 verify-ui「榜单首屏等不到
+目标元素」。逐项量化后全是真问题：fmt 是 5 处未格式化；aigc.rs 的 `verify` 判的是
+「文字有没有被改过」，属高代价判定逻辑却没登记进变异门禁；verify-ui 的选择器
+`.board a.row` 从 #118 起就写错——实际 DOM 是 `<div class="row">` 套 `<a class="rowlink">`，
+页面好好渲染 25 行，选择器永远匹配 0 个。首屏一失败就 `done(); return`，
+**后面 45 条真实入口断言（搜索/筛选/翻页/进详情/返回保留页码）一条都没跑到**。
+
+**根因：** verify-ui 原本只是「交付前本地门禁」，不在 CI 里，脚本写错也没人发现。
+把它搬进 CI 才暴露。风险螺旋的第一步不是修，是**量化根因**：区分环境噪声和真缺陷——
+本地 `cargo fmt --check` 和 `bash scripts/verify-ui.sh` 都复现了 CI 的红，
+证明不是 GitHub runner 的问题。
+
+**修法：** 按风险优先级逐项修，一项一个提交：`97a9ea3` 补 rustfmt；
+`24eb811` 把 aigc.rs 纳入 `examine_globs`（判反就是把篡改说成原文，必须受门禁约束）；
+`85cea44` 选择器改 `.board div.row`、点行改点 `a.rowlink`（href 挂在内层 `a` 上，
+点外层 div 不导航）。修完 verify-ui 从 `FAIL(1)` 变 `RESULT=PASS`，45 条全绿，
+负向自测仍绿（假站点被判红）——证明门禁既不再空转、也不是橡皮图章。
+
+**防复发：** ① 把长期没进 CI 的门禁搬进 CI 时，预期它会红——这是**发现存量缺陷**的机会，
+不是要迁就它把它关掉；② 任何「等不到元素就 return」的脚本，等于后面所有断言都没跑，
+写这类提前返回时要让日志明确说「后续 N 条未执行」；③ 选择器必须与渲染源码同源，
+DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复现再判断归属，
+不要在 CI 上红了就改 CI。
+
+**证据：** PR #163 CI run `47516255512` 的三项失败日志；本地复现 `FMT_RC=1` /
+`verify-ui RC=1`（修复后 `RC=0`、45 条 OK）；`check-mutants.py --report` 的
+「取样范围」提示消失。修复分支 `fix/ci-unblock`，三个小提交各自只解决一项。
+
+### 两个 AI 修同一个 bug：不要二选一，要取两份的并集
+
+**现象：** 我在隔离 worktree 修完 #163 的 verify-ui 红，复核时发现另一路 AI 正在主工作区
+做几乎相同的修复（三个文件高度重叠，均未提交）。第一反应是「谁先提交谁赢」——
+但那要么制造两份冲突修复，要么丢掉对方做得更好的部分。
+
+**根因：** 并行开发的重复劳动一旦发生，人的本能是抢先落地或让对方撤手。
+可两份独立写出的修复，往往是**从不同角度补同一个洞**：我的选择器更严格
+（`div.row` + `clickRow()` helper），对方却多了一条 DOM 结构自检断言，
+还标对了来源（T049 / `shell.rs::row_view`）。二选一必然有损失。
+
+**修法：** 先客观列两份 diff，按「骨架 / 独有增量」分类，而不是按「谁写的」分类。
+保留结构更干净的一份作骨架，逐项吸收对方的独有增量——本例把对方的来源标注
+（`b801edc`）和结构自检断言（`1a5d532`）并进来，各自单独提交。
+合并后**必须重跑全流程**：新增断言实测命中 `DIV / link=true`，47 条 OK、`RESULT=PASS`，
+负向自测仍判红。不能假设「两份各自绿，合起来就绿」。
+
+**防复发：** ① 重复劳动发生后先 diff 再决策，别凭「谁先看到」判断归属；
+② 默认「合并」优于「二选一」，对方的断言常补的是你的盲区；
+③ 用 worktree 隔离时，主工作区的未提交改动是别人的，只能读、不能碰；
+④ 合并的事实要在 PR 里主动声明——藏着不报，下一个 AI 还会再修第三遍。
+
+**证据：** PR #172，合并提交 `b801edc` / `1a5d532`；正向 verify-ui 47 条 OK /
+`RESULT=PASS`，负向 `--selftest` 判红。主工作区 HEAD 全程未动。
+
+### 门禁红先排环境：磁盘满会伪装成「编译失败」
+
+**现象：** 全量门禁停在 `proofs`，外层只说 `recipe 'proofs' failed on line 133`。
+往前翻到日志第 2610 行才看见真话：
+`error: failed to write bytecode to .../assay_core-*.rcgu.bc: No space left on device (os error 28)`。
+一个磁盘问题，被 cargo 包装成「编译失败」，再被门禁包装成「证明门禁红」。
+
+**根因：** 同一仓库开了 4 个 worktree，每个一份 `target/`
+（主树 29G + 3.9G + 5.5G + 2.7G ≈ 41G），APFS 只剩 1.5G。cargo 写增量字节码时
+返回 `os error 28`，和代码一个字符的关系都没有。
+
+**修法：** `df -h` 一眼定性；把已经落地、结论已经用完的预演工作树
+`cargo clean`（本例 642.5MiB），macOS 随后回收可清除空间到 13G，原命令立刻通过。
+不需要改任何代码——**先确认「这份红是不是代码的红」**。
+
+**防复发：** ① 门禁失败的输出先往下找第一条 `error:`，别只看最外层那一行 recipe 名；
+② 见到 `os error 28` / `No space left` / `killed`，先查磁盘与内存，再怀疑代码；
+③ 每个 worktree 都是一份独立的 `target/`，开工作树要算进磁盘预算，
+预演类工作树用完就 `cargo clean`（分支留着，产物是再生品）。
+
+**证据：** 同一份代码，`just check` 前两次停在 `proofs`（磁盘 1.5G），
+clean 掉 642.5MiB 后第三次 `40/40 项；全部通过`（620 tests / 6400 行对照 / 500-500）。

@@ -394,7 +394,10 @@ jobs:
   mutants-judge:
     name: mutants · 判定（合并各片结果）
     needs: mutants
-    if: always()
+    # 分片被 changes 判成跳过时（纯文档改动），判定没有东西可判，跟着 skipped；
+    # 但分片真失败的轮次必须跑——那样「缺片 / 没跑完」才会被说出来，而不是静默放过。
+    # 只用 always() 会让纯文档轮红在「分片 skipped」上（实测 run 47570871801 那轮的 #193）。
+    if: always() && (needs.mutants.result == 'success' || needs.mutants.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -874,7 +874,7 @@
       "area": "cli",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "api crate 覆盖率地板",
       "why": "api 是唯一没有覆盖率门禁的 crate，改坏了只有 e2e 脚本兜",
       "files": [

@@ -44,6 +44,7 @@
 ## 3. 隐私保护
 
 - **落盘前脱敏**：身份证、手机号、姓名、地址四类按**表头关键词**识别，命中整格替换为非空占位符；证据哈希算的是**脱敏后字节**，复核的也是脱敏后快照。规则版本与命中数写进每条 `evidence.json`。
+- **英文表头同样处理**：`pii-v2` 起，`trans_engineer_phone` / `trans_engineer_name` 这类英文列名也命中（`pii-v1` 只认中文，整列漏过）；JSON 对象里键名命中敏感词的字符串值同样整值替换。单写 `name` 的键不碰——分不清人名还是数据集名。
 - **误伤已修**：实测旧做法按 11/18 位全文扫描会误伤设备编码 `984835512014696448`、报警号占位 `19999999999`、统一社会信用代码 `91330283595359441D`；现改为只信表头声明的敏感列——宁可漏，不可误伤。
 - **实测**：赛事 30 条中 13 条生成了脱敏报告；公开下载区不含 B 类受限数据原始样例。
 - **选样**：冒烟优先 A 类与标题不含个人信息的 B 类。
@@ -52,10 +53,12 @@
 
 | 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
-| 四类 PII 按表头关键词识别，整格替换 | `crates/core/src/redact.rs:129-153`（表头定位）、`:163-190`（整格替换） | `rg -n "fn table_sensitive_columns" crates/core/src/redact.rs` |
+| 四类 PII 按表头关键词识别，整格替换 | `crates/core/src/redact.rs:160-176`（表头定位）、`:178-211`（中英两套口径）、`:259-286`（整格替换） | `rg -n "fn table_sensitive_columns" crates/core/src/redact.rs` |
 | 哈希算脱敏后字节，复核脱敏后快照 | `crates/core/src/evidence.rs:88-100`（先 `redact_bytes`，再 `evidence_sha256`） | `rg -n "redact_bytes" crates/core/src/evidence.rs` |
-| 规则版本与命中数进 `evidence.json` | `crates/core/src/redact.rs:38`（`pii-v1`）、`:46-55`（`RedactReport`）；`crates/core/src/evidence.rs:114` | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(d['items'][0]['redaction'])"` |
-| 误伤已修：设备编码/报警号/信用代码不脱 | `crates/core/src/redact.rs:219-238` | `cargo test -p assay-core device_codes_are_not_mistaken_for_pii` |
+| 规则版本与命中数进 `evidence.json` | `crates/core/src/redact.rs:61`（`pii-v2`）、`:69-78`（`RedactReport`）；`crates/core/src/evidence.rs:114` | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(d['items'][0]['redaction'])"` |
+| 英文表头也脱（`trans_engineer_phone` 这类列） | `crates/core/src/redact.rs:195-211`（`classify_english`）、`:117-136`（JSON 对象键同口径）；`pii-v1` 只认中文，这两列会整列漏过 | `cargo test -p assay-core english_person_columns_are_masked` |
+| 误伤已修：设备编码/报警号/信用代码不脱 | `crates/core/src/redact.rs:316-334` | `cargo test -p assay-core device_codes_are_not_mistaken_for_pii` |
+| 元数据列名不误判为人名（`table_english_name` / `field_name`） | `crates/core/src/redact.rs:408-424` | `cargo test -p assay-core metadata_names_are_not_mistaken_for_people` |
 | 30 条中 13 条生成脱敏报告 | 产物 `out-hzdata-20261204/evidence.json`（未入库，缺失需重跑） | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(sum(1 for x in d['items'] if x.get('redaction')), len(d['items']))"` → `13 30` |
 
 ## 4. 授权范围

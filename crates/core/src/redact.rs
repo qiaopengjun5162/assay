@@ -21,11 +21,32 @@
 //! 表头明确写了「身份证/手机号/姓名/地址」的列才脱敏——判据是人的声明，
 //! 不是猜。
 //!
-//! 敏感列关键词：
+//! 敏感列关键词（中文，包含即命中）：
 //! - 身份证 / 证件 / 证件号
 //! - 手机 / 电话 / 联系方式 / 手机号
 //! - 姓名 / 联系人 / 负责人 / 法人
 //! - 地址 / 住址 / 住所 / 所在地
+//!
+//! ## pii-v2：英文表头
+//!
+//! 只认中文关键词会让英文列整列漏过去。杭州可信空间的目录里就有
+//! `trans_engineer_name` / `trans_engineer_phone` 这种列（见
+//! `docs/audit/hz-trusted-space-2026-12-05.md` 第六节），它们的中文名是
+//! 「责任人姓名」「手机号」，而表头本身一个字都不含中文——pii-v1 于是把
+//! 别人的手机号原样写进了证据包。
+//!
+//! pii-v2 补三条英文口径，仍然只认「表头声明」，不做内容猜测：
+//! - **电话**：`phone` / `mobile` / `tel` 等词根，几乎无歧义；
+//! - **姓名**：必须以 `_name` 结尾**且**含「人」的词根（`person` / `contact` /
+//!   `engineer` / `legal` / `user` …）。单写 `name` 的列不碰——分不清是人名
+//!   还是数据集名；`table_english_name` / `field_name` / `file_name` 这类
+//!   元数据列也因此不会被误脱；
+//! - **身份证 / 地址**：`id_card` / `identity_card` / `address` 等。
+//!
+//! 同一套表头判定也用在 **JSON 对象**上：键名命中敏感词、值是字符串时整值替换。
+//! 这样 `{"trans_engineer_phone":"139…"}` 会被脱掉，而
+//! `{"field_english_name":"trans_engineer_phone"}` 不会——它说的是字段叫什么，
+//! 不是谁的号码。
 //!
 //! 这是规则式脱敏，不是隐私计算，也不宣称「零残留」——
 //! 证据包只写「按以下规则已脱敏」，让人知道复核的是哪份字节。
@@ -35,7 +56,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// 脱敏规则版本。规则改动就升版，证据包里能看出当时用哪版。
-pub const RULE_VERSION: &str = "pii-v1";
+///
+/// pii-v1 → pii-v2：补英文表头（`trans_engineer_phone` 这类列在 v1 下整列漏过）。
+pub const RULE_VERSION: &str = "pii-v2";
 
 pub const PHONE_PLACEHOLDER: &str = "[已脱敏:手机号]";
 pub const IDCARD_PLACEHOLDER: &str = "[已脱敏:身份证]";
@@ -94,7 +117,15 @@ pub fn redact_bytes(raw: &[u8]) -> Result<(Vec<u8>, RedactReport)> {
 fn scan_value(v: &mut Value, report: &mut RedactReport) {
     match v {
         Value::Object(map) => {
-            for value in map.values_mut() {
+            for (key, value) in map.iter_mut() {
+                // 键名本身就是敏感词、值是字符串：整值替换。
+                // 判据仍是「这条数据自己声明了这一格是谁的号码/姓名」，与表头同一套。
+                if let Value::String(_) = value {
+                    if let Some(kind) = classify_header(key) {
+                        redact_cell(value, Some(kind), report);
+                        continue;
+                    }
+                }
                 scan_value(value, report);
             }
         }
@@ -133,24 +164,89 @@ fn table_sensitive_columns(arr: &[Value]) -> Option<std::collections::BTreeMap<u
     }
     let mut cols = std::collections::BTreeMap::new();
     for (i, cell) in first.iter().enumerate() {
-        let name = cell.as_str().unwrap_or("");
-        if IDCARD_KEYS.iter().any(|k| name.contains(k)) {
-            cols.insert(i, Sensitive::IdCard);
-        } else if PHONE_KEYS.iter().any(|k| name.contains(k)) {
-            cols.insert(i, Sensitive::Phone);
-        } else if NAME_KEYS.iter().any(|k| name.contains(k)) {
-            cols.insert(i, Sensitive::Name);
-        } else if ADDRESS_KEYS.iter().any(|k| name.contains(k)) {
-            cols.insert(i, Sensitive::Address);
+        if let Some(kind) = classify_header(cell.as_str().unwrap_or("")) {
+            cols.insert(i, kind);
         }
     }
     Some(cols)
+}
+
+/// 表头 → 敏感列种类。中英两套口径，见模块文档。
+///
+/// 顺序（身份证 → 电话 → 姓名 → 地址）是既有口径，别改：
+/// 「联系电话」同时含「电话」和「联系」，必须归 Phone；姓名口径里有「联系人」。
+fn classify_header(name: &str) -> Option<Sensitive> {
+    if IDCARD_KEYS.iter().any(|k| name.contains(k)) {
+        return Some(Sensitive::IdCard);
+    }
+    if PHONE_KEYS.iter().any(|k| name.contains(k)) {
+        return Some(Sensitive::Phone);
+    }
+    if NAME_KEYS.iter().any(|k| name.contains(k)) {
+        return Some(Sensitive::Name);
+    }
+    if ADDRESS_KEYS.iter().any(|k| name.contains(k)) {
+        return Some(Sensitive::Address);
+    }
+    classify_english(name)
+}
+
+/// 英文表头判定。只认「说明这是谁的哪一项」的写法，不认裸 `name`。
+fn classify_english(name: &str) -> Option<Sensitive> {
+    let low = name.to_ascii_lowercase();
+    if IDCARD_EN.iter().any(|k| low.contains(k)) {
+        return Some(Sensitive::IdCard);
+    }
+    if PHONE_EN.iter().any(|k| low.contains(k)) {
+        return Some(Sensitive::Phone);
+    }
+    // `_name` 结尾 + 含「人」的词根才算姓名。
+    // 单写 `name` 不碰：`{"name": "出口通关时长"}` 是数据集名，不是人名。
+    if low.ends_with("_name") && PERSON_TOKENS.iter().any(|t| low.contains(t)) {
+        return Some(Sensitive::Name);
+    }
+    if ADDRESS_EN.iter().any(|k| low.contains(k)) {
+        return Some(Sensitive::Address);
+    }
+    None
 }
 
 const IDCARD_KEYS: [&str; 3] = ["身份证", "证件号", "证件号码"];
 const PHONE_KEYS: [&str; 4] = ["手机", "电话", "联系方式", "手机号"];
 const NAME_KEYS: [&str; 4] = ["姓名", "联系人", "负责人", "法人"];
 const ADDRESS_KEYS: [&str; 4] = ["地址", "住址", "住所", "所在地"];
+
+const IDCARD_EN: [&str; 4] = ["id_card", "idcard", "identity_card", "identity_no"];
+/// `tel` 单独列出来是因为 `telephone` 已含 `tel`，但 `tel_no` 不含 `telephone`。
+const PHONE_EN: [&str; 6] = ["phone", "mobile", "tel", "cellphone", "contact_way", "linktel"];
+const ADDRESS_EN: [&str; 4] = ["address", "addr", "residence", "domicile"];
+
+/// 「这一列是谁」的词根。进了这张表，配 `_name` 才算人名列。
+///
+/// 刻意不含 `table` / `field` / `file` / `dataset` / `column` 这类词：
+/// 那些是元数据自己的名字。
+const PERSON_TOKENS: [&str; 20] = [
+    "person",
+    "contact",
+    "linkman",
+    "engineer",
+    "legal",
+    "user",
+    "staff",
+    "employee",
+    "patient",
+    "student",
+    "teacher",
+    "driver",
+    "doctor",
+    "agent",
+    "applicant",
+    "registrant",
+    "signer",
+    "payee",
+    "owner",
+    "holder",
+];
 
 #[derive(Debug, Clone, Copy)]
 enum Sensitive {
@@ -281,6 +377,71 @@ mod tests {
         let (_, report) = redact_bytes(raw).unwrap();
         assert_eq!(report.phones, 1);
         assert_eq!(report.names, 1);
+    }
+
+    /// pii-v1 的真实漏洞：杭州可信空间的表头是 `trans_engineer_name` /
+    /// `trans_engineer_phone`，一个字都不含中文，整列漏过。
+    #[test]
+    fn english_person_columns_are_masked() {
+        let raw = r#"{"resource":{"preview":{"result":{"data":[
+            ["resId","trans_engineer_name","trans_engineer_phone"],
+            ["Vjmau/20210419","张工","13900001111"],
+            ["Vjmau/20210420","",""]
+        ]}}}}"#
+            .as_bytes();
+        let (out, report) = redact_bytes(raw).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(!s.contains("13900001111"), "手机号必须脱掉：{s}");
+        assert!(!s.contains("张工"), "姓名必须脱掉：{s}");
+        assert!(s.contains(PHONE_PLACEHOLDER), "{s}");
+        assert!(s.contains(NAME_PLACEHOLDER), "{s}");
+        assert!(s.contains("Vjmau/20210419"), "resId 不是 PII，不能碰：{s}");
+        assert_eq!(report.phones, 1, "第二行手机号为空，跳过");
+        assert_eq!(report.names, 1);
+    }
+
+    /// 英文口径的另一半：元数据自己的名字不能被当成人名。
+    ///
+    /// `table_english_name` / `field_name` / `file_name` 都以 `_name` 结尾，
+    /// 若只看后缀就会把它们整列替换成 `[已脱敏:姓名]`，目录就废了。
+    #[test]
+    fn metadata_names_are_not_mistaken_for_people() {
+        let raw = r#"{"data":[
+            ["table_english_name","field_name","file_name","shot_name"],
+            ["trans_engineer_phone","trans_engineer_name","a.csv","schema-v2"]
+        ]}"#
+        .as_bytes();
+        let (out, report) = redact_bytes(raw).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(!report.redacted, "元数据列名不该被脱敏：{s}");
+        assert!(s.contains("trans_engineer_name"), "{s}");
+        assert!(s.contains("a.csv"), "{s}");
+        assert!(s.contains("schema-v2"), "{s}");
+    }
+
+    /// 裸 `name` 分不清是数据集名还是人名，按「宁可漏不可误伤」不碰。
+    /// 这条是已知代价：要覆盖它只能靠调用方声明列语义。
+    #[test]
+    fn bare_name_key_is_left_alone() {
+        let raw = r#"{"metadata":{"name":"出口通关时长"}}"#.as_bytes();
+        let (out, report) = redact_bytes(raw).unwrap();
+        assert!(!report.redacted);
+        assert_eq!(out, raw);
+    }
+
+    /// JSON 对象行的敏感键整值替换；而「字段叫什么」这条记录不受影响。
+    #[test]
+    fn object_rows_redexed_keyed_by_field_name() {
+        let raw = r#"{"row":{"trans_engineer_phone":"13900002222","field_english_name":"trans_engineer_phone"}}"#
+            .as_bytes();
+        let (out, report) = redact_bytes(raw).unwrap();
+        let s = String::from_utf8(out).unwrap();
+        assert!(!s.contains("13900002222"), "值是手机号，必须脱：{s}");
+        assert!(
+            s.contains("\"field_english_name\":\"trans_engineer_phone\""),
+            "这条说的是字段名，不是号码：{s}"
+        );
+        assert_eq!(report.phones, 1);
     }
 }
 

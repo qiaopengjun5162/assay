@@ -61,7 +61,7 @@
 | #171 | `feat/shenzhen-catalog` | 深圳适配器 **A 版**（主线），决策 D90–D95 | 与 #169 `add/add` |
 | #169 | `feat/rule-parity` | 深圳适配器 B 版 + 两条决策（字段名是标签 / 声明式收不进什么） | 适配器部分已被 #171+#174 取代；**那两条决策没有替代品，别整支关掉** |
 | #174 | `test/sz-http-stubs` | 给 A 版补 4 个 HTTP stub 测试 + `with_base` 注入口 | 叠在 #171 上，随它一起进 |
-| #172 | `fix/ci-unblock` | 解 #163 的 fmt / mutants / wasm 三红 | 与 #169 的 fmt cherry-pick 同内容，取并集 |
+| #172 | `fix/ci-unblock` | 解 #163 的 fmt / mutants / wasm 三红 | fmt 与 #169 同内容；另有 UI 选择器与 mutants 登记两处真冲突（见下） |
 | #175 | `chore/gate-budgets` | 三条门禁预算按实测校准 + 一条排障经验 | 只动 `scripts/gate-timing.py` 与经验库 |
 | #170 | `chore/t098-status` | 把 T098 的成果记进任务图 | 与 #167 同批 |
 | #167 | `feat/ruleset-impact` | `compare_rulesets` + 7 个单测（T098） | 无 |
@@ -74,14 +74,28 @@
 合并顺序（冲突面从小到大）：`#164 #165 #166 #168` → `#167 #170` → `#175` → `#172`
 → `#171`+`#174` → `#169` 里那两条决策。
 
-四处冲突的固定解法（照抄，别临场想）：
+冲突固定解法（照抄，别临场想）：
 
 | 冲突 | 解法 |
 |---|---|
 | `crates/core/src/shenzhen_source.rs`（`add/add`） | 取 A 版（#171）；B 的 HTTP 测试与 `with_base` 已搬到 #174 |
 | `crates/cli/src/main.rs` | 取 A 版接线 |
 | `docs/DECISIONS.md` | 两份新条目并存，编号**顺延**到对方最大值之后，正文按降序排 |
+| `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
+| `.cargo/mutants.toml` | 同一文件只登记一次：留 `aigc.rs` + `shenzhen_source.rs` 两行 |
 | `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
+
+上面第三条后面的两行不是我猜的，是今天在 `probe/mutants` 上真实合了一次量的：`#171` 与 `#172`
+冲突在 `verify-ui.sh`（7 处）与 `ui-shots.sh`（1 处），不在我以为的 fmt。两条分支各自
+独立修了**同一个根因**（D92 vs `dd59667`），一个把选择器写成 `.board .row`，另一个写成
+`.board div.row`。两句话记住：
+
+1. **选择器写语义，不写实现**：`.board .row` 在夹层变化时仍能选中；`div.row` 包一层
+   `ul` 就静默匹配到 0 个，而失败信息会写成「页面没渲染出来」——又一次把门禁坏报成产品坏。
+   今天首行到底长什么样，由 `verify-ui.sh` 末尾那段**结构自检**单独断言，两件事不要混。
+2. **同一根因的两份修复，取会叫的那一份**：`openRow()` 在找不到 `.rowlink` 时
+   `ck(...false)` 直接判红；`clickRow()` 返回 bool 但调用方全忽略，链接缺失就静默不导航。
+   合并不是取交集，是取更严的那个。
 
 **编号纪律**：同一天里，我那两条决策的编号顺延了三次（90/91 → 92/93 → 94/95
 → 95/96），写这句时对方已经占到 D95——所以合并时还要再顺延一次。结论：别在

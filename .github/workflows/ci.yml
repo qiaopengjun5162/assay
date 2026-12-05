@@ -245,12 +245,66 @@ jobs:
           chmod +x scripts/coverage.sh
           ./scripts/coverage.sh
 
+  # 「这次改动会不会影响变异结果」——只有纯文档/纯任务图改动才跳过 mutants。
+  #
+  # 为什么需要这一关：mutants 在 CI 的 4 核上要 25~40 分钟，而 D89 的
+  # `cancel-in-progress: true` 会让下一次 push 取消上一轮。多人并行时这个「下一次」
+  # 往往在 5 分钟内就到。2026-12-05 实测 refactor/raw-table 最近 100 轮 ci：
+  # 5 次 success、38 次 cancelled、48 次 failure，而**最近 20 轮全部**停在 mutants——
+  # 那 20 轮的 mutants 日志里没有一条失败用例，它们是没跑完。门禁没跑完和门禁不通过
+  # 长得一样，代价是：主干上一次完整的绿都不存在，谁也没法说「这批是验过的」。
+  #
+  # 判据只放行一种情况：改动全部落在 `docs/`、`tasks/` 下，或全是不含目录的 `*.md`。
+  # 别的一律照跑——这里用**排除法**而不是列举「哪些算代码」，列举漏一项就是悄悄
+  # 把门禁关掉；而排除法漏的那一项只会让它多跑一次。
+  # 判不出基线（首次 push、force push 后 base 已不存在、workflow_dispatch）时按「要跑」处理。
+  changes:
+    name: changes · 这次改动要不要跑变异
+    runs-on: ubuntu-latest
+    outputs:
+      mutants: ${{ steps.diff.outputs.mutants }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 判改动类型
+        id: diff
+        run: |
+          set -euo pipefail
+          base=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="${{ github.event.before }}"
+          fi
+          if [ -z "$base" ] \
+             || [ "$base" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "判不出基线（\`$base\`），按「要跑」处理。" >> "$GITHUB_STEP_SUMMARY"
+            echo "mutants=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed.txt"
+          grep -vE '^(docs/|tasks/)' "$RUNNER_TEMP/changed.txt" \
+            | grep -vE '\.md$' > "$RUNNER_TEMP/code.txt" || true
+          if [ -s "$RUNNER_TEMP/code.txt" ]; then
+            echo "mutants=true" >> "$GITHUB_OUTPUT"
+            echo "有 $(wc -l < "$RUNNER_TEMP/code.txt") 个非文档改动，变异门禁照跑。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "mutants=false" >> "$GITHUB_OUTPUT"
+            echo "这次只有文档 / 任务图改动（$(wc -l < "$RUNNER_TEMP/changed.txt") 个文件），变异门禁**跳过**。跳过不等于通过：这批改动没有跑过变异测试。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # 覆盖率问「这行被执行过吗」，变异测试问「断言抓得住错误吗」。
   # 首跑实测：371 个变异体里 46 个存活 + 8 个超时——`scoring::score` 那条测试
   # 让所有扣分项同时触发并撞上封顶，把 `+=` 改成 `*=` 也全绿。
   # 独立成 job 而不是塞进 check：它比其余门禁慢两个数量级，混在一起只会被绕过。
   mutants:
     name: mutants · 测试集有效性（变异测试）
+    needs: changes
+    # changes 自己失败 / 没产出时照跑（`result != 'success'`）：判不出来不该等于放行。
+    if: needs.changes.outputs.mutants == 'true' || needs.changes.result != 'success'
     runs-on: ubuntu-latest
     # 本机 8 核实测 7~11 分钟；CI 是 4 核且 `--jobs 4`，实测跑到 40 分钟仍在编译。
     # 原来定 40 分钟，结果是每轮都被砍成 cancelled——**「跑不完」被读成「不过」**，

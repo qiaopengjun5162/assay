@@ -510,7 +510,7 @@
       "area": "artifacts",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "leaderboard 头抽取为函数",
       "why": "来源/日期/免责三行是散在模板里的字符串，改一处漏一处，免责声明会悄悄消失",
       "files": [

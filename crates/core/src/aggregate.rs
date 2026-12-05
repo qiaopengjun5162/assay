@@ -188,6 +188,26 @@ fn board_title(platform: Option<&str>) -> String {
     }
 }
 
+/// 目录文件头的三行：标题 / 来源·下载日期·免责 / 空行。
+///
+/// 为什么抽成函数：这三行是**对外承诺**（赛制数据协议第 5 节第 5 条），以前散在
+/// 模板字符串里，改版式时少一行不会报错——免责声明就这么悄悄消失，而产物本身
+/// 看起来一切正常。抽出来之后，缺行是编译错误或测试失败，不是「没人发现」。
+///
+/// `captured_at` 由调用方传：函数里不读时钟，否则快照测试一过今天就过期。
+#[must_use]
+pub fn board_header_lines(platform: Option<&str>, captured_at: &str) -> [String; 3] {
+    [
+        format!("# {}", board_title(platform)),
+        format!(
+            "> 数据来源：{}；下载日期：{}。成果由参赛者完成，不代表平台/主办方立场。",
+            platform.unwrap_or("未标注平台"),
+            captured_at
+        ),
+        String::new(),
+    ]
+}
+
 /// 榜单「说明」单元格：字数，不足阈值时加标记。
 ///
 /// 只印字数不标「不足」，读者无法解释「这一行声明列、样例列、空值率、全空列全都正常，
@@ -225,10 +245,19 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     // 榜单标题里的数据源名：`audit` 把它写进同目录的 `run.json`。
     // 不能写死「浙江」——换个源（比如公众号日报条目）跑出来的榜会顶着浙江地名，
     // 读者第一眼就被误导。缺这个字段的老批次退回中性标题，不猜。
-    let platform = fs::read_to_string(Path::new(out_dir).join("run.json"))
+    let run = fs::read_to_string(Path::new(out_dir).join("run.json"))
         .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let platform = run
+        .as_ref()
         .and_then(|v| v["platform"].as_str().map(str::to_string));
+    // 「下载日期」必须是**这轮实际抓取的时间**，不是报告生成的时间。
+    // 拿不到 `capturedAt` 才退回当前时间——把生成日印成下载日是产物在说假话。
+    let captured_at = run
+        .as_ref()
+        .and_then(|v| v["capturedAt"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(crate::util::now_iso8601);
 
     // 时效性
     let mut lags: Vec<i64> = Vec::new();
@@ -388,17 +417,25 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
             .partial_cmp(&score(a))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    let mut md = vec![
-        format!("# {}", board_title(platform.as_deref())),
-        String::new(),
-        // 赛制数据协议的硬要求（FINAL_SPEC 第 5 节第 5 条）：来源 + 下载日期 +
-        // 免责声明。以前只写在规格里、产物没有，评委拿到的 Markdown 上查不到。
-        format!(
-            "> 数据来源：{}；下载日期：{}。成果由参赛者完成，不代表平台/主办方立场。",
-            platform.as_deref().unwrap_or("未标注平台"),
-            crate::util::now_iso8601()
-        ),
-        String::new(),
+    let mut md = Vec::new();
+    // 赛制数据协议的硬要求（FINAL_SPEC 第 5 节第 5 条）：来源 + 下载日期 +
+    // 免责声明。三行由 `board_header_lines` 一处生成，不再散在这段模板里。
+    md.extend(board_header_lines(platform.as_deref(), &captured_at));
+    // 字段清单来源单独拼好再引用：嵌在 `format!` 的实参里会被 clippy 判
+    // 「format 套 format」——而且那一行本来也该有名字，方便测试直接断言。
+    let declared_source = format!(
+        "字段清单来源：{}",
+        summary["declaredSource"]
+            .as_object()
+            .map(|m| m
+                .iter()
+                .map(|(k, v)| format!("{k} {} 条", v.as_u64().unwrap_or(0)))
+                .collect::<Vec<_>>()
+                .join(" / "))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "未标注".to_string())
+    );
+    md.extend([
         format!(
             "体检范围：{n} 个数据集；有样例：{}；样例级平均空值率：{:.1}%；字段不一致：{}；停更标注：{}；超 90 天未更新：{}",
             with_preview.len(),
@@ -414,34 +451,21 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         // 声明全取自样例表头时那个 0 是重言式，必须在同一页说清，
         // 不能只藏在 summary.json 的布尔值里。
         String::new(),
-        format!(
-            "> {}{}",
+        format!("> {}{declared_source}", {
+            // 措辞不写死「恒为 0」：同一批次里可能混着别的来源，
+            // 也不该让一句断言和上面的计数自相矛盾。
             if tautology {
-                // 措辞不写死「恒为 0」：同一批次里可能混着别的来源，
-                // 也不该让一句断言和上面的计数自相矛盾。
                 "⚠ 本批数据的字段清单**全部取自样例表头**，与样例同源：\
                  schema 三条规则的命中数不是对照结论，不能读作「字段一致」。\n> "
             } else {
                 ""
-            },
-            format!(
-                "字段清单来源：{}",
-                summary["declaredSource"]
-                    .as_object()
-                    .map(|m| m
-                        .iter()
-                        .map(|(k, v)| format!("{k} {} 条", v.as_u64().unwrap_or(0)))
-                        .collect::<Vec<_>>()
-                        .join(" / "))
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "未标注".to_string())
-            )
-        ),
+            }
+        }),
         String::new(),
         "| # | 数据集 | 部门 | 声明列 | 样例列 | 类型 | 空值率 | 全空列 | 说明 | 停更 |"
             .to_string(),
         "|---|---|---|---|---|---|---|---|---|---|".to_string(),
-    ];
+    ]);
     for (k, i) in ranked.iter().take(50).enumerate() {
         md.push(format!(
             "| {} | {} | {} | {} | {} | {} | {:.1}% | {} | {} | {} |",
@@ -526,6 +550,70 @@ mod tests {
         // 「文件不存在」仍然是「这批没有目录」，不报错——这条容忍是既有口径。
         let missing = dir.join("nope.json");
         assert!(load_catalog(missing.to_str().unwrap()).unwrap().is_empty());
+    }
+
+    // ---- T033：榜单头三行 ----
+
+    /// 快照：三行的字面量定死。改版式必须先改这条测试——这三行是对外承诺，
+    /// 不是可以随手润色的正文。
+    #[test]
+    fn board_header_snapshot_is_exactly_three_lines() {
+        let h = board_header_lines(Some("浙江省公共数据开放平台"), "2026-12-05");
+        assert_eq!(h.len(), 3, "头必须是 标题 / 承诺行 / 空行");
+        assert_eq!(h[0], "# 浙江开放数据 · 数据集目录（前 50 条）");
+        assert_eq!(
+            h[1],
+            "> 数据来源：浙江省公共数据开放平台；下载日期：2026-12-05。\
+             成果由参赛者完成，不代表平台/主办方立场。"
+        );
+        assert!(h[2].is_empty(), "第三行是分隔空行，否则表格会黏在引用块里");
+    }
+
+    /// 缺任一行必须红：标题没了、来源没了、日期没了、免责没了，四种都算。
+    /// 这条测试就是「免责声明会悄悄消失」那类事故的守门人。
+    #[test]
+    fn board_header_never_drops_a_required_promise() {
+        for platform in [Some("某平台"), None] {
+            let h = board_header_lines(platform, "2026-12-05");
+            let all = h.join("\n");
+            for must in ["数据来源：", "下载日期：", "不代表平台/主办方立场。"]
+            {
+                assert!(all.contains(must), "缺了「{must}」：{all}");
+            }
+            assert!(!h[0].trim().is_empty(), "标题行不能是空的");
+        }
+        // 没有平台信息时写「未标注平台」，而不是把来源那一句省掉。
+        assert!(board_header_lines(None, "2026-12-05")[1].contains("未标注平台"));
+    }
+
+    /// 「下载日期」取 `run.json` 的 `capturedAt`（这轮实际抓取时间），
+    /// 不是报告生成那一刻。把生成日印成下载日，是一句看着无害的假话。
+    #[test]
+    fn header_date_comes_from_run_json_not_the_clock() {
+        let dir = crate::testtmp::TmpDir::new("agg-captured-at");
+        let items = dir.join("items.jsonl");
+        fs::write(&items, "").unwrap();
+        let catalog = dir.join("catalog_snapshot.json");
+        fs::write(&catalog, "[]").unwrap();
+        fs::write(
+            dir.join("run.json"),
+            r#"{"schema":"assay-run/v1","platform":"测试平台","capturedAt":"2026-12-05T10:00:00+08:00"}"#,
+        )
+        .unwrap();
+
+        aggregate(
+            items.to_str().unwrap(),
+            catalog.to_str().unwrap(),
+            dir.to_str().unwrap(),
+        )
+        .unwrap();
+
+        let md = fs::read_to_string(dir.join("leaderboard.md")).unwrap();
+        assert!(
+            md.contains("下载日期：2026-12-05T10:00:00+08:00"),
+            "没取 run.json 的抓取时间，退回了当前时钟：\n{md}"
+        );
+        assert!(md.contains("数据来源：测试平台"), "平台名也该来自 run.json");
     }
 
     /// 清单标题不能把「浙江」硬编码到别的数据源头上。
@@ -759,6 +847,10 @@ mod tests {
             all_md.contains("字段清单来源：sample-header 2 条"),
             "榜单必须交代字段清单从哪来：\n{all_md}"
         );
+        // T033：来源 / 下载日期 / 免责三行是赛制协议的硬要求，落盘产物里必须都在。
+        for must in ["数据来源：", "下载日期：", "不代表平台/主办方立场。"] {
+            assert!(all_md.contains(must), "榜单头缺「{must}」：\n{all_md}");
+        }
 
         let (mixed, mixed_md) = agg(&["sample-header", "catalog-csv"]);
         assert_eq!(

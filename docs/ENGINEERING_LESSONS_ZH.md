@@ -553,3 +553,31 @@ B 版 870 行、`feat/rule-parity`。B 版单测还更多（16 vs 14），有 st
 **证据：** A 版 `sources()` 实测 5 源（fixture/news/zj/hzdata/sz）、B 版 4 源；
 两版 `shenzhen_source.rs` 分别 683 / 870 行、`#[test]` 14 / 16 个。
 初稿用 `grep -c 'case()'` 误写成"7 源 vs 5 源"，回源码定点复核才改正。
+
+### git 走代理卡在 HTTP/2 framing：清沙盒代理 + 强制 HTTP/1.1
+
+**现象：** `git ls-remote` / `git push` 全失败：走本机 7890 报
+`LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443`，
+走沙盒默认代理 `52124` 和直连都是超时（`RC=124`）。Clash 控制面 socket 不可达，
+`lsof` 看不到 7890 的监听进程（沙盒把网络层隔开了）。但同一时刻 `gh api` 能正常访问仓库。
+
+**根因：** 两层叠加。一是沙盒注入的 `HTTP_PROXY/HTTPS_PROXY` 指向 `52124`，
+它不支持 GitHub，覆盖了手动设置；二是 HTTP/2 通过代理时连接被掐断（framing error），
+`gh` 的 API 通道走不同网络栈所以没事。**不是权限问题、不是 token 问题**——
+误判成凭据问题会白白折腾认证。
+
+**修法：** 先清掉沙盒注入的全部代理变量，再显式指定本机代理，并强制 HTTP/1.1：
+
+```bash
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+    HTTPS_PROXY=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 \
+    git -c http.version=HTTP/1.1 push origin <分支>
+```
+
+**防复发：** Git 操作失败先看错误文本里的协议层：`SSL_ERROR_SYSCALL` / `HTTP2 framing`
+是传输层，`401/403` 才是凭据层。本仓库的 CI 也因同样原因必须置空 `RUSTFLAGS`（见
+`docs/ENGINEERING_LESSONS_ZH.md` 的 `target-cpu=native` 条目）——
+**环境类故障先怀疑代理和协议版本，不要先怀疑代码或权限。**
+
+**证据：** 同一条命令加 `http.version=HTTP/1.1` 前 `ls-remote` 返回 0 行、后返回 53 行；
+4 个分支随后全部 `[new branch]` 推送成功，远端 SHA 与本地逐字一致。

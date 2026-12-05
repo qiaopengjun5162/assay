@@ -222,5 +222,6 @@ GITHUB_TOKEN 创建的 release 不会触发下游 workflow**，需要手动点�
 - 全流水线：`just audit` → `just report` → `just explain` → `just evidence` → `just prove` → `just reports` → `just export` → `just web`
 - 端到端自检：`just smoke`（200 条，约 40 秒，产物独立在 out-smoke/）
 - 数字冻结在 2026-11-14 的快照；`just all` 会刷新快照，**路演前别重跑**，否则文章与榜单的对不上
-- CI 九关（原四关已扩）：rust（fmt/clippy/test/build）、msrv、coverage、mutants（变异测试）、
-  wasm、lean、secret-scan、commit-lint、docs
+- CI 关卡清单以 `.github/workflows/ci.yml` 为准（不再在这里抄一份——抄一份就会过期）：
+  rust（fmt/clippy/test/build）、msrv、coverage、mutants（变异测试，8 片并行 + 合并判定）、
+  wasm、lean、rule-parity、secret-scan、commit-lint、docs

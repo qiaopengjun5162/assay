@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -215,12 +216,20 @@ def scan_lines(
     return options, commands
 
 
+#: justfile 的两个常见写法。仓库里是 `Justfile`（大写 J），macOS 的文件系统
+#: 大小写不敏感，所以本地写 `justfile` 也能读到——**Linux CI 上读不到**，
+#: 配方集合会变空，`tamper`/`drift`/`pack` 全被判成「没人知道」。这个坑只在
+#: 推上去之后才炸，所以这里两个名字都试。
+JUSTFILE_NAMES = ("Justfile", "justfile")
+
+
 def just_recipes(root: Path) -> set[str]:
-    """justfile 里对外的配方名（`\u005f` 开头与注释行不算）。"""
-    path = root / "justfile"
-    if not path.exists():
-        return set()
-    return set(RECIPE.findall(path.read_text(encoding="utf-8")))
+    """justfile 里对外的配方名（`_` 开头与注释行不算）。"""
+    for name in JUSTFILE_NAMES:
+        path = root / name
+        if path.is_file():
+            return set(RECIPE.findall(path.read_text(encoding="utf-8")))
+    return set()
 
 
 def scan_doc(
@@ -294,6 +303,27 @@ class Report:
             or self.missing_subcommands
             or self.misplaced
         )
+
+
+def read_both_justfile_names() -> set[tuple[str, int]]:
+    """两个文件名各造一个目录，确认都能读出配方。
+
+    仓库里是 `Justfile`（大写 J），macOS 大小写不敏感所以在本地怎么写都能命中；
+    同一个脚本上 Linux CI 只认写死的那个名字。用临时目录把两种拼写都试一遍，
+    免得这个坑只在推上去之后才炸。
+    """
+    found: set[tuple[str, int]] = set()
+    with tempfile.TemporaryDirectory() as tmp:
+        # 每个名字一个独立子目录：macOS 的文件系统大小写不敏感，
+        # `Justfile` 与 `justfile` 若放在同一目录里会撞成同一个 inode。
+        for index, name in enumerate(JUSTFILE_NAMES):
+            room = Path(tmp) / f"case{index}"
+            room.mkdir()
+            (room / name).write_text("alpha:\n    echo hi\n", encoding="utf-8")
+            recipes = just_recipes(room)
+            if recipes:
+                found.add((name, len(recipes)))
+    return found
 
 
 def selftest() -> int:
@@ -410,6 +440,11 @@ _hidden:
             check("./assay alpha \\\n  --limit 3\n").misplaced,
             [],
         ),
+        (
+            "正例：`Justfile` 与 `justfile` 两个名字都读得到",
+            read_both_justfile_names(),
+            {("Justfile", 1), ("justfile", 1)},
+        ),
     ]
 
     failed = 0
@@ -422,7 +457,7 @@ _hidden:
     if failed:
         print(f"自测失败：{failed} 条不对")
         return 1
-    print(f"自测通过：{len(cases)} 条，三类破法都会红，正例不误杀。")
+    print(f"自测通过：{len(cases)} 条，四类破法都会红，正例不误杀。")
     return 0
 
 
@@ -441,7 +476,7 @@ def main() -> int:
     parser.add_argument(
         "--selftest",
         action="store_true",
-        help="在假帮助 / 假文档上验证三类破法都会红（不依赖二进制）",
+        help="在假帮助 / 假文档上验证四类破法都会红（不依赖二进制）",
     )
     args = parser.parse_args()
 

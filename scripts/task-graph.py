@@ -293,6 +293,36 @@ def emit_md(doc: dict) -> str:
             )
         out.append("")
 
+    # 「此刻能开工」比「第几波」更实用：波次是拓扑分层，不等于现在就能做。
+    # 依赖没完成的项，派出去只会让那个 Agent 等，还要重新解释背景。
+    done_ids = {t["id"] for t in tasks if t["status"] == "done"}
+    ready = [
+        t
+        for t in tasks
+        if t["status"] != "done" and all(d in done_ids for d in (t.get("deps") or []))
+    ]
+    if ready:
+        open_now = [t for t in ready if not t.get("external")]
+        blocked_now = [t for t in ready if t.get("external")]
+        out.append(f"### 此刻就能开工（{len(ready)} 项：依赖都已完成）")
+        out.append("")
+        out.append(
+            "可派给 Agent 的：" + (" ".join(t["id"] for t in open_now) or "无")
+        )
+        if blocked_now:
+            out.append("")
+            out.append(
+                "卡在外部条件、只能先做准备的："
+                + " ".join(t["id"] for t in blocked_now)
+            )
+        out.append("")
+        out.append(
+            "一条命令取它们的交货单：`python3 scripts/task-graph.py --packet "
+            + ",".join(t["id"] for t in open_now)
+            + "`"
+        )
+        out.append("")
+
     out.append("### 波次（由依赖算出，不能手写）")
     out.append("")
     out.append("同一波里的任务互不依赖、文件互不相交，可以同时派给不同 Agent。")

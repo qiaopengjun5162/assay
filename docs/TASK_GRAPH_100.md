@@ -76,6 +76,14 @@
 - 第 5 波 3 项：`python3 scripts/task-graph.py --wave 5`
 - 第 6 波 2 项：`python3 scripts/task-graph.py --wave 6`
 
+### 此刻就能开工（10 项：依赖都已完成）
+
+可派给 Agent 的：T016 T043 T049 T065 T080 T091 T098
+
+卡在外部条件、只能先做准备的：T001 T075 T093
+
+一条命令取它们的交货单：`python3 scripts/task-graph.py --packet T016,T043,T049,T065,T080,T091,T098`
+
 ### 波次（由依赖算出，不能手写）
 
 同一波里的任务互不依赖、文件互不相交，可以同时派给不同 Agent。

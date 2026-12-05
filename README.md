@@ -318,6 +318,7 @@ assay explain --probe
 - [docs/BOUNDARIES_ZH.md](docs/BOUNDARIES_ZH.md) — 边界页：五维怎么算、准确性为什么不评，每个数字都附重算命令
 - [docs/COMMITMENTS_ZH.md](docs/COMMITMENTS_ZH.md) — 公开承诺清单：每条承诺后面跟一条能执行的反例检查
 - [docs/APPEALS_ZH.md](docs/APPEALS_ZH.md) — 误判申诉：什么算判错、要带什么、多久回、改法不许动历史产物
+- [docs/VERIFY_WITHOUT_RUST_ZH.md](docs/VERIFY_WITHOUT_RUST_ZH.md) — 不装 Rust 也能验：三条系统命令 + 期望输出 + 它们证明不了什么
 - [docs/SUBMISSION.md](docs/SUBMISSION.md) — 一页版提交材料
 - [docs/HANDOFF.md](docs/HANDOFF.md) — 给接手的 AI/开发者的工作规则
 - [crates/core/examples/README.md](crates/core/examples/README.md) — 两个可运行示例：把内核接到你自己的数据上

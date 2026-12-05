@@ -1413,11 +1413,12 @@
       "area": "trust",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "不装 Rust 也能验的路径",
       "why": "评委不会为了看一份数据装工具链；路径要短到能当场走完",
       "files": [
-        "docs/VERIFY_WITHOUT_RUST_ZH.md"
+        "docs/VERIFY_WITHOUT_RUST_ZH.md",
+        "README.md"
       ],
       "accept": "三条系统命令走完全程；不给工具、不给脚本，只给命令与期望输出",
       "deps": [

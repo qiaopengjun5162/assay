@@ -20,7 +20,7 @@
 
 已经验证过的事（不要重复怀疑，除非你有新证据）：
 
-- `just check` **39 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
+- `just check` **40 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
   证据·报告·证明·产物清单四道复核 / **每道门禁的负向自测** / 不变量对齐 / 架构边界 /
   文档口径六类（links · style · help-docs · readme · cli-json · terms · claims）。
   具体条数与配方名以 Justfile 的 `gates` 变量为准（`check` 只是把它交给计时脚本），**别抄进文档**。
@@ -32,7 +32,7 @@
 - 前端：WASM 实测数据集目录 500 行、搜索过滤、详情六维、AI 解读、证据包、证明页 PASS、浏览器返回正常
 - 检查项：`assay checks --items out-full/items.jsonl` 出 10 条（GB/T 36344 六维里五维，
   **准确性 0 条**——缺的是对照物，不是「留白」，见 `docs/BOUNDARIES_ZH.md`）
-- 门禁有效性：`just gate-negative` **25 通过 / 0 失败**，并对 `just check` 的 39 道门禁
+- 门禁有效性：`just gate-negative` **26 通过 / 0 失败**，并对 `just check` 的 40 道门禁
   逐道做覆盖对账（每道门禁必须登记「怎么证明它会红」，少登一道、多登一道都红）。
   （2026-11-20 这里写的是「11/11」；12-05 用例翻倍，并把覆盖对账做成了硬约束。）
   正向基线过；改证据 1 字节、删 1 份证据、改一位字节区间、改报告 SHA、证明塞 `sorry`、正文数字改错、
@@ -348,7 +348,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 ## 3. 必跑命令
 
 ```bash
-just check        # 39 项（Justfile 的 `gates` 变量数一遍就是 39），逐项打印耗时与预算
+just check        # 40 项（Justfile 的 `gates` 变量数一遍就是 40），逐项打印耗时与预算
                   # + cargo-deny + typos + 证据/报告/证明/产物清单复核 + 每道门禁的负向自测
                   # + 不变量对齐 + 架构边界 + 文档口径（链接/风格/帮助文档/README/CLI JSON/术语/数字出处），必须全绿
 just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐
@@ -593,7 +593,7 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 
 ## 8. 交付前检查清单
 
-- [ ] `just check` 39 项全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
+- [ ] `just check` 40 项全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
 - [ ] `just lint-docs` 全绿（**不在** `just check` 里，CI 的 `docs` job 单独跑它）
 - [ ] 新加的门禁已在 `scripts/gate-negative.sh` 的登记表里写了「怎么证明它会红」——
       少登一道或多登一道，`just gate-negative` 都会红

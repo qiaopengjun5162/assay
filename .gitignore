@@ -62,3 +62,6 @@ dist/
 
 # 幻灯片工具临时日志（commands.jsonl / slidep.log，随时可再生）
 .slidep/
+
+# Lean 规格工程（lean/）的构建产物：lake 生成，随时可重建
+lean/.lake/

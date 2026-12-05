@@ -6,17 +6,20 @@
 rustup target add wasm32-unknown-unknown
 cargo install cargo-nextest cargo-deny taplo-cli typos-cli just
 cargo install cargo-llvm-cov        # 覆盖率门禁要用
+# 规则规格对账（just check-rule-parity）要用 Lean；工具链由仓库根 lean-toolchain 固定：
+curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y
 ./scripts/install-git-hooks.sh     # Conventional Commits 校验
 ```
 
 本机访问 crates.io 需代理：`export HTTPS_PROXY=http://127.0.0.1:7890`。
 
-需要 **Rust 1.88+**（实际下限，`icu_*` 依赖要求；CI 会用 1.88.0 真跑一次）。
+需要 **Rust 1.88+**（实际下限，`icu_*` 依赖要求；CI 会用 1.88.0 真跑一次），
+以及 elan（Lean 4，`just check-rule-parity` 用）。
 
 ## 提交前必须全绿
 
 ```bash
-just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + 证明门禁
+just check        # fmt(Rust+TOML) + clippy + nextest + cargo-deny + 证明门禁 + 规则对账
 just clippy-wasm  # 前端也在门禁内
 just coverage     # 两组行覆盖率地板：core+cli 74% / 全量含 api 72%（实测值看命令输出）
 ```

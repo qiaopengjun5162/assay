@@ -215,7 +215,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -230,6 +230,12 @@ check:
 # 新增门禁不给归类，这条命令会直接红——不会悄悄少跑一道。
 check-local *ARGS:
     bash scripts/check-local.sh {{ARGS}}
+
+# 规则规格与实现的穷举对账：`lean/FiresSpec.lean` 是规则的独立描述，
+# `checks::fires_core` 是实现，两侧在 640 组输入 × 10 条规则上逐条比。
+# 门禁自带 --selftest（改结论 / 抽规则 / 空表三种都必须红）。
+check-rule-parity:
+    python3 scripts/check-rule-parity.py
 
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
 # 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。

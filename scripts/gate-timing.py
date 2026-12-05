@@ -82,6 +82,7 @@ BUDGET_S: dict[str, int] = {
     # > 10s 实测（× 3）
     "verify-evidence": 90,
     "gate-negative": 90,
+    "check-rule-parity": 180,
     "deny": 210,
     "lint-docs": 60,
     "fmt-check": 30,

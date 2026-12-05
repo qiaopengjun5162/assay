@@ -37,24 +37,21 @@
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 86 |
-| 待办 | 14 |
+| 已完成 | 89 |
+| 待办 | 11 |
 | 受外部条件阻塞 | 4 |
-| 完成率 | 86% |
+| 完成率 | 89% |
 | 波次深度 | 6 |
 | 规模分布 | 小 61 / 中 37 / 大 2 |
 
-### 可派单的剩余任务（10 项，按波次）
+### 可派单的剩余任务（7 项，按波次）
 
 同一波的可以同时派给不同 Agent（`files` 已校验两两不相交）。每行 `files` 就是它的所有权边界：**只碰这些文件**，碰别的就是撞车。
 
 | 波次 | ID | 任务 | 规模 | 碰哪些文件 | 验收 |
 |---|---|---|---|---|---|
 | 2 | T002 | resId 斜杠规范化 | 小 | `shenzhen_source.rs` | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
-| 2 | T016 | fires_core 的 Lean 规格 | 大 | `FiresSpec.lean` | lake build 通过；规格只描述 Bool 语义，不引用 Rust 代码 |
-| 3 | T017 | 规格↔实现穷举对账 | 大 | `check-rule-parity.py` | 枚举 Facts 布尔域全部组合，Lean 求值与 Rust 逐条一致；任一不一致打印反例 |
 | 3 | T076 | 历史曲线两点渲染 | 小 | `charts.rs` | 两个以上数据点的渲染有断言；单点与空数据不崩 |
-| 4 | T018 | 对账进 CI | 小 | `ci.yml` | 新 job 命名含 parity；故意改一条规则实现后 job 必须红 |
 | 4 | T019 | 声明式检查的算子边界 | 中 | `DECISIONS.md` | 列出可声明算子（标量比较）与不可声明（三选一/派生量）并各附一个反例 |
 | 4 | T050 | 打印样式 | 小 | `shell.rs` | print 媒体下证据页可读、链接可见、无截断；截图核对一张 |
 | 5 | T045 | a11y 进 CI | 小 | `ci.yml` | CI 新增 a11y job；故意删一个 alt 文本后必须红 |
@@ -64,19 +61,19 @@
 按波派单（只输出未完成的，可直接贴进另一个 Agent 的 prompt）：
 
 - 第 1 波 1 项：`python3 scripts/task-graph.py --wave 1`
-- 第 2 波 3 项：`python3 scripts/task-graph.py --wave 2`
-- 第 3 波 3 项：`python3 scripts/task-graph.py --wave 3`
-- 第 4 波 3 项：`python3 scripts/task-graph.py --wave 4`
+- 第 2 波 2 项：`python3 scripts/task-graph.py --wave 2`
+- 第 3 波 2 项：`python3 scripts/task-graph.py --wave 3`
+- 第 4 波 2 项：`python3 scripts/task-graph.py --wave 4`
 - 第 5 波 1 项：`python3 scripts/task-graph.py --wave 5`
 - 第 6 波 3 项：`python3 scripts/task-graph.py --wave 6`
 
 ### 此刻就能开工（6 项：依赖都已完成）
 
-可派给 Agent 的：T016 T050 T098
+可派给 Agent 的：T045 T050 T098
 
 卡在外部条件、只能先做准备的：T001 T075 T093
 
-一条命令取它们的交货单：`python3 scripts/task-graph.py --packet T016,T050,T098`
+一条命令取它们的交货单：`python3 scripts/task-graph.py --packet T045,T050,T098`
 
 ### 波次（由依赖算出，不能手写）
 
@@ -117,9 +114,9 @@
 | T013 | ✅ 更新周期解析表驱动 | 加固 | 小 | T012 | 表驱动覆盖 8 种周期写法 + 空值 + 未知写法；未知写法不算停更 |
 | T014 | ✅ 三套规则集命中矩阵快照 | 新门禁 | 小 | T013 | default/hard-facts/completeness 对固定 fixture 的命中矩阵锁定，改动即红 |
 | T015 | ✅ Facts 唯一构造入口 | 新门禁 | 小 | — | 架构检查新增一条：Facts 构造只允许出现在 checks.rs；违者退出 1 |
-| T016 | fires_core 的 Lean 规格 | 求证据 | 大 | T012 | lake build 通过；规格只描述 Bool 语义，不引用 Rust 代码 |
-| T017 | 规格↔实现穷举对账 | 求证据 | 大 | T016 | 枚举 Facts 布尔域全部组合，Lean 求值与 Rust 逐条一致；任一不一致打印反例 |
-| T018 | 对账进 CI | 新门禁 | 小 | T017 | 新 job 命名含 parity；故意改一条规则实现后 job 必须红 |
+| T016 | ✅ fires_core 的 Lean 规格 | 求证据 | 大 | T012 | lake build 通过；规格只描述 Bool 语义，不引用 Rust 代码 |
+| T017 | ✅ 规格↔实现穷举对账 | 求证据 | 大 | T016 | 枚举 Facts 布尔域全部组合，Lean 求值与 Rust 逐条一致；任一不一致打印反例 |
+| T018 | ✅ 对账进 CI | 新门禁 | 小 | T017 | 新 job 命名含 parity；故意改一条规则实现后 job 必须红 |
 | T019 | 声明式检查的算子边界 | 口径 | 中 | T003 | 列出可声明算子（标量比较）与不可声明（三选一/派生量）并各附一个反例 |
 | T020 | ✅ 新增规则前置清单 | 口径 | 小 | T011 | 清单 6 项，每项对应一条可执行检查；按清单走一遍能加出一条及格规则 |
 
@@ -294,7 +291,7 @@ python3 scripts/task-graph.py --wave 1 --all       # 整波（含 ✅，复盘�
 Agent 报完成时，逐条对：
 
 1. 贴出 `accept` 那条命令的**真实输出**，不是描述；
-2. `just check` 绿（39 项，含本篇的 `task-graph`）；
+2. `just check` 绿（40 项，含本篇的 `task-graph`）；
 3. 动了判定逻辑的，必须有正例 + 反例测试，并登记变异体归属（D62）；
 4. 动了对外口径的，文档同一 PR 内同步（数字从产物读，不手抄）；
 5. 碰了冻结产物（`web/data.json`、`web/reports`、`web/evidence`、`out-full`、
@@ -332,7 +329,7 @@ Agent 报完成时，逐条对：
 
 ## 与现有门禁的关系
 
-`just task-graph` 是 `just check` 链上的一道门禁（当前全链 39 项），跑的是
+`just task-graph` 是 `just check` 链上的一道门禁（当前全链 40 项），跑的是
 `python3 scripts/task-graph.py --check`：
 校验任务图 + 校验这份文档的生成块没过期（改了 `tasks/task_graph.json` 忘了
 `--sync` 就会红）。它不联网、不编译、亚秒级，放进 `just check` 不拖时间。

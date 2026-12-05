@@ -39,6 +39,7 @@ declare -A SKIP=(
   [clippy]="要编整个 workspace，本机按 300s 预算给；留给 CI 的独立 job，别在本地占这一分钟"
   [deny]="要联网拉 RustSec advisory 库，国内直连会挂在 HTTP2 framing；CI 里跑"
   [proofs]="要 Lean 4 内核（~/.elan），Windows / 服务器都不保证有，缺了是 exit 2 不是绿"
+  [check-rule-parity]="同样要 lake 与 Lean 内核；没有 Lean 时它 exit 2，不是通过（CI 有独立 lean job）"
   [gate-negative]="靠 tar 与 sed 的细节做破坏性用例；macOS 的 ._ 影子条目与 Linux 行为不同，先只在 CI 里跑"
   [verify-package-selftest]="同上要 tar；打包/解包在 macOS 与 Linux 上文件数就不一样"
   [offline-selftest]="靠 unshare/网络命名空间断网，macOS 没有，三平台行为不可比"

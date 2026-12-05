@@ -102,6 +102,7 @@
 just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
+just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则）
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
 just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改
 just clippy-wasm      # 前端也在门禁内
@@ -114,6 +115,11 @@ just smoke            # 联网，200 条，产物进 out-smoke/
 `just check` 不包含 `just mutants`：它比其余门禁慢两个数量级，塞进去只会让人绕过整条闸门。
 CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试后手动跑一次，
 `just mutants-report` 可以复用上次结果只重新判定。
+
+规则有两层证明，别混为一谈：`TopProofs.lean` 证「这批数据满足阈值」，规则是前提；
+`lean/FiresSpec.lean` 是规则「应该是什么」的独立描述，`just check-rule-parity` 让它在
+640 组输入 × 10 条规则上与 `checks::fires_core` 逐条对账（6,400 条结论）。
+规格侧刻意复制了阈值字面量——规格若引用实现的常量，就退化成「实现和自己相等」。
 
 `verify-evidence` 查「`data.json` 记的哈希 == 证据文件」，`verify-reports` 查
 「**报告里印的**哈希 == 证据文件」——后者防的是「用错 `--out` 补报告」：

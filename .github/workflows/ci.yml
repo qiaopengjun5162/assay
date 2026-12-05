@@ -376,6 +376,39 @@ jobs:
       - name: 门禁负向自测（坏产物必须被拒）
         run: bash scripts/gate-negative.sh
 
+  # 规则规格 ↔ 实现的对账。与 lean job 分开：这里要同时装 Lean 和 Rust，
+  # 而且结论不同——lean job 证明「数据满足阈值」，本 job 证明「阈值判定本身
+  # 与独立规格一致」。两条都红才是真红，合并会把两类失败混成一种。
+  rule-parity:
+    name: rule-parity · 规则规格 ↔ 实现穷举对账
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 缓存 elan 工具链
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: 安装 elan（工具链由 lean-toolchain 指定）
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # 规格是规则的独立描述；这一步证明它与 checks::fires_core 在 640 组输入上逐条一致。
+      - name: 规格 ↔ 实现穷举对账
+        run: python3 scripts/check-rule-parity.py
+
+      # 门禁自己会不会红：改一条结论 / 抽一条规则 / 空表，三种都必须让上一步失败。
+      - name: 对账门禁的负向自测
+        run: python3 scripts/check-rule-parity.py --selftest
+
   secret-scan:
     name: 密钥扫描
     runs-on: ubuntu-latest

@@ -48,6 +48,7 @@ GATES=(
   "check-doc-facts|selftest|门禁自带 --selftest"
   "check-decisions-selftest|self|即 decisions-index.py --selftest（表过期 / 表消失 / 编号重复 / 未登记空号）"
   "check-decisions|covered-by|反例由 check-decisions-selftest 覆盖"
+  "check-rule-parity|selftest|门禁自带 --selftest：改一条结论 / 抽一条规则 / 空表都必须红"
   "check-invariants|selftest|门禁自带 --selftest"
   "check-arch|selftest|门禁自带 --selftest"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"

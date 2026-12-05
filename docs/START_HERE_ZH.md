@@ -10,7 +10,7 @@
 动手之前只需要记住一条：**每个数字都要能由一条命令复现，做不到就说做不到**。
 
 <!-- PROGRESS:BEGIN 由 scripts/task-graph.py --sync 生成，别手改 -->
-当前进度：**完成 86 / 100（86%）**，待办 14，受阻 4；此刻可开工 3 项 —— T016 T050 T098。另 3 项卡在外部条件（T001 T075 T093）。
+当前进度：**完成 89 / 100（89%）**，待办 11，受阻 4；此刻可开工 3 项 —— T045 T050 T098。另 3 项卡在外部条件（T001 T075 T093）。
 <!-- PROGRESS:END -->
 
 ## 0. 三十秒判断这里是不是你要的
@@ -160,7 +160,7 @@ git switch -c fix/verify-badge-single-source
 # ④ 先写会红的测试，再写实现（红 → 绿 → 重构）
 cargo nextest run -p assay-web <测试名>
 
-# ⑤ 跑门禁：39 项，必须全绿；只跑了一半不算跑过
+# ⑤ 跑门禁：40 项，必须全绿；只跑了一半不算跑过
 just check
 just clippy-wasm          # 动了前端必须跑
 
@@ -220,7 +220,7 @@ python3 scripts/task-graph.py --check
 进度：python3 scripts/task-graph.py --status（本文件上方那段就是它的结果）
 可开工：以 --status 的「此刻可开工」为准；用 --packet 取交货单
 受阻：以 --status 的「卡在外部条件」为准，不许标 ✅
-门禁：just check（39 项全绿才算过）+ 动前端加 just clippy-wasm
+门禁：just check（40 项全绿才算过）+ 动前端加 just clippy-wasm
 交活：贴验收命令原始输出 + just check 最后一行
 禁区：不跑 just all、不改断言、不碰 web/ 与 out-full/、受阻不许标 ✅
 ```

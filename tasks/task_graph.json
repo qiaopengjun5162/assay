@@ -652,7 +652,7 @@
       "area": "site",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "顶部对照有效性标识",
       "why": "整批对照是否有效应在首屏可见；同样只能读数据里有什么，不许为它改冻结快照",
       "files": [

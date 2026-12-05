@@ -79,6 +79,12 @@ pub struct Summary {
     pub audited: u64,
     #[serde(default)]
     pub with_preview: u64,
+    /// 字段清单来源计数：key 是 `catalog-csv` / `detail` / `sample-header` 等。
+    ///
+    /// 缺这个字段时（冻结快照就没有）顶部不渲染「对照有效性」——不猜，
+    /// 也不拿别的数字凑一个出来。
+    #[serde(default)]
+    pub declared_source: std::collections::BTreeMap<String, u64>,
     #[serde(default)]
     pub empty_rate_mean: Option<f64>,
     #[serde(default)]

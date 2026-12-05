@@ -532,6 +532,44 @@ pub(crate) fn boundary_notice() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
+/// 首屏「字段对照有效性」一句话。缺计数就不渲染（返回 `None`）。
+///
+/// 口径：只有清单来自**独立声明**（`catalog-csv` / `detail`）才算「对照有效」；
+/// `sample-header` 与样例同源，它那条对照是重言式——两边本来就是同一张表头，
+/// 命中数不是「字段一致」的结论。把这类混进分母，页面就会显示一个漂亮然而
+/// 没有信息量的「全一致」。
+///
+/// 未知来源单列而不并入分母：新平台多一种来源写法时，页面说「N 条来源未计入」
+/// 比悄悄把它算成「有效」诚实。整张表都没有独立声明时也照实说（0/N），
+/// 那句 0 本身就是要传达的信息。
+pub(crate) fn compare_validity_text(
+    counts: &std::collections::BTreeMap<String, u64>,
+) -> Option<String> {
+    let total: u64 = counts.values().sum();
+    if total == 0 {
+        return None;
+    }
+    let sample_only = counts.get("sample-header").copied().unwrap_or(0);
+    let independent: u64 = counts
+        .iter()
+        .filter(|(k, _)| k.as_str() != "sample-header")
+        .filter(|(k, _)| matches!(k.as_str(), "catalog-csv" | "detail"))
+        .map(|(_, v)| *v)
+        .sum();
+    let unknown = total - sample_only - independent;
+
+    let mut text = format!("字段对照有效 {independent}/{total} 条");
+    if sample_only > 0 {
+        text.push_str(&format!(
+            "；其余 {sample_only} 条的字段清单取自样例表头，与样例同源——只能证明表头自洽，不能读作「字段一致」"
+        ));
+    }
+    if unknown > 0 {
+        text.push_str(&format!("；另有 {unknown} 条来源未标注，未计入有效"));
+    }
+    Some(format!("{text}。"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -686,5 +724,63 @@ mod tests {
         assert!(!query_flag("st=true", "st"));
         assert!(!query_flag("em=1", "st"), "不能把别的键当成自己的");
         assert!(!query_flag("", "st"));
+    }
+
+    // ---- T042：首屏「字段对照有效性」 ----
+
+    fn counts(pairs: &[(&str, u64)]) -> std::collections::BTreeMap<String, u64> {
+        pairs.iter().map(|(k, v)| ((*k).to_string(), *v)).collect()
+    }
+
+    /// 只有独立声明（catalog-csv / detail）算有效；sample-header 不算。
+    #[test]
+    fn compare_validity_only_counts_independent_declarations() {
+        let t = compare_validity_text(&counts(&[
+            ("catalog-csv", 20),
+            ("detail", 3),
+            ("sample-header", 7),
+        ]))
+        .expect("有计数就该渲染");
+        assert!(t.contains("23/30"), "有效数算错了：{t}");
+        assert!(t.contains("采样") || t.contains("样例表头"), "{t}");
+        assert!(t.contains("不能读作"), "必须说清重言式那条口径：{t}");
+    }
+
+    /// 没有 `declaredSource` 就不渲染——冻结快照正是这种情况，不许编一个。
+    #[test]
+    fn compare_validity_is_silent_without_counts() {
+        assert!(compare_validity_text(&counts(&[])).is_none());
+    }
+
+    /// 全都取自样例表头时照实说 0/N。那句 0 本身就是要传达的信息，
+    /// 藏起来等于把「没得比」粉饰成「没问题」。
+    #[test]
+    fn compare_validity_says_zero_instead_of_hiding() {
+        let t = compare_validity_text(&counts(&[("sample-header", 5)])).unwrap();
+        assert!(t.contains("0/5"), "{t}");
+    }
+
+    /// 认不得的来源单列，不悄悄算进「有效」。
+    #[test]
+    fn compare_validity_does_not_swallow_unknown_sources() {
+        let t = compare_validity_text(&counts(&[("catalog-csv", 1), ("mystery", 4)])).unwrap();
+        assert!(t.contains("1/5"), "{t}");
+        assert!(t.contains("4 条来源未标注"), "{t}");
+    }
+
+    /// fixture 两种情况：产物里带计数 → 渲染；不带 → 不渲染。
+    /// 直接喂 summary 的 JSON，和页面读到的形状一致。
+    #[test]
+    fn summary_fixture_covers_both_shapes() {
+        let with: crate::model::Summary = serde_json::from_str(
+            r#"{"audited":30,"withPreview":30,"declaredSource":{"catalog-csv":30}}"#,
+        )
+        .unwrap();
+        let text = compare_validity_text(&with.declared_source).unwrap();
+        assert!(text.contains("30/30"), "{text}");
+
+        let without: crate::model::Summary =
+            serde_json::from_str(r#"{"audited":30,"withPreview":30}"#).unwrap();
+        assert!(compare_validity_text(&without.declared_source).is_none());
     }
 }

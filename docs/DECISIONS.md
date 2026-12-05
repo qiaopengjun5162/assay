@@ -225,6 +225,7 @@ URL 里的 `5162`、`12/04` 这种月/日（右边以 0 开头就是日期，`28
 信任锚仍然是人（知道对方指纹、或走过一次带外确认）。这一点写进 VERIFY.md，不装作解决了。
 
 **防线**：
+
 - core 4 条单测：未签时 manifest + VERIFY.md 都写明、签了时 `sigFile` 与验证命令可照抄、
   签名器写到别处判错且不留包、签名失败删包。
 - `verify-release.sh --package-selftest` 两条：无签名不判红但明写、`--require-signature` 判红。
@@ -264,6 +265,7 @@ URL 里的 `5162`、`12/04` 这种月/日（右边以 0 开头就是日期，`28
 真文档插幽灵子命令），并对 `verify-bundle` 补了正向基线。
 
 **防线**（覆盖对账自己也会假绿，所以也验了三条）：
+
 - 往 `just check` 加一道假门禁 `probe-gate` 不改登记表 → 红且点名 `probe-gate`。
 - 把 `check-links` 谎称成 `selftest` → 红且点名「`check-links.py` 里没有 `--selftest`」。
 - 删掉 `task-graph` 的 `LOCAL_CASES+=` 那一行 → 红且点名「登记为 local 但本脚本里没有对应用例」。
@@ -333,6 +335,7 @@ URL 里的 `5162`、`12/04` 这种月/日（右边以 0 开头就是日期，`28
 `schema`；`doctor` 见到缺快照时仍只提醒、不判红（缺目录 ≠ 坏目录）。
 
 **防线**：
+
 - 单测 4 条：带版本往返（含 `updateTime` 不丢）/ 旧裸数组可读 / `v9` 报错点名版本 /
   四类坏输入（坏 JSON、数字、字符串、缺 `items`）都必须 `Err`。
 - 另一条守着**接线**：`load_catalog` 见到坏文件必须 `Err`，见到不存在的文件仍 `Ok(空)`；
@@ -365,6 +368,7 @@ T030 要求把这笔账记下来，且「四格之和等于全量」。
 `proofs_skipped.json` 进审计包（可选件），`doctor` 见到 `proofs.json` 却没有账本时会提醒。
 
 **防线**：
+
 - 账本四格：`noSample`（平台没给样例）+ `notSelected`（被 `--top` 截断）+ 生成定理 +
   按原因跳过，**和必须等于 `audited`**；不平就把 `verify.txt` 写成 FAIL，不跑内核。
 - 「没给样例」在进循环之前数：`pick_top` 会先过滤掉它们，在循环里数只会数到 0。
@@ -398,6 +402,7 @@ T030 要求把这笔账记下来，且「四格之和等于全量」。
 证据条目是整体对象（`items[]` / `datasets[].evidence`），复核入口读整个对象而不是单值。
 
 **防线**：
+
 - `evidence::verify_seal()` 是唯一校验入口，`verify_index` 只调它；
   未知版本返回 `Err` 且点名数据集 + 版本，CLI 退出码 1。
 - 单测两条：老产物无版本仍按 v1 通过；`v9` 必须报错且文案含「无法识别」。
@@ -428,6 +433,7 @@ T030 要求把这笔账记下来，且「四格之和等于全量」。
 比多养一份实现便宜，而且导出值可被 `verify` 复核。
 
 **防线**：
+
 - `checks::CYCLE_TABLE` 是唯一写法表，`is_stopped_cycle()` 是唯一判定，
   `parse_cycle()` 的 3 条单测覆盖 8 种写法 + 空值 + 未知（未知**不算**停更）。
 - 前端测试 `a_raw_cycle_code_alone_never_becomes_a_stopped_conclusion`：

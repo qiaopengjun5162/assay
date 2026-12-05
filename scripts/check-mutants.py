@@ -88,6 +88,8 @@ EXCLUDED: dict[str, str] = {
     "model.rs": "派生类型，几乎没有判定逻辑",
     "lib.rs": "crate 根：只有 `pub mod` 与重导出，没有判定逻辑",
     "testtmp.rs": "只在 `#[cfg(test)]` 下编译的临时目录分配器；是测试基础设施，不是被判定的逻辑",
+    "ui.rs": "进度输出开关（进程级 AtomicBool）；它的效果是往 stdout 打一行，断言它得捕获 stdout，"
+    "行为层由 check-cli-json 守「stdout 只有一个 JSON 文档」——变异体在那里会被抓住",
 }
 
 MUTANT_NAME = re.compile(r"^(?P<file>[^:]+):\d+:\d+: (?P<desc>.+)$")

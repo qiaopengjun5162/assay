@@ -1373,7 +1373,7 @@
       "area": "docs",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "交接文档与现状对齐",
       "why": "HANDOFF 停留在 11-20，读的人会以为深圳、--prove 都还没做",
       "files": [

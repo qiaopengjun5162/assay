@@ -337,7 +337,10 @@ pub(crate) fn list_view(
                                     <div class="spark">
                                         <div class="spark-h">{label}</div>
                                         <div class="spark-num">{shown}</div>
-                                        <svg viewBox="0 0 240 44" preserveAspectRatio="none">
+                                        {/* 折线是装饰：旁边的数字与「较上次上升 N」已经说了同一件事。
+                                            不标 aria-hidden 的话，有些读屏器会把 path 当无名图形念一遍，
+                                            而这里既没有 aria-label 也不该有——图形本身没有额外信息。 */}
+                                        <svg viewBox="0 0 240 44" preserveAspectRatio="none" aria-hidden="true">
                                             <path d=d fill="none" stroke="currentColor" stroke-width="1.6" />
                                         </svg>
                                         <div class="spark-trend">{trend}</div>

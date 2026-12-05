@@ -539,7 +539,12 @@ done
 
 ```bash
 just web && just a11y
+just a11y --selftest   # 先证明扫描抓得住一个已知违规，再相信它说出的 0
 ```
+
+`--selftest` 往页面里注入一个没有 `alt` 的 `img`，要求 axe 报 `image-alt`。没有这一步，
+`violations=0` 既可能是页面真的没问题，也可能是 axe 压根没跑起来——两种情况的输出一模一样。
+CI 的 wasm job 跑的就是带自测的那一版。
 
 ### 真人走查（改交互或发版前必做）
 

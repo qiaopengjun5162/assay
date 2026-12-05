@@ -337,8 +337,8 @@ bench *ARGS:
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分），但 **CI 的 wasm job 会跑**。
 # 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。
-a11y:
-    bash scripts/a11y.sh
+a11y *ARGS:
+    bash scripts/a11y.sh {{ARGS}}
 
 # 断网全链演练：把「会场没网」当既定场景跑一遍并留档（日志在 target/offline-rehearsal）。
 # A 段：fixture 从零体检（不需要网络）；B 段：用既有快照打包 + 验包。

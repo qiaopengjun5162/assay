@@ -332,8 +332,13 @@ jobs:
 
       # axe-core（WCAG 2.1 A/AA）扫七个视图。同一个前提——有 Chrome、有网络——
       # verify-ui 满足，它就满足；额外依赖只是 curl 一次 ~100KB 的 axe.min.js。
-      - name: 无障碍扫描（axe-core，七个视图）
-        run: bash scripts/a11y.sh
+      #
+      # `--selftest` 先证明扫描器抓得住一个已知违规（往页面里注入一个没有 alt 的
+      # img，axe 必须报 image-alt），再相信它对七个视图说出的 0。不加这一关，
+      # 「violations=0」既可能是页面真的没问题，也可能是 axe 压根没跑起来——
+      # 两种情况的输出一模一样。
+      - name: 无障碍扫描（axe-core，七个视图，含负向自测）
+        run: bash scripts/a11y.sh --selftest
 
       # 390px 窄屏回归：手机上横向溢出会让右侧内容直接消失，而这种问题
       # 桌面浏览器永远不会暴露。「无横向溢出」原来是人工看过一次，改完没人再验。

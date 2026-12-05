@@ -716,7 +716,7 @@
       "area": "site",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "a11y 进 CI",
       "why": "axe violations=0 只在本地跑过，站点一改就无人守",
       "files": [

@@ -198,8 +198,17 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms verify-package-selftest offline-selftest wasm-offline-selftest
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest
     echo "全部通过"
+
+# 提交材料的数字核对：SUBMISSION 里每个「值得核」的数字都要标注来源，
+# 能机核的当场比对（不一致退出码 1）。口径见 scripts/check-claims.py 顶部注释。
+check-claims:
+    python3 scripts/check-claims.py
+
+# 负向自测：改错一个数字必须红、少一个标注必须红、年份与代码块必须放过。
+check-claims-selftest:
+    python3 scripts/check-claims.py --selftest
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。

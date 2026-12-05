@@ -1253,7 +1253,7 @@
       "area": "docs",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "提交材料数字自动核对",
       "why": "SUBMISSION 里的数字是名誉，抄错一次就整份材料失信",
       "files": [

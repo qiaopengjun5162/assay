@@ -69,6 +69,8 @@ GATES=(
   "check-cli-json|covered-by|反例由 check-cli-json-selftest 覆盖"
   "check-terms-selftest|self|术语扫描器的自测"
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
+  "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"
+  "check-claims|local|真材料里把一个数字改错一位，并删掉一条标注"
   "verify-package-selftest|self|审计包自验的四类反例"
   "offline-selftest|self|断网演练的自测：出网必须被挡住"
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
@@ -373,6 +375,38 @@ PY
   printf '\n本次共 24322 条。\n' >> docs/WRITING_STYLE_ZH.md
   run_expect style-big-number 1 "24322" -- python3 scripts/check-style.py
   restore docs/WRITING_STYLE_ZH.md
+
+  # ⑭ 真材料里的数字：改错一位要红、少一条标注也要红（两条路分两次验）
+  LOCAL_CASES+=("check-claims")
+  protect docs/SUBMISSION.md
+  python3 - <<'PY'
+import pathlib
+
+p = pathlib.Path("docs/SUBMISSION.md")
+t = p.read_text(encoding="utf-8")
+t2 = t.replace("24,322<!--claim", "24,321<!--claim", 1)
+if t2 == t:
+    raise SystemExit("没找到带标注的 24,322，样本不成立")
+p.write_text(t2, encoding="utf-8")
+PY
+  run_expect claim-wrong-number 1 "数字对不上" -- python3 scripts/check-claims.py
+  restore docs/SUBMISSION.md
+
+  protect docs/SUBMISSION.md
+  python3 - <<'PY'
+import pathlib
+import re
+
+p = pathlib.Path("docs/SUBMISSION.md")
+t = p.read_text(encoding="utf-8")
+# 删掉「500 份接口原始响应」那条标注，数字留着——这正是漏交代的样子
+t2, n = re.subn(r"(500)<!--claim: out-full/evidence\.json#items\.len-->", r"\1", t, count=1)
+if n != 1:
+    raise SystemExit("没找到证据条数的标注，样本不成立")
+p.write_text(t2, encoding="utf-8")
+PY
+  run_expect claim-no-marker 1 "没有标注" -- python3 scripts/check-claims.py
+  restore docs/SUBMISSION.md
 
   echo "── 退出码语义 ────────────────────────────"
 

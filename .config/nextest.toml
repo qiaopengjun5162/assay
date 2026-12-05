@@ -1,0 +1,30 @@
+# nextest 配置：把「先绿了再说」的重试拿掉，让 flaky 在本地就现形。
+#
+# 为什么 retries = 0：
+#   重试会把 flaky 藏起来，藏起来的 flaky 会在演示当天爆。
+#   一次失败就是一次失败——要么修测试，要么修被测代码，不能靠第二次运气。
+#   这里**不**设「重试通过就报绿」：那是自欺，报告里也看不出哪条不稳。
+#
+# 怎么发现 flaky（只用 nextest 自身，不引入新工具；本文件之外无需改任何东西）：
+#   1) 一次跑完、不让第一个失败中断，记录所有失败：
+#        cargo nextest run --profile flaky --no-fail-fast \
+#          -p assay-core -p assay -p assay-api -p assay-web --all-features
+#   2) 连跑多轮，看哪条「时红时绿」。同一命令重复，失败集合的差集就是 flaky：
+#        for i in $(seq 10); do
+#          cargo nextest run --profile flaky --no-fail-fast \
+#            -p assay-core -p assay -p assay-api -p assay-web --all-features \
+#            2>&1 | tee "nextest-round-$i.log"
+#        done
+#        # 比对每轮 failures 列表：某条只在部分轮次出现，就是 flaky。
+#   3) 确认是 flaky 后先记 issue，修测试或修代码；不要用 retries 把它盖住。
+#
+# `just test` 用的是 default profile（retries = 0，fail-fast 保持默认的 true），
+# 行为与改造前一致，只是把「重试」从默认配置里钉死为 0。
+
+[profile.default]
+retries = 0
+
+# 诊断用：同样 retries = 0（不掩盖失败），但一次跑完全部测试，收集所有失败。
+[profile.flaky]
+retries = 0
+fail-fast = false

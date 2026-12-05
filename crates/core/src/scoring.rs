@@ -35,6 +35,37 @@ impl SchemaKind {
     }
 }
 
+/// 两个字段名是否只差一个「部门前缀」。
+///
+/// 为什么单独抽出来：这条判定原来藏在 `classify_schema` 的闭包里，只能整体跑
+/// `classify` 才能碰到它，没法单独喂十万组边界（空串、同名前缀、互为前缀、
+/// 超长串、中文与 ASCII 混排）看它会不会翻脸。抽成纯函数后，
+/// `tests/` 下的属性测试可以直接穷举，且它不读任何全局状态。
+///
+/// 两个方向都算：声明名 = 前缀 + 样例名（`鹿西乡` + `房间数`）是常见写法，
+/// 但也不能假设哪一边一定带前缀——平台偶尔反过来。
+#[must_use]
+pub fn is_prefix_variant(declared: &str, sample: &str) -> bool {
+    declared.ends_with(sample) || sample.ends_with(declared)
+}
+
+/// `missing` / `extra` 两组名字是否只是整体上的前缀差异。
+///
+/// 与重构前逐字等价的三条约束（顺序也保持）：
+/// 1. 数量必须相同，且**非空**——空集不算「只是前缀不同」，那是「一致」；
+/// 2. `missing` 里每个名字都要能在 `extra` 里找到一个前缀相关项；
+/// 3. 存在性匹配即可，不要求一一配对（这是老实现的语义，刻意不改：
+///    改成一配对就可能把某些真实数据从「仅命名」挪到「字段集」）。
+#[must_use]
+pub fn differs_only_by_department_prefix(missing: &[String], extra: &[String]) -> bool {
+    if missing.is_empty() || missing.len() != extra.len() {
+        return false;
+    }
+    missing
+        .iter()
+        .all(|m| extra.iter().any(|e| is_prefix_variant(m, e)))
+}
+
 /// 分类：先看有没有样例，再看列数，最后看名字是不是只是带前缀。
 pub fn classify_schema(
     declared_cols: usize,
@@ -51,18 +82,8 @@ pub fn classify_schema(
     if declared_cols != sample_cols {
         return SchemaKind::ColumnCount;
     }
-    if !missing.is_empty() && missing.len() == extra.len() {
-        let matched = missing
-            .iter()
-            .filter(|m| {
-                extra
-                    .iter()
-                    .any(|e| m.ends_with(e.as_str()) || e.ends_with(m.as_str()))
-            })
-            .count();
-        if matched == missing.len() {
-            return SchemaKind::NamingOnly;
-        }
+    if differs_only_by_department_prefix(missing, extra) {
+        return SchemaKind::NamingOnly;
     }
     SchemaKind::FieldSet
 }
@@ -346,5 +367,198 @@ mod tests {
             picked.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
             vec!["first", "second", "third"]
         );
+    }
+
+    // ── T012：部门前缀规则抽成纯函数后，行为必须逐条不变 ──────────────────
+
+    /// 重构**前**的实现，逐字抄在这里当对照物。
+    ///
+    /// 为什么要抄一份而不是「照记忆重写一遍」：照记忆写的对照物会跟记忆里的
+    /// 偏差一起漂移，于是新旧两边一起错，测试照样绿。这一份必须与
+    /// `git show HEAD~:crates/core/src/scoring.rs` 里那段代码逐字相同。
+    fn classify_before_refactor(
+        declared_cols: usize,
+        sample_cols: usize,
+        missing: &[String],
+        extra: &[String],
+    ) -> SchemaKind {
+        if sample_cols == 0 {
+            return SchemaKind::NoSample;
+        }
+        if declared_cols == sample_cols && missing.is_empty() && extra.is_empty() {
+            return SchemaKind::Consistent;
+        }
+        if declared_cols != sample_cols {
+            return SchemaKind::ColumnCount;
+        }
+        if !missing.is_empty() && missing.len() == extra.len() {
+            let matched = missing
+                .iter()
+                .filter(|m| {
+                    extra
+                        .iter()
+                        .any(|e| m.ends_with(e.as_str()) || e.ends_with(m.as_str()))
+                })
+                .count();
+            if matched == missing.len() {
+                return SchemaKind::NamingOnly;
+            }
+        }
+        SchemaKind::FieldSet
+    }
+
+    /// 名字样本池：部门前缀 × 字段名的交叉。
+    ///
+    /// 特意混进空串、`"区"`/`"乡"` 这种既是前缀又能当名字的、ASCII 与全角、
+    /// 以及长前缀——边界都在这些地方，不在「鹿西乡房间数」这种漂亮例子。
+    fn name_pool() -> Vec<String> {
+        const PREFIXES: [&str; 15] = [
+            "",
+            "鹿西乡",
+            "洞头区",
+            "东屏街道",
+            "区",
+            "乡",
+            "A",
+            "aaa",
+            "0",
+            "2024",
+            "浙江省温州市洞头区",
+            " ",
+            "\u{3000}",
+            "a",
+            "ＡＢ",
+        ];
+        const BASES: [&str; 14] = [
+            "",
+            "房间数",
+            "床位数",
+            "数",
+            "rooms",
+            "room",
+            "r",
+            "0",
+            "1",
+            "更新时间",
+            "时间",
+            "a",
+            "ＡＢ",
+            " ",
+        ];
+        let mut pool = Vec::new();
+        for p in PREFIXES {
+            for b in BASES {
+                pool.push(format!("{p}{b}"));
+            }
+        }
+        pool.sort();
+        pool.dedup();
+        pool
+    }
+
+    /// 新旧实现在十万组输入上必须逐组一致。
+    #[test]
+    fn classify_schema_is_unchanged_by_the_refactor() {
+        let pool = name_pool();
+        assert!(
+            pool.len() > 150,
+            "名字池只有 {} 个，矩阵撑不到十万组",
+            pool.len()
+        );
+        let mut cases = 0usize;
+        let mut naming = 0usize;
+
+        // ① 单字段对单字段：池子全组合 × 三种列数关系。
+        for a in &pool {
+            for b in &pool {
+                let m = vec![a.clone()];
+                let e = vec![b.clone()];
+                // (列数相等) 才可能走到「仅命名」；(1,2)/(0,1) 用来钉住前置分支的优先级。
+                for (dc, sc) in [(1, 1), (1, 2), (0, 1)] {
+                    let got = classify_schema(dc, sc, &m, &e);
+                    let want = classify_before_refactor(dc, sc, &m, &e);
+                    assert_eq!(
+                        got, want,
+                        "单字段对不上：missing={a:?} extra={b:?} declared={dc} sample={sc}"
+                    );
+                    if got == SchemaKind::NamingOnly {
+                        naming += 1;
+                    }
+                    cases += 1;
+                }
+            }
+        }
+
+        // ② 多字段：数量不等 / 部分配上 / 全部配上，都要落在同一个分类。
+        for i in 0..pool.len() {
+            for step in 1..=3 {
+                let m: Vec<String> = (0..step)
+                    .map(|k| pool[(i + k * 7) % pool.len()].clone())
+                    .collect();
+                let e: Vec<String> = (0..step)
+                    .map(|k| pool[(i + k * 11 + 1) % pool.len()].clone())
+                    .collect();
+                for (dc, sc) in [(step, step), (step, step + 1), (step + 1, step), (0, step)] {
+                    let got = classify_schema(dc, sc, &m, &e);
+                    let want = classify_before_refactor(dc, sc, &m, &e);
+                    assert_eq!(
+                        got, want,
+                        "多字段对不上：missing={m:?} extra={e:?} declared={dc} sample={sc}"
+                    );
+                    cases += 1;
+                }
+            }
+        }
+
+        assert!(
+            cases >= 100_000,
+            "矩阵只有 {cases} 组，没到「十万组边界」的验收线"
+        );
+        assert!(
+            naming > 0,
+            "十万组里一次都没命中「仅命名不一致」——样本没覆盖到目标规则，比对是空转"
+        );
+    }
+
+    /// 钉住前缀判定的具体语义（含两个反直觉但要保留的边界）。
+    #[test]
+    fn prefix_variant_semantics_are_pinned() {
+        // 部门前缀：声明名 = 前缀 + 样例名。
+        assert!(is_prefix_variant("鹿西乡房间数", "房间数"));
+        // 反方向也算：平台偶尔反过来写。
+        assert!(is_prefix_variant("房间数", "鹿西乡房间数"));
+        // 同名算「只是前缀」的退化情形（前缀为空），老实现就是 True。
+        assert!(is_prefix_variant("房间数", "房间数"));
+        // 不相干的名字不算。
+        assert!(!is_prefix_variant("床位数量", "房间数"));
+        // 边界一：两个空串在老实现里算 True（`"".ends_with("")`）。
+        // 这里**刻意保留**而不是「顺手修好」——修它会改掉生产统计里的分类数，
+        // 属于另一件事，得有单独的一次判定变更，不能夹带在重构里。
+        assert!(is_prefix_variant("", ""));
+        // 边界二：空串是任何串的后缀，所以「空 vs 非空」也算 True。同上，保留。
+        assert!(is_prefix_variant("", "房间数"));
+        assert!(is_prefix_variant("房间数", ""));
+    }
+
+    /// 集合口径：数量不等就是 False，空集是 False（那是「一致」的事）。
+    #[test]
+    fn department_prefix_needs_equal_non_empty_sets() {
+        let one = |s: &str| vec![s.to_string()];
+        assert!(differs_only_by_department_prefix(
+            &one("鹿西乡房间数"),
+            &one("房间数")
+        ));
+        assert!(!differs_only_by_department_prefix(&[], &[]));
+        assert!(!differs_only_by_department_prefix(&one("房间数"), &[]));
+        assert!(!differs_only_by_department_prefix(
+            &["鹿西乡房间数".to_string(), "鹿西乡床位数".to_string()],
+            &one("房间数")
+        ));
+        // 等长前提下「存在性匹配」即可，不要求一一配对：
+        // 两个不同的 missing 都能对上同一个 extra 也算（老实现语义）。
+        assert!(differs_only_by_department_prefix(
+            &["鹿西乡房间数".to_string(), "洞头区房间数".to_string()],
+            &["房间数".to_string(), "房间数".to_string()]
+        ));
     }
 }

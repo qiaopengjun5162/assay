@@ -59,6 +59,13 @@ jobs:
       - name: README 命令实跑
         run: ./scripts/check-readme-commands.sh
 
+      # 「零容忍」里的每一个例外都要留姓名和理由。散落的 unsafe / #[allow] 不登记，
+      # 等于零容忍悄悄开了口子——而且开的口子没人知道在哪。
+      - name: unsafe 与 allow 登记表
+        run: |
+          ./scripts/check-unsafe.sh --selftest
+          ./scripts/check-unsafe.sh
+
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 

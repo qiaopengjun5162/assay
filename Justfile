@@ -185,7 +185,7 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch check-unsafe test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs clean-out-selftest check-readme-selftest check-readme
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
@@ -212,6 +212,13 @@ clean-out *ARGS:
 # 在临时目录里造样本，不碰真实产物。
 clean-out-selftest:
     ./scripts/clean-out.sh --selftest
+
+# unsafe 与 lint allow 的登记表：零容忍不许有影子例外。
+# 双向闭包：源码里有但没登记的会红，登记了但源码删了的也会红（防止表变成陈年垃圾）。
+# 当前真实状态是 0 条；空表要能被信任，靠的是 --selftest 每次都证明规则会红。
+check-unsafe:
+    ./scripts/check-unsafe.sh --selftest
+    ./scripts/check-unsafe.sh
 
 # README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
 # 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。

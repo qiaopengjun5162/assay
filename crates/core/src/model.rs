@@ -90,6 +90,42 @@ pub struct Dataset {
     pub overdue: Option<bool>,
 }
 
+/// `items.jsonl` 一行里字段的**顺序**，就是磁盘上的字节顺序。
+///
+/// 为什么要把这件事写死：仓库里有一批逐字节比对的脚本（证据索引复算、
+/// `--split` 前后对比、`cargo mutants` 的产物指纹）。字段顺序一变，它们全红，
+/// 而红出来的样子是「数据变了」——人会先去查数据、查网络、查平台改版，
+/// 实际上只是有人把一个 `pub declared_source` 挪到了 `declared_cols` 前面。
+///
+/// 规则：**只能追加到末尾**。要删字段先问「有没有脚本按位置读它」，
+/// 要插字段先问「能不能放到最后」。改这里必须同时改下面的断言。
+pub const ITEM_FIELDS: [&str; 24] = [
+    "i",
+    "id",
+    "name",
+    "dept",
+    "openType",
+    "updateCycle",
+    "updateCycleDetail",
+    "dataSize",
+    "areaType",
+    "declaredCols",
+    "declaredSource",
+    "descLen",
+    "hasPreview",
+    "sampleCols",
+    "sampleRows",
+    "emptyRate",
+    "allEmptyCols",
+    "missingFields",
+    "extraFields",
+    "previewError",
+    "detailError",
+    "schemaKind",
+    "lagDays",
+    "overdue",
+];
+
 impl Dataset {
     /// 平台声明的更新周期（字符串化，便于和 STOPPED 集合比对）。
     pub fn cycle_str(&self) -> String {
@@ -182,4 +218,107 @@ pub struct DeptStat {
     pub stopped: usize,
     #[serde(skip_serializing)]
     pub empty_avg: Option<f64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 每个字段都给值，这样 `skip_serializing_if` 不会跳过任何一个——
+    /// 拿默认值序列化会漏字段，断言就只验到「一半的顺序」，等于没验。
+    fn full() -> Dataset {
+        Dataset {
+            i: Some(7),
+            id: "A1".into(),
+            name: "数据集甲".into(),
+            dept: Some("省交通运输厅".into()),
+            open_type: Some("无条件开放".into()),
+            update_cycle: Some(serde_json::json!("每月")),
+            update_cycle_detail: Some(serde_json::json!("每月 1 日")),
+            data_size: Some("1.2 万条".into()),
+            area_type: Some("无条件开放".into()),
+            declared_cols: 7,
+            declared_source: Some("catalog-csv".into()),
+            desc_len: 42,
+            has_preview: 1,
+            sample_cols: 7,
+            sample_rows: 5,
+            empty_rate: 0.25,
+            all_empty_cols: 1,
+            missing_fields: vec!["备注".into()],
+            extra_fields: vec!["新增列".into()],
+            preview_error: Some("样例超时".into()),
+            detail_error: Some("详情超时".into()),
+            schema_kind: Some("一致".into()),
+            lag_days: Some(35),
+            overdue: Some(true),
+        }
+    }
+
+    /// 从序列化结果里按出现顺序取出一层字段名。
+    fn keys_in_order(s: &str) -> Vec<String> {
+        let bytes: Vec<char> = s.chars().collect();
+        let mut out = Vec::new();
+        let mut idx = 0;
+        while idx < bytes.len() {
+            if bytes[idx] != '"' {
+                idx += 1;
+                continue;
+            }
+            // 读一段引号内文本，紧跟一个冒号才算字段名
+            let start = idx + 1;
+            let mut end = start;
+            while end < bytes.len() && bytes[end] != '"' {
+                end += 1;
+            }
+            if end + 1 < bytes.len() && bytes[end + 1] == ':' {
+                out.push(bytes[start..end].iter().collect());
+            }
+            idx = end + 1;
+        }
+        out
+    }
+
+    /// 字段顺序是产物契约的一部分：顺序一变，逐字节比对的脚本全红，
+    /// 而报出来像是「数据变了」。所以把它钉死，只能追加到末尾。
+    #[test]
+    fn item_field_order_is_locked_and_append_only() {
+        let s = serde_json::to_string(&full()).unwrap();
+        let got = keys_in_order(&s);
+        assert_eq!(
+            got,
+            ITEM_FIELDS.to_vec(),
+            "items.jsonl 字段顺序被改了。新增字段请追加到 ITEM_FIELDS 末尾，\
+             不要在中间插——这是逐字节对比脚本的前提"
+        );
+    }
+
+    /// 给 `Dataset` 加字段却忘了登记时，这条会红。
+    #[test]
+    fn every_serialized_field_is_registered() {
+        let s = serde_json::to_string(&full()).unwrap();
+        assert_eq!(
+            keys_in_order(&s).len(),
+            ITEM_FIELDS.len(),
+            "有字段没登记进 ITEM_FIELDS：{s}"
+        );
+    }
+
+    /// 缺省字段（`None`）不进产物，但已有的字段顺序不能因此乱掉。
+    #[test]
+    fn omitted_fields_do_not_reorder_the_rest() {
+        let d = Dataset {
+            id: "A2".into(),
+            declared_cols: 3,
+            ..Default::default()
+        };
+        let s = serde_json::to_string(&d).unwrap();
+        let got = keys_in_order(&s);
+        let want: Vec<String> = ITEM_FIELDS
+            .iter()
+            .filter(|k| got.iter().any(|g| g == *k))
+            .map(|k| (*k).to_string())
+            .collect();
+        assert_eq!(got, want, "{s}");
+    }
 }

@@ -61,13 +61,15 @@ if [ "$SELFTEST" -eq 1 ]; then
   SANDBOX="$(mktemp -d)"
   trap 'rm -rf -- "$SANDBOX"' EXIT
   # 造一份七个字段齐全的跑批产物；日期由 run.json 的 capturedAt 给。
+  # platform 必须有：CLI 的 history 按源分开攒，缺它会报「说不清这一轮的源」，
+  # 自测就会变成「脚本明明对，fixture 却过期」的假红（与 verify-ui 那次同类）。
   mkdir -p "$SANDBOX/out"
   cat > "$SANDBOX/out/summary.json" <<'JSON'
 {"audited":30,"withPreview":28,"lagOver90Days":3,"schemaMismatch":1,
  "allEmptyColumnDatasets":2,"stoppedUpdate":4,"emptyRateOver30":0}
 JSON
   cat > "$SANDBOX/out/run.json" <<'JSON'
-{"capturedAt":"2026-11-14T09:00:00+08:00"}
+{"capturedAt":"2026-11-14T09:00:00+08:00","platform":"selftest-fixture"}
 JSON
 
   fail=0

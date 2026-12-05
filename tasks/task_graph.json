@@ -803,7 +803,7 @@
       "area": "cli",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "退出码语义表",
       "why": "0/1/2 的语义散在各处，脚本化调用方无法区分「有错」和「参数不对」",
       "files": [

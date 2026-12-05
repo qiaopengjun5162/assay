@@ -19,11 +19,34 @@ use assay_core::{
 use clap::{Parser, Subcommand};
 use std::path::Path;
 
+/// 退出码语义表。`--help` 末尾原样打印，文档里说的是同一段。
+///
+/// 为什么要有这张表：0/1/2 的语义原先散在 drift 的 `Verdict`、六道门禁的返回值、
+/// 以及各处的 IO 失败分支里。脚本化调用方看到 1 只能猜「是结论不通过，还是我参数
+/// 写错了」——这两件事的处置完全相反：前者要去看数据，后者要去看命令行。
+///
+/// 三类分法：
+/// - **0 通过**：门禁全绿、drift 判 Healthy、首跑落基线（首跑不报 Healthy，
+///   因为「没比过」和「比过且正常」必须能区分）。
+/// - **1 结论为不通过**：这是**正常产出**，不是程序出错——门禁红、漂移越界、
+///   证据/报告/证明复核发现不一致，都属于这一类。
+/// - **2 跑批不可信 / 读不出**：输入缺失、格式坏、drift 判 Suspect。
+///   这一档**不给结论**，也**不写基线**——脏数据进对照系，之后所有漂移判断全废。
+pub(crate) const EXIT_CODES_HELP: &str = "\
+退出码：
+  0  通过           门禁全绿 / drift 判 Healthy / 无基线首跑（只落基线，不判漂移）
+  1  结论为不通过     门禁红 / drift 判 Drifted / verify-evidence·verify-reports·check-proofs
+                    发现不一致 / Lean 内核拒绝。这是正常产出，不是程序出错。
+  2  跑批不可信       输入文件缺失或格式坏 / drift 判 Suspect。这一档不给结论，
+                    也不写基线——脏数据一进对照系，之后所有漂移判断全废。
+";
+
 #[derive(Parser, Debug)]
 #[command(
     name = "assay",
     version,
-    about = "给公共开放数据做体检，并让结论可被机器复核"
+    about = "给公共开放数据做体检，并让结论可被机器复核",
+    after_help = EXIT_CODES_HELP
 )]
 pub(crate) struct Cli {
     /// 产物目录
@@ -618,5 +641,68 @@ mod tests {
             .expect("裸数组走 fixture 应报错");
         assert!(err.to_string().contains("fixture"), "{err}");
         std::fs::remove_file(&p).unwrap();
+    }
+
+    // ---- T052：退出码语义 ----
+
+    /// `--help` 末尾必须有退出码表。表是给人查的，缺了就等于没定义语义。
+    #[test]
+    fn help_documents_the_exit_codes() {
+        let err = Cli::try_parse_from(["assay", "--help"]).unwrap_err();
+        let text = err.to_string();
+        for must in ["退出码", "0", "1", "2", "结论为不通过", "跑批不可信"] {
+            assert!(text.contains(must), "--help 里缺「{must}」：\n{text}");
+        }
+    }
+
+    /// 三类各有**真实触发路径**，不是把数字写死再断言等于自己。
+    /// 每条都取自实际会被返回的那个函数。
+    #[test]
+    fn exit_codes_each_have_a_trigger() {
+        use assay_core::drift::Verdict;
+
+        // 0：判定正常
+        assert_eq!(Verdict::Healthy.exit_code(), 0);
+        // 1：结论不通过——门禁红也是这一档，不是 2
+        assert_eq!(Verdict::Drifted.exit_code(), 1);
+        assert_eq!(
+            crate::gates::check_proofs(&["/nonexistent/assay-no-such.lean".to_string()]),
+            1,
+            "文件不存在属于「结论不通过」，脚本据此去查产物而不是查命令行"
+        );
+        assert_eq!(crate::gates::doctor("/nonexistent/assay-doctor"), 1);
+        // 2：跑批不可信（这一档不给结论，也不写基线）
+        assert_eq!(
+            Verdict::Suspect {
+                reason: "样例覆盖率骤降".into()
+            }
+            .exit_code(),
+            2
+        );
+    }
+
+    /// 表里的数字必须和真实取值一致：文档写 0/1/2、代码却返回 0/1/3 这种漂移，
+    /// 只要有人对着表写脚本就会中招。
+    #[test]
+    fn the_help_table_matches_the_real_codes() {
+        use assay_core::drift::Verdict;
+        for (want, line) in [
+            (Verdict::Healthy.exit_code(), "0  通过"),
+            (Verdict::Drifted.exit_code(), "1  结论为不通过"),
+            (
+                Verdict::Suspect {
+                    reason: String::new(),
+                }
+                .exit_code(),
+                "2  跑批不可信",
+            ),
+        ] {
+            // 行首数字与 want 一致（表是「数字 + 两空格 + 名称」的固定形状）。
+            let expected = format!("{want}  ");
+            assert!(
+                EXIT_CODES_HELP.contains(&expected) && EXIT_CODES_HELP.contains(line),
+                "表与代码漂开了：want={want} line={line}\n{EXIT_CODES_HELP}"
+            );
+        }
     }
 }

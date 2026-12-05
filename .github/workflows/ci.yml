@@ -42,6 +42,11 @@ jobs:
       - name: Format（TOML）
         run: taplo fmt --check
 
+      # 100 项任务图：ID 唯一、依赖无环、同波不撞文件、验收非空、文档不陈旧。
+      # 亚秒级、不联网、不编译，所以放进最便宜的 job 里每次推送都跑。
+      - name: 任务图自检
+        run: python3 scripts/task-graph.py --check
+
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 

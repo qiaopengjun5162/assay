@@ -137,6 +137,7 @@ fn main() -> Result<()> {
     let outcome = audit(
         &AuditOptions {
             ids: None,
+            resume: false,
             threads: 2,
             limit: 0,
             out_dir: out.to_string_lossy().into_owned(),

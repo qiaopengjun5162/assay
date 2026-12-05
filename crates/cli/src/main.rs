@@ -47,6 +47,12 @@ pub(crate) enum Command {
         threads: usize,
         #[arg(long, default_value_t = 0)]
         limit: usize,
+        /// 显式续跑：`done.txt` 里已有 N 条时从第 N 条接着跑。
+        ///
+        /// 不加就直接报错，不替人决定——静默续跑会让下游拿上一轮的 items
+        /// 算出「新结论」（12-05 踩过：audited=0 却照样报 671 条定理）。
+        #[arg(long)]
+        resume: bool,
     },
     /// 聚合测评结果，产出 summary.json / leaderboard.md
     Report,
@@ -343,6 +349,9 @@ pub(crate) enum Command {
         /// 加了它，同一个输出目录可以直接 `pack` 成审计包——`pack` 要求 proofs.json。
         #[arg(long)]
         prove: bool,
+        /// 显式续跑（同 `audit --resume`）：默认拒绝在已有结果的目录上重跑。
+        #[arg(long)]
+        resume: bool,
     },
 }
 
@@ -436,8 +445,10 @@ mod tests {
                 field_baseline,
                 ids,
                 prove,
+                resume,
             } => {
                 assert_eq!(ruleset, "default");
+                assert!(!resume, "默认不在已有目录上续跑");
                 assert_eq!(limit, 0, "默认全量");
                 assert!(!json && !no_evidence, "默认都关闭");
                 assert!(!admission && thresholds.is_none(), "准入默认关闭");
@@ -472,8 +483,10 @@ mod tests {
                 field_baseline,
                 ids,
                 prove,
+                resume,
             } => {
                 assert_eq!(ruleset, "hard-facts");
+                assert!(!resume, "默认不续跑");
                 assert_eq!(limit, 30, "赛事抽样 limit 应解析");
                 assert!(json && no_evidence);
                 assert!(admission);

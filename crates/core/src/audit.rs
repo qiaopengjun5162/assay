@@ -8,7 +8,7 @@
 //! 只落 items 不落目录快照，是新环境跑 `report` 时时效性整块为空的原因。
 //! 不落 `run.json`，是页头日期只能写死、然后和证据里的 `fetchedAt` 对不上的原因。
 
-use crate::api::CatalogSource;
+use crate::api::{CatalogSource, DeclaredOrigin};
 use crate::matrix;
 use crate::model::{CatalogRecord, Dataset};
 use crate::{Error, Result};
@@ -28,6 +28,13 @@ pub struct AuditOptions {
     /// 仍然先拉全量目录：目录快照是「距上次更新多少天」的唯一来源，单取也不能缺；
     /// 抓到后按 ID 过滤。ID 不在目录里直接报错，不静默产出空结果。
     pub ids: Option<Vec<String>>,
+    /// 显式续跑：`done.txt` 里已有 N 条时，从第 N 条接着跑。
+    ///
+    /// 默认 `false`，而且**不是**「安静地接着跑」：把一次重跑写成续跑，
+    /// 下游聚合/封存/证明读的是上一轮的 items，却照样报出一批新结论——
+    /// 这就是 12-05 实际踩到的假绿（`audited=0` 但后面 30 条、671 条定理照旧）。
+    /// 想重跑就换 `--out`，想续就跑加 `--resume`，不许默默替人决定。
+    pub resume: bool,
 }
 
 pub struct AuditOutcome {
@@ -93,6 +100,14 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         .ok()
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0);
+    if done_before > 0 && !opts.resume {
+        return Err(Error::Other(format!(
+            "{} 里已有 {done_before} 条体检结果（done.txt）。续跑请显式加 --resume；\
+             想从头重跑请换一个 --out，或先清空该目录——\
+             否则下游会拿上一轮的 items 算出「新结论」",
+            opts.out_dir
+        )));
+    }
     if done_before > 0 {
         println!("检测到已完成 {done_before} 条，续跑");
     }
@@ -187,14 +202,14 @@ fn audit_one(
     };
     let cols = match client.declared_fields(&rec.id) {
         Some(fields) if !fields.is_empty() => {
-            d.declared_source = Some("catalog-csv".to_string());
+            d.declared_source = Some(DeclaredOrigin::CatalogCsv.as_str().to_string());
             fields
         }
         // 没有独立声明时的回退：声明取自详情接口。对浙江平台是真实 `columnList`；
         // 对赛事接口就是样例表头本身——产物里必须如实标成 `sample-header`，
         // 否则「声明 vs 实际」会被读成有效对照。
         _ => {
-            d.declared_source = Some(client.declared_origin().to_string());
+            d.declared_source = Some(client.declared_origin().as_str().to_string());
             meta.columns.clone()
         }
     };

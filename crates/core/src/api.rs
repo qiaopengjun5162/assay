@@ -36,6 +36,35 @@ pub struct DatasetMeta {
     pub description_len: usize,
 }
 
+/// 「声明」这一列到底从哪来。
+///
+/// 为什么不用 `&'static str`：这个值会写进产物的 `declaredSource`，并被下游
+/// 脚本当枚举匹配。字符串拼错一个字母（比如 `sample-headers`）**不会编译失败**，
+/// 只会让一个没人认识的第四个取值悄悄出现——而「产物自证对照是否成立」这件事
+/// 就靠这三个取值，多一个就让读者无从判断。
+///
+/// 三个取值各自意味着什么，写进产物就不许再改：
+/// - `catalog-csv`：外部目录导出的字段清单，独立基准，对照有效
+/// - `detail`：平台详情接口自带的字段定义，对照有效
+/// - `sample-header`：没有独立声明，退回样例表头，schema 三条规则是重言式
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaredOrigin {
+    CatalogCsv,
+    Detail,
+    SampleHeader,
+}
+
+impl DeclaredOrigin {
+    /// 写进产物的字符串。改这里等于改产物格式，别顺手改。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CatalogCsv => "catalog-csv",
+            Self::Detail => "detail",
+            Self::SampleHeader => "sample-header",
+        }
+    }
+}
+
 /// 平台适配层：换一个开放数据平台，只实现这个 trait，其余流程不用动。
 ///
 /// 新平台需要实现的方法只有六个：目录分页 / 目录全量 / 元信息 / 样例行 /
@@ -77,8 +106,8 @@ pub trait CatalogSource: Send + Sync {
     /// 用来在产物里如实标注「声明从哪来」：浙江平台是详情接口的 `columnList`，
     /// 赛事 hzdata 是样例表头本身。后者会让 schema 对照退化成重言式，
     /// 产物必须能自证这一点，不能让读者把「一致」当结论。
-    fn declared_origin(&self) -> &'static str {
-        "detail"
+    fn declared_origin(&self) -> DeclaredOrigin {
+        DeclaredOrigin::Detail
     }
     /// 样例表格，**第一行是表头**。
     fn rows(&self, id: &str, size: usize) -> Result<Vec<Vec<String>>>;
@@ -474,5 +503,57 @@ mod tests {
         let rows = preview_rows(&v);
         assert_eq!(rows[0], vec!["true", "1.5", "{\"a\":1}", "[1,2]"]);
         assert!(preview_rows(&json!({})).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::{CatalogSource, DeclaredOrigin};
+
+    #[test]
+    fn as_str_is_an_artifact_contract() {
+        // 这三个字符串写进产物 `declaredSource`，下游脚本与站点按值匹配。
+        // 改名等于改产物格式：钉在这里，改名必须同时改测试、文档与产物。
+        assert_eq!(DeclaredOrigin::CatalogCsv.as_str(), "catalog-csv");
+        assert_eq!(DeclaredOrigin::Detail.as_str(), "detail");
+        assert_eq!(DeclaredOrigin::SampleHeader.as_str(), "sample-header");
+    }
+
+    #[test]
+    fn default_origin_is_detail_not_sample_header() {
+        // 默认值取 `detail` 是保守选择：只有明确知道自己拿不到独立声明的适配器
+        // （赛事 hzdata）才降到 `sample-header`。反过来设默认，会让新适配器
+        // 默认自曝「对照是重言式」——一个忘了覆盖的方法就能把结论说反。
+        struct Bare;
+        impl super::CatalogSource for Bare {
+            fn platform(&self) -> &str {
+                "bare"
+            }
+            fn catalog_page(
+                &self,
+                _c: usize,
+            ) -> super::Result<(usize, usize, Vec<super::CatalogRecord>)> {
+                Ok((0, 0, Vec::new()))
+            }
+            fn catalog_all(&self, _t: usize) -> super::Result<Vec<super::CatalogRecord>> {
+                Ok(Vec::new())
+            }
+            fn meta(&self, _id: &str) -> super::Result<super::DatasetMeta> {
+                Ok(super::DatasetMeta::default())
+            }
+            fn rows(&self, _id: &str, _s: usize) -> super::Result<Vec<Vec<String>>> {
+                Ok(Vec::new())
+            }
+            fn rows_from_raw(&self, _raw: &[u8]) -> super::Result<Vec<Vec<String>>> {
+                Ok(Vec::new())
+            }
+            fn detail_raw(&self, _id: &str) -> super::Result<Vec<u8>> {
+                Ok(Vec::new())
+            }
+            fn preview_raw(&self, _id: &str, _s: usize) -> super::Result<Vec<u8>> {
+                Ok(Vec::new())
+            }
+        }
+        assert_eq!(Bare.declared_origin(), DeclaredOrigin::Detail);
     }
 }

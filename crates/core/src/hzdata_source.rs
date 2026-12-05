@@ -25,7 +25,7 @@
 //! 在此源上退化为恒真。这是接口的数据边界，不是尺子的缺陷——
 //! 空值率、规则命中、证据封条、证明复核全部照常工作。
 
-use crate::api::{CatalogSource, DatasetMeta};
+use crate::api::{CatalogSource, DatasetMeta, DeclaredOrigin};
 use crate::model::CatalogRecord;
 use crate::{Error, Result};
 use serde_json::Value;
@@ -153,8 +153,8 @@ impl CatalogSource for HzdataSource {
         self.declared.as_ref()?.get(id).cloned()
     }
 
-    fn declared_origin(&self) -> &'static str {
-        "sample-header"
+    fn declared_origin(&self) -> DeclaredOrigin {
+        DeclaredOrigin::SampleHeader
     }
 
     fn rows(&self, id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(bare.declared_fields("S1"), None);
         assert_eq!(
             bare.declared_origin(),
-            "sample-header",
+            DeclaredOrigin::SampleHeader,
             "赛事接口没有 columnList，声明只能来自样例表头"
         );
 
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(with.declared_fields("S2"), None, "CSV 没有的条目不许编");
         assert_eq!(
             with.declared_origin(),
-            "sample-header",
+            DeclaredOrigin::SampleHeader,
             "origin 描述的是回退路径，不随基准变化"
         );
     }

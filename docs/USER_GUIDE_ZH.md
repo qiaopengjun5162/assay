@@ -112,6 +112,11 @@ bash scripts/demo-onstage.sh
 ./assay check --source hzdata: --limit 30 --field-baseline <目录字段清单.csv> --prove
 ```
 
+**同一个产物目录不会被静默重跑。** 目录里已有结果（`done.txt`）时，不加 `--resume`
+会直接报错：续跑加 `--resume`，想从头重跑就换一个 `--out`。默认替人决定「续跑」
+的后果是：体检一条没跑（`audited=0`），后面的聚合、封存、证明却拿着上一轮的
+`items.jsonl` 报出一批「新结论」——这种假绿比失败难查得多。
+
 ### 3.3 看懂结果
 
 `report` 会在屏幕上打印几个数，重点看这几个：

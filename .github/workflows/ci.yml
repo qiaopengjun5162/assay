@@ -47,6 +47,13 @@ jobs:
       - name: 任务图自检
         run: python3 scripts/task-graph.py --check
 
+      # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
+      # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。
+      - name: 文档死链与选项漂移
+        run: |
+          python3 scripts/check-links.py
+          python3 scripts/check-help-docs.py
+
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 

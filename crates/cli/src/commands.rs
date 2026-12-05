@@ -26,11 +26,16 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
     let out = cli.out;
     let source = cli.source;
     match cli.command {
-        Command::Audit { threads, limit } => {
+        Command::Audit {
+            threads,
+            limit,
+            resume,
+        } => {
             let client = make_source(source.as_deref())?;
             let o = audit::audit(
                 &audit::AuditOptions {
                     ids: None,
+                    resume,
                     threads,
                     limit,
                     out_dir: out,
@@ -52,26 +57,23 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             field_baseline,
             ids,
             prove,
+            resume,
         } => {
-            if thresholds.is_some() && !admission {
-                return Err(assay_core::Error::Other(
-                    "--thresholds 必须和 --admission 一起用".into(),
-                ));
+            let plan = ArgPlan {
+                source: source.as_deref(),
+                limit,
+                no_evidence,
+                admission,
+                thresholds: thresholds.as_deref(),
+                field_baseline: field_baseline.as_deref(),
+                ids: &ids,
+                prove,
+            };
+            if let Some(msg) = plan.conflict() {
+                return Err(assay_core::Error::Other(msg));
             }
-            // 证明挂在封存之后（要对着已存证的字节证），所以 --no-evidence 时根本走不到。
-            // 静默忽略比报错更坏：调用方以为出了证明，实际目录里没有 proofs.json。
-            if prove && no_evidence {
-                return Err(assay_core::Error::Other(
-                    "--prove 需先封存证据，不能与 --no-evidence 同用；只要证明就删掉 --no-evidence"
-                        .into(),
-                ));
-            }
+            // 文件是否存在是 I/O，不是参数语义，放在纯校验之后查。
             if let Some(csv) = field_baseline.as_deref() {
-                if !source.as_deref().is_some_and(|s| s.starts_with("hzdata:")) {
-                    return Err(assay_core::Error::Other(
-                        "--field-baseline 目前只对 --source hzdata: 生效".into(),
-                    ));
-                }
                 if !std::path::Path::new(csv).is_file() {
                     return Err(assay_core::Error::Other(format!(
                         "字段基准 CSV 不存在: {csv}"
@@ -89,6 +91,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let o = audit::audit(
                 &audit::AuditOptions {
                     ids: (!ids.is_empty()).then(|| ids.clone()),
+                    resume,
                     threads: 4,
                     limit,
                     out_dir: out.clone(),
@@ -943,6 +946,68 @@ mod eval_tests {
     }
 }
 
+/// `check` 的参数组合。收拢成一个结构，是为了让「哪些组合是错的」能被表驱动测试，
+/// 而不是散在 `run()` 里、靠人读代码发现。
+struct ArgPlan<'a> {
+    source: Option<&'a str>,
+    limit: usize,
+    no_evidence: bool,
+    admission: bool,
+    thresholds: Option<&'a str>,
+    field_baseline: Option<&'a str>,
+    ids: &'a [String],
+    prove: bool,
+}
+
+impl ArgPlan<'_> {
+    /// 目录型数据源：省略 `--source`（内置浙江平台）或显式 `hzdata:`。
+    /// 新闻源与本地 fixture 没有 `sourceCode` 目录，`--id` 在那里无意义。
+    fn is_catalog(&self) -> bool {
+        match self.source {
+            None => true,
+            Some(s) => s.starts_with("hzdata:"),
+        }
+    }
+
+    /// 返回第一个冲突；`None` 表示组合合法。
+    ///
+    /// 判据只有一条：**不许静默忽略**。要么生效，要么明确报错——
+    /// 静默忽略会让调用方拿到一份「看起来成功了、但没按你说的做」的产物，
+    /// 这比直接失败更难查（`--prove --no-evidence` 踩过一次）。
+    fn conflict(&self) -> Option<String> {
+        if self.thresholds.is_some() && !self.admission {
+            return Some(
+                "--thresholds 必须和 --admission 一起用（阈值属于准入层，不是尺子的结论）".into(),
+            );
+        }
+        if self.prove && self.no_evidence {
+            return Some(
+                "--prove 需先封存证据，不能与 --no-evidence 同用；只要证明就删掉 --no-evidence"
+                    .into(),
+            );
+        }
+        if self.field_baseline.is_some() && !self.is_catalog() {
+            return Some(
+                "--field-baseline 只对目录型数据源生效（--source hzdata:，或省略 --source 用内置浙江平台）"
+                    .into(),
+            );
+        }
+        if !self.ids.is_empty() && !self.is_catalog() {
+            return Some(
+                "--id 只对目录型数据源生效（--source hzdata:，或省略 --source 用内置浙江平台）；新闻源与本地 fixture 没有 sourceCode 目录"
+                    .into(),
+            );
+        }
+        if !self.ids.is_empty() && self.limit > 0 {
+            return Some(
+                "--id 与 --limit 不能同用：前者按 ID 单取，后者随机抽样；同时给，读产物的人无法判断到底体检了哪几条"
+                    .into(),
+            );
+        }
+        None
+    }
+}
+
 /// 「0 个数据集、0 条定理、PASS」是假绿：有样样例却一条都没进证明，
 /// 说明解析快照的适配器和存证时用的不是同一个（D20）。返回 Some(错误文案) 就该红。
 fn vacuous_proof_error(entries: usize, with_preview: usize) -> Option<String> {
@@ -973,5 +1038,204 @@ mod vacuous_tests {
     #[test]
     fn non_empty_proof_is_fine() {
         assert!(vacuous_proof_error(30, 30).is_none());
+    }
+}
+
+#[cfg(test)]
+mod arg_matrix_tests {
+    use super::*;
+
+    /// 参数矩阵：每一对「互相矛盾或互相依赖」的参数都要有明确结论。
+    /// 这里只钉「错的那几组必须报、对的那几组不许报」——报错文案另有一条测试。
+    #[test]
+    fn arg_matrix_separates_legal_from_illegal_combinations() {
+        let no_ids: &[String] = &[];
+        let ids: Vec<String> = vec!["S1".to_string()];
+
+        let legal = std::panic::catch_unwind(|| {
+            vec![
+                // 默认：内置浙江平台，全量
+                ArgPlan {
+                    source: None,
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &[],
+                    prove: false,
+                }
+                .conflict(),
+                // 单取 + 独立基准 + 证明：三者叠加是有意义的
+                ArgPlan {
+                    source: Some("hzdata:"),
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: Some("x.csv"),
+                    ids: &ids,
+                    prove: true,
+                }
+                .conflict(),
+                // 新闻源只抽样，不用 --id
+                ArgPlan {
+                    source: Some("news:qunmind"),
+                    limit: 30,
+                    no_evidence: true,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &[],
+                    prove: false,
+                }
+                .conflict(),
+            ]
+        })
+        .expect("构造不该 panic");
+        for (i, got) in legal.iter().enumerate() {
+            assert!(got.is_none(), "第 {i} 组合法，却被判成冲突：{got:?}");
+        }
+
+        let illegal = vec![
+            (
+                "阈值必须配准入",
+                ArgPlan {
+                    source: None,
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: Some("all-empty-column=1"),
+                    field_baseline: None,
+                    ids: no_ids,
+                    prove: false,
+                }
+                .conflict(),
+            ),
+            (
+                "证明要先封存",
+                ArgPlan {
+                    source: None,
+                    limit: 0,
+                    no_evidence: true,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: no_ids,
+                    prove: true,
+                }
+                .conflict(),
+            ),
+            (
+                "新闻源没有字段清单可对照",
+                ArgPlan {
+                    source: Some("news:qunmind"),
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: Some("x.csv"),
+                    ids: no_ids,
+                    prove: false,
+                }
+                .conflict(),
+            ),
+            (
+                "新闻源没有 sourceCode 目录",
+                ArgPlan {
+                    source: Some("news:qunmind"),
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &ids,
+                    prove: false,
+                }
+                .conflict(),
+            ),
+            (
+                "本地 fixture 没有 sourceCode 目录",
+                ArgPlan {
+                    source: Some("fixtures/catalog.json"),
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &ids,
+                    prove: false,
+                }
+                .conflict(),
+            ),
+            (
+                "单取与抽样语义冲突",
+                ArgPlan {
+                    source: None,
+                    limit: 30,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &ids,
+                    prove: false,
+                }
+                .conflict(),
+            ),
+        ];
+        for (name, got) in illegal {
+            assert!(got.is_some(), "{name}：这组参数必须报错，不许静默忽略");
+        }
+    }
+
+    /// 报错必须点出「删哪个参数」，否则用户只知道错了、不知道怎么改。
+    #[test]
+    fn every_conflict_names_the_flag_to_drop() {
+        let ids: Vec<String> = vec!["S1".to_string()];
+        let cases = [
+            (
+                ArgPlan {
+                    source: None,
+                    limit: 0,
+                    no_evidence: true,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &[],
+                    prove: true,
+                },
+                "--no-evidence",
+            ),
+            (
+                ArgPlan {
+                    source: Some("news:qunmind"),
+                    limit: 0,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: Some("x.csv"),
+                    ids: &[],
+                    prove: false,
+                },
+                "--field-baseline",
+            ),
+            (
+                ArgPlan {
+                    source: None,
+                    limit: 30,
+                    no_evidence: false,
+                    admission: false,
+                    thresholds: None,
+                    field_baseline: None,
+                    ids: &ids,
+                    prove: false,
+                },
+                "--limit",
+            ),
+        ];
+        for (plan, flag) in cases {
+            let msg = plan.conflict().expect("这组参数应该报错");
+            assert!(msg.contains(flag), "报错里要点名 {flag}，实际：{msg}");
+        }
     }
 }

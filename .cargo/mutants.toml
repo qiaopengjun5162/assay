@@ -21,10 +21,10 @@ examine_globs = [
   "crates/core/src/checks.rs",         # 阈值与权重登记表（不变量 10）
   "crates/core/src/guard.rs",          # 解释层数字护栏：编数字是产品最严重的失效
   "crates/core/src/drift.rs",          # 漂移判定与退出码 2（不变量 8）
-  "crates/core/src/export.rs",         # 榜单行同形（不变量 9）
+  "crates/core/src/export.rs",         # 榜单行同形（不变量 9）：列错位会让榜单不可比
   "crates/core/src/proof.rs",          # 证明对象 = 存证对象（不变量 2）
   "crates/core/src/history.rs",        # 历史曲线只记计数（不变量 11）
-  "crates/core/src/matrix.rs",         # 矩阵解析边界
+  "crates/core/src/matrix.rs",         # 矩阵解析边界：行列错位会让命中表整体偏移
   "crates/core/src/bundle.rs",         # 产物清单的双向闭包判定（不变量 12）
   "crates/core/src/eval.rs",           # AI 解读评测台：分型与判定顺序，评错的代价和普通判定一样高
   "crates/core/src/raw_table.rs",      # 存证快照编解码：证明链的格式契约，编解码不对称会让 proof 静默失真

@@ -139,6 +139,7 @@ fn audit_and_report_run_offline() {
     let outcome = audit(
         &AuditOptions {
             ids: None,
+            resume: false,
             threads: 2,
             limit: 0,
             out_dir: out.clone(),
@@ -243,6 +244,7 @@ fn audit_by_ids_keeps_full_catalog_but_audits_one() {
     let outcome = audit(
         &AuditOptions {
             ids: Some(vec!["b".to_string()]),
+            resume: false,
             threads: 1,
             limit: 0,
             out_dir: out.clone(),
@@ -266,6 +268,7 @@ fn audit_by_ids_keeps_full_catalog_but_audits_one() {
     let err = match audit(
         &AuditOptions {
             ids: Some(vec!["nope".to_string()]),
+            resume: false,
             threads: 1,
             limit: 0,
             out_dir: format!("{out}-missing"),
@@ -279,4 +282,61 @@ fn audit_by_ids_keeps_full_catalog_but_audits_one() {
 
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(format!("{out}-missing"));
+}
+
+/// 重跑必须显式：已有 `done.txt` 时默认报错，不替人决定「续跑」。
+///
+/// 这是一次真实事故的门禁：12-05 把重新生成产物跑成了 `audited=0`，
+/// 下游聚合/封存/证明照旧读上一轮 items，报出「30 条、671 条定理」的假新结果。
+#[test]
+fn rerun_into_a_finished_dir_requires_explicit_resume() {
+    let dir: PathBuf = std::env::temp_dir().join(format!("assay-resume-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.to_string_lossy().to_string();
+    let src = fixture();
+
+    let first = audit(
+        &AuditOptions {
+            ids: None,
+            resume: false,
+            threads: 2,
+            limit: 0,
+            out_dir: out.clone(),
+        },
+        &src,
+    )
+    .unwrap();
+    assert_eq!(first.audited, 3);
+
+    // 不加 --resume：必须报错，且错误里要告诉人两条出路
+    let err = match audit(
+        &AuditOptions {
+            ids: None,
+            resume: false,
+            threads: 2,
+            limit: 0,
+            out_dir: out.clone(),
+        },
+        &src,
+    ) {
+        Ok(o) => panic!("已有 3 条结果却静默重跑：audited={}", o.audited),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("--resume"), "要告诉人怎么续跑：{err}");
+    assert!(err.contains("--out"), "也要告诉人怎么重跑：{err}");
+
+    // 显式 --resume：接着跑，已完成的不重复写
+    let resumed = audit(
+        &AuditOptions {
+            ids: None,
+            resume: true,
+            threads: 2,
+            limit: 0,
+            out_dir: out,
+        },
+        &src,
+    )
+    .unwrap();
+    assert_eq!(resumed.audited, 0, "3 条都已完成，续跑不该重复写");
 }

@@ -185,13 +185,23 @@ news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
 # 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph
+check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-help-docs
     echo "全部通过"
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。
 task-graph:
     python3 scripts/task-graph.py --check
+
+# 文档死链：相对路径目标不存在、#锚点在本文件或目标 .md 里不存在。
+# 只查相对链接与锚点；外链、代码块内、行内反引号内都不算。
+check-links:
+    python3 scripts/check-links.py
+
+# 文档里让人敲的选项，CLI 里必须真的有（反方向只提示不计错）。
+# 只统计「这一行确实在调 assay」的选项——cargo/git 的参数不算 CLI 漂移。
+check-help-docs:
+    python3 scripts/check-help-docs.py
 
 # 本地性能基准（可选，不进 check / CI）：先 --save 存基线，改动后 --check 比中位数。
 # 毫秒级负载在 CI 上会随机抖动，所以这是本机自比工具，详见 docs/PERF_BASELINE.md。

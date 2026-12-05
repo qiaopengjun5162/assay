@@ -61,6 +61,12 @@ pub struct BaselineReport {
     /// 跑了体检但 CSV 里查不到的数据集：这些条目的「声明」仍来自样例表头，
     /// 不算命中，也不猜。
     pub not_found: usize,
+    /// CSV 里同一个 `sourceCode` 出现多次的次数（后者覆盖前者）。
+    ///
+    /// 不当作错误——导出工具重复行很常见；但必须计数：不数的话，
+    /// 「4,259 条有字段清单」会被读成 4,259 条各不相同的记录，
+    /// 实际可能是一部分行重复出现的。
+    pub duplicate_ids: usize,
     /// 没给样例、因此不参与字段对照的条目（归 `no-preview` 规则管）。
     pub skipped: usize,
     pub items: Vec<FieldComparison>,
@@ -97,12 +103,17 @@ fn split_csv_line(line: &str) -> Vec<String> {
 /// 对外公开，是因为判定链要把它喂给数据源当「独立声明」，
 /// 和这里的对照必须用**同一份**解析结果——两套解析等于两把尺子。
 pub fn load(path: &str) -> Result<BTreeMap<String, Vec<String>>> {
-    read_baseline(Path::new(path))
+    read_baseline(Path::new(path)).map(|(map, _)| map)
 }
 
-fn read_baseline(path: &Path) -> Result<BTreeMap<String, Vec<String>>> {
+/// 返回 (sourceCode → 字段清单, 重复条数)。重复按「后者覆盖前者」处理，
+/// 并把次数带出来——静默覆盖会让条目数看起来比实际多。
+fn read_baseline(path: &Path) -> Result<(BTreeMap<String, Vec<String>>, usize)> {
     let text =
         fs::read_to_string(path).map_err(|e| Error::Other(format!("字段基准 CSV 打不开: {e}")))?;
+    // BOM 出现在文件第一行的第一个单元格里；不剥掉的话，「字段1」列会找不到，
+    // 报的却是「CSV 没有字段1列」——一个字符让整份基准不可用。
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let mut lines = text.lines();
     let headers = split_csv_line(lines.next().unwrap_or(""));
     let field_start = headers
@@ -111,6 +122,7 @@ fn read_baseline(path: &Path) -> Result<BTreeMap<String, Vec<String>>> {
         .ok_or_else(|| Error::Other("字段基准 CSV 没有「字段1」列".into()))?;
 
     let mut out = BTreeMap::new();
+    let mut duplicates = 0usize;
     for line in lines {
         let row = split_csv_line(line.trim_end_matches('\r'));
         let id = row.first().map(|s| s.trim()).unwrap_or("");
@@ -123,11 +135,13 @@ fn read_baseline(path: &Path) -> Result<BTreeMap<String, Vec<String>>> {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        if !fields.is_empty() {
-            out.insert(id.to_string(), fields);
+        // 字段列全空的行不构成基准；同一 sourceCode 出现第二次按「后者覆盖前者」，
+        // 并计数——静默覆盖会让条目数看起来比实际多。
+        if !fields.is_empty() && out.insert(id.to_string(), fields).is_some() {
+            duplicates += 1;
         }
     }
-    Ok(out)
+    Ok((out, duplicates))
 }
 
 /// 拿 CSV 字段清单逐条对照样例表头。
@@ -135,7 +149,7 @@ fn read_baseline(path: &Path) -> Result<BTreeMap<String, Vec<String>>> {
 /// `rows` 提供每条数据集的 `sourceCode`、名字、样例表头（第一行）。
 /// CSV 里查不到的条目进 `not_found`，不猜测、不算命中。
 pub fn compare(csv_path: &str, rows: &[(String, String, Vec<String>)]) -> Result<BaselineReport> {
-    let baseline = read_baseline(Path::new(csv_path))?;
+    let (baseline, duplicate_ids) = read_baseline(Path::new(csv_path))?;
     let mut items = Vec::with_capacity(rows.len());
     let mut not_found = 0;
 
@@ -173,6 +187,7 @@ pub fn compare(csv_path: &str, rows: &[(String, String, Vec<String>)]) -> Result
         agreeing: items.len() - disagreeing,
         disagreeing,
         not_found,
+        duplicate_ids,
         skipped: 0,
         items,
     })
@@ -184,7 +199,7 @@ pub fn compare(csv_path: &str, rows: &[(String, String, Vec<String>)]) -> Result
 /// 只在数据集带样例（`sample_cols > 0`）时比较；无样例的条目由 `no-preview`
 /// 那条规则负责，混进来会把「没给样例」误报成「字段对不上」。
 pub fn report_from_items(csv_path: &str, items: &[Dataset]) -> Result<BaselineReport> {
-    let baseline = read_baseline(Path::new(csv_path))?;
+    let (baseline, duplicate_ids) = read_baseline(Path::new(csv_path))?;
     let mut out = Vec::new();
     let mut not_found = 0;
     let mut skipped = 0;
@@ -217,6 +232,7 @@ pub fn report_from_items(csv_path: &str, items: &[Dataset]) -> Result<BaselineRe
         agreeing: out.len() - disagreeing,
         disagreeing,
         not_found,
+        duplicate_ids,
         skipped,
         items: out,
     })
@@ -404,6 +420,55 @@ mod csv_tests {
         assert_eq!(
             (r.compared, r.agreeing, r.disagreeing, r.not_found),
             (2, 1, 1, 1)
+        );
+        assert_eq!(r.duplicate_ids, 0, "这份 CSV 没有重复行");
+    }
+
+    #[test]
+    fn bom_and_crlf_do_not_break_the_baseline() {
+        // Windows 导出的两个特征一起出现：文件头 BOM、行尾 CRLF。
+        // BOM 不剥掉 → 找不到「字段1」列，整份基准报「没有字段1列」；
+        // CRLF 不剥掉 → 最后一个字段名带上 \r，「名称」变成「名称\r」，
+        // 对照全线误判成「声明里有、样例里没有」。两种都不是数据问题，
+        // 却会让产物输出一份「28 条全对不上」的假结论。
+        let dir = crate::testtmp::TmpDir::new("field-baseline-bom");
+        let p = dir.join("baseline.csv");
+        fs::write(
+            &p,
+            "\u{feff}sourceCode,title,provider,字段1,字段2\r\n\
+             A1,甲,部门,序号,名称\r\n",
+        )
+        .unwrap();
+        let (map, dup) = read_baseline(&p).unwrap();
+        assert_eq!(dup, 0);
+        assert_eq!(
+            map.get("A1").unwrap(),
+            &vec!["序号".to_string(), "名称".to_string()],
+            "BOM 不能进字段名，CRLF 的 \\r 也不能"
+        );
+    }
+
+    #[test]
+    fn duplicate_source_code_last_wins_and_is_counted() {
+        // 导出工具重复行很常见。按「后者覆盖前者」处理，但必须计数：
+        // 不数的话，catalogEntries 会把同一份清单算成两条独立记录。
+        let dir = crate::testtmp::TmpDir::new("field-baseline-dup");
+        let p = dir.join("baseline.csv");
+        fs::write(
+            &p,
+            "sourceCode,title,provider,字段1,字段2\n\
+             A1,甲,部门,序号,名称\n\
+             A1,甲,部门,编号,日期\n\
+             A2,乙,部门,列,\n",
+        )
+        .unwrap();
+        let (map, dup) = read_baseline(&p).unwrap();
+        assert_eq!(dup, 1, "重复行要计数，不能静默覆盖");
+        assert_eq!(map.len(), 2, "同一个 sourceCode 只占一条");
+        assert_eq!(
+            map.get("A1").unwrap(),
+            &vec!["编号".to_string(), "日期".to_string()],
+            "后者覆盖前者"
         );
     }
 }

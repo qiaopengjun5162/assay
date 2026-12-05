@@ -684,4 +684,187 @@ mod tests {
         );
         println!("深圳目录实抓：{} 条（自报 {total}，{pages} 页）", all.len());
     }
+
+    // ---- HTTP 层：目录分页的真实往返 ----
+    //
+    // 上面那些测试都停在「解析」这一半。`fetch_page` 发的是哪几个表单字段、
+    // 500 会不会重试、形状错会不会白重试两遍、`catalog_all` 到底按 `pageNo`
+    // 逐页走——这些只有真有 HTTP 往返才被覆盖。实网分不出「平台"时好时坏」与其
+    // 实适配器写错，所以起一个本机 stub：把请求体抄下来，再按剧本回包。
+
+    /// 一个只认 `POST /data/api/findPageByParams` 的本机服务，按顺序回放 `script`。
+    ///
+    /// 每个响应都带 `Connection: close`：ureq 复用连接时，stub 的第二条脚本
+    /// 就永远等不到 `accept`。
+    struct Stub {
+        base: String,
+        requests: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    fn stub(script: Vec<(u16, String)>) -> Stub {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("绑本地端口");
+        let addr = listener.local_addr().expect("取本地地址");
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        std::thread::spawn(move || {
+            for (code, body) in script {
+                let Ok((mut sock, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 1024];
+                let head_end = loop {
+                    match sock.read(&mut tmp) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                    }
+                    if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break p;
+                    }
+                };
+                let head = String::from_utf8_lossy(&buf[..head_end]).to_lowercase();
+                let len: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
+                while buf.len() < head_end + 4 + len {
+                    match sock.read(&mut tmp) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                    }
+                }
+                seen.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(String::from_utf8_lossy(&buf).to_string());
+                let resp = format!(
+                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                let _ = sock.flush();
+            }
+        });
+        Stub {
+            base: format!("http://{addr}"),
+            requests,
+        }
+    }
+
+    impl Stub {
+        fn seen(&self) -> Vec<String> {
+            self.requests
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+        }
+    }
+
+    /// 一页目录的响应体（`apiList` 仍是被转义的字符串，形状与实抓一致）。
+    fn catalog_body(ids: &[String], page_no: usize) -> String {
+        let list: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                json!({
+                    "resId": id,
+                    "resTitle": format!("数据集 {id}"),
+                    "officeName": "某局",
+                    "openLevelName": "无条件开放",
+                    "openFieldCount": "3",
+                    "recordTotal": "10",
+                    "updateCycle": "存档",
+                    "dataUpdateTime": "2026-01-01 00:00:00"
+                })
+            })
+            .collect();
+        let inner = json!({
+            "count": 0, "prev": 0, "last": 0, "next": page_no + 1, "first": 0,
+            "pageSize": PAGE_SIZE, "pageNo": page_no,
+            "otherData": {"cityCount": 1743, "countyCount": 1038},
+            "list": list
+        });
+        json!({"result": "true", "apiList": inner.to_string()}).to_string()
+    }
+
+    fn ids(n: usize) -> Vec<String> {
+        ids_from(0, n)
+    }
+
+    fn ids_from(start: usize, n: usize) -> Vec<String> {
+        (start..start + n)
+            .map(|i| format!("29200/{i:08}"))
+            .collect()
+    }
+
+    /// 表单字段是平台的契约：`pageNo` / `pageSize` 写错时平台**不报错**，
+    /// 只安静地给第一页。所以这里断言的是实际发出去的字节，不是我们的意图。
+    #[test]
+    fn catalog_request_carries_page_no_and_size() {
+        let s = stub(vec![(200, catalog_body(&ids(2), 1))]);
+        let src = SzSource::with_base(&s.base);
+        let all = src.catalog_all(1).expect("短页即末页，一页就到底");
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].id, "29200_00000000", "斜杠在入口换成下划线");
+
+        let req = s.seen();
+        assert_eq!(req.len(), 1, "短页之后不该再翻页");
+        assert!(
+            req[0].starts_with("POST /data/api/findPageByParams"),
+            "{}",
+            req[0]
+        );
+        assert!(req[0].contains("pageNo=1"), "缺 pageNo=1：{}", req[0]);
+        assert!(
+            req[0].contains(&format!("pageSize={PAGE_SIZE}")),
+            "缺分页大小：{}",
+            req[0]
+        );
+    }
+
+    /// 满页之后必须拿着 `pageNo=2` 去翻，短页才收尾。
+    #[test]
+    fn full_page_is_followed_by_the_next_page_no() {
+        let s = stub(vec![
+            (200, catalog_body(&ids(PAGE_SIZE), 1)),
+            (200, catalog_body(&ids_from(PAGE_SIZE, 1), 2)),
+        ]);
+        let src = SzSource::with_base(&s.base);
+        let all = src.catalog_all(1).expect("两页拿全");
+        assert_eq!(all.len(), PAGE_SIZE + 1);
+        let req = s.seen();
+        assert_eq!(req.len(), 2);
+        assert!(
+            req[1].contains("pageNo=2"),
+            "第二页没带 pageNo=2：{}",
+            req[1]
+        );
+    }
+
+    /// 网络 / 服务端错误重试到成功；这跟「形状错」不同：后者重试三次还是错。
+    #[test]
+    fn server_errors_are_retried_before_giving_up() {
+        let s = stub(vec![
+            (500, "{}".to_string()),
+            (503, "{}".to_string()),
+            (200, catalog_body(&ids(2), 1)),
+        ]);
+        let src = SzSource::with_base(&s.base);
+        let all = src.catalog_all(1).expect("第三次应成功");
+        assert_eq!(all.len(), 2);
+        assert_eq!(s.seen().len(), 3, "两次失败后重试了一次");
+    }
+
+    /// 形状错不重试：省下的两轮不会让 HTML 变成 JSON，只会让错误晚到一秒。
+    #[test]
+    fn shape_error_is_not_retried() {
+        let s = stub(vec![(200, "<html>首页</html>".to_string())]);
+        let src = SzSource::with_base(&s.base);
+        let err = src.catalog_all(1).unwrap_err().to_string();
+        assert!(err.contains("不是 JSON"), "{err}");
+        assert_eq!(s.seen().len(), 1, "形状错不该重试");
+    }
 }

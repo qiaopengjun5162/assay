@@ -40,8 +40,41 @@
 | 已完成 | 80 |
 | 待办 | 20 |
 | 受外部条件阻塞 | 4 |
+| 完成率 | 80% |
 | 波次深度 | 6 |
 | 规模分布 | 小 61 / 中 37 / 大 2 |
+
+### 可派单的剩余任务（16 项，按波次）
+
+同一波的可以同时派给不同 Agent（`files` 已校验两两不相交）。每行 `files` 就是它的所有权边界：**只碰这些文件**，碰别的就是撞车。
+
+| 波次 | ID | 任务 | 规模 | 碰哪些文件 | 验收 |
+|---|---|---|---|---|---|
+| 2 | T002 | resId 斜杠规范化 | 小 | `shenzhen_source.rs` | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
+| 2 | T016 | fires_core 的 Lean 规格 | 大 | `FiresSpec.lean` | lake build 通过；规格只描述 Bool 语义，不引用 Rust 代码 |
+| 2 | T080 | 备份与恢复演练 | 中 | `OPS_HANDOFF_ZH.md` | 备份清单+恢复命令+校验步骤；按文档从零恢复一次并记录耗时 |
+| 3 | T017 | 规格↔实现穷举对账 | 大 | `check-rule-parity.py` | 枚举 Facts 布尔域全部组合，Lean 求值与 Rust 逐条一致；任一不一致打印反例 |
+| 3 | T043 | 重算按钮与徽标联动 | 小 | `verify.rs` | 重算成功文案只说哈希一致；徽标取自同一常量，两端不一致时测试红 |
+| 3 | T049 | 规则说明锚点可点开 | 小 | `board.rs` | 每个检查项可跳到 rules 视图对应条目；锚点存在性测试 |
+| 3 | T076 | 历史曲线两点渲染 | 小 | `charts.rs` | 两个以上数据点的渲染有断言；单点与空数据不崩 |
+| 3 | T091 | 第三方复算最小包 | 中 | `commands.rs` | 一条命令生成「原始字节+清单+复算说明」，不含二进制；按说明用系统 shasum 可验 |
+| 4 | T018 | 对账进 CI | 小 | `ci.yml` | 新 job 命名含 parity；故意改一条规则实现后 job 必须红 |
+| 4 | T019 | 声明式检查的算子边界 | 中 | `DECISIONS.md` | 列出可声明算子（标量比较）与不可声明（三选一/派生量）并各附一个反例 |
+| 4 | T050 | 打印样式 | 小 | `shell.rs` | print 媒体下证据页可读、链接可见、无截断；截图核对一张 |
+| 4 | T065 | 门禁时长预算 | 小 | `Justfile` | 每次跑打印总时长与逐项耗时；超预算打印警告并记进 CI 摘要 |
+| 5 | T045 | a11y 进 CI | 小 | `ci.yml` | CI 新增 a11y job；故意删一个 alt 文本后必须红 |
+| 5 | T067 | 本地跨平台子集 | 中 | `check-local.sh` | 一条命令跑可在三平台共用的子集；Windows 分支用 wsl/runner 文档说明 |
+| 6 | T055 | api crate 覆盖率地板 | 小 | `ci.yml` | api 行覆盖率有独立地板且进 CI；删一个测试即红 |
+| 6 | T098 | 规则变更影响面报告 | 中 | `eval.rs` | 给定新旧规则集，输出受影响条目清单与结论变化计数 |
+
+按波派单（只输出未完成的，可直接贴进另一个 Agent 的 prompt）：
+
+- 第 1 波 1 项：`python3 scripts/task-graph.py --wave 1`
+- 第 2 波 4 项：`python3 scripts/task-graph.py --wave 2`
+- 第 3 波 6 项：`python3 scripts/task-graph.py --wave 3`
+- 第 4 波 4 项：`python3 scripts/task-graph.py --wave 4`
+- 第 5 波 3 项：`python3 scripts/task-graph.py --wave 5`
+- 第 6 波 2 项：`python3 scripts/task-graph.py --wave 6`
 
 ### 波次（由依赖算出，不能手写）
 
@@ -238,11 +271,18 @@
 
 ```bash
 python3 scripts/task-graph.py --packet T006,T007   # 指定几项
-python3 scripts/task-graph.py --wave 1             # 整波
+python3 scripts/task-graph.py --wave 1             # 整波（只出未完成的）
+python3 scripts/task-graph.py --wave 1 --all       # 整波（含 ✅，复盘时用）
 ```
 
 交货单里已经写清「只许改这些文件」「验收是什么」「交活时要贴哪段输出」，
 子 Agent 不需要再问背景，也没法拿「已完成」糊过去。
+
+**两个「大」任务（T016、T017）另带中间检查点**，在交货单里渲染成
+`1. [ ] …` 的清单。大任务的真正风险不是难，是「卡住一天、最后说不清卡在哪」；
+有了检查点，报进度时能说「卡在第 3 步」，而不是「还在弄」。其余任务如果也出现
+这种形状，往 `tasks/task_graph.json` 里加 `steps` 就行——校验会要求至少两步、
+每步写得出「做没做完」。
 
 合并节奏：**一个 Agent 一条分支、一个 PR，按波次合**。不要 100 个 PR 一起开——
 评审带宽比编码带宽小得多，一次堆 20 个 PR 等于没有评审。
@@ -252,7 +292,7 @@ python3 scripts/task-graph.py --wave 1             # 整波
 Agent 报完成时，逐条对：
 
 1. 贴出 `accept` 那条命令的**真实输出**，不是描述；
-2. `just check` 绿（22 项，含本篇的 `task-graph`）；
+2. `just check` 绿（39 项，含本篇的 `task-graph`）；
 3. 动了判定逻辑的，必须有正例 + 反例测试，并登记变异体归属（D62）；
 4. 动了对外口径的，文档同一 PR 内同步（数字从产物读，不手抄）；
 5. 碰了冻结产物（`web/data.json`、`web/reports`、`web/evidence`、`out-full`、
@@ -290,7 +330,7 @@ Agent 报完成时，逐条对：
 
 ## 与现有门禁的关系
 
-`just task-graph` 是 `just check` 链上的一道门禁（当前全链 22 项），跑的是
+`just task-graph` 是 `just check` 链上的一道门禁（当前全链 39 项），跑的是
 `python3 scripts/task-graph.py --check`：
 校验任务图 + 校验这份文档的生成块没过期（改了 `tasks/task_graph.json` 忘了
 `--sync` 就会红）。它不联网、不编译、亚秒级，放进 `just check` 不拖时间。

@@ -176,6 +176,16 @@ def validate(doc: dict) -> list[str]:
                 errors.append(f"{tid} 标了 external 却没写 externalWhy")
         if len(str(t.get("accept", ""))) < 12:
             errors.append(f"{tid} 的验收太短，等于没写（<12 字）")
+        # `steps` 是给「大」任务拆的中间检查点：大任务最容易卡住一天还说不清卡在哪。
+        # 有就必须至少两步，且每步是一条能判「过没过」的话。
+        steps = t.get("steps")
+        if steps is not None:
+            if not isinstance(steps, list) or len(steps) < 2:
+                errors.append(f"{tid} 的 steps 至少两步：一步到位的大任务等于没拆")
+            else:
+                for i, s in enumerate(steps, 1):
+                    if len(str(s).strip()) < 8:
+                        errors.append(f"{tid} 的 steps 第 {i} 步太短，看不出做没做完")
 
     by_id = {t["id"]: t for t in tasks}
     for t in tasks:
@@ -222,6 +232,9 @@ def stats(tasks: list[dict], wave: dict[str, int]) -> dict:
         "done": len(done),
         "todo": len(tasks) - len(done),
         "external": len(ext),
+        # 完成率只按「已完成 / 总数」算，不把受阻的 4 项挪出分母：
+        # 分母一改，进度就变成了「我们挑着算的进度」。
+        "pct": round(len(done) * 100 / len(tasks)) if tasks else 0,
         "depth": max(wave.values(), default=0),
         "size": size,
     }
@@ -242,9 +255,43 @@ def emit_md(doc: dict) -> str:
     out.append(f"| 已完成 | {s['done']} |")
     out.append(f"| 待办 | {s['todo']} |")
     out.append(f"| 受外部条件阻塞 | {s['external']} |")
+    out.append(f"| 完成率 | {s['pct']}% |")
     out.append(f"| 波次深度 | {s['depth']} |")
     out.append(f"| 规模分布 | {size_txt} |")
     out.append("")
+
+    # 剩余工作量单独成表。100 行的清单里，读的人真正要找的是「还剩哪些」——
+    # 让他从 100 行里筛，等于没做这件事。
+    left = [t for t in tasks if t["status"] != "done" and not t.get("external")]
+    out.append(f"### 可派单的剩余任务（{len(left)} 项，按波次）")
+    out.append("")
+    out.append(
+        "同一波的可以同时派给不同 Agent（`files` 已校验两两不相交）。"
+        "每行 `files` 就是它的所有权边界：**只碰这些文件**，碰别的就是撞车。"
+    )
+    out.append("")
+    out.append("| 波次 | ID | 任务 | 规模 | 碰哪些文件 | 验收 |")
+    out.append("|---|---|---|---|---|---|")
+    for t in sorted(left, key=lambda x: (wave[x["id"]], x["id"])):
+        files = " ".join(f"`{f.split('/')[-1]}`" for f in t["files"]) or "—"
+        out.append(
+            f"| {wave[t['id']]} | {t['id']} | {t['title']} | {SIZES[t['size']]} | "
+            f"{files} | {t['accept']} |"
+        )
+    out.append("")
+    wave_ids: dict[int, list[str]] = {}
+    for t in tasks:
+        if t["status"] != "done":
+            wave_ids.setdefault(wave[t["id"]], []).append(t["id"])
+    if wave_ids:
+        out.append("按波派单（只输出未完成的，可直接贴进另一个 Agent 的 prompt）：")
+        out.append("")
+        for w in sorted(wave_ids):
+            out.append(
+                f"- 第 {w} 波 {len(wave_ids[w])} 项："
+                f"`python3 scripts/task-graph.py --wave {w}`"
+            )
+        out.append("")
 
     out.append("### 波次（由依赖算出，不能手写）")
     out.append("")
@@ -335,6 +382,10 @@ def emit_packet(tasks: list[dict], ids: list[str], wave: dict[str, int]) -> str:
         out.append("- 只许改这些文件（越界即退回）：" + "、".join(f"`{p}`" for p in t["files"]))
         out.append(f"- 依赖：{dep_txt}")
         out.append(f"- 验收：{t['accept']}")
+        if t.get("steps"):
+            out.append("- 中间检查点（做到哪算到哪，卡住时先说卡在第几步）：")
+            for i, s in enumerate(t["steps"], 1):
+                out.append(f"  {i}. [ ] {s}")
         out.append("- 交活时贴：验收命令的真实输出 + `just check` 的最终一行（不接受「已完成」）")
         if t.get("external"):
             out.append(f"- 外部阻塞：{t['externalWhy']}")
@@ -366,10 +417,20 @@ def main(argv: list[str]) -> int:
             print("--wave 后面要跟波次号，如 --wave 1", file=sys.stderr)
             return 2
         w = int(argv[pos + 1])
-        group = [t["id"] for t in doc["tasks"] if wave[t["id"]] == w]
+        # 默认只输出**未完成**的：派给第二个 Agent 的应该是「还没做的」。
+        # 原来把这一波全部（含 ✅）都打出来，接手的人会照着清单把做完的再做一遍，
+        # 而且不会有人察觉——这正是「清单不更新就等于没有清单」。
+        group = [
+            t["id"]
+            for t in doc["tasks"]
+            if wave[t["id"]] == w and ("--all" in args or t["status"] != "done")
+        ]
         if not group:
-            print(f"没有第 {w} 波", file=sys.stderr)
-            return 2
+            done_here = sum(
+                1 for t in doc["tasks"] if wave[t["id"]] == w and t["status"] == "done"
+            )
+            print(f"第 {w} 波没有未完成的任务（这一波 {done_here} 项都已完成）")
+            return 0
         print(emit_packet(doc["tasks"], group, wave))
         return 0
 
@@ -391,10 +452,16 @@ def main(argv: list[str]) -> int:
 
     s = stats(doc["tasks"], wave)
     if "--status" in args:
-        print(f"任务 {s['total']}：完成 {s['done']}，待办 {s['todo']}，受阻 {s['external']}")
+        print(
+            f"任务 {s['total']}：完成 {s['done']}（{s['pct']}%），待办 {s['todo']}，"
+            f"受阻 {s['external']}"
+        )
+        left = [t for t in doc["tasks"] if t["status"] != "done"]
+        print(f"  还剩 {len(left)} 项 —— {' '.join(t['id'] for t in left)}")
         for w in sorted({wave[t["id"]] for t in doc["tasks"]}):
-            group = [t for t in doc["tasks"] if wave[t["id"]] == w]
-            print(f"  第 {w} 波：{len(group)} 项 —— {' '.join(t['id'] for t in group)}")
+            group = [t for t in doc["tasks"] if wave[t["id"]] == w and t["status"] != "done"]
+            if group:
+                print(f"  第 {w} 波未完成：{len(group)} 项 —— {' '.join(t['id'] for t in group)}")
         return 0
 
     if "--check" in args:

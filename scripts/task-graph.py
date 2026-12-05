@@ -44,6 +44,10 @@ ALLOWED_PREFIXES = (
     ".github/",
     ".config/",
     "Justfile",
+    # 根目录的对外文档也是「一个任务只动一个文件」的对象，
+    # 例如 CONTRIBUTING.md（弃用流程）与 README.md（命令实跑）。
+    "CONTRIBUTING.md",
+    "README.md",
 )
 
 # 方向的中文名与展示顺序（JSON 里只存英文 key，避免两处写死顺序）

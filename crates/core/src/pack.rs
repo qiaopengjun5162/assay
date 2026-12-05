@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 ///
 /// `provenance.json`（确权卡 + 合规表）是比赛版新增产物，旧跑批目录没有：
 /// 存在就纳入封条，缺失则跳过，不破坏历史包的可重现性。
-const ROOT_FILES: [&str; 8] = [
+const ROOT_FILES: [&str; 12] = [
     "summary.json",
     "evidence.json",
     "proofs.json",
@@ -32,6 +32,42 @@ const ROOT_FILES: [&str; 8] = [
     "admission.json",
     "field_baseline.json",
     "proofs_skipped.json",
+    // 能被复算的东西（T040）：只给结论不给原始条目，读者没法把 summary 重算一遍。
+    "run.json",
+    "items.jsonl",
+    "catalog_snapshot.json",
+    // Lean 内核的原始输出（PASS/FAIL 那一行就在里面）。`proofs.json` 是我们的结论，
+    // 这份是内核自己说的话——两者一起才叫「不是我们说的」。
+    "verify.txt",
+];
+
+/// 产物目录里**故意不进包**的根文件，以及为什么。
+///
+/// 这张表是 T040 的判据：产物目录里多出一个新文件而这里没写、`ROOT_FILES` 也没收，
+/// 就是「打包时漏了」——包照样能打出来，只是内容不全，而验的人看不出少了什么。
+/// 理由栏必须回答「不进包会丢什么」，写不出来的就该进包。
+const NOT_PACKED: [(&str, &str); 6] = [
+    ("done.txt", "续跑账本，是过程状态不是结论；重跑会重新生成"),
+    (
+        "leaderboard.md",
+        "由 summary.json 渲染出来的视图，包里有原始数据就够",
+    ),
+    (
+        "leaderboard_dept.md",
+        "同上：部门视图是渲染结果，不是新事实",
+    ),
+    (
+        "explanations.json",
+        "模型写的解释文本；不参与判定，也不参与复算，随包会让人以为它是证据",
+    ),
+    (
+        "proofs.md",
+        "`proofs.json` 的渲染版；结论与哈希都在 json 里，渲染版多一份只会分叉",
+    ),
+    (
+        ".DS_Store 等隐藏文件",
+        "系统垃圾文件，不以产物身份进包（扫描时按 `.` 开头跳过）",
+    ),
 ];
 
 pub struct PackOptions<'a> {
@@ -106,7 +142,22 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
                     | "admission.json"
                     | "field_baseline.json"
                     | "proofs_skipped.json"
+                    // 三个「能复算」的文件：老产物目录可能还没有它们（早期跑批没落
+                    // run.json），所以缺了不判死；但**打出来的时候要让人看见缺了**，
+                    // 静静跳过会让人以为包里能复算。
+                    | "run.json"
+                    | "items.jsonl"
+                    | "catalog_snapshot.json"
+                    // 老产物目录可能没有 verify.txt（那时 prove 只写 proofs.json）
+                    | "verify.txt"
             ) {
+                // 不静默：少一件就说少哪件，以及少了它意味着什么。
+                // 两类缺口的后果不同，话也得分开说。
+                if matches!(f, "run.json" | "items.jsonl" | "catalog_snapshot.json") {
+                    eprintln!("  注意 包里没有 {f}：这份包只能验哈希，不能重算 summary");
+                } else {
+                    eprintln!("  注意 包里没有可选产物 {f}（没跑对应阶段时本来就没有）");
+                }
                 continue;
             }
             return Err(Error::Other(format!(
@@ -144,6 +195,32 @@ pub fn pack(opts: &PackOptions<'_>) -> Result<PackOutcome> {
             }
         };
         items.push(item);
+    }
+
+    // 兜底：产物目录里还有别的根文件，既没进包也没登记理由——多半是新产物忘了
+    // 加进 `ROOT_FILES`。不判死（目录里可能有人的临时笔记），但必须说出来：
+    // 「包里少了一份本该在的东西」是验的人看不见的那种错。
+    let packed: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    let mut unlisted: Vec<String> = Vec::new();
+    if let Ok(dir) = fs::read_dir(out) {
+        for e in dir.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !e.path().is_file() || name.starts_with('.') {
+                continue; // 目录与隐藏文件（临时文件）都不算根产物
+            }
+            if packed.contains(&name.as_str()) || NOT_PACKED.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            unlisted.push(name);
+        }
+    }
+    if !unlisted.is_empty() {
+        unlisted.sort();
+        eprintln!(
+            "  注意 这些根文件既没进包也没登记理由：{}。要么加进 ROOT_FILES，\
+             要么写进 NOT_PACKED 说明为什么不进",
+            unlisted.join(" / ")
+        );
     }
 
     let entries = evidence_entries(&out.join("evidence.json"))?;
@@ -519,6 +596,27 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 包交给外部时，只要单文件哈希通过、而 `entries[].sha256` 与 `evidence.json`
 里的记录一致，就已经排除了「事后调包单个文件」这一类问题。
 
+## 想把结论重算一遍
+
+包里有三样东西够你把 `summary.json` 重新算出来（如果它们都在包内，
+`MANIFEST.json` 的 `files` 里能看到）：
+
+| 文件 | 重算时用来做什么 |
+|---|---|
+| `items.jsonl` | 逐条体检结果，一行一条记录 |
+| `catalog_snapshot.json` | 目录快照，滞后天数与部门维度从它来 |
+| `run.json` | 这批是怎么跑出来的：源、条数、参数、程序版本、规则表指纹 |
+
+```bash
+# 用本项目的程序（同一个版本，`run.json` 的 engine.version 写着是哪个）
+./assay --out <解压目录> report
+# 得到的 summary.json 应与包内那份一致；不一致说明口径或代码版本变了
+```
+
+不装我们的程序也能算：口径逐条写在 `docs/BOUNDARIES_ZH.md`（算什么 / 不算什么）
+与 `crates/core/src/checks.rs`（阈值与权重）里，`run.json` 的 `engine.checks`
+是那张表的指纹——你算出来再取一次指纹，就知道是不是同一套规则。
+
 ## 范围声明
 
 - **证据是样例级**：{entries} 条，受证据生成数量限制，不是全部数据集。
@@ -536,8 +634,14 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 | `proofs.json` | 每条证明的结论与哈希 |
 | `proofs_skipped.json` | 全量账：多少条没给样例、多少条被 `--top` 截断、纳入的里多少条按原因没证（四格之和等于全量）|
 | `TopProofs.lean` | Lean 4 定理源文件，可独立交给 Lean 校验 |
+| `run.json` | 这批是怎么跑出来的（源、参数、程序版本、commit、规则指纹）|
+| `items.jsonl` | 逐条体检结果（重算 `summary.json` 的输入）|
+| `catalog_snapshot.json` | 目录全量快照（滞后天数与部门维度的来源）|
 | `MANIFEST.json` | 清单与元信息 |
 | `MANIFEST.sha256` | 标准 shasum 清单 |
+
+上面三样是「能复算」的那类文件。早期产物目录里可能没有它们（那时还没落 `run.json`），
+`MANIFEST.json` 里没列就是没进包——**没列不等于空文件**，别按空值去算。
 "#
     ))
 }
@@ -993,5 +1097,89 @@ mod tests {
             !dir.join("f.tar.gz").exists(),
             "签名失败却留下一个看着像成品、实际没签的包，比直接失败更危险"
         );
+    }
+
+    // ---- T040：产物目录 ↔ 包内清单，缺一项就得红 ----
+
+    /// 造出「一条真跑批会产出的全部根产物」，逐个核对它们都有去处：
+    /// 要么在 `ROOT_FILES`（进包），要么在 `NOT_PACKED`（写明为什么不进）。
+    ///
+    /// 这条测试防的是**新产物忘了加进清单**：包照样能打出来，只是内容不全，
+    /// 而验的人看不出少了什么——他会以为「包里就是这些」。
+    #[test]
+    fn every_root_artifact_is_either_packed_or_has_a_reason() {
+        let dir = crate::testtmp::TmpDir::new("pack-list");
+        let artifacts: [(&str, &[u8]); 12] = [
+            ("summary.json", br#"{"audited":1}"#),
+            ("evidence.json", br#"{"items":[]}"#),
+            ("proofs.json", b"[]"),
+            ("TopProofs.lean", b""),
+            ("provenance.json", b"{}"),
+            ("admission.json", b"{}"),
+            ("field_baseline.json", b"{}"),
+            ("proofs_skipped.json", b"{}"),
+            ("run.json", br#"{"schema":"assay-run/v1"}"#),
+            ("items.jsonl", b"{\"id\":\"a\"}\n"),
+            (
+                "catalog_snapshot.json",
+                br#"{"schema":"assay-catalog/v1","items":[]}"#,
+            ),
+            ("verify.txt", b"PASS\n"),
+        ];
+        for (name, body) in artifacts {
+            fs::write(dir.join(name), body).unwrap();
+        }
+        for (name, _) in NOT_PACKED {
+            fs::write(dir.join(name), b"x").unwrap();
+        }
+        fs::create_dir_all(dir.join("evidence")).unwrap();
+
+        let dest_dir = crate::testtmp::TmpDir::new("pack-list-dest");
+        let dest = dest_dir.join("pkg.tar.gz");
+        pack(&PackOptions {
+            out_dir: dir.to_str().unwrap(),
+            dest: dest.to_str().unwrap(),
+            captured_at: "2026-11-18",
+            commit: None,
+            signer: None,
+        })
+        .expect("齐全的产物目录必须能打包");
+
+        let manifest: Value =
+            serde_json::from_str(&file_in_package(&dest, "MANIFEST.json")).unwrap();
+        let listed: std::collections::BTreeSet<String> = manifest["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["path"].as_str().unwrap().to_string())
+            .collect();
+
+        for f in ROOT_FILES {
+            assert!(listed.contains(f), "ROOT_FILES 里的 {f} 没进包");
+        }
+        for (f, why) in NOT_PACKED {
+            assert!(
+                !listed.contains(f),
+                "{f} 登记为「不进包」，却出现在清单里——登记过期了（{why}）"
+            );
+            assert!(
+                dir.join(f).exists(),
+                "{f} 已登记不进包，但产物目录里根本没有它——这条登记该删了，\
+                 否则它会一直替一个不存在的文件开脱"
+            );
+        }
+
+        // 目录里每个根文件都要有去处：不在清单里，就必须在登记表里。
+        for e in fs::read_dir(dir.path()).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !e.path().is_file() || name.starts_with('.') {
+                continue;
+            }
+            let known = listed.contains(&name) || NOT_PACKED.iter().any(|(n, _)| *n == name);
+            assert!(
+                known,
+                "{name} 既没进包也没登记理由——新产物忘了加清单，包里就少了它"
+            );
+        }
     }
 }

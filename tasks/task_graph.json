@@ -620,7 +620,7 @@
       "area": "artifacts",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "pack 清单对齐检查",
       "why": "新增产物文件忘了加进 ROOT_FILES，包能打出来但内容不全，验的人看不出少了什么",
       "files": [

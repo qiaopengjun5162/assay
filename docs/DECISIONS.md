@@ -2,6 +2,40 @@
 
 > 只记「当时为什么这么选」。每条都能在文章里展开成一段。
 
+## D83 同一个产物目录只许一个源：混源会把错误响应存成证据
+
+**背景**：`audit` 用 A 源跑出 `items.jsonl`，之后有人忘了带 `--source`，用 B 源取证据。
+B 源不认识 A 源的 ID，会回 HTTP 200 + `{"success":false,"message":"数据不存在"}`。
+这段字节被原样存进 `evidence/`，哈希完全对得上，`verify-evidence` 一路绿灯——
+**它不是被改了，它只是不是我们以为的东西**。2026-12-05 实际踩到：4 份这样的
+「证据」差点进包，是 `prove` 的「有样例却 0 条定理」把它拦下来的。那条守卫是运气。
+
+**决定**：`evidence::capture_top` 开跑前先读 `run.json` 的 `platform`，
+与当前适配器的 `platform()` 不一致就报错，并点名两个源。拒绝发生在**建目录之前**。
+
+**为什么不在 `verify-evidence` 里查**：那里没有「这批应该是哪个源」的事实可用——
+它只看得见已落盘的字节。事实在 `run.json` 里，所以守卫必须在**取数之前**。
+
+**缺 `run.json` 时不判**：早期产物没有「这批是哪个源」的记录，编一个源名比没有更坏。
+
+## D82 审计包要能被重算，不只是被验哈希
+
+**背景**：`pack` 原来只装 `summary.json` / `evidence.json` / `proofs.json` 等结论与证据，
+**不装** `items.jsonl` 与 `catalog_snapshot.json`。后果：包内哈希能证明「没被改」，
+但读者无法把 `summary.json` 重算一遍——「这份聚合是怎么算出来的」只能听我们说。
+
+**决定**：把能复算的三样装进包（`items.jsonl` / `catalog_snapshot.json` / `run.json`），
+外加 Lean 内核自己的输出 `verify.txt`。实测：解包 → `shasum -a 256 -c MANIFEST.sha256`
+全 OK → `assay --out . report` 重算出的 `summary.json` 与包内那份**逐字段一致**。
+
+**尺寸**：全量快照 46 MB 的 JSON 压完约 5.7 MB，逐条结果 8.7 MB 压完约 1.8 MB。
+比「读者只能相信我们」便宜得多。
+
+**没进包的要写理由**：`pack.rs` 的 `NOT_PACKED` 表逐条写「不进包会丢什么」
+（`done.txt` 是过程状态、`leaderboard*.md` 是渲染视图、`explanations.json` 是模型文本、
+`proofs.md` 是 `proofs.json` 的渲染版）。打包时若发现产物目录里有既没进包、
+也没登记理由的根文件，**当场打印出来**——这正是 T040 抓到的 `proofs.md` 与 `verify.txt`。
+
 ## D81 `--id-file` 的三条硬规矩：空文件不许当「没限定」
 
 **背景**：上百个 sourceCode 走 `--id` 会先撞命令行长度上限（macOS 约 256 KB /

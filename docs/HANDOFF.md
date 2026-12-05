@@ -77,6 +77,13 @@
 - **run.json 记全「怎么跑出来的」**（T036）：补 `resume` / `ids` / `engine`
   （`version` / `commit` / `checks` 规则指纹）。`commit` 由 `crates/core/build.rs`
   构建时注入，工作区脏时带 `-dirty`——用未提交代码跑出的产物必须能被认出来。
+- **审计包能被重算**（D82）：包里多装 `items.jsonl` / `catalog_snapshot.json` /
+  `run.json` / `verify.txt`。实测解包 → `shasum -c` 全 OK → `assay report`
+  重算出的 `summary.json` 与包内那份逐字段一致。不进包的文件在 `NOT_PACKED` 里
+  逐条写理由；产物目录里出现没登记的新文件，打包时当场打印。
+- **混源守卫**（D83）：`capture_top` 先读 `run.json` 的 `platform`，与当前适配器
+  不一致就拒（在建目录之前）。忘了带 `--source` 时，对方的「数据不存在」会被
+  原样存成证据，哈希照样对得上——12-05 实际踩到，靠 prove 的空证明侥幸拦下。
 - **风格门禁补标准号豁免**：`GB/T 36344-2018`、只写条款号的 `GB/T 36344 03`
   不再被当成「没分组的计数」。误报也是一种债，它训练人忽略红色（D73）。
 - 决策记 **D74–D78**；写作规则见 `docs/WRITING_STYLE_ZH.md`。

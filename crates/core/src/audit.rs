@@ -271,6 +271,38 @@ fn repair_progress(jsonl: &Path, done: &Path) -> Result<(usize, bool, bool)> {
     Ok((lines, false, cut_tail))
 }
 
+/// 同一个产物目录里只能有一个数据源。
+///
+/// 为什么要在取证据 / 做证明之前查：`audit` 用 A 源跑出 items，之后有人忘了带
+/// `--source` 就用 B 源取证据。B 源对 A 源的 ID 会答「数据不存在」——那是 HTTP 200
+/// 的正常响应，于是**错误响应被原样存成证据，哈希还完全对得上**。
+/// 2026-12-05 实际踩到：4 份 `{"success":false,"message":"数据不存在"}` 差点进包，
+/// 是 `prove` 的「有样例却 0 条定理」把它拦下来的。那条守卫是运气，这条是查证。
+///
+/// 缺 `run.json`（早期产物）时不判：那时没有「这批是哪个源」的记录，
+/// 编一个源名比没有更坏。
+pub fn check_source_matches_run(out_dir: &str, platform: &str) -> Result<()> {
+    let path = Path::new(out_dir).join("run.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return Ok(()); // 读不成 JSON 由 doctor 去说，这里不抢它的活
+    };
+    let Some(recorded) = v.get("platform").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    if recorded == platform {
+        return Ok(());
+    }
+    Err(Error::Other(format!(
+        "{} 是「{recorded}」跑出来的，当前数据源是「{platform}」——\
+         同一个产物目录里混两个源，会把对方的错误响应当成证据存下来\
+         （哈希照样对得上）。补上对应的 `--source`，或换一个 --out。",
+        path.display()
+    )))
+}
+
 /// 跑一次体检。`done.txt` 记录已完成条数，用于续跑。
 pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOutcome> {
     let t0 = Instant::now();

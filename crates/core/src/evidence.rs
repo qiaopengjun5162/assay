@@ -109,6 +109,10 @@ pub fn capture_top(
 ) -> Result<EvidenceOutcome> {
     let picked = crate::scoring::pick_top(items, top);
 
+    // 存证之前先确认「这批是本源的产物」：混源时对方的错误响应会被当成证据存下来，
+    // 而且哈希完全对得上——它没有坏，只是不是我们以为的东西。
+    crate::audit::check_source_matches_run(out_dir, client.platform())?;
+
     let root = Path::new(out_dir).join("evidence");
     fs::create_dir_all(&root)?;
     let entries: Vec<EvidenceEntry> = crate::util::parallel_fill(0, picked.len(), threads, |i| {
@@ -635,6 +639,45 @@ mod tests {
             "抓取失败时索引是空的，后面的断言都会变成空转"
         );
         serde_json::from_slice(&fs::read(dir.join("evidence.json")).unwrap()).unwrap()
+    }
+
+    /// 混源必须拒：A 源跑出的 items + B 源取证据 = 把 B 的错误响应存成证据，
+    /// 哈希还完全对得上（T040 期间实际踩到）。
+    #[test]
+    fn capturing_from_another_source_is_refused() {
+        let dir = tmp("mixed-source");
+        fs::write(
+            dir.join("run.json"),
+            serde_json::json!({
+                "schema": "assay-run/v1",
+                "platform": "甲平台",
+                "catalogTotal": 1,
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // `EvidenceOutcome` 没派生 Debug，用 match 而不是 expect_err。
+        let err = match capture_top(
+            &[one("s1")],
+            1,
+            dir.to_str().unwrap(),
+            &PairSource {
+                detail: b"{}".to_vec(),
+                preview: b"{}".to_vec(),
+            },
+            1,
+        ) {
+            Ok(_) => panic!("换源取证据必须拒绝"),
+            Err(e) => e,
+        }
+        .to_string();
+        assert!(err.contains("甲平台"), "要点名产物里的源：{err}");
+        assert!(err.contains("测试平台"), "要点名当前源：{err}");
+        assert!(
+            !dir.join("evidence").join(safe_id("s1")).exists(),
+            "拒绝要发生在落盘之前"
+        );
     }
 
     /// 适配器交代不了出处，就别存证：宁可抓不到，也不要一份「只有哈希、

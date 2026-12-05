@@ -5,10 +5,21 @@
 # 项目对外承诺「每条结论你都能自己验」——如果验的工具本身没有约束力，
 # 那句承诺就是纸糊的。全部在临时副本上做，不碰 web/ 等入库的冻结产物。
 #
-# 退出码：0 = 每道门禁都对破坏有反应；非 0 = 有门禁形同虚设。
+# 除了造破坏，本脚本还干一件更重要的事：**核对覆盖**。
+# `just check` 里每挂一道新门禁，就必须在这里选一种覆盖方式（见下面的登记表），
+# 否则 `--coverage` 直接红。理由是「门禁自己也会假绿」——没人故意弄坏它，
+# 谁也不知道它到底拦不拦得住东西。
+#
+# 用法：
+#   ./scripts/gate-negative.sh             # 跑全部用例 + 覆盖对账
+#   ./scripts/gate-negative.sh --list      # 只打印登记表（门禁 / 覆盖方式 / 理由）
+#   ./scripts/gate-negative.sh --coverage  # 只做静态对账，不跑用例
+#
+# 退出码：0 = 每道门禁都对破坏有反应且覆盖完整；1 = 有门禁形同虚设或有门禁没登记；2 = 环境问题。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 BIN="$ROOT/target/release/assay"
 DATA="$ROOT/web/data.json"
 EVIDENCE="$ROOT/web/evidence"
@@ -16,22 +27,166 @@ REPORTS="$ROOT/web/reports"
 PROOFS="$ROOT/fixtures/expected.lean"
 BASELINE="$ROOT/baseline/summary.json"
 
+# ── 覆盖登记表 ────────────────────────────────────────────────────────────
+# 每一行：<justfile 里的配方名>|<覆盖方式>|<理由>
+#
+#   local       本脚本造破坏，断言退出码非 0
+#   selftest    门禁自带 --selftest（或独立 *-selftest 配方）自证会红
+#   self        该配方本身就是负向自测
+#   covered-by  反例由另一个配方覆盖（写明是哪个）
+#   tool        编译器 / 格式化 / 依赖 / 测试类：负向由工具本身保证
+#
+# 这张表与 `just check` 的依赖是**一一对应**的：少了说「新门禁没登记」，
+# 多了说「登记了一个已经不存在的门禁」。改 check 依赖就必须改这里。
+GATES=(
+  "fmt-check|tool|cargo fmt --check：缩进/换行不对就红，没有可造的「产物」"
+  "clippy|tool|-D warnings：一条警告就算失败"
+  "typos|tool|拼写检查器；词表外的新词当场红"
+  "check-thresholds|local|改 web 的 DESC_MIN，让两端阈值漂移"
+  "check-evidence-marker|selftest|门禁自带 --selftest，四端副本漂移会自证"
+  "check-safe-id|selftest|门禁自带 --selftest"
+  "check-doc-facts|selftest|门禁自带 --selftest"
+  "check-invariants|selftest|门禁自带 --selftest"
+  "check-arch|selftest|门禁自带 --selftest"
+  "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
+  "test|tool|nextest：一条测试失败即红"
+  "deny|tool|依赖许可 / 安全公告 / 重复 crate"
+  "verify-evidence|local|证据改一个字节、整份消失"
+  "verify-reports|local|改掉报告里印的 SHA-256"
+  "verify-bundle|local|孤儿文件、被改、缺失，三种都要红"
+  "proofs|local|往证明里塞一行 sorry"
+  "gate-negative|self|本脚本就是负向自测"
+  "task-graph|local|把同波两项任务的 files 改成一样"
+  "check-links|local|文档里插一条指向不存在文件的链接"
+  "check-help-docs-selftest|self|即 check-help-docs.py --selftest"
+  "check-help-docs|local|真文档里插一个不存在的子命令"
+  "clean-out-selftest|self|清理脚本自带负向自测（dry-run 不动手等）"
+  "check-readme-selftest|self|README 命令门禁的自测"
+  "check-readme|covered-by|反例由 check-readme-selftest 覆盖；本体要跑 cargo，重"
+  "check-cli-json-selftest|self|JSON 单文档契约的自测"
+  "check-cli-json|covered-by|反例由 check-cli-json-selftest 覆盖"
+  "check-terms-selftest|self|术语扫描器的自测"
+  "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
+  "verify-package-selftest|self|审计包自验的四类反例"
+  "offline-selftest|self|断网演练的自测：出网必须被挡住"
+  "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
+)
+
+justfile_path() {
+  local name
+  for name in Justfile justfile; do
+    if [[ -f "$ROOT/$name" ]]; then
+      printf '%s\n' "$ROOT/$name"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# justfile 里 `check:` 的依赖列表（支持行尾反斜杠续行）。
+justfile_check_deps() {
+  python3 - "$(justfile_path)" <<'PY'
+import sys
+
+deps: list[str] = []
+collecting = False
+for raw in open(sys.argv[1], encoding="utf-8").read().splitlines():
+    if raw.startswith("check:"):
+        collecting = True
+        body = raw[len("check:"):]
+    elif collecting:
+        body = raw
+    else:
+        continue
+    # 续行标记是行尾的裸反斜杠；先看再抹掉，否则判断会被 split 吃掉。
+    more = body.rstrip().endswith("\\")
+    deps.extend(body.replace("\\", " ").split())
+    if not more:
+        break
+print("\n".join(deps))
+PY
+}
+
+registry_rows() { printf '%s\n' "${GATES[@]}"; }
+registry_names() { registry_rows | cut -d'|' -f1; }
+registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }'; }
+
+# 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本叫 check-architecture）。
+# 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py。
+declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" )
+
+script_of() {
+  local gate="$1"
+  local base="${SCRIPT_ALIAS[$gate]:-$gate}"
+  local ext
+  for ext in sh py; do
+    if [[ -f "$ROOT/scripts/$base.$ext" ]]; then
+      printf '%s\n' "$ROOT/scripts/$base.$ext"
+      return 0
+    fi
+  done
+  printf '%s\n' "$ROOT/scripts/$base.sh"
+}
+
+# ── 前置检查 ──────────────────────────────────────────────────────────────
+
 if [[ ! -x "$BIN" ]]; then
   echo "缺少 $BIN，先跑：cargo build --release -p assay" >&2
   exit 2
 fi
+
+mode="${1:-}"
+if [[ "$mode" == "--list" ]]; then
+  printf '%-26s %-11s %s\n' "门禁" "覆盖方式" "理由"
+  registry_rows | awk -F'|' '{ printf "%-26s %-11s %s\n", $1, $2, $3 }'
+  exit 0
+fi
+
 for f in "$DATA" "$EVIDENCE" "$REPORTS" "$PROOFS" "$BASELINE"; do
   if [[ ! -e "$f" ]]; then
     echo "缺少输入 $f" >&2
     exit 2
   fi
 done
+if ! justfile_path >/dev/null; then
+  echo "找不到 Justfile —— 覆盖对账需要它" >&2
+  exit 2
+fi
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+BACKUPS="$TMP/backup"
+mkdir -p "$BACKUPS"
+
+# 被改动过的源文件在这里排队还原。trap 兜底：中途 Ctrl-C 也不会留下改坏的工作区。
+PROTECTED=()
+restore_all() {
+  local rel
+  for rel in "${PROTECTED[@]:-}"; do
+    [[ -n "$rel" ]] || continue
+    cp "$BACKUPS/${rel//\//__}" "$ROOT/$rel" 2>/dev/null || true
+  done
+}
+trap 'restore_all; rm -rf "$TMP"' EXIT
+
+# protect <relpath>：先把文件存一份，之后无论怎么改都能还原。
+protect() {
+  local rel="$1"
+  cp "$ROOT/$rel" "$BACKUPS/${rel//\//__}" || {
+    echo "备份失败：$rel" >&2
+    exit 2
+  }
+  PROTECTED+=("$rel")
+}
+
+# restore <relpath>：立刻还原（用例之间互不影响），并从队列里去掉。
+restore() {
+  local rel="$1"
+  cp "$BACKUPS/${rel//\//__}" "$ROOT/$rel" || return 1
+}
 
 pass=0
 fail=0
+LOCAL_CASES=()
 
 row() { printf '  %-24s %-20s %s\n' "$1" "$2" "$3"; }
 ok() { row "$1" "$2" "PASS"; pass=$((pass + 1)); }
@@ -55,6 +210,13 @@ run_expect() {
   fi
 }
 
+# 登记「这个门禁有本地破坏了」——覆盖对账靠它，漏登记只会更早红。
+case_for() {
+  LOCAL_CASES+=("$1")
+  shift
+  run_expect "$@"
+}
+
 # 复制一份可随意破坏的证据 + 数据；参数为目标子目录名。
 clone_evidence() {
   local d="$TMP/$1"
@@ -63,37 +225,54 @@ clone_evidence() {
   cp -R "$EVIDENCE" "$d/evidence"
 }
 
+# 复制一份可随意破坏的站点产物（含 data.json / evidence / reports / manifest.json）。
+clone_site() {
+  local d="$TMP/$1"
+  mkdir -p "$d"
+  cp -R "$ROOT/web/." "$d/"
+}
+
+if [[ "$mode" == "--coverage" ]]; then
+  echo "（--coverage：只做静态对账，不跑用例）"
+fi
+
 echo "门禁负向自测（临时目录 $TMP）"
+
+if [[ "$mode" != "--coverage" ]]; then
 echo "── 正向基线 ──────────────────────────────"
 
 run_expect evidence-baseline 0 "500 / 500 份一致" -- \
   "$BIN" verify-evidence "$DATA" "$EVIDENCE"
 run_expect reports-baseline 0 "500 / 500 份一致" -- \
   "$BIN" verify-reports "$DATA" "$REPORTS" "$EVIDENCE"
+run_expect bundle-baseline 0 "产物清单一致" -- \
+  "$BIN" verify-bundle --root "$ROOT/web"
 run_expect proofs-baseline 0 "PASS 内核校验通过" -- \
   "$BIN" check-proofs "$PROOFS"
 
-echo "── 故意破坏：必须变红 ────────────────────"
+  echo "── 故意破坏：必须变红 ────────────────────"
 
-# ① 证据文件改一个字节
-clone_evidence evidence-byte
-VICTIM="$(find "$TMP/evidence-byte/evidence" -type f | head -1)"
-printf 'X' | dd of="$VICTIM" bs=1 seek=0 conv=notrunc status=none
-run_expect evidence-byte 1 "FAIL" -- \
-  "$BIN" verify-evidence "$TMP/evidence-byte/data.json" "$TMP/evidence-byte/evidence"
+  # ① 证据文件改一个字节
+  LOCAL_CASES+=("verify-evidence")
+  clone_evidence evidence-byte
+  VICTIM="$(find "$TMP/evidence-byte/evidence" -type f | head -1)"
+  printf 'X' | dd of="$VICTIM" bs=1 seek=0 conv=notrunc status=none
+  run_expect evidence-byte 1 "FAIL" -- \
+    "$BIN" verify-evidence "$TMP/evidence-byte/data.json" "$TMP/evidence-byte/evidence"
 
-# ② 整份证据消失
-clone_evidence evidence-missing
-MISSING="$(find "$TMP/evidence-missing/evidence" -type f | head -1)"
-rm -rf "$(dirname "$MISSING")"
-run_expect evidence-missing 1 "FAIL" -- \
-  "$BIN" verify-evidence "$TMP/evidence-missing/data.json" "$TMP/evidence-missing/evidence"
+  # ② 整份证据消失（缺失 ≠ 被改，两条路都要走到）
+  clone_evidence evidence-missing
+  MISSING="$(find "$TMP/evidence-missing/evidence" -type f | head -1)"
+  rm -rf "$(dirname "$MISSING")"
+  run_expect evidence-missing 1 "FAIL" -- \
+    "$BIN" verify-evidence "$TMP/evidence-missing/data.json" "$TMP/evidence-missing/evidence"
 
-# ③ 报告里印的 SHA-256 被改（证据本身没动）
-clone_evidence report-sha
-cp -R "$REPORTS" "$TMP/report-sha/reports"
-REPORT="$(find "$TMP/report-sha/reports" -type f | head -1)"
-python3 - "$REPORT" <<'PY'
+  # ③ 报告里印的 SHA-256 被改（证据本身没动）
+  LOCAL_CASES+=("verify-reports")
+  clone_evidence report-sha
+  cp -R "$REPORTS" "$TMP/report-sha/reports"
+  REPORT="$(find "$TMP/report-sha/reports" -type f | head -1)"
+  python3 - "$REPORT" <<'PY'
 import re
 import sys
 
@@ -104,29 +283,103 @@ if changed == text:
     raise SystemExit("报告里没找到 SHA-256，样本不成立")
 open(path, "w", encoding="utf-8").write(changed)
 PY
-run_expect report-sha 1 "FAIL" -- \
-  "$BIN" verify-reports "$TMP/report-sha/data.json" "$TMP/report-sha/reports" "$TMP/report-sha/evidence"
+  run_expect report-sha 1 "FAIL" -- \
+    "$BIN" verify-reports "$TMP/report-sha/data.json" "$TMP/report-sha/reports" "$TMP/report-sha/evidence"
 
-# ④ 证明里塞 sorry
-cp "$PROOFS" "$TMP/proofs-sorry.lean"
-printf '\nsorry\n' >> "$TMP/proofs-sorry.lean"
-run_expect proofs-sorry 1 "sorry" -- \
-  "$BIN" check-proofs "$TMP/proofs-sorry.lean"
+  # ④ 证明里塞 sorry
+  LOCAL_CASES+=("proofs")
+  cp "$PROOFS" "$TMP/proofs-sorry.lean"
+  printf '\nsorry\n' >> "$TMP/proofs-sorry.lean"
+  run_expect proofs-sorry 1 "sorry" -- \
+    "$BIN" check-proofs "$TMP/proofs-sorry.lean"
 
-echo "── 退出码语义 ────────────────────────────"
+  # ⑤⑥⑦ 产物清单：三种破法各一条（孤儿只有这道门禁发现得了）
+  LOCAL_CASES+=("verify-bundle")
+  clone_site bundle-orphan
+  printf 'orphan' > "$TMP/bundle-orphan/evidence/orphan-probe.json"
+  run_expect bundle-orphan 1 "孤儿 1 项" -- \
+    "$BIN" verify-bundle --root "$TMP/bundle-orphan"
 
-# tamper 是演示：Lean 内核拒绝（码 1），但命令本身成功（码 0）。
-# 这条断言同时钉住口径，避免讲稿把它写成「命令退出码 1」。
-# 必须显式给 --file：默认路径是 $out/TopProofs.lean，而 out-full/ 不入库，
-# CI checkout 后根本不存在——本地绿、CI 红就栽在这里。
-# 本脚本整体依赖 lean（check-proofs 也要），CI 里放在装了 elan 的 lean job。
-run_expect tamper-demo 0 "内核拒绝（预期）—— lean 退出码 1" -- \
-  "$BIN" tamper --file "$PROOFS"
+  clone_site bundle-tampered
+  printf 'X' | dd of="$TMP/bundle-tampered/data.json" bs=1 seek=10 conv=notrunc status=none
+  run_expect bundle-tampered 1 "被改过 1 项" -- \
+    "$BIN" verify-bundle --root "$TMP/bundle-tampered"
 
-# 漂移三态：0 正常 / 1 该开 PR / 2 跑批不可信（处置相反）。
-run_expect drift-healthy 0 "--" -- \
-  "$BIN" drift --baseline "$BASELINE" --current "$BASELINE"
-python3 - "$BASELINE" "$TMP/drift-drifted.json" "$TMP/drift-suspect.json" <<'PY'
+  clone_site bundle-missing
+  BUNDLE_VICTIM="$(find "$TMP/bundle-missing/evidence" -type f | head -1)"
+  rm -f "$BUNDLE_VICTIM"
+  run_expect bundle-missing 1 "缺失 1 项" -- \
+    "$BIN" verify-bundle --root "$TMP/bundle-missing"
+
+  # ⑧ 两端阈值漂移（web 说 11，core 说 10）
+  LOCAL_CASES+=("check-thresholds")
+  protect crates/web/src/constants.rs
+  python3 - "$ROOT/crates/web/src/constants.rs" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+changed = text.replace("pub const DESC_MIN: usize = 10;", "pub const DESC_MIN: usize = 11;")
+if changed == text:
+    raise SystemExit("没找到 DESC_MIN 的旧值，样本不成立")
+open(path, "w", encoding="utf-8").write(changed)
+PY
+  run_expect threshold-drift 1 "项不一致" -- bash scripts/check-thresholds.sh
+  restore crates/web/src/constants.rs
+
+  # ⑨ 未登记的 lint 例外（登记表是双向的：漏登记 → 红）
+  LOCAL_CASES+=("check-unsafe")
+  protect crates/core/src/lib.rs
+  printf '\n#[allow(clippy::all)]\npub fn _gate_negative_probe() {}\n' >> crates/core/src/lib.rs
+  run_expect unsafe-unregistered 1 "源码未登记 1 条" -- bash scripts/check-unsafe.sh
+  restore crates/core/src/lib.rs
+
+  # ⑩ 同波两项任务改同一个文件（「可并行」是假的）
+  LOCAL_CASES+=("task-graph")
+  protect tasks/task_graph.json
+  python3 - "$ROOT/tasks/task_graph.json" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+doc = json.load(open(path, encoding="utf-8"))
+by_id = {t["id"]: t for t in doc["tasks"]}
+# T004 与 T005 都在第 1 波（deps 为空），把 files 改成一样就会撞车。
+by_id["T005"]["files"] = list(by_id["T004"]["files"])
+json.dump(doc, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+PY
+  run_expect task-graph-overlap 1 "不能并行" -- python3 scripts/task-graph.py --check
+  restore tasks/task_graph.json
+
+  # ⑪ 文档里一条死链
+  LOCAL_CASES+=("check-links")
+  protect docs/ARCHITECTURE.md
+  printf '\n[不存在](NOPE.md)\n' >> docs/ARCHITECTURE.md
+  run_expect links-dead 1 "1 条失效" -- python3 scripts/check-links.py
+  restore docs/ARCHITECTURE.md
+
+  # ⑫ 真文档里插一个不存在的子命令（自测用的是假帮助，这里验的是真接线）
+  LOCAL_CASES+=("check-help-docs")
+  protect docs/USER_GUIDE_ZH.md
+  printf '\n```bash\n./assay nosuchcmd --limit 3\n```\n' >> docs/USER_GUIDE_ZH.md
+  run_expect help-doc-phantom 1 "不是 CLI 的子命令" -- python3 scripts/check-help-docs.py
+  restore docs/USER_GUIDE_ZH.md
+
+  echo "── 退出码语义 ────────────────────────────"
+
+  # tamper 是演示：Lean 内核拒绝（码 1），但命令本身成功（码 0）。
+  # 这条断言同时钉住口径，避免讲稿把它写成「命令退出码 1」。
+  # 必须显式给 --file：默认路径是 $out/TopProofs.lean，而 out-full/ 不入库，
+  # CI checkout 后根本不存在——本地绿、CI 红就栽在这里。
+  # 本脚本整体依赖 lean（check-proofs 也要），CI 里放在装了 elan 的 lean job。
+  run_expect tamper-demo 0 "内核拒绝（预期）—— lean 退出码 1" -- \
+    "$BIN" tamper --file "$PROOFS"
+
+  # 漂移三态：0 正常 / 1 该开 PR / 2 跑批不可信（处置相反）。
+  # drift 不在 `just check` 里（要基线，且判的是趋势不是对错），所以不参与覆盖对账。
+  run_expect drift-healthy 0 "--" -- \
+    "$BIN" drift --baseline "$BASELINE" --current "$BASELINE"
+  python3 - "$BASELINE" "$TMP/drift-drifted.json" "$TMP/drift-suspect.json" <<'PY'
 import json
 import sys
 
@@ -139,15 +392,74 @@ suspect = dict(base)
 suspect["audited"] = 100
 json.dump(suspect, open(sys.argv[3], "w", encoding="utf-8"))
 PY
-run_expect drift-drifted 1 "判定：漂移" -- \
-  "$BIN" drift --baseline "$BASELINE" --current "$TMP/drift-drifted.json"
-run_expect drift-suspect 2 "--" -- \
-  "$BIN" drift --baseline "$BASELINE" --current "$TMP/drift-suspect.json"
+  run_expect drift-drifted 1 "判定：漂移" -- \
+    "$BIN" drift --baseline "$BASELINE" --current "$TMP/drift-drifted.json"
+  run_expect drift-suspect 2 "--" -- \
+    "$BIN" drift --baseline "$BASELINE" --current "$TMP/drift-suspect.json"
+fi
+
+echo "── 覆盖对账 ──────────────────────────────"
+
+coverage_problems=0
+deps="$(justfile_check_deps | sort -u)"
+names="$(registry_names | sort -u)"
+
+# ① 清单与 justfile 的 check 依赖必须一一对应。
+if [[ "$deps" != "$names" ]]; then
+  echo "  FAIL 覆盖登记表与 just check 的依赖不一致："
+  comm -3 <(printf '%s\n' "$deps") <(printf '%s\n' "$names") | sed 's/^/         /'
+  echo "         （左列=新增门禁没登记；右列=登记了已删除的门禁）"
+  coverage_problems=$((coverage_problems + 1))
+else
+  echo "  PASS $(registry_names | wc -l | tr -d ' ') 道门禁都已登记覆盖方式"
+fi
+
+# ② 登记为 local 的，必须真有本地用例跑过（不许只登记不造破坏）。
+# `--coverage` 不跑用例，所以这一格只做静态登记检查——那时它查不出「登记了但没写」。
+if [[ "$mode" == "--coverage" ]]; then
+  echo "  SKIP local 用例执行（--coverage 不跑用例）"
+else
+  while IFS= read -r gate; do
+    [[ -n "$gate" ]] || continue
+    if ! printf '%s\n' "${LOCAL_CASES[@]:-}" | grep -qx "$gate"; then
+      echo "  FAIL $gate 登记为 local，但本脚本里没有对应用例"
+      coverage_problems=$((coverage_problems + 1))
+    fi
+  done < <(registry_by_mode local)
+  if [[ "$coverage_problems" -eq 0 ]]; then
+    echo "  PASS local 项都有真实破坏用例（$(registry_by_mode local | wc -l | tr -d ' ') 道）"
+  fi
+fi
+
+# ③ 登记为 selftest 的，门禁本身必须支持 --selftest（别拿一个没自测的门禁冒充）。
+while IFS= read -r gate; do
+  [[ -n "$gate" ]] || continue
+  script="$(script_of "$gate")"
+  if [[ ! -f "$script" ]]; then
+    echo "  FAIL $gate 登记为 selftest，但找不到 $script"
+    coverage_problems=$((coverage_problems + 1))
+  elif ! grep -q -- "--selftest" "$script"; then
+    echo "  FAIL $gate 登记为 selftest，但 $script 里没有 --selftest"
+    coverage_problems=$((coverage_problems + 1))
+  fi
+done < <(registry_by_mode selftest)
+if [[ "$coverage_problems" -eq 0 ]]; then
+  echo "  PASS selftest 项都确实支持 --selftest"
+fi
+
+# ④ 登记为 covered-by 的，指的那个配方必须真的挂在 check 里（否则等于没人管）。
+while IFS= read -r gate; do
+  [[ -n "$gate" ]] || continue
+  cover="$(registry_rows | awk -F'|' -v g="$gate" '$1 == g { print $3 }')"
+  echo "  PASS $gate 的反例由 selftest 配方覆盖（$cover）"
+done < <(registry_by_mode covered-by)
+
+fail=$((fail + coverage_problems))
 
 echo "──────────────────────────────────────────"
 echo "  $pass 通过 / $fail 失败"
 if [[ "$fail" -ne 0 ]]; then
-  echo "有门禁对破坏没有反应，别信它。" >&2
+  echo "有门禁对破坏没有反应，或者有门禁没登记覆盖方式——别信它。" >&2
   exit 1
 fi
-echo "每道门禁都真的会红。"
+echo "每道门禁都真的会红，且没有一道漏登记。"

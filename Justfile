@@ -136,7 +136,9 @@ bundle:
 verify-bundle:
     cargo run --release -q -p assay -- verify-bundle --root web
 
-# 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）
+# 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）。
+# 附带覆盖对账：`just check` 里新挂一道门禁，却没说清它靠什么证明会红，直接红。
+# --list 看登记表；--coverage 只做静态对账、不跑用例（秒回）。
 gate-negative:
     ./scripts/gate-negative.sh
 

@@ -957,7 +957,7 @@
       "area": "gates",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "新门禁必须配破坏用例",
       "why": "门禁自己也会假绿；每条门禁至少要有一个「故意弄坏必须红」的用例",
       "files": [

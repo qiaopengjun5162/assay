@@ -111,7 +111,9 @@ impl FailKind {
     fn of_error(e: &crate::Error) -> Self {
         match e {
             crate::Error::Http(_) | crate::Error::Io(_) => Self::Network,
-            crate::Error::Json(_) | crate::Error::Other(_) => Self::Shape,
+            crate::Error::Json(_) | crate::Error::Other(_) | crate::Error::Unusable(_) => {
+                Self::Shape
+            }
         }
     }
 }
@@ -162,6 +164,19 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         catalog.len(),
         t0.elapsed().as_secs_f64()
     ));
+
+    // 目录 0 条：来源一条都没返回。往下走会落一份空快照 + 空 items，
+    // 而 `audited: 0` 配一排 0 在页面上长得像「全部通过」——12-05 就踩过一次
+    // （audited=0，后面 30 条、671 条定理照旧）。在写任何产物之前就拒：
+    // 半份产物比没有产物更难查。
+    if catalog.is_empty() {
+        return Err(Error::Unusable(format!(
+            "目录 0 条：数据源「{}」没返回任何条目。\
+             空批次不落任何产物——`audited: 0` 会被读成「全部通过」，\
+             而实际上是这次什么都没查到。先确认来源与网络，再重跑。",
+            client.platform()
+        )));
+    }
 
     // 目录快照必须落盘：aggregate 靠 updateTime 算滞后天数。
     // 带版本落盘，读取侧（`parse_catalog_snapshot`）才能把「格式不认识」和
@@ -437,20 +452,122 @@ fn audit_one(
     (d, None)
 }
 
-/// 读回 items.jsonl，跳过坏行。
+/// 读回 items.jsonl；**坏行报错，不跳过**。
+///
+/// 以前是 `filter_map(.. .ok())`：一行 JSON 坏了就静默丢掉。后果不是「少一行」，
+/// 是**这批的条数悄悄变小**——2 万条里坏 3 行，聚合报 24,319，没人看得出；
+/// 全坏就是 0 条，而 0 条在页面上长得跟「没问题」一样（T038）。
+/// 现在把行号报出来：坏了就修，不带着残缺去聚合。
 pub fn read_items(path: &str) -> Result<Vec<Dataset>> {
     let text = fs::read_to_string(path).map_err(Error::Io)?;
-    Ok(text
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect())
+    let mut out = Vec::new();
+    let mut bad: Vec<usize> = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Dataset>(line) {
+            Ok(d) => out.push(d),
+            Err(_) => bad.push(i + 1),
+        }
+    }
+    if !bad.is_empty() {
+        let at = bad
+            .iter()
+            .take(3)
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        return Err(Error::Unusable(format!(
+            "{path} 有 {} 行读不成记录（第 {at} 行…）。\
+             静默跳过会让这批的条数悄悄变少，0 条又长得像「全部通过」——\
+             修好文件或重跑，不要带着残缺行去聚合。",
+            bad.len()
+        )));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::DatasetMeta;
+
+    // ---- T038：目录 0 条不落产物 ----
+
+    /// 一个「一条都不返回」的源：模拟接口安静地回了空目录。
+    /// 这类失败最像成功——所以必须在落盘前拒。
+    struct EmptyCatalog;
+
+    impl CatalogSource for EmptyCatalog {
+        fn platform(&self) -> &str {
+            "空目录测试源"
+        }
+        fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((0, 0, vec![]))
+        }
+        fn catalog_all(&self, _threads: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(vec![])
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            unreachable!("空目录不该走到逐条体检")
+        }
+        fn rows(&self, _id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
+            unreachable!("空目录不该走到逐条体检")
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            unreachable!("空目录不该走到逐条体检")
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            unreachable!("空目录不该走到逐条体检")
+        }
+        fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
+            unreachable!("空目录不该走到逐条体检")
+        }
+    }
+
+    #[test]
+    fn an_empty_catalog_is_refused_before_anything_is_written() {
+        let dir = crate::testtmp::TmpDir::new("audit-empty-catalog");
+        let opts = AuditOptions {
+            threads: 2,
+            limit: 10,
+            out_dir: dir.to_string_lossy().into_owned(),
+            ids: None,
+            resume: false,
+        };
+        let err = match audit(&opts, &EmptyCatalog) {
+            Ok(_) => panic!("空目录被当成一次成功的体检"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, Error::Unusable(_)), "要归到「不可用」：{err}");
+        assert!(err.to_string().contains("目录 0 条"), "要点名成因：{err}");
+        for f in ["items.jsonl", "catalog_snapshot.json", "run.json"] {
+            assert!(!dir.join(f).exists(), "拒了就不该留下 {f}");
+        }
+    }
+
+    // ---- T038：坏行要点名，不能静默跳过 ----
+
+    /// 一行坏 JSON 以前会被 `filter_map(..ok())` 静默吞掉：条数悄悄变少，
+    /// 全坏就是 0 条，而 0 条在页面上长得像「没问题」。
+    #[test]
+    fn a_line_that_is_not_a_record_is_named_instead_of_dropped() {
+        let f = crate::testtmp::TmpFile::new("items-bad", "items.jsonl");
+        f.write_str("{\"id\":\"ok-1\"}\nnot json\n{\"id\":\"ok-2\"}\n");
+        let err = read_items(f.to_str().unwrap()).unwrap_err().to_string();
+        assert!(err.contains("第 2 行"), "要点名坏行行号：{err}");
+        assert!(err.contains("1 行读不成记录"), "要报出坏了几行：{err}");
+    }
+
+    /// 空文件由读取层照常返回空——「空批次要不要拒」是聚合层的决定
+    /// （`aggregate` 里拒），读取层不该替它决定，也不该 panic。
+    #[test]
+    fn an_empty_file_reads_as_no_items() {
+        let f = crate::testtmp::TmpFile::new("items-empty", "items.jsonl");
+        f.write_str("\n\n");
+        assert!(read_items(f.to_str().unwrap()).unwrap().is_empty());
+    }
 
     /// 三处同时有值必须取外部目录——它是唯一独立基准。
     #[test]

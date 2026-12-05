@@ -590,7 +590,7 @@
       "area": "artifacts",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "空输入不产假数字",
       "why": "0 条体检时聚合仍输出 0 命中/0 占比，看起来像「全部通过」",
       "files": [

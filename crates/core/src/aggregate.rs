@@ -239,6 +239,19 @@ pub fn schema_tautology<'a>(origins: impl Iterator<Item = &'a str>) -> bool {
 
 pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<Value> {
     let items = crate::audit::read_items(items_path)?;
+
+    // 0 条不产聚合（T038）。这里必须**拒**，不能照常输出：
+    // `audited: 0` 配一排 `0`，读起来就是「一条问题都没有」，
+    // 而事实是这次什么都没查。空批次要么是数据源没返回，要么是上游断了——
+    // 两种都不该产出一份看起来干净的 summary。
+    if items.is_empty() {
+        return Err(crate::Error::Unusable(format!(
+            "{items_path} 里一条记录都没有：没有数据就没有结论。\
+             空批次不产 summary——`0 命中 / 0 占比` 会被读成「全部通过」，\
+             而实际上是这次什么都没查。先确认数据源真的返回了条目，再重跑。"
+        )));
+    }
+
     let catalog = load_catalog(catalog_path)?;
     let by_id: HashMap<&str, &CatalogRecord> = catalog.iter().map(|r| (r.id.as_str(), r)).collect();
 
@@ -552,6 +565,35 @@ mod tests {
         assert!(load_catalog(missing.to_str().unwrap()).unwrap().is_empty());
     }
 
+    // ---- T038：0 条不产假数字 ----
+
+    /// 空批次必须**拒**，不能输出一排 0：`audited: 0` 配 `0` 命中，
+    /// 读起来就是「一条问题都没有」，而事实是这次什么都没查。
+    /// 同时断言「没写出 summary.json」——拒了还留半份产物，等于换一种方式撒谎。
+    #[test]
+    fn an_empty_batch_is_refused_instead_of_summarised_as_all_zeros() {
+        let dir = crate::testtmp::TmpDir::new("aggregate-empty");
+        let items = dir.join("items.jsonl");
+        fs::write(&items, b"").unwrap();
+        let out = dir.join("out");
+        fs::create_dir_all(&out).unwrap();
+        let catalog = dir.join("catalog_snapshot.json");
+
+        let err = aggregate(
+            items.to_str().unwrap(),
+            catalog.to_str().unwrap(),
+            out.to_str().unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("一条记录都没有"), "要说清是空批次：{err}");
+        assert!(err.contains("全部通过"), "要说清 0 会被误读成什么：{err}");
+        assert!(
+            !out.join("summary.json").exists(),
+            "拒了就不该留下 summary.json"
+        );
+    }
+
     // ---- T033：榜单头三行 ----
 
     /// 快照：三行的字面量定死。改版式必须先改这条测试——这三行是对外承诺，
@@ -592,7 +634,9 @@ mod tests {
     fn header_date_comes_from_run_json_not_the_clock() {
         let dir = crate::testtmp::TmpDir::new("agg-captured-at");
         let items = dir.join("items.jsonl");
-        fs::write(&items, "").unwrap();
+        // 一条就够：T038 之后空批次会被拒，这条测试验的是「头部日期从哪来」，
+        // 不该因为另一条规则而造一个空批次。
+        fs::write(&items, "{\"id\":\"a\",\"name\":\"甲\"}\n").unwrap();
         let catalog = dir.join("catalog_snapshot.json");
         fs::write(&catalog, "[]").unwrap();
         fs::write(

@@ -91,8 +91,15 @@ pub(crate) fn print_checks(
     }
 
     if total == 0 {
+        // 两种 0 条要分开说：文件不在（还没跑过）与文件在但一行都没有（跑空了）。
+        // 后者更危险——它看起来像跑完了，实际什么都没查（T038）。
+        let why = if Path::new(items_path).is_file() {
+            format!("{items_path} 里一行记录都没有：跑空了，命中数没有意义")
+        } else {
+            format!("没找到 {items_path}，只打定义；跑一次 audit 或传 --items 才有命中数")
+        };
         println!(
-            "规则集 {}：检查项 {} 条（没找到 {items_path}，只打定义；跑一次 audit 或传 --items 才有命中数）",
+            "规则集 {}：检查项 {} 条（{why}）",
             ruleset.as_str(),
             tally.len()
         );

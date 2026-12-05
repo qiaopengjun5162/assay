@@ -50,6 +50,13 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Other(String),
+    /// 输入本身不可用（跑空了 / 文件里混着坏行 / 快照版本认不得）。
+    ///
+    /// 与 `Other` 分开，是为了让 CLI 能给出**正确的退出码**：这一档没有结论，
+    /// 不该走「结论为不通过」（码 1）——那会让人以为我们看过这批数据并判了它。
+    /// 见 main.rs 的 `exit_code_for`。
+    #[error("{0}")]
+    Unusable(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

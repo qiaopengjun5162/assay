@@ -403,11 +403,24 @@ pub(crate) enum Command {
     },
 }
 
+/// 错误 → 退出码。**不再是「一律 1」**。
+///
+/// 码 1 是「结论为不通过」，意思是「我们看过这批数据，判它不合格」。
+/// 输入跑空了、文件里混着坏行、快照版本认不得——这些是**没有结论**，
+/// 拿 1 报出去，等于用错的方式说一件对的事：自动化会把它记成一次「判红」，
+/// 而实际上我们连看都没看成。这一档按帮助里写的「2 跑批不可信」走。
+fn exit_code_for(e: &assay_core::Error) -> i32 {
+    match e {
+        assay_core::Error::Unusable(_) => 2,
+        _ => 1,
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
     if let Err(e) = run(cli) {
         eprintln!("错误: {e}");
-        std::process::exit(1);
+        std::process::exit(exit_code_for(&e));
     }
 }
 
@@ -685,6 +698,16 @@ mod tests {
             }
             .exit_code(),
             2
+        );
+        // 2 还有第二条触发路径：输入本身不可用（T038）。空批次曾被聚合成
+        // 一排 0，退出码 1——那等于「判了它」，而实际连看都没看成。
+        assert_eq!(
+            exit_code_for(&assay_core::Error::Unusable("跑空了".into())),
+            2
+        );
+        assert_eq!(
+            exit_code_for(&assay_core::Error::Other("别的问题".into())),
+            1
         );
     }
 

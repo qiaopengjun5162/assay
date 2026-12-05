@@ -363,6 +363,15 @@ f.onload = async () => {
   } catch (e) {
     ck('探针异常', false, String(e));
   }
+  // 结构自检：T049 把行从 a.row 拆成 div.row > a.rowlink 时，门禁没跟着改，
+  // 页面渲染正常却被判「白屏」，查了很久才发现不是产品坏而是门禁坏。
+  // 这里直接断言真实首页首行的结构；结构再漂移时红在这里，
+  // 一眼看出是「DOM 结构变了」而不是「页面白屏了」。
+  w.location.hash = '#/'; await sleep(500);
+  const firstRow = doc.querySelector('.board div.row');
+  ck('榜单行是 div.row 且内含 a.rowlink',
+     !!firstRow && firstRow.tagName === 'DIV' && !!firstRow.querySelector('a.rowlink'),
+     firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }

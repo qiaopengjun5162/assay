@@ -893,6 +893,29 @@ mod tests {
         }
     }
 
+    /// 剥尾只在**真的以那两个尾巴结尾时**才发生。
+    ///
+    /// 这条钉的是 `trimmed.len() > tail.len() && trimmed.ends_with(tail)` 里的
+    /// **合取**：把 `&&` 写成 `\|\|` 之后，「不够长但也剥」和「够长但没结尾也剥」
+    /// 都会开始乱剥。后者更毒——`每年2次` 会被削成 `每年`，于是「没见过的写法」
+    /// 静默变成「年更」，词表覆盖率凭空涨一档，而且没有任何一处会报错。
+    ///
+    /// `每年2次` 是真实平台上见过的写法（「每年 N 次」句式），词表里刻意没有它：
+    /// 认不出来就该说认不出来，不能靠削尾猜出来。
+    #[test]
+    fn the_suffix_is_only_stripped_when_it_is_really_the_suffix() {
+        for raw in ["每年2次", "每月更新中", "每季一次（视情况）"] {
+            assert_eq!(
+                parse_cycle(raw),
+                CycleKind::Unknown,
+                "「{raw}」不该靠削尾猜出周期"
+            );
+        }
+        // 真的以尾巴结尾时才剥——这一侧也要钉，别把上面的测试写成「一律不剥」。
+        assert_eq!(parse_cycle("每年更新"), CycleKind::Yearly);
+        assert_eq!(parse_cycle("每季度一次"), CycleKind::Quarterly);
+    }
+
     /// 「不更新」必须在剥尾之前被认出：先剥「更新」会剩一个「不」，
     /// 停更就变成未知。这条钉的是**顺序**，不是文案。
     #[test]
@@ -1260,6 +1283,30 @@ mod tests {
         for n in NoVerdict::ALL {
             assert!(!n.reason_zh().is_empty(), "{n:?} 要给中文理由");
             assert!(!n.reason_zh().contains("其他"), "不许用「其他」兜底");
+        }
+    }
+
+    /// 三态结论的短名与「有没有结论」也必须是固定语义。
+    ///
+    /// `as_str` 的返回值会进 `summary.json`，改名等于改产物语义；`decided` 是
+    /// 「判不了」和「有结论」的唯一分界。两者都只有一处实现，也都必须被钉住——
+    /// 原来只断言了 `Undecided.decided() == false`，于是「永远返回 false」
+    /// 这个变异体能活下来：它把「逾期」和「没逾期」全说成「判不了」，
+    /// 页面上会整体变成「无法判断」，而测试一条不红。
+    #[test]
+    fn overdue_verdict_labels_and_decided_are_stable() {
+        assert_eq!(OverdueVerdict::Overdue.as_str(), "overdue");
+        assert_eq!(OverdueVerdict::WithinCycle.as_str(), "within-cycle");
+        assert_eq!(
+            OverdueVerdict::Undecided(NoVerdict::NoCycle).as_str(),
+            "undecided"
+        );
+        assert!(OverdueVerdict::Overdue.decided(), "逾期是有结论的");
+        assert!(OverdueVerdict::WithinCycle.decided(), "在周期内是有结论的");
+        for n in NoVerdict::ALL {
+            let v = OverdueVerdict::Undecided(n);
+            assert!(!v.decided(), "{n:?} 应当算「判不了」");
+            assert_eq!(v.as_str(), "undecided", "{n:?} 的短名不该随原因变");
         }
     }
 

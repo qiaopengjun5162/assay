@@ -8,6 +8,7 @@
 
 新增或改动文件前先读：
 
+- `docs/START_HERE_ZH.md`（第一页：这是什么、做到哪了、还剩什么）
 - 本文件
 - `CLAUDE.md`
 - `docs/ENGINEERING_LESSONS_ZH.md`（排障前必搜）

@@ -58,7 +58,7 @@ GATES=(
   "verify-bundle|local|孤儿文件、被改、缺失，三种都要红"
   "proofs|local|往证明里塞一行 sorry"
   "gate-negative|self|本脚本就是负向自测"
-  "task-graph|local|把同波两项任务的 files 改成一样"
+  "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的进度数字"
   "check-links|local|文档里插一条指向不存在文件的链接"
   "check-style-selftest|self|即 check-style.py --selftest"
   "check-style|local|真文档里插一个没分组的五位数"
@@ -386,6 +386,23 @@ json.dump(doc, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 PY
   run_expect task-graph-overlap 1 "不能并行" -- python3 scripts/task-graph.py --check
   restore tasks/task_graph.json
+
+  # ⑩b 第一页的进度数字被手改：进度是唯一由生成块守的数字，抄错一位就得红。
+  # （探针改的正是文件名里那行「完成 N / M」，模拟最典型的「手抄进度」）
+  protect docs/START_HERE_ZH.md
+  python3 - "$ROOT/docs/START_HERE_ZH.md" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text, n = re.subn(r"完成 \d+ / \d+", "完成 99 / 100", text, count=1)
+if n != 1:
+    raise SystemExit("没找到进度行，样本不成立")
+open(path, "w", encoding="utf-8").write(text)
+PY
+  run_expect task-graph-first-stale 1 "进度块已过期" -- python3 scripts/task-graph.py --check
+  restore docs/START_HERE_ZH.md
 
   # ⑪ 文档里一条死链
   LOCAL_CASES+=("check-links")

@@ -308,6 +308,7 @@ assay explain --probe
 
 ## 文档
 
+- [docs/START_HERE_ZH.md](docs/START_HERE_ZH.md) — **第一页**：给第一次打开仓库的 AI/接手的人——先读什么、做到哪了、还剩什么、怎么接着做
 - [docs/TEAM_DAY_ONE.md](docs/TEAM_DAY_ONE.md) — 新队友第一天怎么加入（10 分钟上手，先读这个）
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — 需求、范围、验收标准、指标定义
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 分层、数据流、模块契约、不变量

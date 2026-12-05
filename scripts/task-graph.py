@@ -13,7 +13,7 @@
 
 用法：
   python3 scripts/task-graph.py --check    # 校验 + 文档是否过期（CI/just 用这个）
-  python3 scripts/task-graph.py --sync     # 重写文档里的生成块
+  python3 scripts/task-graph.py --sync     # 重写生成块（任务图文档 + 第一页的进度）
   python3 scripts/task-graph.py --status   # 只看进度与阻塞
   python3 scripts/task-graph.py --md       # 只打印生成块
 
@@ -32,6 +32,14 @@ GRAPH = ROOT / "tasks" / "task_graph.json"
 DOC = ROOT / "docs" / "TASK_GRAPH_100.md"
 BEGIN = "<!-- TASKGRAPH:BEGIN 由 scripts/task-graph.py 生成，别手改这一段 -->"
 END = "<!-- TASKGRAPH:END -->"
+
+#: 第一页（`docs/START_HERE_ZH.md`，给第一次打开仓库的 AI）里也有进度数字。
+#: 那两个数字手抄一次就过期一次，而这份文档恰好是别人判断「还剩多少」的唯一依据——
+#: 抄错的进度比没有进度更坏：下一个人会照着过期数字决定要不要开工。
+#: 所以它也由本脚本生成，并且 `--check` 会比对：文档过期 = 红。
+FIRST = ROOT / "docs" / "START_HERE_ZH.md"
+FBEGIN = "<!-- PROGRESS:BEGIN 由 scripts/task-graph.py --sync 生成，别手改 -->"
+FEND = "<!-- PROGRESS:END -->"
 
 EXPECTED = 100
 ID_RE = re.compile(r"^T\d{3}$")
@@ -377,6 +385,40 @@ def doc_block() -> str:
     return f"{BEGIN}\n\n{emit_md(doc)}\n{END}"
 
 
+def progress_block() -> str:
+    """第一页那段「还剩多少」：一行说清完成率、可开工、卡在外部。
+
+    口径与 `--status` 完全一致（同一个 `stats()`），不另算一套——
+    两处各自维护的进度迟早会一个把受阻算进待办、一个不算，然后没人知道该信哪个。
+    """
+    tasks = load()["tasks"]
+    by_id = {t["id"]: t for t in tasks}
+    wave, _ = waves_of(tasks)
+    s = stats(tasks, wave)
+
+    def open_deps(t: dict) -> list[str]:
+        return [d for d in t["deps"] if by_id[d]["status"] != "done"]
+
+    left = [t for t in tasks if t["status"] != "done"]
+    ready = [t["id"] for t in left if not t.get("external") and not open_deps(t)]
+    stuck = [t["id"] for t in left if t.get("external") and not open_deps(t)]
+
+    def ids(xs: list[str]) -> str:
+        return " ".join(xs) if xs else "无"
+
+    line = (
+        f"当前进度：**完成 {s['done']} / {s['total']}（{s['pct']}%）**，"
+        f"待办 {s['todo']}，受阻 {s['external']}；"
+        f"此刻可开工 {len(ready)} 项 —— {ids(ready)}。"
+        f"另 {len(stuck)} 项卡在外部条件（{ids(stuck)}）。"
+    )
+    return f"{FBEGIN}\n{line}\n{FEND}"
+
+
+def swap_block(text: str, begin: str, end: str, block: str) -> str:
+    return text[: text.index(begin)] + block + text[text.index(end) + len(end) :]
+
+
 def check_doc(errors: list[str]) -> None:
     block = doc_block()
     if not DOC.is_file():
@@ -389,6 +431,25 @@ def check_doc(errors: list[str]) -> None:
     cur = text[text.index(BEGIN) : text.index(END) + len(END)]
     if cur.strip() != block.strip():
         errors.append("文档里的生成块已过期，跑 `python3 scripts/task-graph.py --sync`")
+
+
+def check_first(errors: list[str]) -> None:
+    """第一页的进度块：缺标记 = 红（说明有人把生成块换成了手写），过期 = 红。"""
+    if not FIRST.is_file():
+        return
+    text = FIRST.read_text(encoding="utf-8")
+    if FBEGIN not in text or FEND not in text:
+        errors.append(
+            f"{FIRST.relative_to(ROOT)} 缺进度块标记：进度不许手写，"
+            "把「当前进度」那一段换回 PROGRESS 生成块再 --sync"
+        )
+        return
+    cur = text[text.index(FBEGIN) : text.index(FEND) + len(FEND)]
+    if cur.strip() != progress_block().strip():
+        errors.append(
+            f"{FIRST.relative_to(ROOT)} 的进度块已过期，"
+            "跑 `python3 scripts/task-graph.py --sync`"
+        )
 
 
 def emit_packet(tasks: list[dict], ids: list[str], wave: dict[str, int]) -> str:
@@ -471,8 +532,20 @@ def main(argv: list[str]) -> int:
                 print(f"  ✗ {e}", file=sys.stderr)
             return 1
         text = DOC.read_text(encoding="utf-8")
-        new = text[: text.index(BEGIN)] + doc_block() + text[text.index(END) + len(END) :]
+        new = swap_block(text, BEGIN, END, doc_block())
         DOC.write_text(new, encoding="utf-8")
+        if FIRST.is_file():
+            first = FIRST.read_text(encoding="utf-8")
+            if FBEGIN in first and FEND in first:
+                FIRST.write_text(
+                    swap_block(first, FBEGIN, FEND, progress_block()), encoding="utf-8"
+                )
+                print(f"已同步 {FIRST.relative_to(ROOT)}")
+            else:
+                print(
+                    f"⚠ {FIRST.relative_to(ROOT)} 没有进度块标记，跳过（--check 会红）",
+                    file=sys.stderr,
+                )
         print(f"已同步 {DOC.relative_to(ROOT)}")
         return 0
 
@@ -496,6 +569,7 @@ def main(argv: list[str]) -> int:
 
     if "--check" in args:
         check_doc(errors)
+        check_first(errors)
         if errors:
             print("任务图校验失败：", file=sys.stderr)
             for e in errors:

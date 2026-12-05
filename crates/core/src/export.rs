@@ -161,7 +161,18 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 曲线数据：只读日志。日志坏了就让导出失败——静默当成空数组会在页面上
     // 表现成「历史被清空」，而人往往先看到图、后去查原因。
     let history_json: Vec<crate::history::Point> = match opts.history_path {
-        Some(p) => crate::history::read_log(p)?,
+        Some(p) => {
+            let mut points = crate::history::read_log(p)?;
+            if looks_like_another_batch(points.last(), total) {
+                let last = points.last().expect("上一句已确认非空");
+                crate::ui::progress(format_args!(
+                    "⚠ 警告：历史日志 {p} 最后一轮体检的是 {} 条，本批 {} 条——判定为另一批数据的历史，不嵌进 data.json。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。",
+                    last.audited, total
+                ));
+                points.clear();
+            }
+            points
+        }
         None => Vec::new(),
     };
     let out = json!({
@@ -289,6 +300,26 @@ fn captured_at_of(items_path: &str) -> Option<String> {
     let path = dir.join("run.json");
     let v = read_json(path.to_str()?).ok().flatten()?;
     v["capturedAt"].as_str().map(str::to_string)
+}
+
+/// 这份历史日志是不是这一批的。
+///
+/// 日志是按批次目录攒的，但 `--history` 的默认值曾经是 CWD 相对的
+/// `history/summary.json`：从仓库根导出深圳批次时，它会安静地把浙江那一轮巡检点
+/// （`audited = 24,322`）嵌进 `data.json`，于是页面上出现
+/// 「本周已记下第一条：滞后 > 90 天 13,665 个、字段对不上 1,284 个」——
+/// 而榜上是 2,781 条深圳数据。两批数字并排放在一句话里，比缺一张图糟得多。
+///
+/// 判据用日志最后一轮体检了多少条：差 2 倍以上就判定不是同一批。
+/// 不写成「不等就拒」，是因为数据集每周都在涨，涨几百条是常态而不是错误。
+fn looks_like_another_batch(last: Option<&crate::history::Point>, total: usize) -> bool {
+    let Some(last) = last else { return false };
+    if total == 0 {
+        return false;
+    }
+    let a = last.audited as f64;
+    let b = total as f64;
+    a / b >= 2.0 || b / a >= 2.0
 }
 
 /// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
@@ -773,6 +804,75 @@ mod tests {
             "不知道来源就写 null，不许默认成浙江：{source}"
         );
         assert!(api.is_null(), "接口路径同理：{api}");
+    }
+
+    /// 历史日志串批要拦下来。
+    ///
+    /// 素材照抄真实误用：从仓库根导出深圳批次，`--history` 默认值指向浙江的
+    /// `history/summary.json`（最后一轮 24,322 条），于是 `data.json` 里嵌进一条
+    /// 浙江的巡检点，页面上「本周已记下第一条：滞后 > 90 天 13,665 个」压在
+    /// 2,781 条深圳数据上方。两批数字在同一句话里，读者不可能知道它们不是一回事。
+    #[test]
+    fn history_from_another_batch_is_not_embedded() {
+        let dir = crate::testtmp::TmpDir::new("export-history-batch");
+        let items_path = dir.join("items.jsonl");
+        let mut body = String::new();
+        for i in 0..5 {
+            let d = Dataset {
+                id: format!("id/{i}"),
+                name: format!("数据集 {i}"),
+                ..Default::default()
+            };
+            body.push_str(&serde_json::to_string(&d).unwrap());
+            body.push('\n');
+        }
+        fs::write(&items_path, body).unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":5}"#).unwrap();
+        let log = dir.join("history.json");
+        let point = |audited: u64| {
+            json!({
+                "date": "2026-11-14", "audited": audited, "withPreview": 0,
+                "lagOver90": 0, "mismatch": 0, "allEmpty": 0, "stopped": 0,
+                "emptyOver30": 0
+            })
+        };
+        let run = |log_path: &str| {
+            let out_path = dir.join("data.json");
+            export(&ExportOptions {
+                items_path: items_path.to_str().unwrap(),
+                summary_path: summary_path.to_str().unwrap(),
+                proofs_path: None,
+                catalog_path: None,
+                evidence_path: None,
+                explanations_path: None,
+                reports_dir: None,
+                out_path: out_path.to_str().unwrap(),
+                limit: 5,
+                snapshot_date: Some("2026-12-05"),
+                history_path: Some(log_path),
+                shards: None,
+            })
+            .unwrap();
+            let v: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+            v["history"].as_array().unwrap().len()
+        };
+
+        // ① 日志是另一批的（24,322 vs 5）→ 不嵌。
+        fs::write(&log, serde_json::to_string(&vec![point(24322)]).unwrap()).unwrap();
+        assert_eq!(
+            run(log.to_str().unwrap()),
+            0,
+            "另一批的历史不许嵌进这批的 data.json"
+        );
+
+        // ② 同一批（6 条 vs 5 条，正常增长）→ 照嵌。
+        fs::write(&log, serde_json::to_string(&vec![point(6)]).unwrap()).unwrap();
+        assert_eq!(
+            run(log.to_str().unwrap()),
+            1,
+            "同一批的历史要照嵌，别把正常增长当串批"
+        );
     }
 
     #[test]

@@ -682,11 +682,12 @@
       "area": "site",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "重算按钮与徽标联动",
       "why": "重算只证明哈希一致，不能暗示数据质量；徽标文案要与详情页同一套取值",
       "files": [
-        "crates/web/src/verify.rs"
+        "crates/web/src/verify.rs",
+        "crates/web/src/detail.rs"
       ],
       "accept": "重算成功文案只说哈希一致；徽标取自同一常量，两端不一致时测试红",
       "deps": [

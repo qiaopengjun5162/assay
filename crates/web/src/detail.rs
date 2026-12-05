@@ -3,7 +3,7 @@
 use crate::model::{Data, Row};
 use crate::pager;
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
-use crate::verify::verify_command;
+use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use leptos::prelude::*;
 use sha2::Digest;
 
@@ -286,17 +286,17 @@ fn VerifyButton(sha256: String, files: Vec<String>, seal_algo: Option<String>) -
     view! {
         <p class="verify">
             <button class="btn" on:click=run disabled=move || state.get() == State::Running>
-                {move || if state.get() == State::Running { "正在重算…" } else { "在浏览器里重算 SHA-256" }}
+                {move || if state.get() == State::Running { BTN_RUNNING } else { BTN_IDLE }}
             </button>
             {move || match state.get() {
                 State::Idle => view! { <span class="hint">"只读本页静态文件，不发任何写请求。"</span> }.into_any(),
                 State::Running => view! { <span class="hint">"取原始字节中…"</span> }.into_any(),
                 State::Ok(d) => view! {
-                    <span class="chip ok">"一致"</span>
+                    <span class="chip ok">{BADGE_MATCH}</span>
                     <span class="mono-sm">{d}</span>
                 }.into_any(),
                 State::Mismatch(d) => view! {
-                    <span class="chip bad">"不一致，这份证据被动过"</span>
+                    <span class="chip bad">{BADGE_MISMATCH}</span>
                     <span class="mono-sm">{d}</span>
                 }.into_any(),
                 State::Failed(e) => view! { <span class="chip warn">{e}</span> }.into_any(),

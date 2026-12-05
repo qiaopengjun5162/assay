@@ -516,7 +516,7 @@ done
 #    真机口径 390px。桌面 Chrome 有 500px 最小窗口宽，别拿 --window-size=390 当手机。
 #    用 iframe 固定 390 宽量：scrollWidth 应等于 390，且没有元素 right 超出视口。
 
-# 4) 浏览器内重算：详情页点「在浏览器里重算 SHA-256」，结果必须是「一致」
+# 4) 浏览器内重算：详情页点「在浏览器里重算 SHA-256」，结果必须是「哈希一致」
 #    浏览器重算 / 页面印的命令 / verify-live 终检三处字节序由 check-evidence-marker
 #    逐字守着（D57）。这里若是「不一致」，先跑 just check-evidence-marker 看是否是副本漂移。
 

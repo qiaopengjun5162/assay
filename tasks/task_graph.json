@@ -1174,7 +1174,7 @@
       "area": "ops",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "周报 cron 追 history",
       "why": "只有 1 个点的曲线等于没有曲线；要拿到 4 个点必须让它自己跑",
       "files": [

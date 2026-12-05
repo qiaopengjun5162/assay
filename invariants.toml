@@ -54,11 +54,13 @@ witness = [
 
 [[invariant]]
 id = 4
-title = "基准日 `NOW_YMD` 是常量"
+title = "基准日取自本批 `run.json`，不是仓库常量"
 kind = "auto"
 gates = ["test"]
 witness = ["crates/core/src/aggregate.rs"]
-unique = ["const NOW_YMD"]
+# 读基准日只有 `base_date_of` 一处：同一批必须拿到同一天，但不同批可以不同天。
+# 反例测试钉住三件事：跨批跟着变、同批逐字可复现、缺基准日直接拒绝而不是猜。
+unique = ["fn base_date_of"]
 
 [[invariant]]
 id = 5

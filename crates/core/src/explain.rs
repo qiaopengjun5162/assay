@@ -98,12 +98,22 @@ pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
     let items = crate::scoring::pick_top(&all, opts.top);
 
     let catalog = load_catalog(opts.catalog_path)?;
+    // 基准日与 export / aggregate 同一来源：这一批的 run.json。
+    let base = match Path::new(opts.items_path).parent() {
+        Some(dir) => crate::aggregate::base_date_of(&dir.join("run.json").to_string_lossy())?,
+        None => {
+            return Err(Error::Other(format!(
+                "{} 没有上级目录，找不到这一批的 run.json：滞后天数缺基准日就不算",
+                opts.items_path
+            )))
+        }
+    };
     let lags: HashMap<String, i64> = catalog
         .iter()
         .filter_map(|r| {
             r.update_time
                 .as_deref()
-                .and_then(lag_days)
+                .and_then(|t| lag_days(t, base))
                 .map(|d| (r.id.clone(), d))
         })
         .collect();

@@ -164,6 +164,9 @@ impl CheckRow {
 pub struct Facts<'a> {
     pub d: &'a Dataset,
     pub update_time: Option<&'a str>,
+    /// 这一批的基准日。`None` 只出现在「根本没读目录」的构造里——
+    /// 没有更新时间就没有滞后天数，两者同进同退。
+    pub base: Option<crate::aggregate::Ymd>,
 }
 
 impl<'a> Facts<'a> {
@@ -172,15 +175,30 @@ impl<'a> Facts<'a> {
         Self {
             d,
             update_time: None,
+            base: None,
         }
     }
 
-    pub fn with_catalog(d: &'a Dataset, update_time: Option<&'a str>) -> Self {
-        Self { d, update_time }
+    /// 读目录时的构造。基准日**必须**一起给：滞后天数是「基准日 − 更新时间」，
+    /// 少一个就只剩猜。原来它由 `aggregate::NOW_YMD` 这个常量补齐，
+    /// 于是「12-05 抓的批次按 11-14 算」也能算出数来，只是算出来的没意义。
+    pub fn with_catalog(
+        d: &'a Dataset,
+        update_time: Option<&'a str>,
+        base: crate::aggregate::Ymd,
+    ) -> Self {
+        Self {
+            d,
+            update_time,
+            base: Some(base),
+        }
     }
 
     pub fn lag_days(&self) -> Option<i64> {
-        self.update_time.and_then(crate::aggregate::lag_days)
+        match (self.update_time, self.base) {
+            (Some(t), Some(b)) => crate::aggregate::lag_days(t, b),
+            _ => None,
+        }
     }
 
     /// 声称的周期都过了还没更新。周期不在已知词表里（比如「按季」没有阈值）时
@@ -434,6 +452,10 @@ mod tests {
     use super::*;
     use crate::model::Dataset;
 
+    /// 测试里的基准日。原来它由 `aggregate::NOW_YMD` 这个常量偷偷补上，
+    /// 现在必须显式给——这正是这次改动的目的：基准日属于某一批，不属于仓库。
+    const TEST_BASE: crate::aggregate::Ymd = (2026, 11, 14);
+
     fn ds(declared: usize, sample: usize) -> Dataset {
         Dataset {
             declared_cols: declared,
@@ -521,8 +543,8 @@ mod tests {
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("1"));
         assert!(!Facts::of(&d).overdue());
-        assert!(Facts::with_catalog(&d, Some("2020-01-01")).overdue());
-        assert!(!Facts::with_catalog(&d, None).overdue());
+        assert!(Facts::with_catalog(&d, Some("2020-01-01"), TEST_BASE).overdue());
+        assert!(!Facts::with_catalog(&d, None, TEST_BASE).overdue());
     }
 
     /// 周期不在已知词表里（按季没有阈值）时不算逾期——算不了就明说算不了。
@@ -530,25 +552,25 @@ mod tests {
     fn unknown_cycle_is_not_overdue() {
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("按季"));
-        assert!(!Facts::with_catalog(&d, Some("2020-01-01")).overdue());
+        assert!(!Facts::with_catalog(&d, Some("2020-01-01"), TEST_BASE).overdue());
     }
 
     /// 逾期是「严格大于」：允许 7 天，第 7 天不算逾期，第 8 天才算。
     ///
     /// 用 `>=` 时「正好到期」会被判成逾期，而这一天的数据集在账面上并不欠；
     /// 差一天的错误不会让任何测试挂掉，只会让榜单每天多出几百条误报。
-    /// 日期以 `aggregate::NOW_YMD`（2026-11-14，不变量 4）为基准：改基准日时
-    /// 这条会红，那是应该的——基准日变了，所有滞后判定都要重新确认。
+    /// 日期以 `TEST_BASE`（2026-11-14）为基准：改基准日时这条会红，
+    /// 那是应该的——基准日变了，所有滞后判定都要重新确认。
     #[test]
     fn overdue_boundary_is_strictly_greater_than_limit() {
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("1")); // 允许滞后 7 天
         assert!(
-            !Facts::with_catalog(&d, Some("2026-11-07")).overdue(),
+            !Facts::with_catalog(&d, Some("2026-11-07"), TEST_BASE).overdue(),
             "滞后 7 天正好等于上限，不该算逾期"
         );
         assert!(
-            Facts::with_catalog(&d, Some("2026-11-06")).overdue(),
+            Facts::with_catalog(&d, Some("2026-11-06"), TEST_BASE).overdue(),
             "滞后 8 天超过上限，该算逾期"
         );
     }

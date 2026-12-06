@@ -68,17 +68,19 @@ html[data-theme="dark"] {
   /* 底色三级：页面 / 卡片 / 卡片内再抬一层 */
   --bg: #05070d;
   --bg-sunk: #03050a;
-  --panel: rgba(255, 255, 255, 0.034);
+  --panel: rgba(255, 255, 255, 0.026);
   --panel-2: rgba(255, 255, 255, 0.062);
   --panel-solid: #0a0f1c;
 
   --ink: #e9efff;
   --ink-2: #a3b1cc;
-  /* --muted 原来是 #6b7a99：在 --panel 叠出来的 ~#0d0f15 上只有 4.42:1，
-   * 差 0.08 过不了 4.5。a11y 扫描（axe-core）在部门索引页的 .dmeta
-   * 上抓到 25 处 —— 它扫的正是这条次要文字。提到 #7e8cad 后 5.6:1，
-   * 仍然明显轻于正文，但能读。别再往回调暗。 */
-  --muted: #7e8cad;
+  /* --muted 提到 #8b98b6：这一色的下限不是算在纯背景上的，而是算在
+   * **卡片吸了光晕之后**的背景上。卡片有 backdrop-filter，会把身后那层
+   * 青紫光晕模糊着吸上来，最亮处背景约 #112329，4.5:1 对应的亮度上限很紧。
+   * 本地 --disable-gpu 截图里 backdrop-filter 不生效，看上去很暗——所以
+   * 本地绿不等于 CI 绿：CI 的 axe 扫描报过 .stat .lbl / .row .meta。
+   * 别再往回调暗，也别把下面的光晕强度调高。 */
+  --muted: #8b98b6;
 
   --line: rgba(118, 168, 255, 0.15);
   --line-strong: rgba(118, 168, 255, 0.32);
@@ -135,12 +137,12 @@ html[data-theme="dark"] body::before {
   background-image:
     radial-gradient(
       920px 520px at 12% -8%,
-      rgba(62, 224, 240, 0.16),
+      rgba(62, 224, 240, 0.1),
       transparent 62%
     ),
     radial-gradient(
       820px 480px at 92% -4%,
-      rgba(167, 139, 250, 0.15),
+      rgba(167, 139, 250, 0.09),
       transparent 64%
     ),
     linear-gradient(rgba(118, 168, 255, 0.085) 1px, transparent 1px),

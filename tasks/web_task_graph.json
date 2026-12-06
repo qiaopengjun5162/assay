@@ -902,7 +902,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "样例表渲染器",
       "why": "样例是唯一能自己验的东西，现在被当成普通表格渲染，空列和整列为空看不出来。",
       "files": [

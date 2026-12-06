@@ -956,7 +956,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "证明页排版",
       "why": "Lean 源码现在是一整块等宽文本，定理与前提混在一起。证明页要能一眼看出证的是哪条命题。",
       "files": [

@@ -563,67 +563,9 @@ fn access_note(has_preview: i64, sample_rows: usize) -> String {
     }
 }
 
-pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl IntoView {
-    let Some(r) = data.datasets.iter().find(|r| r.id == id).cloned() else {
-        return view! { <section class="panel"><h2>"找不到这份证明"</h2></section> }.into_any();
-    };
-    let Some(p) = r.proof.clone() else {
-        // 数字不写死：证明覆盖面是随跑批变的，写死一个「前 100」就是下一条要分叉的口径。
-        let done = data.summary.proof_count;
-        return view! {
-            <section class="panel"><h2>"这条没有证明"</h2>
-            <p class="hint">{format!(
-                "证明覆盖榜上能证的 {done} 条：这条要么排在覆盖范围之外，要么平台只给了表头、没有数据行——没有可证的命题。"
-            )}</p></section>
-        }
-        .into_any();
-    };
-    // 这里只放格式示意，不放可执行代码：页面拿不到真实定理片段，
-    // 编一条 `= 0` 出来反而会让懂行的人怀疑整份证明是假的。
-    // 真实定理在 TopProofs.lean 里，下载入口就在下面。
-    let theorem = format!(
-        "-- 每条定理长这样（本数据集共 {} 条，真实内容见下方 TopProofs.lean）：\n\
-         --\n\
-         --   theorem empty_col_37 : countEmpty rows 37 = 2 := by decide\n\
-         --\n\
-         -- rows 是这份数据的样例矩阵，1 表示空值；\n\
-         -- 等号右边是内核要验的结论，改一位数字就报错。",
-        p.cols
-    );
-    // 证明页的读者多半是从报告或群里直接点进来的，必须能一步回到判定现场。
-    let xref_id = r.id.clone();
-    let report_href = r.report_path();
-    view! {
-        <Breadcrumb route=route />
-        <h1 class="detail-title">{r.name.clone()}</h1>
-        <div class="pass-card">
-            <div class="stamp">"PASS"</div>
-            <div><b>"Lean 4 内核已复核"</b><p class="hint">"报告的每个计数都由定理证明器独立校验：改一个数字，内核立即报错。"</p></div>
-        </div>
-        <nav class="xrefs" aria-label="相关材料">
-            <a class="btn" href=format!("#/detail/{}", urlencoding(&xref_id))
-               on:click=move |_| route.set(Route::Detail(xref_id.clone()))>"← 返回详情"</a>
-            {r.report.then(|| view! {
-                <a class="btn" href=report_href.clone() target="_blank" rel="noopener">"新标签看报告（.md）"</a>
-                <a class="btn" href=report_href.clone() download>"下载报告（.md 纯文本）"</a>
-            })}
-        </nav>
-        <section class="panel">
-            <h2>"内核复核明细"</h2>
-            <table class="kv">
-                <tr><th>"目录序号"</th><td>{format!("第 {} 条", p.index + 1)}</td></tr>
-                <tr><th>"样例规模"</th><td>{format!("{} 行 × {} 列", p.rows, p.cols)}</td></tr>
-                <tr><th>"定理数量"</th><td>{format!("{} 条", p.cols)}</td></tr>
-                <tr><th>"快照 SHA-256"</th><td>{p.sha256.clone()}</td></tr>
-                <tr><th>"数据来源"</th><td>{p.source.clone().unwrap_or_else(|| "live".into())}</td></tr>
-                <tr><th>"校验命令"</th><td>"lean TopProofs.lean"</td></tr>
-            </table>
-            <p><a class="btn" href="TopProofs.lean" download>"下载 TopProofs.lean"</a></p>
-            <pre class="code" tabindex="0" role="region" aria-label="定理示例">{theorem}</pre>
-            <p class="hint">"每一行是一条真实样例记录，1 表示空值；定理断言「第 N 列恰好有 K 条空值」，由 by decide 交给内核穷举。"</p>
-        </section>
-    }.into_any()
-}
+// W045：证明页搬到 `views/proof.rs` 了。这里只留转发，调用方（`app.rs`）不用改——
+// 和 W004 把纯函数搬出 `shell.rs` 的做法一致：搬家只改定义所在的地方，不改引用点。
+pub(crate) use crate::views::proof::proof_view;
 
 /// 「声明从哪来」的徽标内容。
 pub(crate) struct SourceBadge {

@@ -65,6 +65,19 @@ pub(crate) fn parse_route(hash: &str) -> Route {
 /// 偏移由 CSS 的 `scroll-margin-top` 负责——顶栏与筛选条是 sticky 的，
 /// 直接 `scrollIntoView` 会让它们盖住目标的前 76px。
 fn scroll_to_id_after_render(id: impl Into<String>) {
+    scroll_to_id(id, true);
+}
+
+/// 同一件事，但**不做平滑滚动**。
+///
+/// 给「跳到某一行源码」这类定位用：文件里的一行没有「附近」可言，动画只是多等一会儿；
+/// 而且系统开了「减弱动效」时，平滑滚动本身就是不适来源——不做动画天然尊重这个偏好，
+/// 比先读 `prefers-reduced-motion` 再分岔更简单，也少一个会读错的地方。
+pub(crate) fn scroll_to_id_instant(id: impl Into<String>) {
+    scroll_to_id(id, false);
+}
+
+fn scroll_to_id(id: impl Into<String>, smooth: bool) {
     use wasm_bindgen::prelude::*;
     let id: String = id.into();
     let cb = Closure::<dyn FnMut()>::new(move || {
@@ -73,7 +86,7 @@ fn scroll_to_id_after_render(id: impl Into<String>) {
             .and_then(|d| d.get_element_by_id(&id));
         if let Some(el) = el {
             let _ = el.dyn_ref::<web_sys::Element>().map(|e| {
-                e.scroll_into_view_with_bool(true);
+                e.scroll_into_view_with_bool(smooth);
             });
         }
     });

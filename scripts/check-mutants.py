@@ -87,6 +87,10 @@ OUT_DIR = "target/mutants"
 #: 90 秒被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
 MIN_TEST_TIMEOUT = 90
 
+#: 命令行里每个开关都只该出现一次：重复传参会让 cargo-mutants 直接报错退出，
+#: 而分片 job 看到的是「这一片跑不完」，报错信息藏在日志里（D103 补充那次）。
+FLAGS = ("--output", "--shard", "--jobs", "--minimum-test-timeout")
+
 #: 白名单里每条必须带的原因分类前缀。
 #:
 #: 曾经有第四类「环境相关」，用来解释「同一提交在 macOS 上 22 条存活、Linux CI 上 30 条」。
@@ -659,7 +663,7 @@ def selftest() -> int:
             ("本地整轮", mutants_cmd("target/mutants", jobs="8"), None),
             (
                 "CI 单片",
-                mutants_cmd("target/mutants-shard0", shard=(0, 8), jobs="4"),
+                shard_cmd(0, 8, "4"),
                 "0/8",
             ),
         )
@@ -675,6 +679,11 @@ def selftest() -> int:
                 shard_ok = (
                     "--shard" in cmd and cmd[cmd.index("--shard") + 1] == want_shard
                 )
+            dup = [f for f in FLAGS if cmd.count(f) > 1]
+            if dup:
+                failures += 1
+                print(f"  FAIL 参数重复：{label} 里 {dup} 出现了不止一次 → {' '.join(cmd)}")
+                continue
             if got == str(MIN_TEST_TIMEOUT) and shard_ok:
                 print(f"  OK   超时下限（{label}：--minimum-test-timeout {got}）")
             else:
@@ -720,13 +729,17 @@ def mutants_cmd(
     return cmd
 
 
+
+def shard_cmd(k: int, n: int, jobs: str) -> list[str]:
+    """CI 的单片命令。单独成函数是为了让自测能直接断言它拼出来的参数。"""
+    return mutants_cmd(f"target/mutants-shard{k}", shard=(k, n), jobs=jobs)
+
+
 def run_one_shard(root: Path, k: int, n: int, jobs: str) -> int:
     """只跑一片，不判定。判定留给合并那一步——分片各自「看起来还行」没有意义。"""
     shard_out = f"target/mutants-shard{k}"
     (root / shard_out).parent.mkdir(parents=True, exist_ok=True)
-    cmd = mutants_cmd(shard_out, shard=(k, n), jobs=jobs)
-    if jobs:
-        cmd += ["--jobs", jobs]
+    cmd = shard_cmd(k, n, jobs)
     print(f"运行：{' '.join(cmd)}（分片 {k}/{n}）", flush=True)
     completed = subprocess.run(cmd, cwd=root)
     # 0 全杀死 / 2 有存活 / 3 有超时——三种都是「跑完了」，是否可接受交给合并判定。

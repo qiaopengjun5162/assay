@@ -15,6 +15,7 @@ use crate::ui::navigation::{
     fetch_site_data, read_own_data, BootFailure, EmptyCatalog, LoadErrorBanner, LoadNotice,
     OutOfRange, PageShell, SITE_SOURCE,
 };
+use crate::ui::toast::ToastHost;
 use crate::views::board::{list_view, Filters};
 use crate::views::compare::compare_view;
 use crate::views::dashboard::checks_page;
@@ -206,6 +207,9 @@ pub fn App() -> impl IntoView {
                 // 顺带让「载入自己的 data.json」也能比自己的两批。
                 (Some(d), Route::Compare) => compare_view(d.history.clone(), route).into_any(),
             }}
+            // 复制、导出这类操作的回执挂在这里，一次就够：跟着视图走的话，
+            // 跳页会把还在读的那一条一起带走（W065 / W071）。
+            <ToastHost />
         </PageShell>
     }
 }

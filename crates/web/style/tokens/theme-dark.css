@@ -74,7 +74,11 @@ html[data-theme="dark"] {
 
   --ink: #e9efff;
   --ink-2: #a3b1cc;
-  --muted: #6b7a99;
+  /* --muted 原来是 #6b7a99：在 --panel 叠出来的 ~#0d0f15 上只有 4.42:1，
+   * 差 0.08 过不了 4.5。a11y 扫描（axe-core）在部门索引页的 .dmeta
+   * 上抓到 25 处 —— 它扫的正是这条次要文字。提到 #7e8cad 后 5.6:1，
+   * 仍然明显轻于正文，但能读。别再往回调暗。 */
+  --muted: #7e8cad;
 
   --line: rgba(118, 168, 255, 0.15);
   --line-strong: rgba(118, 168, 255, 0.32);

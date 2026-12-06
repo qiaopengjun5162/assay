@@ -811,7 +811,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "KPI 条组件化",
       "why": "首页六个数字各写一遍格式与标签，改一次口径要改六处。KPI 做成组件后，数字只从格式化模块来。dashboard.rs 自己就是那个「六处拼接」的现场，组件化的落脚点在这里。",
       "files": [

@@ -1,5 +1,60 @@
-/* proof-links.css：归 W046 证明与数据互跳 所有，现在是空占位。
+/* proof-links.css：归 W046 证明与数据互跳 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 两个方向、三种落点：
+ *   - `.back-to-data` 是证明页定理行后面的回跳，必须一眼看出「能点，但不是定理本身」；
+ *   - `.proof-jumps` / `.proof-jump` 是详情页指向具体定理的列表；
+ *   - `.no-proof` 是没有可证命题时的说明——它要像正文一样可读，不能像错误提示那样吓人。
+ *
+ * 颜色一律走令牌，不写裸 hex：W008 把色值钉在 tokens/color.css 单一来源。
+ * 间距一律走 `--s-*`，不写裸数字：W010 的栅格门禁要求 4 的倍数且从令牌来。
  */
+
+/* 证明页：定理行尾的回跳。
+ * 虚线下划线 + 小字号，与定理名的实线下划线区分开——两者都是链接，
+ * 但一个是「固定这条定理」、一个是「离开这页」，混成一种样式会点错。 */
+.back-to-data {
+  margin-inline-start: var(--s-2);
+  font-size: var(--fs-px-12);
+  color: var(--muted);
+  text-decoration: underline dashed;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.back-to-data:hover,
+.back-to-data:focus-visible {
+  color: var(--accent);
+  text-decoration-style: solid;
+}
+
+/* 详情页：定理跳转列表。
+ * 列表而非一段逗号分隔的链接：读屏能报出「共 N 项」，键盘能逐项 Tab。 */
+.proof-jumps {
+  margin: var(--s-3) 0 0;
+  padding-inline-start: var(--s-5);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+}
+
+.proof-jump {
+  font-family: var(--mono);
+  font-size: var(--fs-px-12);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.proof-jump:hover,
+.proof-jump:focus-visible {
+  color: var(--ink);
+}
+
+/* 没有可证命题：中性说明，不用红也不用黄。
+ * 这是数据覆盖的客观事实，不是检查失败；用告警色会让人以为页面坏了。 */
+.no-proof {
+  margin: var(--s-3) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-px-13);
+  line-height: var(--lh-body);
+}

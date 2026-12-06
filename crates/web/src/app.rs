@@ -301,7 +301,7 @@ pub fn App() -> impl IntoView {
                     .into_any()
                 }
                 (Some(d), Route::Proofs) => proofs_index(d, route, proofs_page).into_any(),
-                (Some(d), Route::Checks) => checks_page(d).into_any(),
+                (Some(d), Route::Checks) => checks_page(d, route).into_any(),
             }}
             </main>
             {move || data.get().map(|d| view! {

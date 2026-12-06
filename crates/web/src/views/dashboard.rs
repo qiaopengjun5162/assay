@@ -6,6 +6,7 @@ use crate::pager;
 use crate::shell::{
     boundary_notice, checks_section, fmt_num, pager_nav, row_view, urlencoding, Route,
 };
+use crate::ui::breadcrumb::Breadcrumb;
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，
@@ -203,7 +204,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
 /// 判定规则独立页：`#/checks`。
 ///
 /// 榜单页把这张表放在 500 行之后，正常读者不会滚到那儿；页脚和首屏都要能一键到这里。
-pub(crate) fn checks_page(data: Data) -> impl IntoView {
+pub(crate) fn checks_page(data: Data, route: RwSignal<Route>) -> impl IntoView {
     let total_checked = data.checks.first().map(|c| c.of).unwrap_or(0);
     let shown = data.datasets.len();
     // 从榜单的小标签点进来时，`?hl=<id>` 指名要看哪一条。滚过去，
@@ -212,7 +213,7 @@ pub(crate) fn checks_page(data: Data) -> impl IntoView {
         crate::shell::scroll_to_rule(&hl);
     }
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 判定规则"</nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">"判定规则：每条结论的出处"</h1>
         <p class="lede">
             "这里列出全部检查项、阈值、命中数和它在排序里的权重。"
@@ -258,7 +259,7 @@ pub(crate) fn depts_index(
     });
     let count = names.len();
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 全部部门"</nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">"全部部门"</h1>
         <p class="lede">
             "共 "{fmt_num(count as u64)}" 个部门，按停更数据集数量排序。"
@@ -317,9 +318,7 @@ pub(crate) fn dept_view(
 ) -> impl IntoView {
     let Some(d) = data.summary.by_dept.get(name).cloned() else {
         return view! {
-            <nav class="crumb" aria-label="面包屑">
-                <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 部门"
-            </nav>
+            <Breadcrumb route=route />
             <section class="panel">
                 <h1 class="detail-title">"找不到这个部门"</h1>
                 <p class="hint">"部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。"</p>
@@ -374,9 +373,7 @@ pub(crate) fn dept_view(
     let hidden = d.n.saturating_sub(shown as u64);
 
     view! {
-        <nav class="crumb" aria-label="面包屑">
-            <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 部门"
-        </nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">{name.to_string()}</h1>
         <p class="kicker">
             "该部门共 "{fmt_num(d.n)}" 个数据集，占全量 "{share}" · 体检于 "

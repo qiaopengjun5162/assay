@@ -59,11 +59,18 @@ web-sys = { version = "0.3", features = [
   "FocusOptions",
   # 模态对话框（W067）：`showModal()` 把背景变 inert 并放进顶层，判定与关闭都要这个类型。
   "HtmlDialogElement",
+  # 筛选抽屉（W066）的拖拽要算甩动速度：`performance.now()` 的返回类型。用它而不是
+  # `Date.now()` 是因为墙上时钟被校时可跳，`performance` 是单调的。
+  "Performance",
   # 平台层的失败出口（W005）：`platform::error` 把被吞掉的浏览器错误报进控制台。
   # 这一条是 web-sys 里少见的全小写特性名（其余都是类型名）。
   "console",
   # 偏好存储（W0xx）：`local_storage()` 的返回类型，键值对读写都要它。
   "Storage",
+  # 请求层（W080）：超时与取消都要把 fetch 打断。`AbortController` 造控制器、
+  # `AbortSignal` 是交给 `gloo_net::…::Request::abort_signal` 的那一半。
+  "AbortController",
+  "AbortSignal",
 ] }
 
 [dev-dependencies]

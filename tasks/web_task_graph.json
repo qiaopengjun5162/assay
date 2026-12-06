@@ -1564,7 +1564,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "请求层：超时、中止、错误归类",
       "why": "现在加载 data.json 失败只有一句原始错误，弱网下会一直挂在骨架屏上。",
       "files": [

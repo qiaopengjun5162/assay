@@ -4,10 +4,11 @@
 //! 只做组合根：持有全局信号、分派视图。视图实现分别落在 board / dashboard / detail / shell。
 
 use crate::model::Data;
-use crate::platform::{dom, file, focus, url};
+use crate::platform::{dom, file, focus, http, url};
 use crate::shell::{fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::footer::SiteFooter;
 use crate::ui::modal::ModalDemo;
+use crate::ui::shortcuts::ShortcutHelp;
 use crate::ui::skeleton::skeleton_view;
 use crate::ui::table;
 use crate::ui::topbar::Topbar;
@@ -321,6 +322,10 @@ pub fn App() -> impl IntoView {
                 一个页面里都要有触发者，a11y 走查才扫得到它（关着的 dialog 是
                 `display: none`，axe 会直接跳过）。 */}
             <ModalDemo />
+            {/* 快捷键说明（W064）：`?` 与左下角那颗按钮都走它，窗口级监听随组件
+                挂上/卸掉。挂在 main 之后、页脚之前，与模态同样的理由——触发的按钮
+                要在 DOM 里，走查才点得到。 */}
+            <ShortcutHelp />
             {move || data.get().map(|d| view! {
                 <SiteFooter
                     generated_at=d.generated_at.clone()
@@ -335,6 +340,9 @@ pub fn App() -> impl IntoView {
 
 /// 取站点根目录的展板数据。
 ///
+/// 超时、退避重试与错误归类都在 `platform::http`（W080）：弱网下不再无限挂在骨架屏上，
+/// 失败也按「能不能靠重试解决」分成人话——这里的职责只剩「取到展板数据并判形状」。
+///
 /// 三种失败分开报，因为下一步动作完全不同：
 ///
 /// - 请求发不出去（断网 / `file://` 打开时的跨域限制）→ 换个环境或重试
@@ -343,18 +351,16 @@ pub fn App() -> impl IntoView {
 ///
 /// 全都写成「加载失败」等于没说：用户既不知道能不能靠重试解决，也不知道该找谁。
 async fn fetch_data() -> Result<Data, String> {
-    let resp = gloo_net::http::Request::get("data.json")
-        .send()
-        .await
-        .map_err(|e| format!("请求没发出去（网络或跨域限制）：{e}"))?;
-    // `json()` 会吃掉 resp，状态码得先取出来。
-    let status = resp.status();
-    if !resp.ok() {
-        return Err(format!("服务器返回 HTTP {status}"));
-    }
-    resp.json::<Data>()
-        .await
-        .map_err(|e| format!("返回的不是一份展板数据：{e}"))
+    let cancel = http::Cancel::new();
+    http::get_json::<Data>(
+        "data.json",
+        "一份展板数据",
+        http::Policy::default(),
+        &cancel,
+    )
+    .await
+    // 句子由分类给：可重试的那几类自己就带着「可以重试」，不可重试的会说明去找谁。
+    .map_err(|f| f.sentence())
 }
 
 /// 七视图路由回归。

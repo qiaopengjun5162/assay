@@ -2,13 +2,21 @@ name: pages
 
 on:
   push:
-    branches: [main, refactor/rust]
+    # `refactor/rust` 是开发主干改名前的老名字：分支改名后这里没跟着改，于是 2026-12-06
+    # 之前每次改前端都只在前端目录里留下一个没被构建验证的 diff（`trunk build` 能过不会
+    # 被人知道）。当前开发主干是 `refactor/raw-table`；它仍然**只 build 不 deploy**——
+    # 真正的部署边界仍是 `main`，见下面的 `deploy.if`。
+    branches: [main, refactor/raw-table]
     paths:
       - "crates/web/**"
       - "web/data.json"
       - "web/evidence/**"
       - "web/reports/**"
       - "web/TopProofs.lean"
+      # 清单也是发布产物：`just bundle` 重算后路径/哈希/字节数都会变，
+      # 漏了它就会出现「站点产物全换了、线上清单还是旧的」——`verify-bundle`
+      # 在本地是绿的，因为它只看仓库里那一份。
+      - "web/manifest.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

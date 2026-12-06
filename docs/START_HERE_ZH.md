@@ -187,6 +187,10 @@ python3 scripts/task-graph.py --check
 # ⑧ 交活：贴命令的真实输出，不贴形容词
 ```
 
+第 ⑧ 步之前还有一步合并动作：**合 PR 前跑 `just pr-ready <PR号>`**。
+`gh pr merge` 只看有没有冲突、不看 checks，#281 就是这样带着红的 CI 进的主干
+（事故记录 `docs/bugfix/001`）。明知红要合，`--force "理由"` 且理由写进 PR 评论。
+
 第 ⑧ 步是最容易被含糊掉的一步，所以写死：**交活时必须贴两样东西**——
 验收命令的原始输出，和 `just check` 的最后一行。看到「已完成」「应该没问题」「测试都过了」
 而没有任何输出，等于没做。
@@ -224,6 +228,7 @@ python3 scripts/task-graph.py --check
 | 环境、代理、离线、wasm 构建 | `docs/HANDOFF.md` 的「环境坑」一节 |
 | 有人质疑「这不就是打分吗」 | `docs/QA_POSITIONING_ZH.md` 与 `docs/BOUNDARIES_ZH.md` |
 | 不知道还剩什么 | `python3 scripts/task-graph.py --status` |
+| 门禁红了，但怀疑是机器的问题（盘满、代理、时间） | `docs/bugfix/`（先看错误行判定方向，再按事故记录处置） |
 
 ## 8. 一页交接卡（换手时复制这段）
 

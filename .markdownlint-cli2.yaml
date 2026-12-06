@@ -23,6 +23,8 @@ ignores:
   - "out-full"
   - "out-smoke"
   - "vendor"
+  # 并行 checkout：二十多个独立工作树，各有一份同样的文档
+  - ".worktrees"
   # out-* 只剪掉顶层目录名，不剪子目录：out-smoke-x/reports/*.md 仍会被扫。
   # 跑完 smoke 再跑 lint 会误报一堆生成报告的 MD012/MD013，需显式递归忽略。
   - "out-*"

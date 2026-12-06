@@ -24,6 +24,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("crumb.proof", "证明"),
     ("crumb.proofs", "机器证明索引"),
     ("crumb.checks", "判定规则"),
+    ("crumb.compare", "两批对比"),
     ("crumb.depts", "全部部门"),
     ("crumb.dept", "部门"),
     ("crumb.notfound", "页面不存在"),

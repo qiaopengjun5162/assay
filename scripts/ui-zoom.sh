@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文字放大 200% 门禁：七个视图在「字大一倍」时不许重叠、不许横向溢出、不许被截（W096）。
+# 文字放大 200% 门禁：八个视图在「字大一倍」时不许重叠、不许横向溢出、不许被截（W096）。
 #
 # 为什么需要它：`ui-shots.sh` 量的是 390px 窄屏有没有横向滚动条，`ui-geom.sh` 量的是
 # 1280px 下盒模型有没有被顺手改掉——两者都假定**字号是 15px**。而真实用户里有相当一部分
@@ -704,10 +704,11 @@ dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row 
 depts|/#/depts|.deptcard
 proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr
+compare|/#/compare|.cmp
 ROWS
 
 if [[ -n "$ONLY" && -z "$matched" ]]; then
-  echo "--only $ONLY 没有匹配到视图（可用：list detail proof dept depts proofs checks）" >&2
+  echo "--only $ONLY 没有匹配到视图（可用：list detail proof dept depts proofs checks compare）" >&2
   exit 2
 fi
 
@@ -715,7 +716,7 @@ if [[ "$fail" -ne 0 ]]; then
   echo "❌ 200% 文字下有重叠 / 横向溢出 / 截断，见上（截图在 $OUT）。" >&2
   exit 1
 fi
-echo "✅ ${ONLY:-七个视图}在文字 200% 与缩放 200% 下均无重叠、无横向溢出、无硬截；截图在 $OUT。"
+echo "✅ ${ONLY:-八个视图}在文字 200% 与缩放 200% 下均无重叠、无横向溢出、无硬截；截图在 $OUT。"
 # 省略号是设计里交代过的截断：不判红，但它也是「字没看全」，得让人知道有多少处。
 # 写成 if 而不是 `[[ ]] && echo`：后者在 warn=0 时成为脚本最后一条命令，退出码会
 # 跟着 `[[ ]]` 变成 1——全绿却报失败。

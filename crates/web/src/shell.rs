@@ -31,6 +31,9 @@ pub(crate) enum Route {
     Depts,
     Proofs,
     Checks,
+    /// 批次对比（`#/compare?a=…&b=…`）。两批的参数走查询串：日期只有数字与连字符，
+    /// 不必占路径段，也让「只有一页」的路由不用再学带参数的形式。
+    Compare,
     /// 认不出来的路径。**不再**落回 `List`：落回榜单会让读者以为地址是有效的，
     /// 只是内容不对；之后他照那个形状再写一遍，还是错。视图在 `views/notfound.rs`。
     NotFound,
@@ -57,6 +60,11 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     }
     if path == "checks" {
         return Route::Checks;
+    }
+    // 批次对比：两批在查询串里（`?a=…&b=…`），路径只要认得出这一页。
+    // 缺参数也照样进视图——「缺 A 批」这句话得由视图说，路由不该替它拒绝。
+    if path == "compare" {
+        return Route::Compare;
     }
     // 列表级视图：部门榜 / 证明索引。放在单条路由之后，避免吃掉 detail/dept 前缀。
     if path == "depts" {
@@ -817,6 +825,18 @@ mod tests {
         assert_eq!(parse_route("#/checks?x=1"), Route::Checks);
         assert_eq!(parse_route("#/?p=20"), Route::List);
         assert_eq!(parse_route("#/detail/abc?p=3"), Route::Detail("abc".into()));
+    }
+
+    /// 对比页：两批在查询串里，路由必须认得出这一页；**缺参数也要进**，
+    /// 「缺哪一批」由视图说，路由替它拒绝的话读者只会看到 404。
+    #[test]
+    fn compare_route_parses_with_and_without_its_batches() {
+        assert_eq!(parse_route("#/compare"), Route::Compare);
+        assert_eq!(
+            parse_route("#/compare?a=2026-11-14&b=2026-11-21"),
+            Route::Compare
+        );
+        assert_eq!(parse_route("#/compare?b=2026-11-21"), Route::Compare);
     }
 
     // ---- T042：首屏「字段对照有效性」 ----

@@ -557,6 +557,121 @@ f.onload = async () => {
   } else {
     ck('三个读数是等宽数字且右对齐', false, '没有首行');
   }
+
+  // ⑧ 批次对比页（W051）：并排两批、差值方向、同批提示、缺批引导。
+  //
+  // 线上那份产物只攒了一条历史，两批并排在真实数据上根本走不到；这里用一份只有
+  // 三条历史的最小导出把「将来攒到两批之后」这一页先走一遍。三条里第一条体检条数
+  // 是 0，专门用来走「零基没有百分比」那一格。
+  if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回到目录')) {
+    const loadHistory = async (text) => {
+      const dt = new w.DataTransfer();
+      dt.items.add(new w.File([text], 'hist.json', { type: 'application/json' }));
+      const file = doc.querySelector('.load-btn input');
+      file.files = dt.files;
+      file.dispatchEvent(new w.Event('change', { bubbles: true }));
+      await fetch('./index.html', { cache: 'no-store' }).catch(() => {});
+      for (let i = 0; i < 400; i++) {
+        if ((doc.querySelector('.top-meta')?.textContent || '').includes('hist.json')) return true;
+        await sleep(30);
+      }
+      return false;
+    };
+    const hist = (pts) => JSON.stringify({ datasets: [], total: 0, history: pts });
+    const three = [
+      { date: '2026-11-07', audited: 0, withPreview: 0, lagOver90: 0, mismatch: 0,
+        allEmpty: 0, stopped: 0, emptyOver30: 0 },
+      { date: '2026-11-14', audited: 100, withPreview: 80, lagOver90: 12, mismatch: 4,
+        allEmpty: 3, stopped: 2, emptyOver30: 1 },
+      { date: '2026-11-21', audited: 120, withPreview: 70, lagOver90: 9, mismatch: 4,
+        allEmpty: 2, stopped: 2, emptyOver30: 0 },
+    ];
+    if (await loadHistory(hist(three))) {
+      ck('载入带历史的导出', true, doc.querySelector('.top-meta')?.textContent || '?');
+      w.location.hash = '#/compare'; await sleep(700);
+
+      // 顶栏那一项要亮着：新页没进导航的话，读者只能靠改地址栏找到它。
+      const litNav = doc.querySelector('.top-nav a[aria-current="page"]');
+      ck('顶栏「对比」亮着', !!litNav && litNav.textContent.trim() === '对比',
+         litNav ? litNav.textContent : '一项都没亮');
+      ck('对比页有面包屑与标题', !!doc.querySelector('.cmp') &&
+         (doc.querySelector('.detail-title')?.textContent || '').includes('两批并排'),
+         doc.querySelector('h1')?.textContent || '?');
+
+      // 缺省两批：最新一条放 B、前一条放 A。七行指标全在。
+      const rowsOf = () => [...doc.querySelectorAll('.cmptable tbody tr')];
+      ck('缺省选到最近两批，表格七行', rowsOf().length === 7 &&
+         doc.querySelector('#cmp-b').value === '2026-11-21' &&
+         doc.querySelector('#cmp-a').value === '2026-11-14',
+         rowsOf().length + ' 行 / A=' + doc.querySelector('#cmp-a').value +
+         ' B=' + doc.querySelector('#cmp-b').value);
+
+      // 方向与结论必须各说各的：有样例 80→70 是降、变坏了；滞后 12→9 也是降，但变好了。
+      // 只按颜色断会把这两条都过掉——同一屏两种结论同一个颜色才是真坏了。
+      const cell = (k, sel) => doc.querySelector('tr[data-metric="' + k + '"] ' + sel);
+      const verdictOf = (k) => (cell(k, '.cmp-verdict')?.textContent || '').replace(/\s+/g, '');
+      ck('降的方向标的是 ▼', (cell('lag-over90', '.cmp-arrow')?.textContent || '') === '▼',
+         cell('lag-over90', '.cmp-arrow')?.textContent || '无');
+      ck('越低越好的项降了算变好', verdictOf('lag-over90') === '✓变好了', verdictOf('lag-over90'));
+      ck('越高越好的项降了算变坏', verdictOf('with-preview') === '✗变坏了', verdictOf('with-preview'));
+      const cellColor = (k) => w.getComputedStyle(cell(k, '.cmp-verdict')).color;
+      ck('两种结论的颜色不同', cellColor('lag-over90') !== cellColor('with-preview'),
+         cellColor('lag-over90') + ' / ' + cellColor('with-preview'));
+      ck('没变的项文字是「没变」', verdictOf('mismatch') === '＝没变', verdictOf('mismatch'));
+      ck('差值带符号与千分位', (cell('lag-over90', '.cmp-diff')?.textContent || '').trim() === '-3 条',
+         cell('lag-over90', '.cmp-diff')?.textContent || '无');
+
+      // 同批选两次：给提示，不冒充「七项全 0 的对比」。
+      doc.querySelector('#cmp-a').value = '2026-11-21';
+      doc.querySelector('#cmp-a').dispatchEvent(new w.Event('change', { bubbles: true }));
+      await sleep(500);
+      ck('同批选两次给出提示', !!doc.querySelector('.cmp-same') &&
+         (doc.querySelector('.cmp-same')?.textContent || '').includes('同一批'),
+         doc.querySelector('.cmp-same')?.textContent?.slice(0, 40) || '无提示');
+      ck('同批时地址栏两端写的是同一批', /[?&]a=2026-11-21\b/.test(w.location.hash),
+         w.location.hash);
+
+      // 零基：A 换成体检条数为 0 的那一批，百分比要给破折号并说明，另加一条提醒。
+      doc.querySelector('#cmp-a').value = '2026-11-07';
+      doc.querySelector('#cmp-a').dispatchEvent(new w.Event('change', { bubbles: true }));
+      await sleep(500);
+      const na = cell('audited', '.cmp-pct');
+      ck('零基百分比印破折号且有说明',
+         !!na && na.classList.contains('is-na') && na.textContent.trim() === '—' &&
+           (na.getAttribute('title') || '').length > 0,
+         na ? na.textContent + ' / title=' + na.getAttribute('title') : '无');
+      ck('有 0 条的批次给出提醒', !!doc.querySelector('.cmp-warn'),
+         doc.querySelector('.cmp-warn')?.textContent?.slice(0, 30) || '无提醒');
+      ck('差值本身照给（+120 条）',
+         (cell('audited', '.cmp-diff')?.textContent || '').trim() === '+120 条',
+         cell('audited', '.cmp-diff')?.textContent || '无');
+
+      // 分享：两批都在地址栏里，全新导航回来还是这两批。
+      const shared = w.location.hash;
+      w.location.hash = '#/'; await sleep(400);
+      w.location.hash = shared; await sleep(700);
+      ck('带两批的链接打开还是这两批', doc.querySelector('#cmp-a')?.value === '2026-11-07' &&
+         doc.querySelector('#cmp-b')?.value === '2026-11-21',
+         'A=' + doc.querySelector('#cmp-a')?.value + ' B=' + doc.querySelector('#cmp-b')?.value);
+
+      // 缺批：换一份只有一条历史的导出，要说缺 A（而不是渲染一张全 0 的表）。
+      if (await loadHistory(hist([three[2]]))) {
+        w.location.hash = '#/compare'; await sleep(700);
+        const miss = doc.querySelector('.cmp-missing');
+        ck('只有一批时提示缺 A 批', !!miss && miss.getAttribute('data-missing') === 'a' &&
+           (miss.textContent || '').includes('缺 A 批'), miss ? miss.textContent.slice(0, 40) : '无提示');
+        ck('缺批时不画表', !doc.querySelector('.cmptable'),
+         doc.querySelector('.cmptable') ? '仍画了表' : '没有表');
+        ck('缺批时地址栏是干净的联结点（不带 a=）', !/[?&]a=/.test(w.location.hash), w.location.hash);
+      } else {
+        ck('载入只有一条历史的导出', false, '没换成功');
+      }
+      doc.querySelector('.load-reset')?.click();
+      await sleep(900);
+    } else {
+      ck('载入带历史的导出', false, '没换成功');
+    }
+  }
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }

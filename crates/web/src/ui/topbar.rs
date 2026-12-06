@@ -25,11 +25,18 @@ pub(crate) enum Nav {
     Depts,
     Proofs,
     Checks,
+    Compare,
 }
 
 impl Nav {
     /// 顺序就是顶栏从左到右的顺序。
-    pub(crate) const ALL: [Nav; 4] = [Nav::Catalog, Nav::Depts, Nav::Proofs, Nav::Checks];
+    pub(crate) const ALL: [Nav; 5] = [
+        Nav::Catalog,
+        Nav::Depts,
+        Nav::Proofs,
+        Nav::Checks,
+        Nav::Compare,
+    ];
 
     pub(crate) fn href(self) -> &'static str {
         match self {
@@ -37,6 +44,7 @@ impl Nav {
             Nav::Depts => "#/depts",
             Nav::Proofs => "#/proofs",
             Nav::Checks => "#/checks",
+            Nav::Compare => "#/compare",
         }
     }
 
@@ -47,6 +55,7 @@ impl Nav {
             Nav::Depts => Route::Depts,
             Nav::Proofs => Route::Proofs,
             Nav::Checks => Route::Checks,
+            Nav::Compare => Route::Compare,
         }
     }
 
@@ -56,6 +65,7 @@ impl Nav {
             Nav::Depts => text::NAV_DEPTS,
             Nav::Proofs => text::NAV_PROOFS,
             Nav::Checks => text::NAV_CHECKS,
+            Nav::Compare => text::NAV_COMPARE,
         }
     }
 
@@ -70,6 +80,8 @@ impl Nav {
             Route::Depts | Route::Dept(_) => Nav::Depts,
             Route::Proofs | Route::Proof(_) => Nav::Proofs,
             Route::Checks => Nav::Checks,
+            // 对比页是独立栏目，不归任何二级页：它比的是历史批次，不属于某一条数据集。
+            Route::Compare => Nav::Compare,
             // 404 不属于任何栏目。归到目录而不是全灭：读者离开 404 最常去的就是目录，
             // 而且 `exactly_one_item_is_current` 要求恰好一项亮着。
             Route::NotFound => Nav::Catalog,
@@ -137,6 +149,7 @@ mod tests {
             Route::Proofs,
             Route::Proof("x".into()),
             Route::Checks,
+            Route::Compare,
             // 404 也得恰好亮一项：全灭会让导航看着像坏了。
             Route::NotFound,
         ];
@@ -165,7 +178,10 @@ mod tests {
     #[test]
     fn hrefs_are_distinct_and_start_at_the_root() {
         let hrefs: Vec<&str> = Nav::ALL.iter().map(|n| n.href()).collect();
-        assert_eq!(hrefs, ["#/", "#/depts", "#/proofs", "#/checks"]);
+        assert_eq!(
+            hrefs,
+            ["#/", "#/depts", "#/proofs", "#/checks", "#/compare"]
+        );
         let mut uniq = hrefs.clone();
         uniq.sort_unstable();
         uniq.dedup();

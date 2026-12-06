@@ -379,6 +379,7 @@ dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row 
 depts|/#/depts|.deptcard
 proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr
+compare|/#/compare|.cmp
 '
 
 # `--disable-features=OverlayScrollbar` 与 ui-shots.sh 同一理由：macOS 的覆盖式

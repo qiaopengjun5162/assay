@@ -937,11 +937,13 @@ pub mod topbar {
     pub const BRAND: &str = "数验";
     pub const NAV_LABEL: &str = "主导航";
 
-    /// 四个入口。名字与路由一一对应，测试按顺序钉住。
+    /// 五个入口。名字与路由一一对应，测试按顺序钉住。
     pub const NAV_CATALOG: &str = "数据集目录";
     pub const NAV_DEPTS: &str = "部门";
     pub const NAV_PROOFS: &str = "证明";
     pub const NAV_CHECKS: &str = "判定规则";
+    /// 「对比」两个字就够：它在顶栏里是栏目名，一页的完整标题在页内（「两批并排对比」）。
+    pub const NAV_COMPARE: &str = "对比";
 }
 
 /// 页脚：批次时间、两条口径、复现命令与出口。

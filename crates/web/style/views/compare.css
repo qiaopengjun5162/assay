@@ -1,5 +1,242 @@
-/* compare.css：归 W051 批次对比 所有，现在是空占位。
+/* compare.css：归 W051 批次对比 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这一页只有一个新块：两批并排的七行表 + 两个选样器。样式上三件事：
+ *
+ *   1. **方向与结论两列分开**。差值列是读数（箭头 + 带符号的数 + 百分比），
+ *      结论列只说好话坏话。合成一格时读者得先分辨哪个符号是「朝哪走」，
+ *      而两个符号本来就不是一件事。
+ *   2. **颜色只是第三层**。三个结论各有自己的记号（✓ ✗ ＝）与文字，再上色；
+ *      色弱、灰度打印、读屏三种读者各靠一种，缺哪个都不至于读不出结论。
+ *   3. **窄屏让表自己横滚**。五列挤进 390 会折成一行一个字；
+ *      `min-width` 保住列宽，滚动交给外层 `.tablewrap`（components/table.css）。
+ *
+ * 颜色与间距一律走 token，不写字面色值。
  */
+
+.cmp {
+  margin: var(--s-5) 0 var(--s-7);
+}
+
+/* 导语给行长上限：这一段是给人读的，铺满 1180 会一行到底没人读完。 */
+.cmp .cmp-lede {
+  max-width: var(--prose);
+  color: var(--ink-2);
+}
+.cmp .cmp-share {
+  max-width: var(--prose);
+  color: var(--muted);
+}
+.cmp .cmp-lede b {
+  color: var(--ink);
+}
+
+/* ---------- 选样器 ---------- */
+/* 两个选样器并排、等高。窄屏换成一列：下拉框在 390 下并排会把日期截成
+ * 「2026-11-…」，两个都看不清。 */
+.cmp-picks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-4) 0 var(--s-5);
+}
+.cmp-pickwrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--p-6);
+}
+/* 标签说清哪一边是被减数：A/B 光看字母分不出方向。 */
+.cmp-picklabel {
+  font-size: var(--fs-12);
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.cmp-pick {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  padding: var(--p-8) var(--p-10);
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.cmp-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---------- 状态块（缺批 / 同批） ---------- */
+/* 两种状态都是「先说事、再给下一步」，所以有标题与正文两层；虚线框表示
+ * 「这里还没有表」，实线框会像一张正常的卡片。 */
+.cmp-missing,
+.cmp-same {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--s-4) var(--s-5);
+  margin: 0 0 var(--s-5);
+  max-width: var(--prose);
+  background: var(--bg-sunk);
+}
+.cmp-missing h2,
+.cmp-same h2 {
+  font-size: var(--fs-px-17);
+  margin: 0 0 var(--p-6);
+}
+.cmp-missing p,
+.cmp-same p {
+  margin: 0 0 var(--p-8);
+  color: var(--ink-2);
+}
+.cmp-missing p.hint,
+.cmp-same p.hint {
+  margin-bottom: 0;
+}
+/* 缺批是「还差东西」，用警示色提醒；同批是「你选重了」，不是问题，
+ * 用中性色——两者都上警示色会让同批显得像出错。 */
+.cmp-missing h2 {
+  color: var(--warn);
+}
+/* 引导句里的「数据集目录」是行内链接，必须自带下划线：全站的 `a` 默认不划线、
+ * 只在 hover 时划，行内链接因此只靠颜色与正文区分——axe 报 link-in-text-block。
+ * 详情页的内联链接也是同一处理（detail.css 那处用的是点线，这里用实线：
+ * 这句是下一步动作，值得比脚注里的引用更显眼）。 */
+.cmp-missing p a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- 表 ---------- */
+/* 列宽留给表自己撑开时，七行指标名长短差一倍，读数列会每行往左右晃；
+ * 所以给一个最小宽度，宁可让外层横滚。 */
+.cmptable {
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+}
+.cmptable caption {
+  text-align: left;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  padding: var(--p-0) var(--p-0) var(--p-8);
+}
+.cmptable caption b {
+  font-family: var(--mono);
+  color: var(--ink-2);
+}
+.cmptable th,
+.cmptable td {
+  border-bottom: 1px solid var(--line);
+  padding: var(--p-9) var(--p-10);
+  text-align: left;
+  vertical-align: baseline;
+}
+.cmptable thead th {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom-color: var(--line-strong);
+  white-space: nowrap;
+}
+.cmptable tbody th {
+  font-weight: 500;
+}
+/* 指标名下面的极性小字：不写出来，读者不知道「涨」对这项算好还是算坏。 */
+.cmptable .c-scale {
+  display: block;
+  font-size: var(--fs-11);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* 两批读数与差值都是等宽数字、右对齐、tabular：换行换内容不抽动。 */
+.cmptable .c-num {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cmptable .c-delta {
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.cmptable tbody tr:last-child th,
+.cmptable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* 箭头定宽，升/降/持平的三角宽度不同，不定宽时后面的数字会左右错一格。 */
+.cmptable .cmp-arrow {
+  display: inline-block;
+  width: 1em;
+  color: var(--muted);
+}
+.cmptable .cmp-diff {
+  color: var(--ink);
+}
+/* 百分比比差值小一档、弱一档：主读数是差值，百分比是它的比例说法。 */
+.cmptable .cmp-pct {
+  margin-left: var(--p-6);
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+/* A 批为 0 时没有百分比，破折号不能长得像「0.0%」。 */
+.cmptable .cmp-pct.is-na {
+  color: var(--line-strong);
+  cursor: help;
+}
+
+/* ---------- 结论 ---------- */
+/* 记号 + 文字。颜色只给记号与文字，不给整格上底纹：七行整片染色时读者分不出
+ * 哪一行值得看，而结论逐行都要读。 */
+.cmp-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--p-6);
+  white-space: nowrap;
+  font-size: var(--fs-12);
+}
+.cmp-verdict .cmp-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--p-16);
+  height: var(--p-16);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-11);
+  border: 1px solid currentcolor;
+}
+.cmp-verdict.v-better {
+  color: var(--ok);
+}
+.cmp-verdict.v-worse {
+  color: var(--bad);
+}
+.cmp-verdict.v-same {
+  color: var(--muted);
+}
+/* 变好的记号给一层淡底，坏的不给：坏已经是红字，再上底色会抢过整页的红。 */
+.cmp-verdict.v-better .cmp-mark {
+  background: var(--ok-bg);
+}
+
+/* ---------- 脚注 ---------- */
+.cmp .cmp-note,
+.cmp .cmp-warn {
+  max-width: var(--prose);
+  margin-top: var(--s-3);
+}
+/* 有一批体检条数为 0：读数全是 0，差值会显得特别大，单独提醒一句。 */
+.cmp .cmp-warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-left: 2px solid var(--warn);
+  padding: var(--p-8) var(--p-10);
+}
+
+/* ---------- 窄屏 ---------- */
+@container page (max-width: 720px) {
+  .cmp-picks {
+    grid-template-columns: 1fr;
+  }
+}

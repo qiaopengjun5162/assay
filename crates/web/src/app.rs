@@ -10,6 +10,7 @@ use crate::ui::skeleton::skeleton_view;
 use crate::ui::table;
 use crate::ui::topbar::Topbar;
 use crate::views::board::{list_view, Filters};
+use crate::views::compare::compare_view;
 use crate::views::dashboard::checks_page;
 use crate::views::dept::dept_view;
 use crate::views::depts::depts_index;
@@ -327,6 +328,9 @@ pub fn App() -> impl IntoView {
                 }
                 (Some(d), Route::Proofs) => proofs_index(d, route, proofs_page).into_any(),
                 (Some(d), Route::Checks) => checks_page(d, route).into_any(),
+                // 对比页只要历史批次，不要把整份数据搬进去：它一页只用那七个计数，
+                // 顺带让「载入自己的 data.json」也能比自己的两批。
+                (Some(d), Route::Compare) => compare_view(d.history.clone(), route).into_any(),
             }}
             </main>
             {move || data.get().map(|d| view! {
@@ -388,6 +392,7 @@ mod route_regression {
             Route::Depts => "depts",
             Route::Proofs => "proofs",
             Route::Checks => "checks",
+            Route::Compare => "compare",
             Route::NotFound => "notfound",
         }
     }
@@ -395,8 +400,8 @@ mod route_regression {
     /// 全部视图种类。新增视图要在 `kind_name` 里加分支（否则编译失败），
     /// 也要在这里登记；下面的覆盖测试拿它和用例表比对，缺一个就点名。
     /// 它紧挨着 `kind_name` 放，改一处很难漏掉另一处。
-    const ALL_KINDS: [&str; 8] = [
-        "list", "detail", "proof", "dept", "depts", "proofs", "checks", "notfound",
+    const ALL_KINDS: [&str; 9] = [
+        "list", "detail", "proof", "dept", "depts", "proofs", "checks", "compare", "notfound",
     ];
 
     struct Case {
@@ -442,6 +447,11 @@ mod route_regression {
                 hash: "#/checks",
                 want: Route::Checks,
                 note: "判定规则",
+            },
+            Case {
+                hash: "#/compare?a=2026-11-14&b=2026-11-21",
+                want: Route::Compare,
+                note: "批次对比带两批",
             },
             Case {
                 hash: "#/nope",

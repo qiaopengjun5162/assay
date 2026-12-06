@@ -687,7 +687,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "命中高亮",
       "why": "搜到了却不告诉用户为什么这条命中，等于让用户自己再找一遍。高亮要返回区间，渲染层负责转义。",
       "files": [

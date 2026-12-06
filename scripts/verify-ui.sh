@@ -171,6 +171,21 @@ f.onload = async () => {
     const narrowed = rows(doc).length;
     ck('搜索框筛出更少行并显示命中数', narrowed > 0 && narrowed < 25 && !!doc.querySelector('.filter-note'),
        '筛出 ' + narrowed + ' 行');
+    // 命中高亮：筛出来还不够，得标出「为什么这条在里面」。断言的是**每段 mark 的文字
+    // 都属于查询词**，而不是「有 mark」——标错了位置（比如整行包一层）看着也像工作，
+    // 但用户照样要自己再找一遍。
+    const marks = [...doc.querySelectorAll('.row mark')];
+    ck('搜到的词在行里被标出来',
+       marks.length > 0 && marks.every(m => '统计局'.includes(m.textContent)),
+       marks.length + ' 处：' + marks.map(m => m.textContent).join(' / '));
+    // `<mark>` 的浏览器默认字色是黑的，不覆盖的话在深色主题里就是黑字压深底——
+    // 命中还在，但看不清。断言字色跟着行内正文、底色确实有。
+    if (marks.length) {
+      const mc = w.getComputedStyle(marks[0]);
+      const pc = w.getComputedStyle(marks[0].closest('.name, .meta'));
+      ck('高亮没把字色改成默认黑', mc.color === pc.color, 'mark=' + mc.color + ' 行=' + pc.color);
+      ck('高亮有自己的底色', mc.backgroundColor !== 'rgba(0, 0, 0, 0)', mc.backgroundColor);
+    }
     // 筛选进地址栏：把「搜什么」写进去，发给同事对方打开才是同一份名单。
     // 断言解码后的原文，而不是 `%E7%BB%9F…`——编码是对的、但编错了字符时，
     // 只比编码串会看不出来。
@@ -178,6 +193,17 @@ f.onload = async () => {
        doc.querySelector('.filter-note [role="status"]') !== null,
        doc.querySelector('.filter-note')?.textContent || '无 filter-note');
     ck('搜索词写进了地址栏', decodeURIComponent(w.location.hash).includes('q=统计局'), w.location.hash);
+    // 只出现在 AI 解读里的词（「停更」在名称、部门里一条都没有）：行里一个底纹也
+    // 标不出来，所以必须给一句说明。不写这句，读者看到的是前 25 行全部「筛出来了
+    // 但哪里都没高亮」，会以为筛选坏了。
+    input.value = '停更';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(500);
+    ck('只在解读里命中的词给出说明',
+       rows(doc).length > 0
+         && doc.querySelectorAll('.row mark').length === 0
+         && doc.querySelectorAll('.row .hit-why').length === rows(doc).length,
+       rows(doc).length + ' 行，说明 ' + doc.querySelectorAll('.row .hit-why').length + ' 处');
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);

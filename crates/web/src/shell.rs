@@ -347,9 +347,21 @@ pub(crate) fn checks_section(
 /// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
 /// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
 /// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
-pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoView {
+///
+/// `query` 只用于高亮命中段。没有搜索上下文的列表（详情页相关条目、看板小榜）
+/// 传空串：空查询切出零个命中段，渲染出来的就是原文。
+pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) -> impl IntoView {
     let id = r.id.clone();
     let href = format!("#/detail/{}", urlencoding(&id));
+    // 名称与部门是行里唯一可见的两段可搜文本，命中就标在这两段上。
+    let name_runs = crate::select::highlight::segments(&r.name, query);
+    let dept_runs = crate::select::highlight::segments(&r.dept, query);
+    // 这一行能出现在名单里，只可能是某个词命中了它的名称、部门或 AI 解读。
+    // 前两段都没标出东西，那命中就只可能在后一段——不说话的话，读者看到的是一行
+    // 「筛出来了，但看不出为什么」的结果，而且会怀疑筛选是不是坏的。
+    let note_only = !query.trim().is_empty()
+        && !name_runs.iter().any(|s| s.hit)
+        && !dept_runs.iter().any(|s| s.hit);
     let flash = if r.score >= 8.0 {
         " bad"
     } else if r.score >= 5.0 {
@@ -395,8 +407,15 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
             <span class="num">{i + 1}</span>
             <div class="main">
                 <a class="rowlink" href=href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
-                    <div class="name">{r.name.clone()}</div>
-                    <div class="meta">{r.dept.clone()} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}</div>
+                    <div class="name">{marked(name_runs)}</div>
+                    <div class="meta">
+                        {marked(dept_runs)} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}
+                        {note_only.then(|| view! {
+                            <span class="hit-why" title="关键词只出现在 AI 解读正文里，行里只标出能标的两段">
+                                " · AI 解读里命中"
+                            </span>
+                        })}
+                    </div>
                 </a>
             </div>
             <div class="chips">
@@ -409,6 +428,21 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
             </div>
         </div>
     }
+}
+
+/// 把切好的片段渲染成「原文 + `<mark>`」。
+///
+/// 不拼 HTML 字符串：数据集名里可能出现 `<`、`&`，那些字符作为文本节点交给 Leptos，
+/// 转义只做一次。没命中的片段也走文本节点——它们本来就是原文，多包一层 `<span>`
+/// 只会让 `text-overflow: ellipsis` 多几个盒子要算。
+fn marked(segs: Vec<crate::select::highlight::Segment<'_>>) -> AnyView {
+    segs.into_iter()
+        .map(|s| match s.hit {
+            true => view! { <mark>{s.text.to_string()}</mark> }.into_any(),
+            false => s.text.to_string().into_any(),
+        })
+        .collect_view()
+        .into_any()
 }
 
 /// 判定规则页底部的「边界声明」：把 SUBMISSION.md 的「不声称的部分」放到读者眼前。

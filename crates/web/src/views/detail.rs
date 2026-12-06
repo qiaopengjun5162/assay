@@ -42,7 +42,7 @@ pub(crate) fn proofs_index(
             let (_, here) = pager::slice(&proven, cur);
             let rows = here
                 .iter()
-                .map(|(i, r)| row_view(*i, r.clone(), route))
+                .map(|(i, r)| row_view(*i, r.clone(), route, ""))
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows}</section>

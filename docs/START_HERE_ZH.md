@@ -202,8 +202,8 @@ python3 scripts/task-graph.py --check
 仓库：assay（数验）— 给开放数据做确定性体检，不评好坏
 分支：当前主干见 git log -1
 进度：python3 scripts/task-graph.py --status（本文件上方那段就是它的结果）
-可开工：以 --status 的「此刻可开工」为准；用 --packet 取交货单
-受阻：以 --status 的「卡在外部条件」为准，不许标 ✅
+可开工：`python3 scripts/task-graph.py --md` 的「此刻就能开工」一节；用 --packet 取交货单
+受阻：`--md` 的「卡在外部条件」一节，不许标 ✅
 门禁：just check（40 项全绿才算过）+ 动前端加 just clippy-wasm
 交活：贴验收命令原始输出 + just check 最后一行
 禁区：不跑 just all、不改断言、不碰 web/ 与 out-full/、受阻不许标 ✅

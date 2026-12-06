@@ -1483,7 +1483,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "视图里的中文字面量清零",
       "why": "文案字典建好了但没人用，就等于没建。这一步把视图层的中文字符串全部改成引用常量。",
       "files": [

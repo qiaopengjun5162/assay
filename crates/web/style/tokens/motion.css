@@ -1,13 +1,22 @@
-/* 动效令牌：时长与缓动曲线的唯一定义。
+/* motion.css：动效令牌 + 「数据是活的」那部分视觉（W011）。
  *
- * 规矩（借 Emil Kowalski 的那套）：只动 transform / opacity，不动
- * width / height / top——后者会触发布局，40 行表格会掉帧。
- *
+ * 令牌（--dur-* / --ease-*）是唯一的时长与缓动定义，别处再写字面量就会分叉。
  * 120–240ms 是有理由的区间：低于 100ms 像没发生，高于 250ms 像卡了。
  * 缓动统一用同一条出曲线（.16,1,.3,1）：入口要快、收尾要慢，才像有质量。
  *
- * prefers-reduced-motion 在这里一刀关掉全站动效。前庭功能敏感的用户不该
- * 因为「你的过渡好看」而被强制看一遍。
+ * 规则层只做三件事，每一件都有克制的理由：
+ *   1. 进场：首屏元素自下而上错峰出现，读者的视线被引导着往下走，而不是一次性糊上来；
+ *   2. 生长：条形图从零展开，数字用渐变着色——「读出来」比「印上去」更像实时数据；
+ *   3. 响应：卡片与行在悬停时抬起一点，确认「这块可以点」。
+ *
+ * 不做：无限循环的呼吸/闪烁/扫描线。它们在第一分钟好看，在第三分钟碍事，
+ * 而且截图与录屏里会截到一半的状态。动效只发生在状态切换的那一刻。
+ *
+ * 只动 transform / opacity，不动 width / height / top——后者会触发布局，
+ * 40 行表格会掉帧。
+ *
+ * 所有真实规则都带 html[data-theme="dark"] 前缀：浅色那套是历史默认，
+ * 页面没有入口；等 W013 的三态切换接上再补对偶规则。
  */
 :root {
   --dur-1: 120ms;
@@ -17,6 +26,226 @@
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
+/* ---------- 1. 进场 ---------- */
+
+@keyframes assay-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes assay-scan {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+html[data-theme="dark"] .hero,
+html[data-theme="dark"] .exhibit,
+html[data-theme="dark"] .stats,
+html[data-theme="dark"] .dash,
+html[data-theme="dark"] .deptboard,
+html[data-theme="dark"] .board {
+  animation: assay-rise 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 错峰：同一屏里的块按出现顺序排队，间隔 70ms——再长会显得卡，再短看不出顺序 */
+html[data-theme="dark"] .hero {
+  animation-delay: 0.02s;
+}
+html[data-theme="dark"] .exhibit {
+  animation-delay: 0.09s;
+}
+html[data-theme="dark"] .stats {
+  animation-delay: 0.16s;
+}
+html[data-theme="dark"] .dash {
+  animation-delay: 0.23s;
+}
+html[data-theme="dark"] .board {
+  animation-delay: 0.3s;
+}
+html[data-theme="dark"] .deptboard {
+  animation-delay: 0.37s;
+}
+
+/* 指标卡内部再错峰半拍：八张卡同时滑入会像一整块板子在动 */
+html[data-theme="dark"] .stat {
+  animation: assay-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html[data-theme="dark"] .stat:nth-child(1) {
+  animation-delay: 0.2s;
+}
+html[data-theme="dark"] .stat:nth-child(2) {
+  animation-delay: 0.24s;
+}
+html[data-theme="dark"] .stat:nth-child(3) {
+  animation-delay: 0.28s;
+}
+html[data-theme="dark"] .stat:nth-child(4) {
+  animation-delay: 0.32s;
+}
+html[data-theme="dark"] .stat:nth-child(5) {
+  animation-delay: 0.36s;
+}
+html[data-theme="dark"] .stat:nth-child(6) {
+  animation-delay: 0.4s;
+}
+html[data-theme="dark"] .stat:nth-child(7) {
+  animation-delay: 0.44s;
+}
+html[data-theme="dark"] .stat:nth-child(8) {
+  animation-delay: 0.48s;
+}
+
+/* ---------- 2. 生长与着色 ---------- */
+
+/* 条从左边长出来靠的是 bars.css 里的 `transition: width`：inline 的 xx% 与
+ * CSS 里的 `width: 0` 之间首帧就触发过渡。这里**不再**叠一层 transform: scaleX
+ * ——两套一起跑等于先把条压扁再拉长，实测能看出一下抽搐。
+ *
+ * 这一层只负责材质：渐变、辉光，以及一次性的高光扫过。 */
+html[data-theme="dark"] .bar-fill {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) 100%);
+  box-shadow: 0 0 12px rgba(62, 224, 240, 0.35);
+}
+html[data-theme="dark"] .bar-fill.bad {
+  background: linear-gradient(90deg, var(--bad) 0%, #ffa36b 100%);
+  box-shadow: 0 0 12px rgba(255, 107, 129, 0.35);
+}
+/* 高光只扫一次：0.95s 的延时让宽度过渡先走完，再扫。不循环——循环的高光
+ * 第一分钟好看，第三分钟就是干扰，录屏里还会截到一半的状态。 */
+html[data-theme="dark"] .bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.75) 50%,
+    transparent 100%
+  );
+  animation: assay-scan 0.85s cubic-bezier(0.3, 0, 0.45, 1) 0.95s 1 both;
+}
+
+/* 数字用渐变墨：这是「数据在屏上」最直接的信号，成本只有一个 background-clip。
+ *
+ * 色标把青色铺到 26%：数字只有 4–6 个字宽，渐变落在这么窄的盒子里，青色若
+ * 排在 78% 之后（第一版就是这样），整串字基本全白，看不出颜色。
+ *
+ * 不包含 .donut-num：环形图中心那个数字在 <text> 里，SVG 认 fill 不认 background-clip，
+ * 套上去只会让 -webkit-text-fill-color 与 fill 打架。它的亮度由 --ink 负责。 */
+html[data-theme="dark"] .stat .num,
+html[data-theme="dark"] .vs-num,
+html[data-theme="dark"] .spark-num {
+  background: linear-gradient(
+    104deg,
+    #2fd6ea 0%,
+    #8ef0ff 26%,
+    #ffffff 56%,
+    #b79cff 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+/* 有问题的数字得留住「这是坏消息」的红，只换成渐变红，不做成中性色 */
+html[data-theme="dark"] .stat.bad .num,
+html[data-theme="dark"] .vs-col.bad .vs-num {
+  background: linear-gradient(120deg, var(--bad) 0%, #ffb057 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+html[data-theme="dark"] .stat.warn .num {
+  background: linear-gradient(120deg, var(--warn) 0%, #ffd98a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/* 主标题也走渐变：整页最大的那块字如果是纯白，气质立刻回到报表 */
+html[data-theme="dark"] .hero h1 {
+  background: linear-gradient(
+    100deg,
+    #ffffff 0%,
+    #d9edff 30%,
+    var(--accent) 64%,
+    var(--accent-2) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 6px 24px rgba(62, 224, 240, 0.16));
+}
+
+/* 首屏那个「最离谱的一条」的左边框加一段发光，把它从正文里拎出来 */
+html[data-theme="dark"] .exhibit {
+  border-left: 3px solid var(--bad);
+  box-shadow:
+    var(--glow-soft),
+    -18px 0 42px -26px rgba(255, 107, 129, 0.7);
+}
+
+/* ---------- 3. 响应 ---------- */
+
+html[data-theme="dark"] .stat,
+html[data-theme="dark"] .dcard,
+html[data-theme="dark"] .deptcard,
+html[data-theme="dark"] .howto li {
+  transition:
+    transform 0.22s ease,
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
+}
+html[data-theme="dark"] .stat:hover,
+html[data-theme="dark"] .dcard:hover,
+html[data-theme="dark"] .deptcard:hover,
+html[data-theme="dark"] .howto li:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: var(--glow-lift);
+}
+html[data-theme="dark"] .row {
+  transition:
+    background 0.16s ease,
+    padding-left 0.16s ease;
+}
+html[data-theme="dark"] .row:hover {
+  padding-left: 20px;
+}
+
+/* 顶栏：滚动时内容会从它下面穿过，给一条毛玻璃底，避免文字叠字 */
+html[data-theme="dark"] .topbar {
+  background: rgba(5, 7, 13, 0.72);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom-color: var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+/* ---------- 4. 关掉 ---------- */
+
+/* 全局一刀切而不是逐条还原：animation-duration / transition-duration 被压到
+ * 0.01ms，带 `both` 的元素因此瞬间跑到终止帧——是「瞬间到位」，不是「不动」。
+ * 这里的 !important 能压住上面那些带 html[data-theme="dark"] 前缀的声明，
+ * 所以不需要再给每个类单独写 opacity:1 / transform:none。 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

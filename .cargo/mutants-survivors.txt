@@ -23,7 +23,7 @@
 # 这一轮是 PR #195 合入之后**第一次真正跑完**的判定：那次 CI 的 8 片与判定 job 全被
 # CANCELLED（`gh pr view 195` 可查），过期条目因此积压，直到现在才暴露。
 # 上一版是 2026-11-30 的 411 个 / 21 条存活。涨的原因是**取样范围变了**，不是放宽：
-# 2026-12-06 之前一次把 aigc / diff / shenzhen_source / proof / redact /
+# 2026-12-06 之前一次把 aigc / diff / proof / redact /
 # field_baseline / admission / provenance / raw_table 纳入 examine_globs，
 # 新模块各带进来一批「改了也没人红」；同日补断言杀掉 51 条（77 → 26），
 # 上限随之从 22 对齐到 26（见 D100）。
@@ -70,7 +70,7 @@ crates/core/src/proof.rs: replace == with != in prove_top_with  # 只能靠超�
 # 2026-12-06 第二轮删掉的 6 条（原为「待补」3 + 「等价变异」3）：
 # - proof.rs 的 `* with +` / `* with /` / `evidence_exists -> bool with true`：
 #   已被新断言杀死，本轮实测 CaughtMutant，不是推理出来的；
-# - shenzhen_source.rs 的 3 条 sleep 毫秒数变异：连结局都没有——`300 * (attempt + 1)`
+# - 某个已移除适配器的 3 条 sleep 毫秒数变异：连结局都没有——`300 * (attempt + 1)`
 #   已在重构中消失，变异体不再生成。指向不存在代码的条目留着只会让清单变长。
 crates/core/src/proof.rs: replace require_lean -> Result<()> with Ok(())  # 待补：查的是 lean 可执行文件是否存在，要假 PATH 才能注入
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, "xyzzy".into())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值

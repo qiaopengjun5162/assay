@@ -3,6 +3,71 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.18](https://github.com/qiaopengjun5162/assay/compare/v0.2.17...v0.2.18) (2026-12-06)
+
+
+### Features
+
+* **gates:** 新增 check-pr-target —— PR 的 base 必须是开发主干 ([25d55c0](https://github.com/qiaopengjun5162/assay/commit/25d55c04c7a93e8dee9e7e06455f184a010ae35f))
+* **web:** 仪表层视觉 + 次要文字对比度按最坏背景算余量 ([397f9ce](https://github.com/qiaopengjun5162/assay/commit/397f9cec3182de92ed00f39f17bd8e0cedde7a06))
+* **web:** 前端换成近黑仪器台 + DESIGN.md ([19222fc](https://github.com/qiaopengjun5162/assay/commit/19222fc9b5f3afb2e2db917bd65556197c89df3d))
+* **web:** 前端换成近黑仪器台，并落一份 DESIGN.md 作唯一依据 ([3227966](https://github.com/qiaopengjun5162/assay/commit/32279667b6df7f578e0b344a63ff88030ba745c9))
+* **web:** 加一层「仪表」视觉——状态行、扫描线、雷达环、取景框、流动的数字 ([6115b44](https://github.com/qiaopengjun5162/assay/commit/6115b44bea45dc51b245a84c52e8a2aa184a8dc0))
+* **web:** 加强深色主题的数据感，并校准三项外部依赖的口径 ([ab8b4ae](https://github.com/qiaopengjun5162/assay/commit/ab8b4aefd415517f1ab0064f1fdfd10d1634d228))
+* **web:** 桌面布局几何基线门禁——改坏一处 padding 当场判红（W006） ([bde4290](https://github.com/qiaopengjun5162/assay/commit/bde4290e1f1f08003436e1814423873a597bd1ab))
+* **web:** 深色主题与数据动效，补上 W011/W013 的视觉层 ([4d16890](https://github.com/qiaopengjun5162/assay/commit/4d168901746a262b854e4f870395bae3ebfde77f))
+* **web:** 深色主题与数据动效，补上 W011/W013 的视觉层 ([db84306](https://github.com/qiaopengjun5162/assay/commit/db843063f85e96ce0073bf50709ae80ca0e239ac))
+* **web:** 视觉重做：令牌层、深色首屏带与横向条形图 ([4d74102](https://github.com/qiaopengjun5162/assay/commit/4d7410217434e72305005fbd2df521a50c9cf84c))
+* **web:** 组件层地基——内联图标、面包屑与文案字典（W015/W019/W074） ([0c49b92](https://github.com/qiaopengjun5162/assay/commit/0c49b92095ffd953cb3e70dbecc15a1f6e06009c))
+* **web:** 组件层地基——内联图标、面包屑与文案字典（W015/W019/W074） ([d0127a9](https://github.com/qiaopengjun5162/assay/commit/d0127a914c96c2e630546b375dfefc4c80681430))
+* **web:** 证明页显示 TopProofs.lean 里的真实定理（W045） ([36f6013](https://github.com/qiaopengjun5162/assay/commit/36f6013edd3c3236a62e12fd053205fe5c56d59f))
+* **web:** 详情页章节直链——把「证据包那一段」单独发出去（W022） ([9f7e3e6](https://github.com/qiaopengjun5162/assay/commit/9f7e3e63905f91ff8ab17ce4b41a7845c98c0823))
+* **web:** 详情页章节直链、顶栏抽组件、页脚补复现命令、桌面几何基线门禁（W045/W017/W018/W022/W006） ([6ce6c31](https://github.com/qiaopengjun5162/assay/commit/6ce6c31fac078fa5bd1b470dace9e3f9b60a07fa))
+* **web:** 载入校验把错误定位到字段（W082） ([#237](https://github.com/qiaopengjun5162/assay/issues/237)) ([ab40192](https://github.com/qiaopengjun5162/assay/commit/ab401924e11785234746507f33b10162c9ce8c5c))
+* **web:** 顶栏抽成组件、页脚补口径与复现命令（W017/W018） ([22fc03c](https://github.com/qiaopengjun5162/assay/commit/22fc03c89779c984f25b4ab2103065fe843697d6))
+
+
+### Bug Fixes
+
+* **docs:** 任务图生成块按 json 源重新同步——md 手改把 D96 的口径说反了 ([f6af958](https://github.com/qiaopengjun5162/assay/commit/f6af9582d3eb75675dc1fefd966d4132b2aa40d4))
+* **gate:** mutants.toml 数组缩进改回 2 空格，主干 just check 恢复 ([b199cc4](https://github.com/qiaopengjun5162/assay/commit/b199cc417334336279a0391791ac8b4e2cb0501b))
+* **gate:** mutants.toml 缩进改回 2 空格，主干 just check 恢复 ([59c0a9f](https://github.com/qiaopengjun5162/assay/commit/59c0a9fb375b71120f93a34d33208187b905aa2b))
+* **gate:** 主干 push 不再跳过 CI，并清掉 6 条过期白名单与 1 条假超时 ([337c716](https://github.com/qiaopengjun5162/assay/commit/337c716d1a2e3a18cc86fc7ecc3267031fd555d2))
+* **gate:** 修回 mutants.toml 的数组缩进与注释漂移 ([9fb2afa](https://github.com/qiaopengjun5162/assay/commit/9fb2afa9f89d1601506b257370c836162bcf267b))
+* **gate:** 让主干门禁恢复——drift 白名单条目 + 任务图生成块 ([0fa55ff](https://github.com/qiaopengjun5162/assay/commit/0fa55ff641eec954692c5fe0f8cf7cabe5770fbb))
+* **mutants:** drift 的「白名单已过期」是误判，恢复条目并补实测证据 ([8a80b78](https://github.com/qiaopengjun5162/assay/commit/8a80b7861e48313d8e4026da62fd23b8e1c6431f))
+* **mutants:** 分片命令不再重复传 --jobs ([85b050d](https://github.com/qiaopengjun5162/assay/commit/85b050d5c03d99bb5a61b8c91c9a0f00df140061))
+* **mutants:** 删掉 6 条过期白名单——[#195](https://github.com/qiaopengjun5162/assay/issues/195) 之后判定从没跑完过 ([670a20e](https://github.com/qiaopengjun5162/assay/commit/670a20eb127753099efc59913661897707c98728))
+* **mutants:** 测试超时下限提到 90s，并删掉 drift 最后一条过期白名单 ([ce2fe4a](https://github.com/qiaopengjun5162/assay/commit/ce2fe4a8d5ffe727f15de9fe08dd0e35e176ec9d))
+* **mutants:** 超时下限只留一处定义——删掉被覆盖的 minimum_test_timeout ([8dbd7b5](https://github.com/qiaopengjun5162/assay/commit/8dbd7b5b110a725abadcd1b9d4806622ca47be3e))
+* **mutants:** 超时下限只留一处定义——删掉被覆盖的 minimum_test_timeout ([108eb80](https://github.com/qiaopengjun5162/assay/commit/108eb809abc1126ad53da48be6ff6f8acf240058))
+* **mutants:** 超时下限收成一个常量，两个入口共用（补 D103） ([f743d3a](https://github.com/qiaopengjun5162/assay/commit/f743d3ad3df39004f2b67d735fb40ccea059625c))
+* **mutants:** 超时下限收成一个常量，两个入口共用（补 D103） ([4ffba57](https://github.com/qiaopengjun5162/assay/commit/4ffba573f65569c455c4c40c9f3ba8a8b3dca876))
+* **mutants:** 超时乘数 5 提到 10，止住同一份代码判定翻面 ([dac449c](https://github.com/qiaopengjun5162/assay/commit/dac449cf754fdddeed569b63373cd56906d1792c))
+* **mutants:** 超时乘数 5 提到 10，止住同一份代码判定翻面 ([222b6e6](https://github.com/qiaopengjun5162/assay/commit/222b6e60f31a106c473f2c173a3f792309a13f24))
+* **tasks:** 任务图生成块的源文件补上「口径已定」，主干 task-graph 恢复 ([c7d4aba](https://github.com/qiaopengjun5162/assay/commit/c7d4aba39af5be6cf206c83dfec0381724286645))
+* **tasks:** 任务图生成块的源文件补上「口径已定」，主干 task-graph 恢复 ([c889ff2](https://github.com/qiaopengjun5162/assay/commit/c889ff236df4f4d252b64de8249f8b4fcae60f3f))
+* **tasks:** 补回 T075/T093 的结案理由，T003 的外部原因同步口径 ([e0a883b](https://github.com/qiaopengjun5162/assay/commit/e0a883b5575db549f840b51042042dac20f37455))
+* **tasks:** 补回 T075/T093 的结案理由，T003 的外部原因同步口径 ([51107f6](https://github.com/qiaopengjun5162/assay/commit/51107f69b39f1944878f883dad4735664e6cab17))
+* **test:** 变量名 `thm` 会被 typos 判成 `them` 的拼写错误 ([4afea82](https://github.com/qiaopengjun5162/assay/commit/4afea825378a23f645abc55f6c4761f3606ef538))
+* **web:** 0 不再标红，a11y 扫描等动画结束并忽略浏览器退出码 ([294a8b3](https://github.com/qiaopengjun5162/assay/commit/294a8b327f0e241e64be6d6a3215d68a13ee313a))
+* **web:** 把 web-sys 的 features 数组缩进改回 2 空格 ([96bdcc4](https://github.com/qiaopengjun5162/assay/commit/96bdcc4c42a2052e3e9078b892b69dbeb94f5127))
+* **web:** 次要文字对比度留足余量，让深色卡片在 CI 渲染下也过 AA ([a26e75a](https://github.com/qiaopengjun5162/assay/commit/a26e75a6c9181a5a9c219b41e04d17758bb22999))
+* **web:** 深色次要文字对比度 4.42 提到 5.6，过 a11y ([bd75446](https://github.com/qiaopengjun5162/assay/commit/bd75446cb1452fb374a5e764bbc289383fcdd9f3))
+
+
+### Performance
+
+* **web:** wasm 体积降两成，单开一档 opt-level = "z"（W086） ([0189a69](https://github.com/qiaopengjun5162/assay/commit/0189a696157f247ea32049c790237c2ca5b1abcb))
+* **web:** wasm 体积降两成，单开一档 opt-level = "z"（W086） ([08c2e7e](https://github.com/qiaopengjun5162/assay/commit/08c2e7e4153fa9731c2540dac1692201447ab97e))
+
+
+### Refactoring
+
+* **web:** URL 编解码与千分位搬出 shell.rs（W004） ([c3eb378](https://github.com/qiaopengjun5162/assay/commit/c3eb37836de7b5856d9d462b9e302224cc2b79bf))
+* **web:** URL 编解码与千分位搬出 shell.rs（W004） ([0d75058](https://github.com/qiaopengjun5162/assay/commit/0d75058bf1a3d74f30531ca722a67833ca172939))
+* **web:** 判定规则与部门页的面包屑接到组件，收口最后一处文本分隔符 ([f26b016](https://github.com/qiaopengjun5162/assay/commit/f26b016b51ce16e77c4162b49e823f63beba23e7))
+
 ## [0.2.17](https://github.com/qiaopengjun5162/assay/compare/v0.2.16...v0.2.17) (2026-12-04)
 
 

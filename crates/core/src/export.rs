@@ -144,7 +144,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 产物向读者声称的「数据来源」与「调过的接口」。
     //
     // 原来这两项在下面 `json!` 里是字面量（浙江平台的名字 + 浙江平台的接口路径）。
-    // 对浙江批次恰好是对的，对深圳 2,781 条就是把深圳数据标成浙江平台的——页面
+    // 对浙江批次恰好是对的，对另一批 2,781 条就是把另一个平台数据标成浙江平台的——页面
     // 页脚也跟着说「数据来源 浙江省公共数据开放平台」。这不是笔误，是**产物谎报来源**，
     // 而 `docs/FINAL_SPEC_ZH.md` 第 5 条明确要求「页脚写实际调用的接口，来源必须与
     // 适配器真实调用一致」——同一条已经修过一次（12-05 的 hzdata），这里又漏了一处。
@@ -329,9 +329,9 @@ struct BatchHistory {
 /// 只留**属于这一批**的历史点：按源身份过滤，不按条数猜。
 ///
 /// 起点是一个真事故：`--history` 的默认值曾是 CWD 相对的 `history/summary.json`，
-/// 从仓库根导出深圳批次时，浙江那一轮巡检点（`audited = 24,322`）被嵌进深圳的
+/// 从仓库根导出别家批次时，浙江那一轮巡检点（`audited = 24,322`）被嵌进另一个平台的
 /// `data.json`，页面上「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条
-/// 深圳数据上方。两批数字在一句话里，读者不可能知道它们不是一回事。
+/// 另一个平台数据上方。两批数字在一句话里，读者不可能知道它们不是一回事。
 ///
 /// 第一版修法用「条数差 2 倍就拒」——那是启发式，两个平台都是几千条时什么都拦不住。
 /// 根因是日志点没有**身份**：现在 `Point.platform` 记着「这条是哪个源的」，
@@ -814,7 +814,7 @@ mod tests {
     /// 产物里的「数据来源」和「调过的接口」只能来自这次跑批的 `run.json`。
     ///
     /// 这两项原来是字面量（浙江平台名 + 浙江平台接口路径）。对浙江批次碰巧是对的，
-    /// 对深圳 2,781 条就是**产物谎报来源**，而且会一路走到页脚：「数据来源
+    /// 对另一批 2,781 条就是**产物谎报来源**，而且会一路走到页脚：「数据来源
     /// 浙江省公共数据开放平台」。规格（`FINAL_SPEC_ZH` 第 5 条）要求页脚写
     /// 实际调用的接口——这条已经修过一次（hzdata），`data.json` 这一处一直漏着。
     ///
@@ -824,8 +824,8 @@ mod tests {
         let dir = crate::testtmp::TmpDir::new("export-origin");
         let items_path = dir.join("items.jsonl");
         let d = Dataset {
-            id: "sz/1".to_string(),
-            name: "深圳样例".to_string(),
+            id: "hz/1".to_string(),
+            name: "别家样例".to_string(),
             ..Default::default()
         };
         fs::write(&items_path, serde_json::to_string(&d).unwrap() + "\n").unwrap();
@@ -859,21 +859,21 @@ mod tests {
             (v["source"].clone(), v["api"].clone())
         };
 
-        // ① 跑批清单说是深圳 → 产物必须说深圳，接口路径也一样。
+        // ① 跑批清单说是另一个平台 → 产物必须说另一个平台，接口路径也一样。
         fs::write(
             dir.join("run.json"),
             r#"{"capturedAt":"2026-12-05T20:14:38+08:00",
-                "platform":"深圳市政府数据开放平台（opendata.sz.gov.cn）",
-                "api":"/sz/{catalog,detail,preview}"}"#,
+                "platform":"赛事受限开放数据（hzdata）",
+                "api":"/hz/{catalog,detail,preview}"}"#,
         )
         .unwrap();
         let (source, api) = run(&out_path);
         assert_eq!(
             source,
-            json!("深圳市政府数据开放平台（opendata.sz.gov.cn）"),
+            json!("赛事受限开放数据（hzdata）"),
             "来源必须照抄 run.json"
         );
-        assert_eq!(api, json!("/sz/{catalog,detail,preview}"), "接口路径同理");
+        assert_eq!(api, json!("/hz/{catalog,detail,preview}"), "接口路径同理");
 
         // ② 没有 run.json（老产物 / 手搓 items）→ 导出直接拒：基准日缺了，
         //    「滞后多少天」整列都无从算起，而滞后又决定问题分与排序。
@@ -923,19 +923,19 @@ mod tests {
     #[test]
     fn the_dropped_count_in_the_warning_is_what_was_actually_dropped() {
         let points = vec![
-            hist_point(Some("深圳")),
-            hist_point(Some("深圳")),
+            hist_point(Some("杭州")),
+            hist_point(Some("杭州")),
             hist_point(Some("浙江")),
         ];
-        let k = keep_only_this_batch(points, Some("深圳"), "history.json", 5);
+        let k = keep_only_this_batch(points, Some("杭州"), "history.json", 5);
         assert_eq!(k.kept.len(), 2);
         let w = k.notice.expect("丢了一条就该说话");
-        assert!(w.contains("1 条记录不属于「深圳」"), "{w}");
+        assert!(w.contains("1 条记录不属于「杭州」"), "{w}");
         assert!(w.contains("本批 5 条"), "要交代这一批有多大：{w}");
 
         // 一条都没丢：不许开口。`>` 写成 `>=` / `==` / `<` 都会在这里翻车。
-        let points = vec![hist_point(Some("深圳"))];
-        let k = keep_only_this_batch(points, Some("深圳"), "history.json", 1);
+        let points = vec![hist_point(Some("杭州"))];
+        let k = keep_only_this_batch(points, Some("杭州"), "history.json", 1);
         assert_eq!(k.kept.len(), 1);
         assert_eq!(k.notice, None, "全都属于本批时不该有警告");
     }
@@ -957,10 +957,10 @@ mod tests {
 
     /// 历史日志串批要拦下来。
     ///
-    /// 素材照抄真实误用：从仓库根导出深圳批次，`--history` 默认值指向浙江的
+    /// 素材照抄真实误用：从仓库根导出别家批次，`--history` 默认值指向浙江的
     /// `history/summary.json`（最后一轮 24,322 条），于是 `data.json` 里嵌进一条
     /// 浙江的巡检点，页面上「本周已记下第一条：滞后 > 90 天 13,665 个」压在
-    /// 2,781 条深圳数据上方。两批数字在同一句话里，读者不可能知道它们不是一回事。
+    /// 2,781 条另一个平台数据上方。两批数字在同一句话里，读者不可能知道它们不是一回事。
     #[test]
     fn history_from_another_batch_is_not_embedded() {
         let dir = crate::testtmp::TmpDir::new("export-history-batch");
@@ -982,7 +982,7 @@ mod tests {
         fs::write(
             dir.join("run.json"),
             r#"{"capturedAt":"2026-12-05T20:14:38+08:00",
-                "platform":"深圳市政府数据开放平台（opendata.sz.gov.cn）"}"#,
+                "platform":"赛事受限开放数据（hzdata）"}"#,
         )
         .unwrap();
         let log = dir.join("history.json");
@@ -1014,7 +1014,7 @@ mod tests {
             v["history"].as_array().unwrap().len()
         };
 
-        // ① 日志标的是浙江，本批是深圳 → 不嵌。
+        // ① 日志标的是浙江，本批是另一个平台 → 不嵌。
         fs::write(
             &log,
             serde_json::to_string(&vec![point(24322, "浙江省公共数据开放平台")]).unwrap(),
@@ -1029,11 +1029,7 @@ mod tests {
         // ② 同一源（条数差 8 倍也照嵌：身份一致就不是串批，涨跌是真实变化）。
         fs::write(
             &log,
-            serde_json::to_string(&vec![point(
-                24322,
-                "深圳市政府数据开放平台（opendata.sz.gov.cn）",
-            )])
-            .unwrap(),
+            serde_json::to_string(&vec![point(24322, "赛事受限开放数据（hzdata）")]).unwrap(),
         )
         .unwrap();
         assert_eq!(
@@ -1078,12 +1074,12 @@ mod tests {
             )
             .expect("字段齐全")
         };
-        let sz = "深圳市政府数据开放平台（opendata.sz.gov.cn）";
+        let hz = "赛事受限开放数据（hzdata）";
 
         // 同源照留，别源排掉，并在提示里说清排掉几条。
         let batch = keep_only_this_batch(
-            vec![p(Some(sz)), p(Some("浙江省公共数据开放平台")), p(Some(sz))],
-            Some(sz),
+            vec![p(Some(hz)), p(Some("浙江省公共数据开放平台")), p(Some(hz))],
+            Some(hz),
             "history.json",
             2781,
         );
@@ -1093,7 +1089,7 @@ mod tests {
         assert!(notice.contains("本批 2781 条"), "{notice}");
 
         // 全是同源 → 没什么可说的。
-        let batch = keep_only_this_batch(vec![p(Some(sz))], Some(sz), "history.json", 1);
+        let batch = keep_only_this_batch(vec![p(Some(hz))], Some(hz), "history.json", 1);
         assert_eq!(batch.kept.len(), 1);
         assert!(
             batch.notice.is_none(),
@@ -1104,7 +1100,7 @@ mod tests {
         // 本批没有源身份（None 或全空白）→ 一条都不嵌，并说明几条被挡在外面。
         for unknown in [None, Some("   ")] {
             let batch =
-                keep_only_this_batch(vec![p(Some(sz)), p(None)], unknown, "history.json", 1);
+                keep_only_this_batch(vec![p(Some(hz)), p(None)], unknown, "history.json", 1);
             assert!(batch.kept.is_empty(), "身份未知时不许嵌任何历史点");
             let notice = batch.notice.expect("挡下了点就必须说");
             assert!(notice.contains("2 条历史点一律不嵌"), "{notice}");

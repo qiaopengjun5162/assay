@@ -1294,7 +1294,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "快捷键系统",
       "why": "快捷键散在 on:keydown 里，冲突与输入框误触都会发生。统一注册表才能查冲突、能展示帮助。",
       "files": [

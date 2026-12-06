@@ -6,6 +6,7 @@ use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding
 use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
+use crate::views::detail_explain;
 use leptos::prelude::*;
 use sha2::Digest;
 
@@ -244,21 +245,25 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             </section>
         })}
 
-        {explain.map(|e| view! {
-            <section class="panel" id=Section::Explain.id()>
-                <h2>
-                    "AI 解读"
-                    <a class="sec-link" href=link_explain
-                       aria-label=format!("{}这一段的直链", Section::Explain.label())
-                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+        <section class="panel" id=Section::Explain.id()>
+            <h2>
+                {detail_explain::SECTION_TITLE}
+                <a class="sec-link" href=link_explain
+                   aria-label=format!("{}这一段的直链", Section::Explain.label())
+                   title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                {explain.as_ref().map(|e| view! {
                     <span class=format!("chip {}", if e.status == "pass" { "ok" } else { "warn" })>
                         {if e.status == "pass" { "数字已核对" } else { "未通过核对" }}
                     </span>
-                </h2>
-                <p class="explain">{e.text}</p>
-                <p class="hint">"这段文字由模型生成，只允许使用报告里的数字；对不上就重写，仍不合格不展示。"</p>
-            </section>
-        })}
+                })}
+            </h2>
+            {explain.as_ref().map(|e| view! {
+                <p class="explain">{e.text.clone()}</p>
+            }).unwrap_or_else(|| view! {
+                <p class="explain">{detail_explain::NO_EXPLAIN.to_string()}</p>
+            })}
+            <p class="hint">{detail_explain::DISCLAIMER}</p>
+        </section>
 
         {evidence.map(|e| view! {
             <section class="panel" id=Section::Evidence.id()>

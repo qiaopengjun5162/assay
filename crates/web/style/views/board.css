@@ -20,7 +20,7 @@
  */
 .hero {
   position: relative;
-  padding: var(--s-8) 0 var(--s-7);
+  padding: var(--s-8) var(--p-0) var(--s-7);
   background: var(--band);
   color: var(--band-ink);
   box-shadow: 0 0 0 100vmax var(--band);
@@ -125,7 +125,7 @@
   background: var(--bad-bg);
   border: 1px solid var(--bad-line);
   border-radius: var(--radius-pill);
-  padding: 2px 9px;
+  padding: var(--p-2) var(--p-9);
 }
 .exhibit-dept {
   color: var(--muted);
@@ -136,6 +136,7 @@
   font-size: var(--fs-20);
   line-height: var(--lh-snug);
   letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 /* 声明的 vs 实际的：两列大数字，中间一个箭头。
@@ -167,7 +168,7 @@
 }
 .vs-num {
   font-family: var(--mono);
-  font-size: clamp(28px, 3vw, 38px);
+  font-size: var(--fs-stat);
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.03em;
@@ -211,7 +212,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   margin: var(--s-5) 0 var(--s-2);
-  padding: 0;
+  padding: var(--p-0);
   list-style: none;
   overflow: hidden;
 }
@@ -241,6 +242,7 @@
   font-size: var(--fs-20);
   line-height: var(--lh-snug);
   letter-spacing: -0.01em;
+  text-wrap: balance;
   margin: 0 0 var(--s-2);
 }
 .history .hint,

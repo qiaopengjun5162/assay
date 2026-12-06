@@ -5,8 +5,8 @@
  * 一串 a 加斜杠在它嘴里只是一串斜杠。
  */
 .crumb {
-  padding: 22px 0 6px;
-  font-size: 14px;
+  padding: var(--p-22) var(--p-0) var(--p-6);
+  font-size: var(--fs-px-14);
   color: var(--muted);
 }
 .crumb ol {
@@ -15,7 +15,7 @@
   align-items: center;
   gap: 4px;
   margin: 0;
-  padding: 0;
+  padding: var(--p-0);
   list-style: none;
 }
 .crumb li {
@@ -37,7 +37,7 @@
 /* 手机上一条长部门名会撑破一行：允许换行，且不把层级拆得看不出顺序。 */
 @media (max-width: 640px) {
   .crumb {
-    padding-top: 16px;
+    padding-top: var(--p-16);
   }
   .crumb ol {
     row-gap: 4px;

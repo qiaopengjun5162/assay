@@ -29,7 +29,7 @@ select {
   background: var(--panel);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  padding: 7px 10px;
+  padding: var(--p-7) var(--p-10);
   min-height: 36px;
   /* 部门名可能是「省政府机构/省民政厅」这种长串：不限宽会把整页撑出横向滚动 */
   max-width: 100%;

@@ -22,9 +22,9 @@ button:focus-visible,
   z-index: 10;
   background: var(--ink);
   color: var(--bg);
-  padding: 10px 14px;
+  padding: var(--p-10) var(--p-14);
   border-radius: 0 0 8px 8px;
-  font-size: 14px;
+  font-size: var(--fs-px-14);
   font-weight: 600;
 }
 .skip:focus {

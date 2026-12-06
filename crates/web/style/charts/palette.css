@@ -1,5 +1,56 @@
-/* palette.css：归 W062 色盲安全色板 所有，现在是空占位。
+/* palette.css：W062 色盲安全分类色板。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 分类色不承载语义，它只回答「这是第几类」，不回答「好不好」。所以这里给的是
+ * 六色两套，而不是彩虹：
+ *   - 浅色沿用 Okabe-Ito 六色，但把第 5 色蓝改深（#2a5db0）——原版蓝/绿在
+ *     三色视（tritanopia）下只差 29.9，改深后拉到 41.9。
+ *   - 深色另配一套更亮的六色。不是把浅色整体提亮：线性提亮会压缩明度差，
+ *     蓝/绿反而更容易并成一团；这里按色相重新选了六个亮点。
+ *
+ * 数值只写在 CSS 里。`ui/palette.rs` 在测试期读回这份文件，用固定的三种色觉
+ * 模拟矩阵（Machado 2009, severity 1.0）算任意两色的距离，任一对跌破阈值就红。
+ * 改色值必须同时确认两套都还过得去，不能只改一处。
+ *
+ * 颜色不是唯一编码：每个系列还配一个 `--series-mark-N` 形状记号（圆/方/三角/
+ * 菱形/十字/叉）。渲染方必须让形状或文字标签同时出现——只靠颜色区分的图不算
+ * 达标。形状记号写在 CSS 是为了和颜色同处一份所有权文件，改系列时不会漏改。
  */
+
+:root {
+  --series-1: #e69f00;
+  --series-2: #56b4e9;
+  --series-3: #009e73;
+  --series-4: #f0e442;
+  --series-5: #2a5db0;
+  --series-6: #cc79a7;
+
+  --series-mark-1: circle;
+  --series-mark-2: square;
+  --series-mark-3: triangle;
+  --series-mark-4: diamond;
+  --series-mark-5: plus;
+  --series-mark-6: cross;
+}
+
+/* 跟随系统偏好：与 tokens/theme-dark.css 的 auto 档同一触发条件。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --series-1: #f5a623;
+    --series-2: #81d4fa;
+    --series-3: #2ecc9b;
+    --series-4: #ffd54f;
+    --series-5: #5b7fe8;
+    --series-6: #e878b8;
+  }
+}
+
+/* 手动切换优先于系统偏好。深底上的六个亮点与浅色六个不是同一组值——
+ * 直接提亮浅色会把蓝/绿压到一起，这是门禁实测过的。 */
+html[data-theme="dark"] {
+  --series-1: #f5a623;
+  --series-2: #81d4fa;
+  --series-3: #2ecc9b;
+  --series-4: #ffd54f;
+  --series-5: #5b7fe8;
+  --series-6: #e878b8;
+}

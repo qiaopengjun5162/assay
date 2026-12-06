@@ -581,6 +581,8 @@ def main(argv: list[str]) -> int:
             "证明清单填满了，不证明每一项的执行结果",
             file=sys.stderr,
         )
+        # 文档不必转述小节名：读者跑一次就知道去哪看。转述会写错，指路不会。
+        print("  → 可开工 / 受阻明细见 --md", file=sys.stderr)
         return 0
 
     if "--check" in args:

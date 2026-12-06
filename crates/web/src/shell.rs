@@ -16,8 +16,8 @@ use leptos::prelude::*;
 // 两份实现的后果不是报错，而是某天只改了一处，两个页面开始给出不同的数字。
 pub(crate) use crate::format::num::fmt_num;
 pub(crate) use crate::state::url::{
-    decode, hash_query_page, hash_query_string, query_flag, query_page, query_value,
-    set_page_in_hash, set_query_in_hash, urlencoding,
+    decode, hash_query_page, hash_query_string, query_page, query_value, set_page_in_hash,
+    set_query_in_hash, urlencoding,
 };
 
 #[derive(Clone, Debug, PartialEq)]

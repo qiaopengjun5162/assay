@@ -68,5 +68,9 @@
 @import "./views/compare.css";
 @import "./views/notfound.css";
 @import "./views/error.css";
+/* 仪表层必须排在 views 之后：它引用的是 views/components 已经定义好的块
+   （.stats / .donut / .hero），排在前面也不会错（选择器特异性没变），
+   但人读样式表时顺序即依赖，把「加在块上的装饰」放在块后面。 */
+@import "./views/instrument.css";
 @import "./layout/responsive.css";
 @import "./print.css";

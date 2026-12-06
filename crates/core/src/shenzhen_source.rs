@@ -103,6 +103,15 @@ impl SzSource {
         }
     }
 
+    /// 本机 stub + 一个 key：样例/数据行要 key，而生产不允许换地址。
+    #[cfg(test)]
+    fn with_base_and_key(base: &str, key: &str) -> Self {
+        Self {
+            base: base.to_string(),
+            ..Self::with_key(Some(key.to_string()))
+        }
+    }
+
     /// 有 key 才走样例路径。
     pub fn has_key(&self) -> bool {
         self.app_key.is_some()
@@ -157,7 +166,7 @@ impl SzSource {
                 }
                 Err(e) => last = format!("HTTP 失败: {e}"),
             }
-            std::thread::sleep(Duration::from_millis(300 * (attempt + 1) as u64));
+            std::thread::sleep(retry_delay(attempt));
         }
         Err(Error::Http(format!("{path}: {last}")))
     }
@@ -198,6 +207,17 @@ impl SzSource {
             Error::Unusable(format!("目录里没有 {id}：先确认 id 拼写，或目录已经变了"))
         })
     }
+}
+
+/// 单次重试前的等待基数（毫秒）。
+const RETRY_BASE_MS: u64 = 300;
+
+/// 第 `attempt` 次（从 0 数）失败之后等多久再试。
+///
+/// 抽成函数是为了让「退避是递增的」有断言：它藏在 `thread::sleep` 的实参里时，
+/// 把 `*` 写成 `/` 只会让重试变得更急，没有任何测试看得见。
+fn retry_delay(attempt: usize) -> Duration {
+    Duration::from_millis(RETRY_BASE_MS * (attempt + 1) as u64)
 }
 
 impl CatalogSource for SzSource {
@@ -405,11 +425,12 @@ pub fn parse_rows(raw: &[u8]) -> Result<Vec<Vec<String>>> {
     // 先排除 HTML：在 JSON 解析之前判，error 信息才说得清是「形状不对」，
     // 而不是一句 `expected value at line 1 column 1`。
     let head = String::from_utf8_lossy(raw);
-    let sniff = head
-        .trim_start()
-        .get(..64)
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let trimmed = head.trim_start();
+    // 只看前 64 字节就够认形状；但**短于 64 字节的响应不能被当成空串**——
+    // `get(..64)` 越界时返回 `None`，那时嗅探值会是 `""`，于是
+    // `<html>403 Forbidden</html>` 这类短错误页会掉到 JSON 解析失败，
+    // 报成「不是合法 JSON」。而它明明是我们最想认出来的那种形状（斜杠没换）。
+    let sniff = trimmed.get(..64).unwrap_or(trimmed).to_ascii_lowercase();
     if sniff.starts_with("<!doctype") || sniff.starts_with("<html") || sniff.starts_with("<?xml") {
         return Err(Error::Other(format!(
             "响应是 HTML/XML 不是数据（前 40 字节：{:?}）：\
@@ -666,6 +687,32 @@ mod tests {
         assert!(err.contains("第 2 页"), "{err}");
     }
 
+    /// `<?xml` 只命中三个前缀里的第三个；而比 64 字节还短的响应曾是盲区
+    /// （`get(..64)` 越界返回 `None`，嗅探值成了空串）——那种形状恰恰是
+    /// 「斜杠没换下划线」时平台给的短错误页，最该被认出来。
+    #[test]
+    fn xml_response_is_named_as_html_or_xml() {
+        for raw in [
+            r#"<?xml version="1.0"?><root/>"#,
+            "<html>403 Forbidden</html>",
+            "<html><body>登录</body></html>",
+        ] {
+            let err = parse_rows(raw.as_bytes()).unwrap_err().to_string();
+            assert!(
+                err.contains("HTML/XML"),
+                "{} 字节的响应没被认成 HTML/XML：{err}",
+                raw.len()
+            );
+        }
+    }
+
+    /// 重试退避要递增：每次失败后等得更久，而不是更急。
+    #[test]
+    fn retry_backoff_grows_with_each_attempt() {
+        let ms: Vec<u128> = (0..3).map(|a| retry_delay(a).as_millis()).collect();
+        assert_eq!(ms, vec![300, 600, 900], "退避必须是 300/600/900，且递增");
+    }
+
     /// 真接口冒烟：目录匿名可读这件事值得每天验一次。
     ///
     /// 跑法：`cargo nextest run -p assay-core shenzhen --run-ignored only`
@@ -862,6 +909,134 @@ mod tests {
             let err = src.catalog_all(1).unwrap_err().to_string();
             assert!(!err.is_empty());
             assert_eq!(seen_count(&seen), 1, "形状错不该重试：{err}");
+        }
+
+        // ── trait 表面 ──────────────────────────────────────────
+        //
+        // 生产走的是 `dyn CatalogSource`，不是上面那些固有方法。这组用例从
+        // **trait** 进：只测内在方法时，`<impl CatalogSource for SzSource>::*`
+        // 里那些“转发一行”的函数变异了也不会红——而线上真正被调用的恰恰是它们。
+
+        #[test]
+        fn trait_names_the_platform_and_the_api_it_calls() {
+            let src = SzSource::with_key(None);
+            assert_eq!(
+                CatalogSource::platform(&src),
+                "深圳市政府数据开放平台（opendata.sz.gov.cn）",
+                "平台名会进产物页脚，写错就是给深圳数据挂别的平台"
+            );
+            assert_eq!(
+                CatalogSource::api_label(&src),
+                "POST /data/api/findPageByParams, GET /api/{resId}/1/service.xhtml",
+                "接口路径要与适配器真实调用一致"
+            );
+        }
+
+        #[test]
+        fn trait_catalog_page_reports_total_pages_and_records() {
+            let (base, seen) = stub(vec![(200, catalog_body(2, 2, 1))]);
+            let src = SzSource::with_base(&base);
+            let (total, pages, recs) = CatalogSource::catalog_page(&src, 1).expect("一页到底");
+            assert_eq!((total, pages), (2, 1), "总数与页数都要从响应里读出来");
+            assert_eq!(recs.len(), 2);
+            assert_eq!(recs[0].id, "29200/00000000");
+            assert_eq!(seen_count(&seen), 1);
+        }
+
+        #[test]
+        fn trait_catalog_all_returns_the_whole_catalog() {
+            let (base, _seen) = stub(vec![(200, catalog_body(3, 3, 1))]);
+            let src = SzSource::with_base(&base);
+            let all = CatalogSource::catalog_all(&src, 1).expect("一页到底");
+            assert_eq!(all.len(), 3, "trait 入口要真的返回目录，不是空壳");
+            assert_eq!(all[2].id, "29200/00000002");
+        }
+
+        /// 详情与样例都是**原始字节**，行数靠 URL 里的 `rows` 区分——
+        /// 两者搞反，存证哈希会算在另一份字节上，证据链当场断。
+        #[test]
+        fn trait_raw_entries_return_served_bytes_and_ask_for_the_right_rows() {
+            let body = r#"{"data":[["字段A","字段B"],["1",""]]}"#.to_string();
+            let (base, seen) = stub(vec![(200, body.clone()), (200, body.clone())]);
+            let src = SzSource::with_base_and_key(&base, "K");
+
+            let detail = CatalogSource::detail_raw(&src, "29200/00000001").expect("详情");
+            assert_eq!(
+                String::from_utf8_lossy(&detail).to_string(),
+                body,
+                "返回的必须是服务端给的原始字节"
+            );
+            let preview = CatalogSource::preview_raw(&src, "29200/00000001", 5).expect("样例");
+            assert_eq!(String::from_utf8_lossy(&preview).to_string(), body);
+
+            let req = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            assert!(req[0].contains("rows=1"), "详情只要一行：{}", req[0]);
+            assert!(
+                req[1].contains("rows=5"),
+                "样例按调用方要的行数：{}",
+                req[1]
+            );
+            for r in &req {
+                assert!(
+                    r.contains("29200_00000001"),
+                    "resId 的斜杠必须换下划线，否则只会拿回首页 HTML：{r}"
+                );
+            }
+        }
+
+        /// 没 key 时 `meta` 必须在开口之前就停下：目录只给字段**数**。
+        #[test]
+        fn trait_meta_without_key_refuses_before_any_request() {
+            let (base, seen) = stub(vec![]);
+            let src = SzSource::with_base(&base);
+            let err = CatalogSource::meta(&src, "29200/00000001")
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("字段名"), "要说清缺的是字段名：{err}");
+            assert_eq!(seen_count(&seen), 0, "没 key 就不该发注定 10009 的请求");
+        }
+
+        /// 有 key 时表头来自样例第一行——`SampleHeader` 的真实含义。
+        #[test]
+        fn trait_meta_reads_the_header_from_the_sample_row() {
+            let rows = r#"{"data":[["字段A","字段B"],["1",""]]}"#.to_string();
+            let (base, _seen) = stub(vec![(200, rows), (200, catalog_body(1, 1, 1))]);
+            let src = SzSource::with_base_and_key(&base, "K");
+            let meta = CatalogSource::meta(&src, "29200/00000000").expect("有 key 就该能读");
+            assert_eq!(meta.columns, vec!["字段A", "字段B"], "表头 = 样例第一行");
+            assert!(meta.has_preview, "有数据行才算有样例，反了就是自己撒谎");
+            assert_eq!(
+                meta.description_len,
+                "数据集 0".len(),
+                "描述长度取自目录里的名字"
+            );
+        }
+
+        /// 目录里按 id 找那一条：挑错了，元数据会整批串行。
+        #[test]
+        fn catalog_record_finds_by_id_or_says_it_is_missing() {
+            let (base, _seen) = stub(vec![(200, catalog_body(3, 3, 1))]);
+            let src = SzSource::with_base(&base);
+            let rec = src.catalog_record("29200/00000001").expect("目录里有这条");
+            assert_eq!(rec.id, "29200/00000001", "不许拿第一条充数");
+            assert_eq!(rec.source_name, "数据集 1");
+
+            let (base, _seen) = stub(vec![(200, catalog_body(3, 3, 1))]);
+            let src = SzSource::with_base(&base);
+            let err = src
+                .catalog_record("29200/99999999")
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("目录里没有"), "{err}");
+        }
+
+        #[test]
+        fn has_key_tracks_the_configured_key() {
+            assert!(!SzSource::with_key(None).has_key(), "没配 key 就是没有");
+            assert!(
+                SzSource::with_key(Some("K".into())).has_key(),
+                "配了 key 就得认，否则样例路径永远打不开"
+            );
         }
     }
 }

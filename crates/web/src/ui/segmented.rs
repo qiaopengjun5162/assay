@@ -23,12 +23,13 @@
 //! 的全部。接线在 `views/board.rs`（归后续任务），在接线前没有运行时调用方，
 //! 文件末尾显式点名。
 
+use crate::ui::copy::segmented as text;
 use leptos::html;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 /// 组名。读屏进入这一组时念的那句话，不写进视觉上。
-pub const GROUP_LABEL: &str = "排序方式";
+pub const GROUP_LABEL: &str = text::GROUP_LABEL;
 
 /// 一格：`key` 是地址栏与 `select::sort` 认的值，`label` 是可见文案。
 ///
@@ -44,15 +45,15 @@ pub struct Segment {
 pub const SEGMENTS: [Segment; 3] = [
     Segment {
         key: "score",
-        label: "按事实标记",
+        label: text::SCORE,
     },
     Segment {
         key: "empty",
-        label: "按空值率",
+        label: text::EMPTY,
     },
     Segment {
         key: "lag",
-        label: "按停更时长",
+        label: text::LAG,
     },
 ];
 

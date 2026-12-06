@@ -822,3 +822,26 @@ pub mod timeline {
         format!("{total} 环，其中 {suspect} 环时间可疑")
     }
 }
+
+/// 操作回执（toast）。
+pub mod toast {
+    /// 读屏前缀：卡片是一个 live region，播报时先说成/败，别让人只听到「已复制」。
+    pub const OK: &str = "完成";
+    pub const FAIL: &str = "失败";
+    pub const REGION_LABEL: &str = "操作回执";
+    pub const CLOSE: &str = "关闭";
+}
+
+/// 骨架屏的两句加载文案。
+pub mod skeleton {
+    pub const LOADING_SAY: &str = "正在加载数据集目录…";
+    pub const LOADING_DETAIL: &str = "正在加载这一条数据…";
+}
+
+/// 分段排序控件（手机窄屏上替代下拉）。
+pub mod segmented {
+    pub const GROUP_LABEL: &str = "排序方式";
+    pub const SCORE: &str = "按事实标记";
+    pub const EMPTY: &str = "按空值率";
+    pub const LAG: &str = "按停更时长";
+}

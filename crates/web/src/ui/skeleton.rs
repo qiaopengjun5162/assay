@@ -21,8 +21,9 @@
 //! 表格前 25 行）。首屏之外还有图表、引导、部门墙，它们的行数取决于数据，
 //! 在这里预铺只是猜——猜错一样跳，不如让它们随数据一起出现。
 
-use crate::pager::PAGE_SIZE;
 use crate::shell::Route;
+use crate::ui::copy::skeleton as text;
+use crate::ui::table::PAGE_SIZE;
 use leptos::prelude::*;
 
 /// 骨架覆盖的页面形态。两种，因为首屏结构不同，用一套灰条糊过去等于两种都不像。
@@ -65,10 +66,10 @@ pub const KV_TRACKS: [&str; KV_COLS] = ["150px", "1fr"];
 
 /// 骨架给读屏的那一句话。四字「加载中」在 1.1MB 的 `data.json` 面前太短，
 /// 说不清在等什么。
-pub const LOADING_SAY: &str = "正在加载数据集目录…";
+pub const LOADING_SAY: &str = text::LOADING_SAY;
 
 /// 详情页骨架的那句话：详情页等的还是同一份数据，但读者等的目标是这一条。
-pub const LOADING_DETAIL: &str = "正在加载这一条数据…";
+pub const LOADING_DETAIL: &str = text::LOADING_DETAIL;
 
 /// 骨架画几行。**纯函数**。
 ///

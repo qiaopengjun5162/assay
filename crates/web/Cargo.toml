@@ -40,3 +40,7 @@ web-sys = { version = "0.3", features = [
 [dev-dependencies]
 # 只给测试用：量 data.json 的 gzip 传输体积。wasm 目标不带它。
 flate2 = "1"
+# `ssr` 只给测试用：表格的格子里装的是 `AnyView`（列是数据，类型没法统一），
+# 而 `AnyView::to_html` 需要 `ssr`。只在 dev 依赖里开，`just web` 的 wasm 构建
+# 仍是纯 csr。别的组件用 `Either` 绕得过去，表格绕不过。
+leptos = { version = "0.7", features = ["ssr"] }

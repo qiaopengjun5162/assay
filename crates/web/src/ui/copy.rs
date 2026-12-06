@@ -751,3 +751,74 @@ pub mod preview_table {
         format!("其余 {hidden} 行未显示，样例只保留前 {shown} 行")
     }
 }
+
+/// 证据时间线：五个环节名、时间标记、复制按钮与计数。
+///
+/// 这条线唯一会撒谎的地方是时间：越界的原文不纠、不按当前时刻重算，只标「可疑」
+/// 并把顺序降级成管道顺序。文案要把这条口径说在前面。
+pub mod timeline {
+    pub const SCOPE: &str = "由上到下是这一条证据的实际顺序：先抓原始响应，再按字节算哈希，最后取前几行样例。时间取自产物里记下的抓取时间；平台自己的更新日期单列一环，因为那是它自称的，不是我们记的。";
+    pub const TIME_SOURCE: &str = "时间来自产物里的 fetchedAt（抓取时间），不按当前时刻重算。";
+
+    pub const SUSPECT_TAG: &str = "时间可疑";
+    /// 「可疑」= 原文越界，且没有替它纠正。
+    pub const SUSPECT_TITLE: &str =
+        "平台给的时分秒或日期越界，按原文显示，没有替它纠正，也没排进时间顺序";
+    /// 时间字段是空串时的可见占位。
+    pub const TIME_MISSING: &str = "没有记录时间";
+    /// 可疑那一组的组名：组内按管道顺序，不按时间。
+    pub const SUSPECT_GROUP: &str = "时间可疑（按管道顺序）";
+
+    /// 平台自称更新日期那一环的注脚。
+    pub const PLATFORM_NOTE: &str = "平台字段 updateTime，平台自称的更新日期，不是我们的抓取时间";
+
+    pub const LIST_LABEL: &str = "证据时间线，按发生顺序排列";
+
+    /// 复制按钮的三个状态与固定无障碍名（按钮文字会变，读屏念的名字不变）。
+    pub const COPY_IDLE: &str = "复制哈希";
+    pub const COPY_DONE: &str = "已复制";
+    pub const COPY_FAIL: &str = "复制失败";
+    pub const COPY_LABEL: &str = "复制 SHA-256 到剪贴板";
+
+    /// 平台没给样例行。
+    pub const NO_ROWS: &str = "平台没给数据行";
+
+    /// 五个环节名，顺序即管道顺序。
+    pub const STAGE_UPDATED: &str = "平台自称最近更新";
+    pub const STAGE_DETAIL: &str = "抓取原始响应（detail.json）";
+    pub const STAGE_PREVIEW: &str = "抓取预览响应（preview.json）";
+    pub const STAGE_SEALED: &str = "对原始字节算 SHA-256";
+    pub const STAGE_SAMPLED: &str = "取前几行样例";
+
+    /// 文件环的字节数与链接文字。
+    pub fn bytes(n: &str) -> String {
+        format!("{n} 字节")
+    }
+    pub const OPEN_DETAIL: &str = "打开 detail.json";
+    pub const OPEN_PREVIEW: &str = "打开 preview.json";
+    pub const OPEN_RAW: &str = "看被哈希的原字节";
+    /// 取样环：行数后面必须点明是样例级，别被读成全量（不变量 7）。
+    pub fn sample_rows(n: &str) -> String {
+        format!("{n} 行（样例级，不是全量）")
+    }
+
+    /// 一环的无障碍名：环号 + 环节 + 时间（可疑时带上标记）+ 事实。
+    pub fn node_label(index: usize, stage: &str, when: &str, fact: &str) -> String {
+        format!("第 {index} 环，{stage}，{when}，{fact}")
+    }
+    /// 可疑时间在无障碍名里的写法。
+    pub fn suspect_when(shown: &str) -> String {
+        format!("{shown}（{SUSPECT_TAG}）")
+    }
+    /// 链接的 `aria-label`：说清它是第几环的原字节。
+    pub fn jump_label(label: &str, index: usize) -> String {
+        format!("{label}，第 {index} 环的原始证据")
+    }
+    /// 计数行：全部有时间 / 有几环可疑。
+    pub fn count_clean(total: usize) -> String {
+        format!("{total} 环，全部有可用时间")
+    }
+    pub fn count_suspect(total: usize, suspect: usize) -> String {
+        format!("{total} 环，其中 {suspect} 环时间可疑")
+    }
+}

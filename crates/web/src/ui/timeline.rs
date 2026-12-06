@@ -22,46 +22,44 @@
 //! 术语：可见文案里不出现「榜单 / 排名 / 打分 / 评分」，单测扫常量守着。
 
 use crate::format::num::fmt_num;
+use crate::ui::copy::timeline as text;
 use leptos::either::Either;
 use leptos::prelude::*;
 
 /// 这条线自己的排列说明，挂在列表上方。顺序本身就是主张，先说出来。
-pub const SCOPE: &str =
-    "由上到下是这一条证据的实际顺序：先抓原始响应，再按字节算哈希，最后取前几行样例。\
-     时间取自产物里记下的抓取时间；平台自己的更新日期单列一环，因为那是它自称的，不是我们记的。";
+pub const SCOPE: &str = text::SCOPE;
 
 /// 时间的来源说明。`fetchedAt` 是唯一可信的「什么时候抓的」。
-pub const TIME_SOURCE: &str = "时间来自产物里的 fetchedAt（抓取时间），不按当前时刻重算。";
+pub const TIME_SOURCE: &str = text::TIME_SOURCE;
 
 /// 时间可疑的标记。
-pub const SUSPECT_TAG: &str = "时间可疑";
+pub const SUSPECT_TAG: &str = text::SUSPECT_TAG;
 
 /// 标记的 `title`：说清楚「可疑」是原文越界，且**没有**替它纠正。
-pub const SUSPECT_TITLE: &str =
-    "平台给的时分秒或日期越界，按原文显示，没有替它纠正，也没排进时间顺序";
+pub const SUSPECT_TITLE: &str = text::SUSPECT_TITLE;
 
 /// 时间字段是空串时的可见占位。
-pub const TIME_MISSING: &str = "没有记录时间";
+pub const TIME_MISSING: &str = text::TIME_MISSING;
 
 /// 时间可疑那一组的组名。
-pub const SUSPECT_GROUP: &str = "时间可疑（按管道顺序）";
+pub const SUSPECT_GROUP: &str = text::SUSPECT_GROUP;
 
 /// 平台自称更新日期那一环的注脚：它是平台字段，不是我们的抓取时间。
-pub const PLATFORM_NOTE: &str = "平台字段 updateTime，平台自称的更新日期，不是我们的抓取时间";
+pub const PLATFORM_NOTE: &str = text::PLATFORM_NOTE;
 
 /// 列表的无障碍名称。
-pub const LIST_LABEL: &str = "证据时间线，按发生顺序排列";
+pub const LIST_LABEL: &str = text::LIST_LABEL;
 
 /// 复制按钮的三个状态。
-pub const COPY_IDLE: &str = "复制哈希";
-pub const COPY_DONE: &str = "已复制";
-pub const COPY_FAIL: &str = "复制失败";
+pub const COPY_IDLE: &str = text::COPY_IDLE;
+pub const COPY_DONE: &str = text::COPY_DONE;
+pub const COPY_FAIL: &str = text::COPY_FAIL;
 
 /// 复制按钮的无障碍名称：按钮文字会随状态变，读屏念到的名字要一直是同一个。
-pub const COPY_LABEL: &str = "复制 SHA-256 到剪贴板";
+pub const COPY_LABEL: &str = text::COPY_LABEL;
 
 /// 平台没给样例行时的说法。
-pub const NO_ROWS: &str = "平台没给数据行";
+pub const NO_ROWS: &str = text::NO_ROWS;
 
 /// 一个环节。顺序即管道顺序，也是同秒时的排序依据。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -85,11 +83,11 @@ impl Stage {
 
     fn title(self) -> &'static str {
         match self {
-            Stage::Updated => "平台自称最近更新",
-            Stage::Detail => "抓取原始响应（detail.json）",
-            Stage::Preview => "抓取预览响应（preview.json）",
-            Stage::Sealed => "对原始字节算 SHA-256",
-            Stage::Sampled => "取前几行样例",
+            Stage::Updated => text::STAGE_UPDATED,
+            Stage::Detail => text::STAGE_DETAIL,
+            Stage::Preview => text::STAGE_PREVIEW,
+            Stage::Sealed => text::STAGE_SEALED,
+            Stage::Sampled => text::STAGE_SAMPLED,
         }
     }
 
@@ -248,19 +246,19 @@ impl Timeline {
         nodes.push(step(
             Stage::Detail,
             &at,
-            format!("{} 字节", fmt_num(src.detail_bytes as u64)),
+            text::bytes(&fmt_num(src.detail_bytes as u64)),
             detail.map(|href| Link {
                 href: href.to_string(),
-                label: "打开 detail.json".to_string(),
+                label: text::OPEN_DETAIL.to_string(),
             }),
         ));
         nodes.push(step(
             Stage::Preview,
             &at,
-            format!("{} 字节", fmt_num(src.preview_bytes as u64)),
+            text::bytes(&fmt_num(src.preview_bytes as u64)),
             preview.map(|href| Link {
                 href: href.to_string(),
-                label: "打开 preview.json".to_string(),
+                label: text::OPEN_PREVIEW.to_string(),
             }),
         ));
         nodes.push(step(
@@ -269,13 +267,13 @@ impl Timeline {
             src.sha256.to_string(),
             detail.map(|href| Link {
                 href: href.to_string(),
-                label: "看被哈希的原字节".to_string(),
+                label: text::OPEN_RAW.to_string(),
             }),
         ));
         let fact = if src.sample_rows == 0 {
             NO_ROWS.to_string()
         } else {
-            format!("{} 行（样例级，不是全量）", fmt_num(src.sample_rows as u64))
+            text::sample_rows(&fmt_num(src.sample_rows as u64))
         };
         nodes.push(step(
             Stage::Sampled,
@@ -283,7 +281,7 @@ impl Timeline {
             fact,
             preview.map(|href| Link {
                 href: href.to_string(),
-                label: "打开 preview.json".to_string(),
+                label: text::OPEN_PREVIEW.to_string(),
             }),
         ));
 
@@ -371,15 +369,11 @@ pub fn group_nodes(nodes: &[Node]) -> Vec<Day> {
 /// 一环的无障碍名称：读屏念这一句就够，不用再听散落的四段。
 pub fn node_label(index: usize, node: &Node) -> String {
     let when = if node.stamp.suspect() {
-        format!("{}（{SUSPECT_TAG}）", node.stamp.shown())
+        text::suspect_when(node.stamp.shown())
     } else {
         node.stamp.shown().to_string()
     };
-    format!(
-        "第 {index} 环，{}，{when}，{}",
-        node.stage.title(),
-        node.fact
-    )
+    text::node_label(index, node.stage.title(), &when, &node.fact)
 }
 
 /// 复制按钮当前该显示什么。
@@ -438,7 +432,7 @@ fn node_view(
         // `download` 而非新标签：看的是原始字节，页面跳走反而不方便对回来。
         view! {
             <a class="tl-jump" href=href download
-               aria-label=format!("{label}，第 {index} 环的原始证据")>
+               aria-label=text::jump_label(&label, index)>
                 {label.clone()}
             </a>
         }
@@ -508,9 +502,9 @@ pub fn TimelineList(
         })
         .collect_view();
     let count = if suspect == 0 {
-        format!("{total} 环，全部有可用时间")
+        text::count_clean(total)
     } else {
-        format!("{total} 环，其中 {suspect} 环时间可疑")
+        text::count_suspect(total, suspect)
     };
     view! {
         <div class="tl">

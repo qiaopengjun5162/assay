@@ -780,6 +780,74 @@ f.onload = async () => {
       ck('载入带历史的导出', false, '没换成功');
     }
   }
+
+  // ⑨ 筛选抽屉（W066）：390 宽下筛选收进底部抽屉，键盘能进能出；宽档反过来，
+  // 抽屉整块不出现、筛选条留在文档流里。两档都验——只验窄档的话，「宽档把筛选
+  // 一起藏了」这种坏法没有任何人来点。
+  //
+  // 断言的是「焦点不跑、Esc 能回」这类前后关系，不是「看着像抽屉」：样式写错了
+  // 一眼能看见，焦点跑出去只有用键盘的人会撞上。合成 keydown 是因为这里验的正是
+  // 我们自己的处理函数（它自己搬焦点并 preventDefault），浏览器的默认位移不算数。
+  f.onload = null;
+  f.style.width = '390px';
+  w.location.href = '/#/';
+  if (await until(() => f.contentDocument &&
+                    f.contentDocument.querySelectorAll('.board .row').length === 25,
+                    '390 宽下的榜单', 120)) {
+    doc = f.contentDocument; w = f.contentWindow;
+    const dtr = doc.querySelector('.drawer-trigger');
+    const dlg = doc.querySelector('.drawer');
+    ck('窄档有抽屉触发按钮', !!dtr && !!dlg, '手势=' + !!dtr + ' 面板=' + !!dlg);
+    if (dtr && dlg) {
+      ck('按钮指认它控制的面板', dtr.getAttribute('aria-controls') === dlg.id &&
+         dtr.getAttribute('aria-expanded') === 'false',
+         'controls=' + dtr.getAttribute('aria-controls') + ' expanded=' + dtr.getAttribute('aria-expanded'));
+      // 关着的 `<dialog>` 是 display:none，但子元素的 computed display 仍是自己的
+      // block——判「看不见」只能量盒子，不能读 display。
+      ck('窄档下筛选条不占位（收进了关着的抽屉）',
+         doc.querySelector('.filters').getBoundingClientRect().width === 0, '');
+      dtr.focus(); dtr.click(); await sleep(400);
+      ck('按下后抽屉升起且是模态', dlg.open && dlg.matches(':modal'),
+         'open=' + dlg.open + ' modal=' + dlg.matches(':modal'));
+      ck('按钮的展开态跟着变', dtr.getAttribute('aria-expanded') === 'true', '');
+      ck('焦点进到面板里', dlg.contains(doc.activeElement),
+         (doc.activeElement.className || doc.activeElement.nodeName));
+      const KX = w.KeyboardEvent;
+      let inside = true;
+      for (let i = 0; i < 10; i++) {
+        dlg.dispatchEvent(new KX('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+        await sleep(40);
+        inside = inside && dlg.contains(doc.activeElement);
+      }
+      ck('Tab 十下焦点留在面板里，没跑到背景', inside,
+         (doc.activeElement.className || doc.activeElement.nodeName));
+      dlg.dispatchEvent(new KX('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await sleep(300);
+      ck('Esc 关掉抽屉', !dlg.open, 'open=' + dlg.open);
+      ck('Esc 之后焦点回到触发按钮', doc.activeElement === dtr,
+         (doc.activeElement.className || doc.activeElement.nodeName));
+    }
+  }
+
+  // 宽档：同一份 DOM 摊开，抽屉不占位。断点两侧必须各验一次，否则断点写反了
+  // （>)>=）两档都能过一半。
+  f.onload = null;
+  f.style.width = '1300px';
+  w.location.reload();
+  if (await until(() => f.contentDocument &&
+                    f.contentDocument.querySelectorAll('.board .row').length === 25,
+                    '1300 宽下的榜单', 120)) {
+    doc = f.contentDocument; w = f.contentWindow;
+    const dt = doc.querySelector('.drawer-trigger');
+    ck('宽档下触发按钮不占位', w.getComputedStyle(dt).display === 'none', '');
+    ck('宽档下筛选条照旧在页面上、仍在流里',
+       w.getComputedStyle(doc.querySelector('.filters')).display !== 'none' &&
+       doc.querySelector('.filters').getBoundingClientRect().width > 0, '');
+    ck('宽档下面板退成 display:contents',
+       w.getComputedStyle(doc.querySelector('.drawer')).display === 'contents', '');
+  } else {
+    ck('宽档下榜单可渲染', false, '等不到行');
+  }
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }

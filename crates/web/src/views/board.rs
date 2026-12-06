@@ -11,6 +11,7 @@ use crate::shell::{
 };
 use crate::spark;
 use crate::ui::copy::board as text;
+use crate::ui::drawer::Drawer;
 use crate::ui::empty;
 use crate::ui::kpi::{KpiBar, KpiRow, KpiValue, Tier};
 // 分页与排序状态都从表格模块走：视图不再直接引 `pager`，页码夹取、列宽、顺序
@@ -519,6 +520,13 @@ pub(crate) fn list_view(
             </div>
         </section>
 
+        {/* 窄屏把整条筛选收进底部抽屉（W066）；宽屏抽屉整块不出现，这一块照旧躺在
+            文档流里。两份 DOM 会分叉，所以只写一份、由 CSS 切形态。 */}
+        <Drawer
+            slug="board"
+            title=text::FILTERS_DRAWER_TITLE.to_string()
+            active=Signal::derive(move || sel.get().depts().count() + sel.get().problems().count())
+        >
         <section class="filters" aria-label=text::FILTERS_LABEL>
             <div class="filters-row">
                 <input class="search" type="search" placeholder=text::SEARCH_PLACEHOLDER aria-label=text::SEARCH_LABEL
@@ -597,6 +605,7 @@ pub(crate) fn list_view(
                 }
             }}
         </section>
+        </Drawer>
 
         {/* 任何筛选生效都报命中数：搜一个词只剩 5 条时，读者需要知道「是筛出来的，不是只有 5 条」。
             部门卡说的「这个部门有多少」是全量，榜单只放前 500 名，两个数不写清楚会被读成藏数据。 */}

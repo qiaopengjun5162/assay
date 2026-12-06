@@ -1329,7 +1329,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "移动端筛选抽屉",
       "why": "筛选条在 390 宽下挤成三行，比表格还高。抽屉把筛选收起来，但保持键盘可达。",
       "files": [

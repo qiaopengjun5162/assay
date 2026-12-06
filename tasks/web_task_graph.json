@@ -1398,7 +1398,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "章节滚动导航",
       "why": "详情页变成五个区块后，滚到一半就不知道自己在哪。侧边章节导航是长页面的必需品。",
       "files": [

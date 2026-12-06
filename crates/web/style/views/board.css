@@ -7,29 +7,24 @@
 /* 首屏是一条通栏深色区。它不是为了「酷」：这一页剩下的部分全是浅底表格，
  * 首屏若也浅，读者要滚到第三屏才能确认「我在看的是一份结论，不是一个后台」。
  *
- * 做法用 ::before 铺满视口宽度：.hero 在 .wrap 里是居中 1180，直接上底色
- * 会得到一条悬在中间的深色横条。结构性元素不动，只让装饰层出血。
+ * 出血用 box-shadow + clip-path，不用 `100vw`。原因是一条被 CI 抓到的实测：
+ * `100vw` 把**经典滚动条的宽度也算进去**（Linux/Windows 上约 15px），
+ * 居中铺 100vw 的装饰层左右各多出半个滚动条宽，右侧那 7px 就生出横向滚动条。
+ * macOS 是覆盖式滚动条，`100vw == clientWidth`，本地截图永远看不出这个问题——
+ * CI 的 Linux runner 才量得出来（scripts/ui-shots.sh，SW=383 > 375）。
  *
- * `isolation: isolate` 不是随手加的：装饰层的 `z-index: -1` 会把它推到「所有块级
- * 背景之下」，而 body 的背景盖在上面——出血因此被裁在 .wrap 里，屏幕上看到的
- * 就是中间一条深色。加它之后 .hero 自成堆叠上下文，负层级只在内部起作用。
+ * 换成这两行的分工是：`box-shadow` 的扩散是**墨迹溢出**，不产生可滚动溢出，
+ * 铺多远都不会多出一条滚动条；`clip-path` 把这份墨迹在上下方向裁回元素自身高度，
+ * 于是横向铺满整幅视口、纵向仍只有首屏那一条。装饰层不需要额外元素，也不需要
+ * `isolation` / 负 `z-index`（那条老路还得让装饰层躲到 body 背景之上，绕）。
  */
 .hero {
   position: relative;
-  isolation: isolate;
   padding: var(--s-8) 0 var(--s-7);
   background: var(--band);
   color: var(--band-ink);
-}
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  left: 50%;
-  width: 100vw;
-  transform: translateX(-50%);
-  background: inherit;
-  z-index: -1;
+  box-shadow: 0 0 0 100vmax var(--band);
+  clip-path: inset(0 -100vmax);
 }
 
 .hero .kicker,

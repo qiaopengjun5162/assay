@@ -1,10 +1,14 @@
 /* 顶栏：品牌、数据来源、主导航、载入自己的 data.json。
  *
  * 顶栏吸顶，但不是靠给 .topbar 加背景——它嵌在 .wrap 里（居中、1180 宽），
- * 直接上背景会得到一条「悬在中间的横条」。用 ::before 铺满整幅视口：
- * 结构性元素不动，只让装饰层出血，390px 下也不需要额外断点。
+ * 直接上背景会得到一条「悬在中间的横条」。背景条交给 ::before 出血。
  *
  * 顶部一条发丝线 + 轻微模糊：滚动时内容从下面穿过去，不遮住任何一个字。
+ *
+ * 出血刻意**不用** `100vw`：`100vw` 把经典滚动条的宽度也算进去（Linux/Windows
+ * 约 15px），居中铺开时右侧多出半个滚动条宽，直接生出横向滚动条。macOS 是覆盖式
+ * 滚动条，`100vw == clientWidth`，本地截图永远看不出——只有 CI 的 Linux runner
+ * 能量出来（scripts/ui-shots.sh：SW=383 > 375）。两条规则分工见下。
  */
 .topbar {
   position: sticky;
@@ -14,21 +18,35 @@
   align-items: center;
   gap: var(--s-3);
   height: var(--topbar-h);
-  border-bottom: 1px solid var(--line);
   /* 吸顶后不再继承 .wrap 的上下留白，用自高度把内容撑开 */
   margin-bottom: var(--s-2);
 }
+/* 窄屏：.wrap 的左右留白（--gutter）就是元素到屏幕边缘的全部距离，
+   两边各推一个 gutter 正好贴边；这是真实盒子，不产生溢出。
+   纵向跟随元素自身高度——≤820px 顶栏会换成两行（见 responsive.css）。 */
 .topbar::before {
   content: "";
   position: absolute;
   inset: 0;
-  left: 50%;
-  width: 100vw;
-  transform: translateX(-50%);
+  left: calc(var(--gutter) * -1);
+  right: calc(var(--gutter) * -1);
   z-index: -1;
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
+}
+/* 宽屏：.wrap 被 max-width 卡住，出血量不再是 gutter，于是把这一层改成 fixed——
+   fixed 的包含块是视口，`left/right: 0` 就是**可见宽度**（不含滚动条），而 .topbar
+   本身吸在 top:0 一动不动，两层重合，肉眼看不出区别。 */
+@media (min-width: 821px) {
+  .topbar::before {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    height: var(--topbar-h);
+  }
 }
 
 .brand {

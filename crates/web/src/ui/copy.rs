@@ -380,10 +380,8 @@ pub mod detail {
     pub const NOT_FOUND: &str = "找不到这个数据集";
     pub const NOT_FOUND_HINT: &str = "链接可能来自另一份 data.json。";
 
-    /// 结论词。三段都由字段推出，不评价准确性。
-    pub const VERDICT_MANY: &str = "问题较多";
-    pub const VERDICT_UNKNOWN: &str = "无法判断";
-    pub const VERDICT_OKISH: &str = "基本可用";
+    // 结论词在 `ui::verdict`（W040）：三种判断各一句，措辞与 `verdict.css`
+    // 的三态一一对应，视图这里不再自己写一份。
 
     /// 结论后面的理由，逐条一句。`{}` 是数字。
     pub fn reason_cols(declared: usize, sample: usize) -> String {
@@ -434,11 +432,37 @@ pub mod detail {
     pub fn dim_title(std: &str) -> String {
         format!("GB/T 36344 对应条款：{std}")
     }
-    pub const MISMATCH_TITLE: &str = "字段对不上的地方";
-    pub const MISMATCH_MISSING: &str = "声明里有、样例里没有：";
-    pub const MISMATCH_EXTRA: &str = "样例里有、声明里没有：";
     pub const MISMATCH_PREFIX_ONLY: &str =
         "列数相同但只是加了部门前缀的，不算字段缺失，已在分类里单列。";
+
+    /// 抬头里的体检时间：这一页的证据来自哪一批。
+    ///
+    /// 印批次日而不是「今天」：证据、哈希、结论都跟着那一批走，读者复核时要比的
+    /// 也是那一批。写成本页面打开的时间，隔一天打开同一页就会声称另一天做的体检。
+    pub const CHIP_CHECKED_PRE: &str = "体检时间 ";
+    pub const CHIP_CHECKED_TITLE: &str = "这批证据抓取的日期；滞后天数也相对这一天";
+
+    /// 维度卡上的证据入口。五个有依据的维度各带一条，准确性没有权威源可比。
+    pub const DIM_EVIDENCE: &str = "核对依据 →";
+    pub fn dim_evidence(label: &str) -> String {
+        format!("到「{label}」核对这一项的凭据")
+    }
+
+    /// 原始响应段。两份 JSON 是哈希算过的原始字节，本页最底层的东西。
+    pub const RAW_TITLE: &str = "原始响应（JSON）";
+    pub const RAW_HINT: &str =
+        "下面是本条数据集抓到的两个原始响应文件，逐字节落盘，上一节的哈希算的就是这两份字节。";
+    pub const RAW_NOTE: &str = "文件名来自证据清单，点开就是原文件本身；页面不替你转述它。";
+    pub const RAW_NONE: &str =
+        "这一条没有落盘的原始响应：抓取时平台没给响应体，或这条数据集不在本批证据覆盖内。";
+    pub const RAW_SIZE: &str = "字节";
+
+    /// 证明段里的定理跳转列表：每条定理落在一列上，点开是证明页的那一行。
+    pub const PROOF_THEOREMS_TITLE: &str = "这条的定理";
+    pub const PROOF_THEOREMS_HINT: &str = "每条定理断言某一列的空值条数，由 Lean 4 内核穷举。";
+    pub const PROOF_THEOREMS_LOADING: &str = "正在取证明原文…";
+    pub const PROOF_THEOREMS_FAILED: &str =
+        "证明原文没取到，定理列表这一屏是空的；上面的入口仍然可用。";
 
     /// 解读状态的两句。
     pub const EXPLAIN_CHECKED: &str = "数字已核对";
@@ -496,9 +520,6 @@ pub mod detail {
 
     /// 滞后与停更的短语。
     pub const LAG_UNGRADED: &str = "—（没有样例行，不评）";
-    pub fn lag_days(n: i64) -> String {
-        format!("距上次更新 {n} 天")
-    }
     /// 更新时间晚于基准日：差多少天写出来，别印成负数。
     pub fn lag_future(n: i64) -> String {
         format!("更新时间晚于本批基准日（差 {n} 天），滞后天数算不出来")
@@ -916,9 +937,6 @@ pub mod verdict {
     pub const SCOPE_NOTE: &str = "事实标记只用于排序，不是评分。准确性不在评价范围内。";
     /// 证据入口：结论必须带一条能当场复核的链接，不能只给一句话。
     pub const EVIDENCE_ACTION: &str = "↓ 跳到证据，当场重算";
-    /// 紧跟在结论后面、带前导分隔符的范围声明：与 `SCOPE_NOTE` 同一句话，
-    /// 只是视图里接在理由之后，需要那个「 · 」。
-    pub const SCOPE_NOTE_JOINED: &str = " · 事实标记只用于排序，不是评分。准确性不在评价范围内。";
 }
 
 /// 零结果空状态的三段：为什么空、空是不是数据没了、接下来做什么。

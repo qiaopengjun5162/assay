@@ -373,7 +373,9 @@ fn section_view(
 ///
 /// 不缓存到全局：这是 430KB 的静态文件，浏览器 HTTP 缓存本来就会命中；
 /// 自己在内存里再存一份，只会多一处「页面上的和文件里的可能不是一版」。
-async fn fetch_lean() -> Result<String, String> {
+/// 取整份 `TopProofs.lean`。详情页段（W039）复用它拿定理列表：两份视图都要
+/// 同一份原文，各自拼一次 URL 就是两个能写错的地方。
+pub(crate) async fn fetch_lean() -> Result<String, String> {
     let resp = gloo_net::http::Request::get("TopProofs.lean")
         .send()
         .await

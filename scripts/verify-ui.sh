@@ -347,8 +347,28 @@ f.onload = async () => {
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
     ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
     await openRow(doc, 0);
-    ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
+    ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#d-evidence'),
        doc.querySelector('h1')?.textContent || '?');
+    // 详情页的信息架构（W039）：结论 → 凭据 → 原始材料，七段各有固定锚点。
+    // 位置用 `compareDocumentPosition` 判，不数 `offsetTop`——视口高度与 sticky
+    // 顶栏都会让绝对像素漂。
+    {
+      const order = ['d-verdict', 'd-dims', 'd-explain', 'd-schema', 'd-evidence', 'd-proof', 'd-raw'];
+      const els = order.map((i) => doc.getElementById(i));
+      ck('详情七段齐全且按结论 → 凭据 → 原材料排',
+         els.every(Boolean) && els.slice(1).every((e, k) => !!(els[k].compareDocumentPosition(e) & 4)),
+         order.join(' → '));
+      ck('每段都带 tabindex=-1，锚点落下后焦点可以进去',
+         els.every((e) => e && e.getAttribute('tabindex') === '-1'),
+         els.map((e) => e && e.getAttribute('tabindex')).join(','));
+      ck('维度卡带核对入口，指向声明对照或证据',
+         [...doc.querySelectorAll('.dim-ev')].length === 5
+           && [...doc.querySelectorAll('.dim-ev')].every((a) => /\?s=d-/.test(a.getAttribute('href') || '')),
+         [...doc.querySelectorAll('.dim-ev')].map((a) => a.getAttribute('href')).join(' '));
+      const raw = doc.getElementById('d-raw');
+      ck('原始响应段列出两个落盘文件', !!raw && raw.querySelectorAll('a.raw-file').length === 2,
+         raw ? raw.textContent.slice(0, 80) : '缺段');
+    }
     w.location.hash = '#/'; await sleep(500);
     ck('详情返回保留页码', txt(doc).includes('第 476-500 条'), txt(doc));
     ck('返回后页码也写回了地址栏', /[?&]p=20\b/.test(w.location.hash), w.location.hash);

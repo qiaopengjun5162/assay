@@ -82,6 +82,23 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     Route::NotFound
 }
 
+/// `web_sys::window()` 的 native 安全版。
+///
+/// 非 wasm 目标上直接叫 `web_sys::window()` 会 panic（`js_sys` 的全局对象是 wasm
+/// 静态导入，native 下取不到）。视图要能在 `cargo test` 里整页渲染，取窗口就统一
+/// 走这里：wasm 下与原来逐字等价，native 下给 `None`——调用方本来就都按
+/// 「拿不到窗口」处理。
+pub(crate) fn window() -> Option<web_sys::Window> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
+}
+
 /// 等一帧再滚到某个锚点。路由是 hash、视图是现渲染的，浏览器不会等元素出现，
 /// 立刻滚就是滚个空，所以延迟一个事件循环。
 ///
@@ -120,9 +137,12 @@ fn scroll_to_id(id: impl Into<String>, smooth: bool) {
     cb.forget();
 }
 
-/// 首屏 CTA → 详情页的证据锚点。
+/// 首屏 CTA / 目录行 → 详情页的证据锚点。
+///
+/// 段名只写在 `state::anchors` 一处：这里再写一遍字面量，改锚点时这一处就会
+/// 漏掉，而症状是「点按钮什么也不发生」。
 pub(crate) fn scroll_to_evidence() {
-    scroll_to_id_after_render("evidence");
+    crate::state::anchors::scroll_to(crate::state::anchors::Section::Evidence);
 }
 
 /// 规则视图里被 `?hl=` 点名的那一条，滚过去并高亮。

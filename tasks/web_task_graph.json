@@ -848,7 +848,7 @@
       "area": "detail",
       "kind": "refactor",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "详情页信息架构重排",
       "why": "详情页现在把字段、样例、证据、证明、AI 解读平铺成等权区块，读者不知道先看哪。顺序本身就是结论：先结论，再证据，最后解读。",
       "files": [

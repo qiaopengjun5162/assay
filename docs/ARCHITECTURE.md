@@ -418,7 +418,9 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   而 `depts` / `proofs` / `checks` 拿的是精确相等——`#/depts?dp=2` 会一路滑到 `Route::List`，
   症状是「点了部门页的下一页，页面跳回榜单」，而链接看着完全正常。
 - 首屏「点这里，现场验一条」与详情页「跳到证据，当场重算」只做路由切换 + 滚动到
-  `#evidence` 锚点，不碰证据链；验证按钮的行为不变。
+  `#d-evidence` 锚点，不碰证据链；验证按钮的行为不变。详情页七段的锚点统一带 `d-`
+  前缀（`d-verdict` / `d-dims` / `d-explain` / `d-schema` / `d-evidence` / `d-proof` /
+  `d-raw`），旧链接里的裸名字仍由 `state::anchors` 的 `LEGACY` 认。见 D106。
 - 变了的东西要说出来：`.pager-count` 与榜单的筛选命中数（`.filter-note` 里的
   `<span role="status">`）是 live region，改动后会播报。筛选那处只包数字、不包
   「清除筛选」按钮——整段包进去会把按钮文本一起读出来。见 D52。

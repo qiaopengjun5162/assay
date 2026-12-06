@@ -14,14 +14,12 @@
 
 /// 缺日期时的占位。不写「未知」以外的猜测值：老产物没有这个字段时，页面要
 /// 如实说没有，而不是显示一个看起来像真的日期。
-#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。
 pub(crate) const NO_DATE: &str = "—";
 
 /// 批次日期：有就原样透传，缺失或空白就给占位。
 ///
 /// 不 Trim 内容、不补零、不改分隔符——`generatedAt` 的格式由导出侧定，
 /// 前端只负责显示它。
-#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。
 pub(crate) fn batch_date(generated_at: Option<&str>) -> &str {
     match generated_at {
         Some(s) if !s.trim().is_empty() => s,
@@ -33,7 +31,6 @@ pub(crate) fn batch_date(generated_at: Option<&str>) -> &str {
 ///
 /// 负数不在这里出现——`lagDays` 的定义是「距批次日的滞后天数」，未来时间
 /// 在导出侧就被钳住；真收到负数说明数据坏了，照实印，不 quietly 改成 0。
-#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。
 pub(crate) fn relative_days(lag_days: Option<i64>) -> String {
     match lag_days {
         Some(n) => format!("{n} 天"),

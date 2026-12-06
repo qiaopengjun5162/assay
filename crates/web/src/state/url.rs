@@ -88,7 +88,7 @@ pub(crate) fn query_flag(query: &str, key: &str) -> bool {
 /// 三个「从 hash 取键」的入口都走它，省得各自再写一遍 `split_once('?')`——
 /// 那种重复不会有编译错误，只会让某天新增的键在其中一个入口上悄悄失效。
 pub(crate) fn hash_query_string() -> String {
-    web_sys::window()
+    crate::shell::window()
         .and_then(|w| w.location().hash().ok())
         .and_then(|h| h.split_once('?').map(|(_, q)| q.to_string()))
         .unwrap_or_default()

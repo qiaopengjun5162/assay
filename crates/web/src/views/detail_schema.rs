@@ -250,7 +250,7 @@ pub(crate) fn SchemaCompare(row: Row) -> impl IntoView {
     let row_count = fmt_num(rows.len() as u64);
 
     view! {
-        <section class="panel schema-compare" id=Section::Mismatch.id()>
+        <section class="panel schema-compare">
             <h2>
                 {title}
                 <a class="sec-link" href=href

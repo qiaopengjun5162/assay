@@ -7,7 +7,7 @@
 //! 却点不进具体定理。结果「机器证明」成了一枚印章，而不是能顺着追的证据。
 //!
 //! 这里把两个方向的跳转收成纯函数：
-//! - **定理 → 数据**：`#/detail/<id>?s=proof`，落在详情页的证明段；
+//! - **定理 → 数据**：`#/detail/<id>?s=d-proof`，落在详情页的证明段；
 //! - **数据 → 定理**：`#/proof/<id>?t=<name>`，落在证明页的那一行。
 //!
 //! 规则不自己发明：前一个方向复用 `state::anchors::Section` 的白名单，后一个方向
@@ -33,7 +33,7 @@ pub(crate) const NO_PROOF_COPY: &str = text::NO_PROOF;
 
 /// 定理 → 数据：跳到这条数据集详情页的证明段。
 ///
-/// 复用 `Section::Proof.href` 而不是自己拼 `#/detail/<id>?s=proof`：段落名是
+/// 复用 `Section::Proof.href` 而不是自己拼 `#/detail/<id>?s=d-proof`：段落名是
 /// 白名单，写第二份就多一处能改漏的地方。
 pub(crate) fn back_to_data_href(dataset_id: &str) -> String {
     Section::Proof.href(dataset_id)
@@ -148,7 +148,7 @@ mod tests {
     fn back_link_lands_on_the_proof_section() {
         assert_eq!(
             back_to_data_href(MESSY_ID).split_once('?').map(|x| x.1),
-            Some("s=proof")
+            Some("s=d-proof")
         );
     }
 

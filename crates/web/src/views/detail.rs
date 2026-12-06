@@ -1,14 +1,19 @@
 //! 详情页、证明索引与证明页，含浏览器内复核按钮。
 
+use crate::format::num::{pct, pct_or_dash};
 use crate::model::{Data, Row};
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
 use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
-use crate::ui::copy::{dashboard, detail as text, detail_schema, verdict};
+use crate::ui::copy::{dashboard, detail as text, detail_schema};
 use crate::ui::table;
+use crate::ui::verdict;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use crate::views::detail_evidence;
 use crate::views::detail_explain;
+use crate::views::detail_schema::SchemaCompare;
+use crate::views::proof::Theorem;
+use crate::views::proof_links::TheoremJumps;
 use leptos::prelude::*;
 use sha2::Digest;
 
@@ -55,6 +60,19 @@ pub(crate) fn proofs_index(
     .into_any()
 }
 
+/// 一张维度卡：名字、国标条款、这一维的结论、注解，以及可点的核对入口
+/// （href、链接文字、读屏标签）。
+///
+/// 四项字符串各是各的用途，拆成结构体只是把 `view!` 里的位次再抄一遍；
+/// 最后一项收 `Option` 是因为准确没有依据可点（不变量 6）。
+type DimCard = (
+    &'static str,
+    &'static str,
+    String,
+    String,
+    Option<(String, &'static str, String)>,
+);
+
 pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl IntoView {
     let Some(r) = data.datasets.iter().find(|r| r.id == id).cloned() else {
         // 找不到也要留面包屑与回头路：这一条通常是「链接来自另一份 data.json」或
@@ -80,11 +98,11 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     // 这是整页最容易被引用的一句话，而它一分证据都没有。
     let unmeasured = r.declared_cols == 0 && r.sample_rows == 0;
     let verdict = if bad {
-        text::VERDICT_MANY
+        verdict::DEVIATES
     } else if unmeasured {
-        text::VERDICT_UNKNOWN
+        verdict::NOT_MEASURED
     } else {
-        text::VERDICT_OKISH
+        verdict::CONFORMS
     };
     let verdict_class = if bad {
         "verdict bad"
@@ -108,6 +126,8 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         reasons.push(text::REASON_NO_BASIS.to_string());
     }
     let why = reasons.join("；");
+    // 五张带证据入口的卡 + 准确性：它是唯一没有权威源可比的一维，所以只有它
+    // 没有「核对依据」可点——给它挂一条也点不出东西的链接，比不挂更误导。
     let dims = vec![
         (
             text::DIM_NORMATIVE,
@@ -119,36 +139,42 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             }
             .to_string(),
             text::dim_desc_len(r.desc_len),
+            Some(Section::Evidence),
         ),
         (
             text::DIM_COMPLETE,
             "GB/T 36344 02",
             completeness_text(r.sample_rows, r.fill_pct()),
             text::dim_non_empty(r.sample_rows, r.sample_cols),
+            Some(Section::Mismatch),
         ),
         (
             text::DIM_CONSISTENT,
             "GB/T 36344 04",
             r.schema_kind.clone(),
             text::dim_col_pair(r.declared_cols, r.sample_cols),
+            Some(Section::Mismatch),
         ),
         (
             text::DIM_TIMELY,
             "GB/T 36344 05",
             r.cycle_label(),
             lag_text(r.lag_days),
+            Some(Section::Evidence),
         ),
         (
             text::DIM_REACHABLE,
             "GB/T 36344 06",
             access_text(r.has_preview, r.sample_rows),
             access_note(r.has_preview, r.sample_rows),
+            Some(Section::Evidence),
         ),
         (
             text::DIM_ACCURATE,
             "GB/T 36344 03",
             text::DIM_NOT_GRADED.to_string(),
             text::DIM_NO_AUTHORITY.to_string(),
+            None,
         ),
     ];
     let explain = r.explain.clone();
@@ -161,89 +187,130 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 
     let report_href = r.report_path();
 
-    // `?s=<段落>`：从别处发来的链接直接落到证据 / AI 解读那一段。
+    // 体检时间印的是**批次日**，不印今天（不变量 4：基准日取自本批 run.json）。
+    // 印打开这一页的时间，隔一天再看同一页就会声称换了一天做的体检。
+    let checked_at = crate::format::date::batch_date(Some(data.generated_at.as_str())).to_string();
+
+    // 原始响应：文件名与字节数都从证据里取，顺序就是证据清单的顺序（detail 在前）。
+    // 清单只有两个文件（`recompute` 也这么认），多出来的按 preview 记字节数即可。
+    let raw_files: Vec<(String, usize)> = evidence.as_ref().map_or_else(Vec::new, |e| {
+        e.files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let bytes = if i == 0 {
+                    e.detail_bytes
+                } else {
+                    e.preview_bytes
+                };
+                (f.clone(), bytes)
+            })
+            .collect()
+    });
+    let raw_none = raw_files.is_empty();
+
+    // `?s=<段落>`：从别处发来的链接直接落到那一段。
     // 放在找到这一条之后：找不到的那条没有段落可滚。
     anchors::jump_from_address_bar();
 
-    // 五个章节直链。先算成拥有所有权的 `String` 再进 `view!`：`id` 是借来的
+    // 七个章节直链。先算成拥有所有权的 `String` 再进 `view!`：`id` 是借来的
     // 参数，而视图里的闭包要 `'static`。
+    let link_verdict = Section::Verdict.href(id);
     let link_dims = Section::Dims.href(id);
-    let link_mismatch = Section::Mismatch.href(id);
     let link_explain = Section::Explain.href(id);
+    // 声明字段与实际列这一段的直链由 `SchemaCompare` 自己的标题带着（它与本段
+    // 同一个 id），这里不重复算一份。
     let link_evidence = Section::Evidence.href(id);
     let link_proof = Section::Proof.href(id);
+    let link_raw = Section::Raw.href(id);
+    // 维度卡上的证据入口同样先把 href 算出来（见上一条理由）。
+    let dims: Vec<DimCard> = dims
+        .into_iter()
+        .map(|(n, std, v, note, sec)| {
+            (
+                n,
+                std,
+                v,
+                note,
+                sec.map(|s| {
+                    (
+                        s.href(id),
+                        text::DIM_EVIDENCE,
+                        text::dim_evidence(s.label()),
+                    )
+                }),
+            )
+        })
+        .collect();
 
     view! {
         <Breadcrumb route=route />
-        <h1 class="detail-title">{r.name.clone()}</h1>
-        <div class="meta-chips">
-            <a class="chip" href=format!("#/?dept={}", urlencoding(&r.dept))
-               title=text::DEPT_LINK_TITLE>{r.dept.clone()}</a>
-            <span class="chip">{r.open_type.clone().unwrap_or_default()}</span>
-            <span class="chip" title=text::CHIP_SCORE_TITLE>{text::CHIP_SCORE} {format!("{:.1}", r.score)}</span>
-            {r.update_time.clone().map(|t| view! { <span class="chip">{text::CHIP_UPDATED_PRE} {t}</span> })}
-            {r.overdue.then(|| view! { <span class="chip bad">{text::CHIP_OVERDUE}</span> })}
-            {r.proof.is_some().then(|| view! { <span class="chip ok">{text::CHIP_PROVEN}</span> })}
-            {report.then(|| view! { <span class="chip ok">{text::CHIP_REPORT}</span> })}
-        </div>
-        <div class={verdict_class}>
-            <b>{verdict}</b>
-            {(!why.is_empty()).then(|| view! { <span>"：" {why.clone()}</span> })}
-            {verdict::SCOPE_NOTE_JOINED}
-            <p class="verify">
-                <button class="btn btn-primary" on:click=move |_| scroll_to_evidence()>{verdict::EVIDENCE_ACTION}</button>
-                <ShareLinkButton />
-                {report.then(|| view! {
-                    <a class="btn" href=report_href.clone() target="_blank" rel="noopener">{text::CHIP_REPORT_OPEN}</a>
-                    <a class="btn" href=report_href.clone() download>{text::CHIP_REPORT_DL}</a>
-                })}
-            </p>
-        </div>
-
-        <h2 class="section" id=Section::Dims.id()>
-            {text::DIMS_TITLE}
-            <a class="sec-link" href=link_dims
-               aria-label=detail_schema::section_link_label(Section::Dims.label())
-               title=detail_schema::SECTION_LINK_TITLE>"#"</a>
-        </h2>
-        <section class="dims">
-            {dims.into_iter().map(|(n, std, v, note)| view! {
-                <div class=format!("dim{}", if n == text::DIM_ACCURATE { " na" } else { "" })>
-                    // 国标条款号收进悬停：普通读者看「规范性/完整性」就够，
-                    // 要对着国标核查的人把鼠标放上去就能拿到编号。
-                    <h3 title=text::dim_title(std)>{n}</h3>
-                    <p class="verdict-inline">{v}</p>
-                    <p class="hint">{note}</p>
-                </div>
-            }).collect_view()}
+        // ① 结论。抬头与结论卡同在一段：名称、部门、结论句、体检时间、证据入口。
+        // 首屏必须同时给出「结论是什么」和「去哪验」，只给结论就是一句没人能核的话。
+        <section class="dsec" id=Section::Verdict.id() tabindex="-1">
+            <h1 class="detail-title">
+                {r.name.clone()}
+                <a class="sec-link" href=link_verdict
+                   aria-label=detail_schema::section_link_label(Section::Verdict.label())
+                   title=detail_schema::SECTION_LINK_TITLE>"#"</a>
+            </h1>
+            <div class="meta-chips">
+                <a class="chip" href=format!("#/?dept={}", urlencoding(&r.dept))
+                   title=text::DEPT_LINK_TITLE>{r.dept.clone()}</a>
+                <span class="chip">{r.open_type.clone().unwrap_or_default()}</span>
+                <span class="chip" title=text::CHIP_SCORE_TITLE>{text::CHIP_SCORE} {format!("{:.1}", r.score)}</span>
+                <span class="chip" title=text::CHIP_CHECKED_TITLE>{text::CHIP_CHECKED_PRE} {checked_at}</span>
+                {r.update_time.clone().map(|t| view! { <span class="chip">{text::CHIP_UPDATED_PRE} {t}</span> })}
+                {r.overdue.then(|| view! { <span class="chip bad">{text::CHIP_OVERDUE}</span> })}
+                {r.proof.is_some().then(|| view! { <span class="chip ok">{text::CHIP_PROVEN}</span> })}
+                {report.then(|| view! { <span class="chip ok">{text::CHIP_REPORT}</span> })}
+            </div>
+            <div class=verdict_class>
+                <b>{verdict}</b>
+                {(!why.is_empty()).then(|| view! { <span>"：" {why.clone()}</span> })}
+                <span class="verdict-scope">{verdict::SCOPE_NOTE}</span>
+                <p class="verify">
+                    <button class="btn btn-primary" on:click=move |_| scroll_to_evidence()>{verdict::EVIDENCE_ACTION}</button>
+                    <ShareLinkButton />
+                    {report.then(|| view! {
+                        <a class="btn" href=report_href.clone() target="_blank" rel="noopener">{text::CHIP_REPORT_OPEN}</a>
+                        <a class="btn" href=report_href.clone() download>{text::CHIP_REPORT_DL}</a>
+                    })}
+                </p>
+            </div>
         </section>
 
-        {source.map(|b| view! {
-            <p class="hint" id="declared-source">
-                <span class=format!("chip {}", if b.independent { "ok" } else { "warn" })>{b.label}</span>
-                " " {b.note}
-            </p>
-        })}
-
-        {(!r.missing_fields.is_empty() || !r.extra_fields.is_empty()).then(|| view! {
-            <section class="panel mismatch" id=Section::Mismatch.id()>
-                <h2>
-                    {text::MISMATCH_TITLE}
-                    <a class="sec-link" href=link_mismatch
-                       aria-label=detail_schema::section_link_label(Section::Mismatch.label())
-                       title=detail_schema::SECTION_LINK_TITLE>"#"</a>
-                </h2>
-                {(!r.missing_fields.is_empty()).then(|| view! {
-                    <p>{text::MISMATCH_MISSING} <b>{r.missing_fields.join("、")}</b></p>
-                })}
-                {(!r.extra_fields.is_empty()).then(|| view! {
-                    <p>{text::MISMATCH_EXTRA} <b>{r.extra_fields.join("、")}</b></p>
-                })}
-                <p class="hint">{text::MISMATCH_PREFIX_ONLY}</p>
+        // ② 六维。结论的「为什么」在这里，五张有依据的卡各自带一条核对入口：
+        // 读完结论伸手就能点到凭据，不必先往下滚一遍再找回来。
+        <section class="dsec" id=Section::Dims.id() tabindex="-1">
+            <h2 class="section">
+                {text::DIMS_TITLE}
+                <a class="sec-link" href=link_dims
+                   aria-label=detail_schema::section_link_label(Section::Dims.label())
+                   title=detail_schema::SECTION_LINK_TITLE>"#"</a>
+            </h2>
+            <section class="dims">
+                {dims.into_iter().map(|(n, std, v, note, ev)| {
+                    let na = n == text::DIM_ACCURATE;
+                    view! {
+                        <div class=format!("dim{}", if na { " na" } else { "" })>
+                            // 国标条款号收进悬停：普通读者看「规范性/完整性」就够，
+                            // 要对着国标核查的人把鼠标放上去就能拿到编号。
+                            <h3 title=text::dim_title(std)>{n}</h3>
+                            <p class="verdict-inline">{v}</p>
+                            <p class="hint">{note}</p>
+                            {ev.map(|(href, label, aria)| view! {
+                                <a class="dim-ev" href=href title=aria.clone() aria-label=aria>{label}</a>
+                            })}
+                        </div>
+                    }
+                }).collect_view()}
             </section>
-        })}
+        </section>
 
-        <section class="panel" id=Section::Explain.id()>
+        // ③ 解读。模型生成的一段话，接在结论后面、凭据前面：它是「为什么」的
+        // 散文版，但一个字都不算凭据，所以标注必须跟着走。
+        <section class="panel" id=Section::Explain.id() tabindex="-1">
             <h2>
                 {detail_explain::SECTION_TITLE}
                 <a class="sec-link" href=link_explain
@@ -263,8 +330,23 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             <p class="hint">{detail_explain::DISCLAIMER}</p>
         </section>
 
+        // ④ 声明字段与实际列。凭据从这一层开始：先说声明从哪来（同源的对照是
+        // 重言式），再逐列摆对不上的地方。没有依据时也照样出这一节——「一条都比
+        // 不了」本身就是结论。
+        <section class="dsec" id=Section::Mismatch.id() tabindex="-1">
+            {source.map(|b| view! {
+                <p class="hint" id="declared-source">
+                    <span class=format!("chip {}", if b.independent { "ok" } else { "warn" })>{b.label}</span>
+                    " " {b.note}
+                </p>
+            })}
+            <SchemaCompare row=r.clone() />
+            <p class="hint">{text::MISMATCH_PREFIX_ONLY}</p>
+        </section>
+
+        // ⑤ 证据包：抓取时间线、哈希、浏览器内重算。
         {evidence.map(|e| view! {
-            <section class="panel" id=Section::Evidence.id()>
+            <section class="panel" id=Section::Evidence.id() tabindex="-1">
                 <h2>
                     {text::EVIDENCE_TITLE}
                     <a class="sec-link" href=link_evidence
@@ -282,7 +364,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                     // 页头地址 = origin + pathname。命令要复制到评委自己的电脑上跑，
                     // 相对路径 `evidence/...` 会 curl 报 Could not resolve host，
                     // 开着代理时更糟——会拿到一张错误页假装成功。补成绝对 URL。
-                    let loc = web_sys::window().map(|w| w.location());
+                    let loc = crate::shell::window().map(|w| w.location());
                     let base = loc
                         .as_ref()
                         .and_then(|l| l.origin().ok().zip(l.pathname().ok()))
@@ -298,21 +380,60 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             </section>
         })}
 
-        {proof.map(|p| view! {
-            <section class="panel" id=Section::Proof.id()>
-                <h2>
-                    {text::PROOF_TITLE}
-                    <a class="sec-link" href=link_proof
-                       aria-label=detail_schema::section_link_label(Section::Proof.label())
-                       title=detail_schema::SECTION_LINK_TITLE>"#"</a>
-                    <span class="chip ok">"PASS"</span>
-                </h2>
-                <p>{text::proof_body(p.rows, p.cols)}</p>
-                <p class="hint">{text::PROOF_SHA_PRE}{p.sha256.clone()}</p>
-                <a class="btn" href=format!("#/proof/{}", urlencoding(&id_for_proof))
-                   on:click=move |_| route.set(Route::Proof(id_for_proof.clone()))>{text::PROOF_LINK}</a>
-            </section>
+        // ⑥ 证明：凭据的机器可核部分。定理列表按需取原文，取不到就明说，
+        // 上一行的证明详情入口不依赖它。
+        {proof.map(|p| {
+            let pid = id_for_proof.clone();
+            let index = p.index;
+            view! {
+                <section class="panel" id=Section::Proof.id() tabindex="-1">
+                    <h2>
+                        {text::PROOF_TITLE}
+                        <a class="sec-link" href=link_proof
+                           aria-label=detail_schema::section_link_label(Section::Proof.label())
+                           title=detail_schema::SECTION_LINK_TITLE>"#"</a>
+                        <span class="chip ok">"PASS"</span>
+                    </h2>
+                    <p>{text::proof_body(p.rows, p.cols)}</p>
+                    <p class="hint">{text::PROOF_SHA_PRE}{p.sha256.clone()}</p>
+                    <p class="verify">
+                        <a class="btn" href=format!("#/proof/{}", urlencoding(&pid))
+                           on:click=move |_| route.set(Route::Proof(pid.clone()))>{text::PROOF_LINK}</a>
+                    </p>
+                    <h3>{text::PROOF_THEOREMS_TITLE}</h3>
+                    <p class="hint">{text::PROOF_THEOREMS_HINT}</p>
+                    <ProofTheorems dataset=id_for_proof.clone() index=index />
+                </section>
+            }
         })}
+
+        // ⑦ 原始响应。全页最底层：哈希算的就是这两份字节，下载走静态文件。
+        <section class="panel" id=Section::Raw.id() tabindex="-1">
+            <h2>
+                {text::RAW_TITLE}
+                <a class="sec-link" href=link_raw
+                   aria-label=detail_schema::section_link_label(Section::Raw.label())
+                   title=detail_schema::SECTION_LINK_TITLE>"#"</a>
+            </h2>
+            <p class="hint">{text::RAW_HINT}</p>
+            {raw_none.then(|| view! { <p class="hint">{text::RAW_NONE}</p> })}
+            {(!raw_none).then(|| view! {
+                <ul class="raw-files">
+                    {raw_files.into_iter().map(|(path, bytes)| {
+                        // 文件名取路径末段：整串 `evidence/<id>/detail.json` 在窄屏
+                        // 会折成三行，而末段正好是「detail.json / preview.json」。
+                        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+                        view! {
+                            <li>
+                                <a class="raw-file" href=path.clone() download title=path.clone()>{name}</a>
+                                <span class="mono-sm">{fmt_num(bytes as u64)}{text::RAW_SIZE}</span>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
+            <p class="hint">{text::RAW_NOTE}</p>
+        </section>
     }.into_any()
 }
 
@@ -439,6 +560,36 @@ fn CopyButton(text: String) -> impl IntoView {
     }
 }
 
+/// 证明段里的定理列表。
+///
+/// `TopProofs.lean` 有四百多 KB，不在首屏关键路径上，所以按需取：取到就切出这一条
+/// 的那一段、只把定理交出去；切不出来当空列表（`TheoremJumps` 会明说「没有可证
+/// 命题」）。取不到也只降级这一小块——上面的证明入口与快照哈希照样可读。
+#[component]
+fn ProofTheorems(dataset: String, index: usize) -> impl IntoView {
+    let theorems = RwSignal::new(None::<Vec<Theorem>>);
+    let failed = RwSignal::new(false);
+    leptos::task::spawn_local(async move {
+        match crate::views::proof::fetch_lean().await {
+            Ok(text) => {
+                let list = crate::views::proof::section(&text, index)
+                    .map(|s| s.theorems)
+                    .unwrap_or_default();
+                theorems.set(Some(list));
+            }
+            Err(_) => failed.set(true),
+        }
+    });
+    let ds = dataset.clone();
+    view! {
+        {move || match theorems.get() {
+            Some(t) => view! { <TheoremJumps dataset=ds.clone() theorems=t /> }.into_any(),
+            None if failed.get() => view! { <p class="hint">{text::PROOF_THEOREMS_FAILED}</p> }.into_any(),
+            None => view! { <p class="hint">{text::PROOF_THEOREMS_LOADING}</p> }.into_any(),
+        }}
+    }
+}
+
 /// 写剪贴板。web-sys 的 `write_text` 返回 Promise，用已有的 futures crate 等它。
 async fn copy_to_clipboard(text: &str) -> Result<(), String> {
     let clipboard = web_sys::window()
@@ -530,7 +681,13 @@ fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
     if sample_rows == 0 {
         text::LAG_UNGRADED.to_string()
     } else {
-        format!("{fill_pct:.1}%")
+        // 百分比一律走 `format::num`：非有限值与分母 0 在那里已经收口成 `—`，
+        // 视图这层不再自己拼小数位与百分号。
+        //
+        // `fill_pct` 本身是 0..100 的百分比，而 `pct_or_dash` 收的是比例
+        // （内部乘 100），所以这里除法换回比例——`pct(.., 100.0)` 只是借用它
+        // 对 NaN / 非有限输入的收口，不是再做一次换算。
+        pct_or_dash(pct(fill_pct, 100.0).map(|v| v / 100.0))
     }
 }
 
@@ -543,7 +700,11 @@ fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
 /// 必须这么写出来，而不是抹成 0。
 fn lag_phrase(lag: i64) -> String {
     if lag >= 0 {
-        text::lag_days(lag)
+        // 天数怎么印由 `format::date` 定：core 已经算好天数，前端只加前缀。
+        format!(
+            "距上次更新 {}",
+            crate::format::date::relative_days(Some(lag))
+        )
     } else {
         text::lag_future(-lag)
     }
@@ -641,6 +802,191 @@ pub(crate) fn source_badge(declared_source: Option<&str>) -> Option<SourceBadge>
             independent: false,
         },
     })
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    struct DropExecutor;
+
+    impl leptos::task::CustomExecutor for DropExecutor {
+        fn spawn(&self, _f: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {}
+        fn spawn_local(&self, _f: std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>) {}
+        fn poll_local(&self) {}
+    }
+
+    /// 一条什么都有、什么都对不上的数据：证据、证明、报告、字段差异全在场。
+    /// 用它渲染整页，七段里不该有一段因为缺字段而消失。
+    fn row() -> Row {
+        Row {
+            id: "a+b/c=".to_string(),
+            name: "宁波市某数据集".to_string(),
+            dept: "宁波市统计局".to_string(),
+            declared_cols: 7,
+            sample_cols: 3,
+            sample_rows: 5,
+            empty_rate: 25.0,
+            missing_fields: vec!["总库容".to_string()],
+            extra_fields: vec!["法人名称".to_string()],
+            evidence: Some(crate::model::Evidence {
+                sha256: "c".repeat(64),
+                fetched_at: "2026-11-18T14:33:46+08:00".to_string(),
+                detail_bytes: 1_024,
+                preview_bytes: 256,
+                files: vec![
+                    "evidence/x/detail.json".to_string(),
+                    "evidence/x/preview.json".to_string(),
+                ],
+                seal_algo: None,
+            }),
+            proof: Some(crate::model::Proof {
+                index: 7,
+                rows: 5,
+                cols: 3,
+                sha256: "d".repeat(64),
+                source: None,
+            }),
+            report: true,
+            ..Row::default()
+        }
+    }
+
+    fn html() -> String {
+        let _ = leptos::task::Executor::init_local_custom_executor(DropExecutor);
+        let r = row();
+        Owner::new().with(|| {
+            let data = Data {
+                generated_at: "2026-11-14".to_string(),
+                datasets: vec![r],
+                ..Data::default()
+            };
+            let route = RwSignal::new(Route::Detail("a+b/c=".to_string()));
+            detail_view(data, "a+b/c=", route).into_any().to_html()
+        })
+    }
+
+    /// 顺序本身就是结论：结论 → 六维 → 解读 → 声明对照 → 证据 → 证明 → 原始响应。
+    ///
+    /// 断位置而不是断「七段都在」：元素都在、顺序打乱时页面照样渲染，
+    /// 只有逐段比先后才抓得住「凭据跑到结论前面」这类回归。
+    #[test]
+    fn the_page_runs_conclusion_then_basis_then_raw_material() {
+        let out = html();
+        let at = |id: &str| {
+            out.find(&format!("id=\"{id}\""))
+                .unwrap_or_else(|| panic!("页面里没有 {id}：{out}"))
+        };
+        let order = [
+            at("d-verdict"),
+            at("d-dims"),
+            at("d-explain"),
+            at("d-schema"),
+            at("d-evidence"),
+            at("d-proof"),
+            at("d-raw"),
+        ];
+        assert!(
+            order.windows(2).all(|w| w[0] < w[1]),
+            "段落顺序不对：{order:?}"
+        );
+        // 首屏那一段必须带结论句与证据入口，只给名字等于让人自己去翻。
+        let verdict_block = &out[order[0]..order[1]];
+        assert!(
+            verdict_block.contains(verdict::CONFORMS)
+                || verdict_block.contains(verdict::DEVIATES)
+                || verdict_block.contains(verdict::NOT_MEASURED)
+        );
+        assert!(verdict_block.contains(verdict::EVIDENCE_ACTION));
+        // 体检时间是批次日，不是今天。
+        assert!(verdict_block.contains("2026-11-14"), "{verdict_block}");
+    }
+
+    /// 每段一个 id，且整页不重样：重样的 id 只让 `getElementById` 拿到第一个，
+    /// 后一个锚点永远滚不到，页面上却看不出任何区别（axe 也会报 duplicate-id）。
+    #[test]
+    fn every_section_id_appears_exactly_once_and_takes_focus() {
+        let out = html();
+        for s in Section::ALL {
+            assert_eq!(
+                out.matches(&format!("id=\"{}\"", s.id())).count(),
+                1,
+                "{} 应当恰好出现一次",
+                s.id()
+            );
+        }
+        // 落点必须可聚焦，否则跳过去焦点还留在原处。
+        assert_eq!(out.matches("tabindex=\"-1\"").count(), Section::ALL.len());
+    }
+
+    /// 五张有依据的维度卡各带一条核对入口，准确性那一张不带。
+    #[test]
+    fn only_the_graded_dimensions_carry_an_evidence_link() {
+        let out = html();
+        assert_eq!(out.matches("class=\"dim-ev\"").count(), 5, "{out}");
+        for s in [Section::Mismatch, Section::Evidence] {
+            assert!(
+                out.contains(&format!("?s={}", s.key())),
+                "维度卡应当指向 {}",
+                s.key()
+            );
+        }
+    }
+
+    /// 原始响应段列出证据里的两个文件，并给出字节数——文件名取路径末段，
+    /// 整串路径在窄屏会折成好几行。
+    #[test]
+    fn the_raw_section_links_both_stored_files() {
+        let out = html();
+        assert!(out.contains("evidence/x/detail.json"), "{out}");
+        assert!(out.contains(">detail.json<"), "{out}");
+        assert!(out.contains(">preview.json<"), "{out}");
+        assert!(out.contains("1,024"), "字节数要按千分位印：{out}");
+    }
+
+    /// 没有证据时原始响应段照样在，只是换成一句说明：
+    /// 整段消失会让读者以为这一页漏了一段。
+    #[test]
+    fn a_row_without_evidence_still_gets_the_raw_section() {
+        let _ = leptos::task::Executor::init_local_custom_executor(DropExecutor);
+        let out = Owner::new().with(|| {
+            let data = Data {
+                generated_at: "2026-11-14".to_string(),
+                datasets: vec![Row {
+                    id: "x".to_string(),
+                    ..Row::default()
+                }],
+                ..Data::default()
+            };
+            let route = RwSignal::new(Route::Detail("x".to_string()));
+            detail_view(data, "x", route).into_any().to_html()
+        });
+        assert!(out.contains("id=\"d-raw\""), "{out}");
+        assert!(out.contains(text::RAW_NONE), "{out}");
+        assert!(
+            !out.contains("class=\"raw-files\""),
+            "空表不该画出来：{out}"
+        );
+    }
+
+    /// 验收点：视图里不再就地拼百分比，一律走 `format::num`。
+    ///
+    /// 断「与格式化模块逐字相同」而不是抄一份期望值：两处一起跑偏时，
+    /// 抄下来的期望值会跟着一起错。NaN 也在这里钉一拍——旧写法会印 `NaN%`。
+    #[test]
+    fn completeness_goes_through_the_format_module() {
+        // `pct_or_dash` 收比例，`fill_pct` 是百分比：0.75 与 75.0 是同一个数。
+        assert_eq!(
+            completeness_text(5, 75.0),
+            crate::format::num::pct_or_dash(Some(0.75))
+        );
+        assert_eq!(completeness_text(5, 75.0), "75.0%");
+        assert_eq!(
+            completeness_text(5, f64::NAN),
+            crate::format::num::NO_DATA,
+            "非有限值要印占位，不是 NaN%"
+        );
+    }
 }
 
 #[cfg(test)]

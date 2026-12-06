@@ -44,6 +44,10 @@ web-sys = { version = "0.3", features = [
   # `matches()` 只有这一个用途，`MediaQueryListEvent` 不需要——我们不订阅变化，
   # 每次跳转前现读一次：读者可能在打开页面之后才把开关拨过去。
   "MediaQueryList",
+  # 章节锚点（W039）：跳完段落要把键盘焦点送到落点，`focus_with_options`
+  # 需要 `FocusOptions` 才能传 `preventScroll`——不传的话聚焦会自己再滚一次，
+  # 把滚动动画打断。
+  "FocusOptions",
 ] }
 
 [dev-dependencies]

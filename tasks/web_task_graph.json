@@ -1597,7 +1597,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "上传校验定位到字段",
       "why": "上传错误现在只说「顶层不是对象」，用户不知道改哪。错误要能指到 datasets 三号元素的 score。",
       "files": [

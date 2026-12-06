@@ -360,10 +360,10 @@ pub fn parse_uploaded_data(text: &str) -> Result<Data, String> {
     if !value.is_object() {
         return Err("顶层必须是对象（{...}），不是数组或字符串".into());
     }
-    // 一份 assay 导出的 data.json 至少要有 datasets 数组；没有就是别的文件。
-    if !value.get("datasets").map(|v| v.is_array()).unwrap_or(false) {
-        return Err("缺少 datasets 数组，不像 assay 导出的 data.json".into());
-    }
+    // 先按路径逐字段报错（`datasets[3].score 应该是数字`），再交给 serde 收口。
+    // 顺序不能反：serde 的报错是字节偏移，用户拿着一份一兆字节的文件没法据此改数据。
+    crate::domain::validate::check(&value)
+        .map_err(|errs| crate::domain::validate::describe(&errs))?;
     let data: Data = serde_json::from_value(value).map_err(|e| format!("数据结构对不上：{e}"))?;
     Ok(data)
 }
@@ -395,10 +395,32 @@ mod tests {
 
     #[test]
     fn accepts_minimal_valid_export() {
+        // 空目录也算合法：页面自己会说「一条都没有」，不用校验替它说。
         let d = parse_uploaded_data(r#"{"datasets":[],"total":0}"#).unwrap();
         assert_eq!(d.total, 0);
         assert!(d.datasets.is_empty());
         assert!(d.generated_at.is_empty());
+
+        let d = parse_uploaded_data(r#"{"datasets":[{"id":"x","name":"甲"}],"total":1}"#).unwrap();
+        assert_eq!(d.datasets.len(), 1);
+    }
+
+    #[test]
+    fn field_errors_survive_the_trip_out_with_their_path() {
+        let json = r#"{"datasets":[{"id":"a","name":"甲"},{"id":"b","name":"乙","score":"42"}]}"#;
+        let e = parse_uploaded_data(json).unwrap_err();
+        assert!(e.contains("datasets[1].score"), "{e}");
+    }
+
+    #[test]
+    fn the_shipped_data_json_passes_the_upload_validator() {
+        // 站点自己那份 data.json 与用户上传走同一条路。校验如果拒绝了自己的产物，
+        // 它拒绝的就不是「坏文件」，而是「所有文件」——但它仍会全绿，因为没人拿它对过真文件。
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/data.json");
+        let text = std::fs::read_to_string(&path).expect("读不到 web/data.json");
+        let d =
+            parse_uploaded_data(&text).unwrap_or_else(|e| panic!("站点产物没通过上传校验：{e}"));
+        assert!(!d.datasets.is_empty(), "站点产物里没有数据集");
     }
 
     #[test]

@@ -29,6 +29,19 @@ lto = "fat"
 panic = "abort"
 # 注意：不能开 strip = true，wasm-bindgen 会读不到 target_features 段
 
+# 只给 wasm 用的那一档（`crates/web/Trunk.toml` 的 `cargo_profile` 指向它）。
+# 为什么不改 `[profile.release]`：CLI 的基准线（docs/PERF_BASELINE.md）是拿
+# `opt-level = 3` 量出来的，为省前端体积去调慢命令行是拿错尺子换成绩。
+#
+# `opt-level = "z"` 的取舍是实测的，不是抄来的。clean 后各构建一次：
+# `3`（现有 release）wasm 2,511,463 B / gzip 461,822 B；
+# `"z"`（本档）2,491,854 B / 353,461 B。raw 几乎不变而 gzip 少 23.5%，
+# 因为 "z" 生成的代码更可预测、更好压；首屏要传的正是 gzip 后那一串。
+# （`"s"` 另测过：增量对比下 gzip 364,055 B，比 "z" 差 10 KB。）
+[profile.wasm-size]
+inherits = "release"
+opt-level = "z"
+
 [profile.profiling]
 debug = "full"
 inherits = "release"

@@ -94,8 +94,8 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 3 |
-| 待办 | 97 |
+| 已完成 | 4 |
+| 待办 | 96 |
 | 波次深度 | 11 |
 | 规模分布 | 小 48 / 中 41 / 大 11 |
 
@@ -145,7 +145,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W074 | 文案字典 | 中 | `crates/web/src/ui/i18n.rs` | 单测：所有键的中文文案非空且无前后空格；缺键返回键名而非 panic；重复值可被列出 |
 | W082 | 上传校验定位到字段 | 小 | `crates/web/src/domain/validate.rs` | 错误信息包含字段路径（单测）；缺字段、错类型、空数组各有专用文案；不合法输入不改变当前数据 |
 | W084 | 阈值口径保持单点 | 小 | `crates/web/src/constants.rs` | bash scripts/check-thresholds.sh 退出 0；constants.rs 仍是前端唯一阈值出处；新增阈值有注释指向 core 对应常量 |
-| W086 | release 构建体积优化 | 小 | `crates/web/Trunk.toml` | just web 成功且 wasm gzip 体积下降；Trunk.toml 中 strip 仍为关闭；public_url 仍为相对路径 |
+| W086 | release 构建体积优化 | 小 | `Cargo.toml`、`crates/web/Trunk.toml` | `cargo clean --target wasm32-unknown-unknown` 后 `just web` 成功，wasm gzip 由 461,822 B 降到 353,461 B（实测，降幅两成以上）；release 档的 opt-level / 基准线不受影响（命令行仍是 3）；Trunk.toml 没有开启 strip；public_url 仍为 `./`，CI 的「资产必须是相对路径」仍绿 |
 
 ### 第 3 波
 

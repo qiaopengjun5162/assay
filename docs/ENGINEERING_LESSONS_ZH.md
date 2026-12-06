@@ -548,6 +548,31 @@ clean 掉 642.5MiB 后第三次 `40/40 项；全部通过`（620 tests / 6400 �
 `assay-impact`/`assay-fork` 四个独立工作树完成，主工作区 HEAD 始终是 `1629a84`、
 `eval.rs` 保持别人原有改动未动；PR #164–#167 各自 1 文件、MERGEABLE。
 
+### 「搬文件」比想象中贵：任务图的 files 管不住写死的路径
+
+**现象：** W003 把 `board.rs` / `dashboard.rs` / `detail.rs` 搬进 `views/`，三份文件
+`git diff -M` 相似度 100%，`cargo test` 也过了——但两处隔着模块的引用当场红：
+`verify.rs` 里一句 `include_str!("detail.rs")` 编译失败，`check-evidence-marker.sh`
+报「源文件不存在」。前者靠编译器拦下，后者如果没跑 `just check` 会一路绿到提交，
+证据字节序的四端一致性门禁就静默失效了。
+
+**根因：** 任务图的 `files` 记的是「本任务会改哪些文件」，不是「哪些文件提到了我」。
+路径以字符串形式出现在别的文件里时（`include_str!`、检查脚本的表项、文档链接），
+依赖方向是反向的：被搬的文件改了位置，踩雷的是拿着旧路径的那些文件——
+它们不在任务清单里，也不在编译器能看到的依赖图里。
+
+**修法：** 搬文件之前先 grep 旧路径的「不带扩展名的模块名」，范围不止源码：
+`verify.rs`、`scripts/*.sh`、`scripts/*.py` 都要查。搬完立刻跑整条 `just check`，
+而不是只跑 `cargo test`——字符串路径的断裂只有跑过那道门禁才会出声。
+
+**防复发：** 任务图里凡「移动 / 重命名」的条目，`files` 必须把引用方一起列上；
+`check-evidence-marker.sh` 这类「四端一致」门禁天然容易掉队，它的自测
+（假文件 + 篡改夹具）也要跟着改路径，否则自测会假装还覆盖着。
+
+**证据：** W003 实测：`cargo test -p assay-web` 107 项全绿，`verify.rs` 的
+`include_str!` 是唯一被编译器抓住的；`check-evidence-marker.sh` 由 `just check`
+第 5 项拦下（它自带的四种破坏自测因此也没能跑）。
+
 ### 只跑 `cargo test` 会漏掉 clippy 在非 test 编译里才报的未使用导入
 
 **现象：** 一份 `compare_rulesets` 实现自带 7 个单测，`cargo test -p assay-core eval::tests --lib`

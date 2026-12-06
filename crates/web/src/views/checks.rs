@@ -29,6 +29,7 @@
 use crate::constants::{DESC_MIN, EMPTY_RATE_HIGH};
 use crate::model::CheckRow;
 use crate::shell::{fmt_num, hash_query_string, highlight_id};
+use crate::ui::copy::checks as text;
 use leptos::prelude::*;
 
 /// 逾期阈值：与 `core::checks::kind_threshold` 逐值对应，单位是天。
@@ -111,8 +112,8 @@ impl ListEntry {
     /// 链接文字。两条文案必须不同，否则读屏听到的是同一个词。
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Filter(_) => "看命中 →",
-            Self::Plain => "看目录 →",
+            Self::Filter(_) => text::LIST_FILTERED,
+            Self::Plain => text::LIST_PLAIN,
         }
     }
 }
@@ -131,52 +132,54 @@ pub(crate) struct Spec {
 /// 因为留白看起来像「这一条没有阈值」，那是另一个意思。
 pub(crate) fn spec(id: &str) -> Option<Spec> {
     let (threshold, list) = match id {
-        "schema-count" => ("声明列数 ≠ 样例列数".to_string(), ListEntry::Filter("mm")),
+        "schema-count" => (
+            text::THRESHOLD_SCHEMA_COUNT.to_string(),
+            ListEntry::Filter("mm"),
+        ),
         "schema-field-set" => (
-            "列数相同，字段集合不同（部门前缀不算）".to_string(),
+            text::THRESHOLD_SCHEMA_FIELD_SET.to_string(),
             ListEntry::Filter("mm"),
         ),
         "schema-naming-only" => (
-            "只差部门前缀，逐列同名".to_string(),
+            text::THRESHOLD_SCHEMA_NAMING_ONLY.to_string(),
             ListEntry::Plain,
         ),
-        "all-empty-column" => ("至少 1 列整列为空".to_string(), ListEntry::Filter("ae")),
+        "all-empty-column" => (
+            text::THRESHOLD_ALL_EMPTY_COLUMN.to_string(),
+            ListEntry::Filter("ae"),
+        ),
         // `> EMPTY_RATE_HIGH` 是严格大于：正好 30% 不算命中。
         "empty-rate-high" => (
-            format!("样例空值率 > {}", pct(EMPTY_RATE_HIGH)),
+            text::threshold_empty_rate(&pct(EMPTY_RATE_HIGH)),
             ListEntry::Filter("em"),
         ),
         "stopped-update" => (
-            "更新周期写成 -1 / 999 / 不更新".to_string(),
+            text::THRESHOLD_STOPPED_UPDATE.to_string(),
             ListEntry::Filter("st"),
         ),
         // 阈值挂在周期语义上，不挂返回的原始写法：按日按年同一件事同一门槛。
         "overdue-claim" => (
-            format!(
-                "滞后天数 > 该周期的上限（日更 {LAG_DAILY} / 周更 {LAG_WEEKLY} / 月更 {LAG_MONTHLY} / 年更 {LAG_YEARLY} 天）"
-            ),
+            text::threshold_overdue_claim(LAG_DAILY, LAG_WEEKLY, LAG_MONTHLY, LAG_YEARLY),
             ListEntry::Plain,
         ),
         // `desc_len < DESC_MIN` 也是严格小于：正好 10 字不算过短。
-        "desc-too-short" => (format!("字段说明 < {DESC_MIN} 字"), ListEntry::Plain),
-        "no-preview" => ("平台不给样例，样例行数 = 0".to_string(), ListEntry::Plain),
-        "preview-header-only" => ("给了表头但数据行 = 0".to_string(), ListEntry::Plain),
+        "desc-too-short" => (text::threshold_desc_too_short(DESC_MIN), ListEntry::Plain),
+        "no-preview" => (text::THRESHOLD_NO_PREVIEW.to_string(), ListEntry::Plain),
+        "preview-header-only" => (text::THRESHOLD_HEADER_ONLY.to_string(), ListEntry::Plain),
         _ => return None,
     };
     Some(Spec { threshold, list })
 }
 
-/// 没测时的整句说明：徽标上的「没测」两个字离开这里就只剩猜。
-pub(crate) const UNMEASURED_NOTE: &str =
-    "本批产物里没有这一条的命中数（分母为 0）：不是「查过、一条都没有」，是「没查」。";
+/// 没测时的整句说明：徽标上的「没测」两个字离开这句话就只剩猜。文案在 `copy::checks`。
+pub(crate) const UNMEASURED_NOTE: &str = text::UNMEASURED_NOTE;
 
-/// 图例：三态各自是什么意思，只说一次。
-pub(crate) const LEGEND: &str = "没测 = 产物缺这一条的命中数，分母为 0；0 = 查过了，一条都没命中；其余是命中数与它在全量里的占比。";
+/// 图例：三态各自是什么意思，只说一次。文案在 `copy::checks`。
+pub(crate) const LEGEND: &str = text::LEGEND;
 
 /// 占比与分母的说明。筛选只作用于目录里展示的那一截，命中数却是全量的，
-/// 两个数对不上不是错的——但得说出来。
-pub(crate) const SCOPE_NOTE: &str =
-    "命中数按全量算，分母写在同一格里；「看命中」进的是目录，筛选只作用于目录里展示的那一截，所以链接上可能比这里少。";
+/// 两个数对不上不是错的——但得说出来。文案在 `copy::checks`。
+pub(crate) const SCOPE_NOTE: &str = text::SCOPE_NOTE;
 
 /// 规则表：阈值、命中数、入口。
 ///
@@ -206,14 +209,14 @@ pub(crate) fn checks_table(checks: &[CheckRow], total_checked: u64, shown: usize
                 Reading::Unmeasured => view! {
                     <span class="reading is-unmeasured" title=UNMEASURED_NOTE>
                         <span class="rd-q" aria-hidden="true">"?"</span>
-                        "没测"
+                        {text::UNMEASURED}
                     </span>
                 }
                 .into_any(),
                 Reading::Zero => view! {
                     <span class="reading is-zero">
                         <b>"0"</b>
-                        <span class="rd-tag">"查过"</span>
+                        <span class="rd-tag">{text::CHECKED}</span>
                         <span class="rd-den">{format!("/ {den}")}</span>
                     </span>
                 }
@@ -230,14 +233,14 @@ pub(crate) fn checks_table(checks: &[CheckRow], total_checked: u64, shown: usize
 
             let threshold = match &spec {
                 Some(s) => view! { <span class="limit">{s.threshold.clone()}</span> }.into_any(),
-                None => view! { <span class="limit is-unregistered">"阈值未登记"</span> }.into_any(),
+                None => view! { <span class="limit is-unregistered">{text::UNREGISTERED}</span> }.into_any(),
             };
 
             // 计分方式看 `rule`，不看 `weight`：`empty-rate-high` 的 weight 是 0，
             // 却按空值率斜率最多贡献 3 分，拿 0 当哨兵会把它印成「只标注」（D47）。
             let weight = match c.rule.as_str() {
-                "annotate" => "只标注".to_string(),
-                "slope" => "按斜率".to_string(),
+                "annotate" => text::WEIGHT_ANNOTATE.to_string(),
+                "slope" => text::WEIGHT_SLOPE.to_string(),
                 _ => format!("+{}", c.weight),
             };
             let highlight = if hl.as_deref() == Some(c.id.as_str()) {
@@ -268,22 +271,22 @@ pub(crate) fn checks_table(checks: &[CheckRow], total_checked: u64, shown: usize
 
     view! {
         <section class="checks" id="checks">
-            <h2>"阈值与命中数：每条规则的界线都写在同一行"</h2>
+            <h2>{text::HEADING}</h2>
             <p class="hint">
-                "命中数的分母是全量 " <b>{total}</b> " 条，不是目录只展示的前 "
-                {shown.to_string()} " 条。阈值取自 "
+                {text::LEAD_TOTAL} <b>{total}</b> {text::LEAD_SHOWN}
+                {shown.to_string()} {text::LEAD_SOURCE}
                 <code>"crates/core/src/checks.rs"</code>
-                " 的登记表，改阈值就是改结论，所以只允许在那里改一次。"
+                {text::LEAD_RULE}
             </p>
             <div class="tablewrap">
                 <table class="checktable checkstable">
                     <thead>
                         <tr>
-                            <th scope="col">"维度"</th>
-                            <th scope="col">"检查项"</th>
-                            <th scope="col" class="c-limit">"阈值"</th>
-                            <th scope="col" class="c-hit">"命中"</th>
-                            <th scope="col" class="c-w">"计分"</th>
+                            <th scope="col">{text::TH_DIMENSION}</th>
+                            <th scope="col">{text::TH_CHECK}</th>
+                            <th scope="col" class="c-limit">{text::TH_LIMIT}</th>
+                            <th scope="col" class="c-hit">{text::TH_HIT}</th>
+                            <th scope="col" class="c-w">{text::TH_WEIGHT}</th>
                         </tr>
                     </thead>
                     <tbody>{rows}</tbody>
@@ -292,8 +295,8 @@ pub(crate) fn checks_table(checks: &[CheckRow], total_checked: u64, shown: usize
             <p class="hint legend">{LEGEND}</p>
             <p class="hint">{SCOPE_NOTE}</p>
             <p class="hint">
-                "机器可读的版本：" <code>"assay checks --json"</code>
-                " 或 data.json 的 " <code>"checks"</code> " 字段。"
+                {text::MACHINE_READABLE} <code>"assay checks --json"</code>
+                {text::MACHINE_OR} <code>"checks"</code> {text::MACHINE_FIELD}
             </p>
         </section>
     }
@@ -389,10 +392,11 @@ mod tests {
     #[test]
     fn thresholds_interpolate_the_constants() {
         let desc = spec("desc-too-short").expect("登记表里必须有说明过短");
-        assert_eq!(desc.threshold, format!("字段说明 < {DESC_MIN} 字"));
+        assert_eq!(desc.threshold, text::threshold_desc_too_short(DESC_MIN));
 
         let empty = spec("empty-rate-high").expect("登记表里必须有空值率");
-        let want = format!("样例空值率 > {}%", (EMPTY_RATE_HIGH * 100.0).round() as i64);
+        let want =
+            text::threshold_empty_rate(&format!("{}%", (EMPTY_RATE_HIGH * 100.0).round() as i64));
         assert_eq!(empty.threshold, want);
     }
 
@@ -484,7 +488,7 @@ mod tests {
             let s = spec(id).unwrap_or_else(|| panic!("规则 {id} 没有登记"));
             assert_eq!(s.list, ListEntry::Plain, "{id} 不该有筛选码");
             assert_eq!(s.list.href(), "#/");
-            assert_eq!(s.list.label(), "看目录 →");
+            assert_eq!(s.list.label(), text::LIST_PLAIN);
         }
     }
 

@@ -44,3 +44,87 @@ pub mod notfound {
     /// 两个出口的 `aria-label` 前缀：出口都是回 `#/`，光听文案不够区分落点。
     pub const ACTION_LABEL: &str = "404 页面出口";
 }
+
+/// 规则页：阈值、命中数、命中列表入口。
+///
+/// 阈值列的说法**带占位符**，数值由视图插（阈值本身在 `constants` 与 core 里，
+/// 文案只负责把那个数说成人话）。占位符顺序与 `views::checks::spec` 的实参顺序一致。
+pub mod checks {
+    /// 表格标题：说清这一页为什么把两个数并排放。
+    pub const HEADING: &str = "阈值与命中数：每条规则的界线都写在同一行";
+
+    /// 分母说明的第一段（后面紧跟全量条数）。
+    pub const LEAD_TOTAL: &str = "命中数的分母是全量 ";
+    /// 第二段：紧跟在总条数之后，拆穿「拿展示条数当分母」这个误读。
+    pub const LEAD_SHOWN: &str = " 条，不是目录只展示的前 ";
+    /// 第三段：紧跟展示条数之后，并引出阈值出处那一段代码路径。
+    pub const LEAD_SOURCE: &str = " 条。阈值取自 ";
+    /// 第四段：阈值只允许在一处改，说清为什么。
+    pub const LEAD_RULE: &str = " 的登记表，改阈值就是改结论，所以只允许在那里改一次。";
+
+    /// 三态的四种说法。没测是一个带问号的虚线徽标，0 是实心的 0 加「查过」。
+    pub const UNMEASURED: &str = "没测";
+    pub const CHECKED: &str = "查过";
+    /// 新规则还没在页面登记阈值时的占位：留白会被读成「这一条没有阈值」。
+    pub const UNREGISTERED: &str = "阈值未登记";
+
+    /// 计分方式的两个词，与 `rule` 字段对应（看 `rule`，不看 `weight`，见 D47）。
+    pub const WEIGHT_ANNOTATE: &str = "只标注";
+    pub const WEIGHT_SLOPE: &str = "按斜率";
+
+    /// 列表入口的两条文案。必须不同，否则读屏听到的是同一个词。
+    pub const LIST_FILTERED: &str = "看命中 →";
+    pub const LIST_PLAIN: &str = "看目录 →";
+
+    /// 阈值列：逐条规则一句话。门槛写成比较式，不用「偏高 / 过短」这类形容词——
+    /// 形容词没有界线，读者还是不知道该拿什么数去比。
+    ///
+    /// 带数字的三条是函数不是常量：`format!` 只吃字符串字面量，常量塞不进去。
+    /// 数字全部由调用方传（阈值归 `constants` / core，文案只负责措辞）。
+    pub const THRESHOLD_SCHEMA_COUNT: &str = "声明列数 ≠ 样例列数";
+    pub const THRESHOLD_SCHEMA_FIELD_SET: &str = "列数相同，字段集合不同（部门前缀不算）";
+    pub const THRESHOLD_SCHEMA_NAMING_ONLY: &str = "只差部门前缀，逐列同名";
+    pub const THRESHOLD_ALL_EMPTY_COLUMN: &str = "至少 1 列整列为空";
+    pub const THRESHOLD_STOPPED_UPDATE: &str = "更新周期写成 -1 / 999 / 不更新";
+    pub const THRESHOLD_NO_PREVIEW: &str = "平台不给样例，样例行数 = 0";
+    pub const THRESHOLD_HEADER_ONLY: &str = "给了表头但数据行 = 0";
+
+    /// 空值率门槛。`pct` 是已带百分号的阈值。
+    pub fn threshold_empty_rate(pct: &str) -> String {
+        format!("样例空值率 > {pct}")
+    }
+
+    /// 逾期门槛：四个实参依次是日更 / 周更 / 月更 / 年更的天数上限。
+    /// 阈值挂在周期语义上，不挂返回的原始写法——按日按年同一件事同一门槛。
+    pub fn threshold_overdue_claim(daily: i64, weekly: i64, monthly: i64, yearly: i64) -> String {
+        format!("滞后天数 > 该周期的上限（日更 {daily} / 周更 {weekly} / 月更 {monthly} / 年更 {yearly} 天）")
+    }
+
+    /// 说明过短门槛。`min` 是字数下限。
+    pub fn threshold_desc_too_short(min: usize) -> String {
+        format!("字段说明 < {min} 字")
+    }
+
+    /// 没测时的整句说明：徽标上那两个字离开这句话就只剩猜。
+    pub const UNMEASURED_NOTE: &str =
+        "本批产物里没有这一条的命中数（分母为 0）：不是「查过、一条都没有」，是「没查」。";
+
+    /// 图例：三态各自是什么意思，只说一次。
+    pub const LEGEND: &str = "没测 = 产物缺这一条的命中数，分母为 0；0 = 查过了，一条都没命中；其余是命中数与它在全量里的占比。";
+
+    /// 占比与分母的口径说明：命中数按全量算，链接上的条数只作用于目录展示的那一截。
+    pub const SCOPE_NOTE: &str =
+        "命中数按全量算，分母写在同一格里；「看命中」进的是目录，筛选只作用于目录里展示的那一截，所以链接上可能比这里少。";
+
+    /// 表格的五个列头。
+    pub const TH_DIMENSION: &str = "维度";
+    pub const TH_CHECK: &str = "检查项";
+    pub const TH_LIMIT: &str = "阈值";
+    pub const TH_HIT: &str = "命中";
+    pub const TH_WEIGHT: &str = "计分";
+
+    /// 机器可读出口：三片夹着两段 `<code>`。
+    pub const MACHINE_READABLE: &str = "机器可读的版本：";
+    pub const MACHINE_OR: &str = " 或 data.json 的 ";
+    pub const MACHINE_FIELD: &str = " 字段。";
+}

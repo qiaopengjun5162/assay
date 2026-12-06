@@ -141,9 +141,13 @@ pub fn App() -> impl IntoView {
             match JsFuture::from(file.text()).await {
                 Ok(js) => {
                     let text = js.as_string().unwrap_or_default();
-                    match crate::model::parse_uploaded_data(&text) {
-                        Ok(d) => {
-                            data.set(Some(d));
+                    // `apply` 只在解析成功时才把新数据写进 `loaded`：失败时旧数据
+                    // 一个字节都不动（见 `domain::validate` 的同名测试）。
+                    let mut loaded = None;
+                    let parsed = crate::model::parse_uploaded_data(&text);
+                    match crate::domain::validate::apply(&mut loaded, parsed) {
+                        Ok(()) => {
+                            data.set(loaded);
                             source_label.set(format!("你载入的 {name}"));
                             load_error.set(String::new());
                         }

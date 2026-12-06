@@ -94,7 +94,7 @@
 .chip {
   font-size: var(--fs-11);
   font-family: var(--mono);
-  padding: 2px 7px;
+  padding: var(--p-2) var(--p-7);
   border-radius: var(--radius);
   border: 1px solid var(--line);
   background: transparent;

@@ -5,7 +5,7 @@
  */
 .verdict {
   border: 1px solid var(--line); border-left: 5px solid var(--ok); background: var(--panel);
-  border-radius: 10px; padding: 16px 18px; margin-bottom: 18px;
+  border-radius: 10px; padding: var(--p-16) var(--p-18); margin-bottom: 18px;
   font-size: 14px; color: var(--ink-2);
 }
 .verdict.bad { border-left-color: var(--bad); }

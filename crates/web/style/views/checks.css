@@ -22,5 +22,5 @@
   background: var(--bg-sunk);
   border: 1px solid var(--line);
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: var(--p-1) var(--p-5);
 }

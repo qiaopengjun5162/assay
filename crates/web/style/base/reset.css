@@ -13,7 +13,7 @@
 html,
 body {
   margin: 0;
-  padding: 0;
+  padding: var(--p-0);
   background: var(--bg);
   color: var(--ink);
   font: var(--fs-15) / var(--lh-body) var(--font-sans);

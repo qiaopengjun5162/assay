@@ -14,6 +14,7 @@
 //! 提前引用会让本任务编译不过。
 
 use crate::model::Evidence;
+use crate::ui::copy::detail as text;
 use crate::ui::timeline::{CopyState, Source, Timeline, TimelineList};
 use leptos::prelude::*;
 
@@ -63,12 +64,12 @@ pub fn EvidenceTimeline(
 async fn write_text(text: &str) -> Result<(), String> {
     let clipboard = web_sys::window()
         .map(|w| w.navigator().clipboard())
-        .ok_or_else(|| "拿不到剪贴板接口：手动选中哈希复制".to_string())?;
+        .ok_or_else(|| text::CLIPBOARD_UNAVAILABLE.to_string())?;
     let promise = clipboard.write_text(text);
     wasm_bindgen_futures::JsFuture::from(promise)
         .await
         .map(|_| ())
-        .map_err(|_| "浏览器拒绝了剪贴板写入：手动选中哈希复制".to_string())
+        .map_err(|_| text::CLIPBOARD_REFUSED.to_string())
 }
 
 #[cfg(test)]

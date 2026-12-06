@@ -1647,7 +1647,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "首屏体积预算",
       "why": "视觉改造最容易把首屏拖胖：多一套字体、多一个动画库就能翻倍。预算要写成门禁，不是写进文档。",
       "files": [

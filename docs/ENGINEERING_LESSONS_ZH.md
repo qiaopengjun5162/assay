@@ -646,6 +646,37 @@ clean 掉 642.5MiB 后第三次 `40/40 项；全部通过`（620 tests / 6400 �
 `assay-impact`/`assay-fork` 四个独立工作树完成，主工作区 HEAD 始终是 `1629a84`、
 `eval.rs` 保持别人原有改动未动；PR #164–#167 各自 1 文件、MERGEABLE。
 
+### `just fmt` 会重写整份 TOML：共享工作树里别人的编辑被静默吞掉
+
+**现象：** `_typos.toml` 一天里坏过两次。第一次是尾部多出一整段重复的
+`"vendor/",` 后跟 `]`，TOML 语法直接非法；第二次是一个刚提交好的收敛改动（删掉一条
+`extend-words` 白名单）在提交后又被改回原样，缩进也从 2 空格变 4 空格。两次都不是
+手改的。
+
+**已确认根因：** `Justfile` 的 `fmt` recipe 是 `cargo fmt --all` + `taplo fmt`，而仓库
+**没有 `.taplo.toml`**——`taplo fmt` 于是用默认配置整体重排：缩进改成 4 空格、键序
+重排、数组元素重排。任何一个会话在共享工作树里跑一次 `just fmt`（或编辑器开着
+taplo 语言服务、格式化 on save），就会把**整份** TOML 按它的格式重写，包括别人
+刚写进去、还没提交的行。`cargo fmt` 只碰 Rust 文件，所以这个风险只落在 TOML 上，
+更不容易被联想到。
+
+**修法：** 本轮的做法是——所有 TOML 编辑一律在独立 worktree 里做，提交前用
+`python3 -c "import tomllib; tomllib.load(open('_typos.toml','rb'))"` 验证语法，
+用 `git diff <file>` 逐行核对内容而不是只看「文件有改动」。发现被撞坏就
+`git checkout -- <file>` 回到 HEAD 重做，不要在有伪改动的文件上继续叠补丁——
+`SearchReplace` 会因 `original_text` 匹配不上而失败，那个失败本身就是撞车的信号。
+
+**防复发：** 要根治得给 `taplo` 一份 `.taplo.toml` 固定 `indent_string = "  "` 与
+`reorder_keys = false`，让「格式化」只做幂等的最小调整；或者把 `taplo fmt` 从
+`just fmt` 里拆出去，改成只在提交前对**本次改动的** TOML 跑。判断标准：一个格式化
+命令如果会改动它没被要求改的文件，它就不该出现在多会话共享的 `just` recipe 里。
+
+**证据（2026-12-06）：** ① `Justfile:15-17` 的 `fmt` recipe 与仓库根无 `.taplo.toml`；
+② 一次 `git diff _typos.toml` 显示缩进 `2 → 4` 空格、数组元素重排、已删除的白名单
+行重新出现；③ 同一文件在另一轮里出现重复的 `"vendor/",` + `]` 尾块导致 TOML 非法；
+④ 该文件在主干上的正确版本是 `extend-words = { flate = "flate", fpr = "fpr" }`（2 空格），
+经 `git show origin/main:_typos.toml` 逐字复核。
+
 ### 「搬文件」比想象中贵：任务图的 files 管不住写死的路径
 
 **现象：** W003 把 `board.rs` / `dashboard.rs` / `detail.rs` 搬进 `views/`，三份文件

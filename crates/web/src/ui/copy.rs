@@ -654,3 +654,16 @@ pub mod empty {
     pub const NOT_LOST: &str = "数据没丢：目录里 {} 条还在，只是被这组条件挡在了外面。";
     pub const WAY_OUT: &str = "去掉一两个条件，或者清掉筛选重新看。";
 }
+
+/// 顶栏：品牌与四个导航入口。
+pub mod topbar {
+    /// 品牌汉字。后面的拉丁名 ` Assay` 留在视图里，中拉混排的空格是排版不是文案。
+    pub const BRAND: &str = "数验";
+    pub const NAV_LABEL: &str = "主导航";
+
+    /// 四个入口。名字与路由一一对应，测试按顺序钉住。
+    pub const NAV_CATALOG: &str = "数据集目录";
+    pub const NAV_DEPTS: &str = "部门";
+    pub const NAV_PROOFS: &str = "证明";
+    pub const NAV_CHECKS: &str = "判定规则";
+}

@@ -12,6 +12,7 @@
 //! landmark 摆成骨架是 W016 的事。
 
 use crate::shell::Route;
+use crate::ui::copy::topbar as text;
 use leptos::prelude::*;
 
 /// 顶栏上的一个入口。
@@ -51,10 +52,10 @@ impl Nav {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Nav::Catalog => "数据集目录",
-            Nav::Depts => "部门",
-            Nav::Proofs => "证明",
-            Nav::Checks => "判定规则",
+            Nav::Catalog => text::NAV_CATALOG,
+            Nav::Depts => text::NAV_DEPTS,
+            Nav::Proofs => text::NAV_PROOFS,
+            Nav::Checks => text::NAV_CHECKS,
         }
     }
 
@@ -98,9 +99,9 @@ pub(crate) fn Topbar(
 ) -> impl IntoView {
     view! {
         <header class="topbar">
-            <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
+            <div class="brand"><span class="mark">{text::BRAND}</span>" Assay"</div>
             <div class="top-meta">{move || source.get()}</div>
-            <nav class="top-nav" aria-label="主导航">
+            <nav class="top-nav" aria-label=text::NAV_LABEL>
                 {Nav::ALL
                     .into_iter()
                     .map(|item| {

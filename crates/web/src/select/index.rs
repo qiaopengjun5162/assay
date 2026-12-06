@@ -1,6 +1,7 @@
 //! 搜索索引：中文二元组的建表与查询。
 //!
-//! 归 W028 所有。
+//! 归 W028 所有；W029 把命中从「一个行号」扩成「行号 + 命中在哪个字段」——
+//! 排序要按字段分档，光有行号排不了。
 //!
 //! **为什么不继续用 `contains`**：`views/board.rs` 现在是「全表扫一遍，名称或部门里
 //! 含这整串就算命中」，两个后果用户都看得见：
@@ -28,28 +29,67 @@
 
 use std::collections::BTreeMap;
 
+/// 一行里可以被搜的三段文本。说明（AI 解读正文）可能为空字符串。
+#[derive(Debug, Default)]
+struct Texts {
+    name: String,
+    dept: String,
+    note: String,
+}
+
+/// 命中出现在哪些字段。
+///
+/// 三个布尔而不是一个「最强字段」的枚举：同一行可以同时在名称和部门里命中，
+/// 排序只看最强的那一档，但 W030 的高亮要按段画，得知道每一段中没中。
+/// 谁强谁弱是 [`crate::select::rank`] 的事，这里只报事实。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fields {
+    pub name: bool,
+    pub dept: bool,
+    pub note: bool,
+}
+
+/// 一条命中：行号 + 命中落在哪些字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    pub doc: usize,
+    pub fields: Fields,
+}
+
 /// 词元 → 出现过的行号（升序，同一行出现两次就有两条）。
 #[derive(Debug, Default)]
 pub struct Index {
     terms: BTreeMap<String, Vec<usize>>,
+    /// 按行号存三段原文。只给命中的那几行判字段，所以不做「每字段一张倒排表」：
+    /// 那要把表结构乘三份，换来的只是省一次重切。
+    texts: Vec<Texts>,
 }
 
 impl Index {
     /// 按顺序给每一行建表。行号就是这里遍历的下标，`search` 原样返回。
-    pub fn build<I, S, T>(rows: I) -> Self
+    ///
+    /// 三个字段都进表：说明（AI 解读正文）里有「停更」「样例全为空」这类词，
+    /// 它们在名称和部门里根本不出现——不建进表，搜「停更」就是零结果。
+    pub fn build<I, S, T, U>(rows: I) -> Self
     where
-        I: IntoIterator<Item = (S, T)>,
+        I: IntoIterator<Item = (S, T, U)>,
         S: AsRef<str>,
         T: AsRef<str>,
+        U: AsRef<str>,
     {
         let mut index = Index::default();
-        for (doc, (name, dept)) in rows.into_iter().enumerate() {
-            for term in index_terms(name.as_ref()) {
-                index.terms.entry(term).or_default().push(doc);
+        for (doc, (name, dept, note)) in rows.into_iter().enumerate() {
+            let texts = Texts {
+                name: name.as_ref().to_string(),
+                dept: dept.as_ref().to_string(),
+                note: note.as_ref().to_string(),
+            };
+            for field in [&texts.name, &texts.dept, &texts.note] {
+                for term in index_terms(field) {
+                    index.terms.entry(term).or_default().push(doc);
+                }
             }
-            for term in index_terms(dept.as_ref()) {
-                index.terms.entry(term).or_default().push(doc);
-            }
+            index.texts.push(texts);
         }
         index
     }
@@ -58,7 +98,10 @@ impl Index {
     ///
     /// 空查询返回全量是另一种产品（「浏览」而不是「搜索」），由调用方自己决定要不要
     /// 在关键词为空时直接不筛。放在这里会让「没输入」和「搜不到」长得一样。
-    pub fn search(&self, query: &str) -> Vec<usize> {
+    ///
+    /// 返回顺序是建表顺序（升序），不是相关度顺序——相关度是
+    /// [`crate::select::rank`] 的事，而它需要一个稳定、可预期的输入。
+    pub fn search(&self, query: &str) -> Vec<Hit> {
         let terms = query_terms(query);
         let Some(first) = terms.first() else {
             return Vec::new();
@@ -75,11 +118,27 @@ impl Index {
             hits.retain(|doc| postings.contains(doc));
         }
         // 建表时行号是升序压进去的，所以这里通常已经是升序且唯一的；
-        // 两个字段各命中一次、同一行被压两次的重复项在这里收口。
+        // 同一行的多个字段、多个词元各压一条的重复项在这里收口。
         hits.sort_unstable();
         hits.dedup();
-        hits
+        hits.into_iter()
+            .map(|doc| Hit {
+                doc,
+                fields: Fields {
+                    name: contains_all(&self.texts[doc].name, &terms),
+                    dept: contains_all(&self.texts[doc].dept, &terms),
+                    note: contains_all(&self.texts[doc].note, &terms),
+                },
+            })
+            .collect()
     }
+}
+
+/// 这段文本是不是**每一个**词元都含。用同一套切法重切，避免判据与建表分叉：
+/// 哪天切法变了，字段判定跟着一起变，不会变成两套口径。
+fn contains_all(text: &str, terms: &[String]) -> bool {
+    let own = index_terms(text);
+    terms.iter().all(|t| own.contains(t))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,25 +257,31 @@ fn query_terms(query: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    fn docs(index: &Index, query: &str) -> Vec<usize> {
+        index.search(query).into_iter().map(|h| h.doc).collect()
+    }
+
     fn catalog() -> Index {
         Index::build([
-            ("宁波市公安数据", "宁波市公安局"),
-            ("宁波市交通运行数据", "宁波市交通局"),
-            ("Public Budget 2025", "财政部"),
+            ("宁波市公安数据", "宁波市公安局", ""),
+            ("宁波市交通运行数据", "宁波市交通局", ""),
+            ("Public Budget 2025", "财政部", ""),
         ])
     }
 
     #[test]
     fn a_bigram_finds_a_hit_in_the_middle_of_a_title() {
-        assert_eq!(catalog().search("公安"), vec![0]);
-        assert_eq!(catalog().search("交通"), vec![1]);
+        let idx = catalog();
+        assert_eq!(docs(&idx, "公安"), vec![0]);
+        assert_eq!(docs(&idx, "交通"), vec![1]);
     }
 
     #[test]
     fn a_single_chinese_character_hits() {
         // 单字查询走的是单字表：二元组表里没有「公」这一格。
-        assert_eq!(catalog().search("公"), vec![0]);
-        assert_eq!(catalog().search("局"), vec![0, 1]);
+        let idx = catalog();
+        assert_eq!(docs(&idx, "公"), vec![0]);
+        assert_eq!(docs(&idx, "局"), vec![0, 1]);
     }
 
     #[test]
@@ -229,23 +294,23 @@ mod tests {
     #[test]
     fn an_english_prefix_hits_regardless_of_case() {
         let idx = catalog();
-        assert_eq!(idx.search("pub"), vec![2]);
-        assert_eq!(idx.search("PUBLIC"), vec![2]);
-        assert_eq!(idx.search("budg"), vec![2]);
-        assert_eq!(idx.search("p"), vec![2]);
+        assert_eq!(docs(&idx, "pub"), vec![2]);
+        assert_eq!(docs(&idx, "PUBLIC"), vec![2]);
+        assert_eq!(docs(&idx, "budg"), vec![2]);
+        assert_eq!(docs(&idx, "p"), vec![2]);
     }
 
     #[test]
     fn every_term_must_hit_so_more_words_narrow_the_result() {
         let idx = catalog();
         // 单独搜「宁波」两行都中；加上「公安」只剩一行。
-        assert_eq!(idx.search("宁波"), vec![0, 1]);
-        assert_eq!(idx.search("宁波 公安"), vec![0]);
+        assert_eq!(docs(&idx, "宁波"), vec![0, 1]);
+        assert_eq!(docs(&idx, "宁波 公安"), vec![0]);
         // 顺序无关：交集与词元先后没有关系。更少见的词放后面也一样——
         // 「后一个词元直接替换结果」会在这里露馅。
-        assert_eq!(idx.search("公安 宁波"), vec![0]);
-        assert_eq!(idx.search("交通 宁波"), vec![1]);
-        assert_eq!(idx.search("宁波 交通"), vec![1]);
+        assert_eq!(docs(&idx, "公安 宁波"), vec![0]);
+        assert_eq!(docs(&idx, "交通 宁波"), vec![1]);
+        assert_eq!(docs(&idx, "宁波 交通"), vec![1]);
     }
 
     #[test]
@@ -261,47 +326,71 @@ mod tests {
     fn a_row_that_matches_twice_is_reported_once() {
         // 名称与部门各命中一次：词元在两个字段里各压了一条行号，
         // 结果里必须只有一条。
-        let idx = Index::build([("公安数据", "公安局")]);
-        assert_eq!(idx.search("公安"), vec![0]);
+        let idx = Index::build([("公安数据", "公安局", "")]);
+        assert_eq!(docs(&idx, "公安"), vec![0]);
         // 两个词元都命中同一行，也是同一条。
-        assert_eq!(idx.search("公安 数据"), vec![0]);
+        assert_eq!(docs(&idx, "公安 数据"), vec![0]);
     }
 
     #[test]
     fn results_come_back_in_catalog_order() {
-        let idx = Index::build([("乙公安", "甲"), ("甲公安", "乙"), ("丙", "丙")]);
-        assert_eq!(idx.search("公安"), vec![0, 1]);
+        let idx = Index::build([("乙公安", "甲", ""), ("甲公安", "乙", ""), ("丙", "丙", "")]);
+        assert_eq!(docs(&idx, "公安"), vec![0, 1]);
     }
 
     #[test]
     fn a_word_that_is_not_in_the_catalog_matches_nothing() {
-        assert!(catalog().search("火星").is_empty());
-        assert!(catalog().search("zzz").is_empty());
+        let idx = catalog();
+        assert!(idx.search("火星").is_empty());
+        assert!(idx.search("zzz").is_empty());
+    }
+
+    #[test]
+    fn a_hit_says_which_fields_it_landed_in() {
+        // 名称与部门都含「公安」，说明里没有：两个布尔各自为真，第三个为假。
+        let idx = Index::build([("宁波市公安数据", "宁波市公安局", "样例两列全空")]);
+        let hit = idx.search("公安")[0];
+        assert!(hit.fields.name && hit.fields.dept && !hit.fields.note);
+
+        // 只在说明里出现的词：另两段不能无故为真——排序会把这条排到最低一档。
+        let hit = idx.search("全空")[0];
+        assert!(hit.fields.note && !hit.fields.name && !hit.fields.dept);
+    }
+
+    #[test]
+    fn a_word_that_only_the_note_mentions_still_hits() {
+        // 「停更」这类词只出现在 AI 解读里（真实产物里 328 行）：说明不进表
+        // 的话它就是零结果。
+        let idx = Index::build([("用电量信息", "统计局", "数据已停更，建议先确认空列原因")]);
+        assert_eq!(docs(&idx, "停更"), vec![0]);
     }
 
     #[test]
     fn building_five_hundred_rows_is_quick() {
         // 上限给得很松（100 ms）：debug 构建下实测也在几十毫秒内。这条不是性能基准
         // （真基准见 docs/PERF_BASELINE.md），它守的是「别把建表写成每行重扫全表」。
-        let rows: Vec<(String, String)> = (0..500)
+        let rows: Vec<(String, String, String)> = (0..500)
             .map(|i| {
                 (
                     format!("第{i}批公共数据开放目录"),
                     format!("第{}局", i % 40),
+                    format!("第 {i} 条说明：样例为空。"),
                 )
             })
             .collect();
         let started = std::time::Instant::now();
-        let idx = Index::build(rows.iter().map(|(name, dept)| (name, dept)));
+        let idx = Index::build(rows.iter().map(|(n, d, t)| (n, d, t)));
         let took = started.elapsed();
         assert!(took.as_millis() < 100, "500 行建表用了 {took:?}");
 
         // 五百行共有的那段中文：应全部命中（也就证明 500 行都进来了），
         // 且按建表顺序返回。
-        assert_eq!(idx.search("公共数据"), (0..500).collect::<Vec<_>>());
+        assert_eq!(docs(&idx, "公共数据"), (0..500).collect::<Vec<_>>());
         // 带数字的那一行自己也要中。注意「第7批」不是一段连续中文——切成
         // 第 / 7 / 批 三个词元之后，「第47批」也含这三个，所以只断言「包含 7」。
-        assert!(idx.search("第7批").contains(&7));
+        assert!(docs(&idx, "第7批").contains(&7));
+        // 说明也进了表：每行都写了「样例为空」，所以整列都中。
+        assert_eq!(docs(&idx, "样例为空"), (0..500).collect::<Vec<_>>());
     }
 
     #[test]
@@ -312,11 +401,13 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/data.json");
         let text = std::fs::read_to_string(&path).expect("读不到 web/data.json");
         let data = crate::model::parse_uploaded_data(&text).expect("站点产物没通过上传校验");
-        let idx = Index::build(
-            data.datasets
-                .iter()
-                .map(|r| (r.name.as_str(), r.dept.as_str())),
-        );
+        let idx = Index::build(data.datasets.iter().map(|r| {
+            (
+                r.name.as_str(),
+                r.dept.as_str(),
+                r.explain.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
+            )
+        }));
         assert!(idx.search("").is_empty());
 
         let hits = idx.search("公安");
@@ -325,10 +416,11 @@ mod tests {
             "{} 条里搜不到「公安」",
             data.datasets.len()
         );
-        for doc in &hits {
-            let row = &data.datasets[*doc];
+        for hit in &hits {
+            let row = &data.datasets[hit.doc];
+            let note = row.explain.as_ref().map(|e| e.text.as_str()).unwrap_or("");
             assert!(
-                row.name.contains("公安") || row.dept.contains("公安"),
+                row.name.contains("公安") || row.dept.contains("公安") || note.contains("公安"),
                 "误命中：{} / {}",
                 row.name,
                 row.dept

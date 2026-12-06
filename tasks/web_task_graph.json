@@ -1114,7 +1114,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "问题构成环形图",
       "why": "六类问题现在只有数字，看不出哪类占大头。环形图要能点图例过滤，而不是纯装饰。",
       "files": [
@@ -1181,7 +1181,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "问题构成瀑布图",
       "why": "「纳入体检 500 个，最后 391 个有证明」中间的差额是一串筛选条件，瀑布图把这串条件画成台阶。",
       "files": [

@@ -21,6 +21,7 @@
 
 use crate::shell::urlencoding;
 use crate::state::anchors::Section;
+use crate::ui::copy::proof_links as text;
 use crate::views::proof::Theorem;
 use leptos::prelude::*;
 
@@ -28,7 +29,7 @@ use leptos::prelude::*;
 ///
 /// 不能留白：详情页在 `proof` 为空时原本整段不渲染，读者只会以为这一节漏了。
 /// 没有可证的命题不是漏做，得把原因说出来。
-pub(crate) const NO_PROOF_COPY: &str = "这一条没有可证命题：平台没给出足够的数据行，或证明只覆盖数据集目录的一部分。没有可证的命题不是漏做。";
+pub(crate) const NO_PROOF_COPY: &str = text::NO_PROOF;
 
 /// 定理 → 数据：跳到这条数据集详情页的证明段。
 ///
@@ -69,7 +70,7 @@ pub(crate) fn theorem_jumps(dataset_id: &str, theorems: &[Theorem]) -> Vec<Theor
             name: t.name.clone(),
             anchor: theorem_anchor_id(&t.name),
             href: theorem_link_href(dataset_id, &t.name),
-            note: format!("第 {} 列 · 断言空值恰好 {} 条", t.col, t.count),
+            note: text::theorem_note(t.col, t.count),
         })
         .collect()
 }
@@ -80,7 +81,7 @@ pub(crate) fn BackToDataLink(dataset: String) -> impl IntoView {
     let href = back_to_data_href(&dataset);
     view! {
         <a class="back-to-data" href=href
-           title="回到这条数据集的详情页，看它对应的是哪一行">"↩ 数据"</a>
+           title=text::BACK_TITLE>{text::BACK_TEXT}</a>
     }
 }
 
@@ -95,7 +96,7 @@ pub(crate) fn TheoremJumps(dataset: String, theorems: Vec<Theorem>) -> impl Into
         return view! { <p class="no-proof">{NO_PROOF_COPY}</p> }.into_any();
     }
     view! {
-        <ul class="proof-jumps" aria-label="这条数据的定理">
+        <ul class="proof-jumps" aria-label=text::JUMPS_LABEL>
             {jumps.into_iter().map(|j| {
                 let note = j.note.clone();
                 let anchor = j.anchor.clone();
@@ -207,8 +208,8 @@ mod tests {
             jumps[0].href,
             crate::views::proof::theorem_href(MESSY_ID, "empty_0_1")
         );
-        assert_eq!(jumps[0].note, "第 1 列 · 断言空值恰好 5 条");
-        assert_eq!(jumps[1].note, "第 2 列 · 断言空值恰好 0 条");
+        assert_eq!(jumps[0].note, text::theorem_note(1, 5));
+        assert_eq!(jumps[1].note, text::theorem_note(2, 0));
     }
 
     /// 没有定理时返回空列表是**数据**，不是页面：由组件决定显示既定说明。

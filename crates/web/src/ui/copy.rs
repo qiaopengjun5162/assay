@@ -272,3 +272,23 @@ pub mod detail {
     pub const CLIPBOARD_UNAVAILABLE: &str = "拿不到剪贴板接口：手动选中哈希复制";
     pub const CLIPBOARD_REFUSED: &str = "浏览器拒绝了剪贴板写入：手动选中哈希复制";
 }
+
+/// 证明与数据互跳：回跳链接、定理跳转列表。
+pub mod proof_links {
+    /// 没有可证命题时的既定说明。不能留白：整段不渲染会被读成「这一节漏了」，
+    /// 而真实原因是平台没给够数据行。所以三件事要说全：没有、为什么、不是漏做。
+    pub const NO_PROOF: &str = "这一条没有可证命题：平台没给出足够的数据行，或证明只覆盖数据集目录的一部分。没有可证的命题不是漏做。";
+
+    /// 回跳链接的 `title`：说清落点，别让人以为回了页首。
+    pub const BACK_TITLE: &str = "回到这条数据集的详情页，看它对应的是哪一行";
+    /// 回跳链接的文字。箭头在字前：先认出「往回走」，再读去哪。
+    pub const BACK_TEXT: &str = "↩ 数据";
+
+    /// 定理列表的 `aria-label`。
+    pub const JUMPS_LABEL: &str = "这条数据的定理";
+
+    /// 一条定理的白话：第几列、断言空值恰好几条。`col` 是列序号，`count` 是条数。
+    pub fn theorem_note(col: usize, count: u64) -> String {
+        format!("第 {col} 列 · 断言空值恰好 {count} 条")
+    }
+}

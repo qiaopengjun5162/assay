@@ -1,5 +1,37 @@
-/* empty.css：归 W036 空状态 所有，现在是空占位。
+/* 空状态：零结果时替掉整个目录列表（W036）。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 它落在 `section.board` 里面，所以自己不画外框——外面已经是一层带圆角的面板，
+ * 再套一层虚线框会看着像「这个区块坏了」。留白从上面顶出来，让「筛出 0 条」
+ * 这件事占住这块地方，而不是让面板塌成一条线。
  */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  padding: var(--s-7) var(--s-5);
+  text-align: center;
+}
+.empty-why {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  color: var(--ink);
+}
+.empty-not-lost {
+  margin: 0;
+  /* 一行别拉满面板：超过 48 个字就换行，否则读者的视线要横扫整屏才接得上下一句 */
+  max-width: 48ch;
+  font-size: var(--fs-13);
+  line-height: var(--lh-body);
+  color: var(--muted);
+}
+.empty-way-out {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--s-1);
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+}

@@ -603,7 +603,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "错误面板与可读的失败",
       "why": "加载失败现在只是一行红字加原始错误。失败信息要分清「文件格式不对」和「网络没通」，否则用户只会重试。",
       "files": [

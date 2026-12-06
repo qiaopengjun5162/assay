@@ -3,7 +3,9 @@
 > 三行命令，都是系统自带的（`tar` / `shasum` / `grep`），不需要联网、不需要装工具、
 > 不需要信任我们给的任何脚本。
 >
-> 前提：你已经拿到一个审计包 `assay-audit-<日期>.tar.gz`（本仓库 `dist/` 下有示例）。
+> 前提：你已经拿到一个审计包 `assay-audit-<日期>.tar.gz`，由交付方直接发给你，或用
+> `just pack <日期> [commit]` 现打一个。`dist/` 不入库——同样输入两次打包字节一致，
+> 包本身就是批次指纹，仓库里存它反而多一份可能对不上的副本。
 
 ## 一、三条命令
 
@@ -48,9 +50,9 @@ evidence/S330000TAB0320250720000005/preview.json: OK
 
 想验到「结论也能重算」这一步，包里带了 `items.jsonl` / `catalog_snapshot.json` /
 `run.json`：装 Rust 的话一条 `assay report` 就能重算，并与包内 `summary.json`
-逐字段对比（见 `VERIFY.md` 的「想把结论重算一遍」一节）。**不想装 Rust 也可以**：
-`items.jsonl` 是纯文本，按 `docs/ARCHITECTURE.md` 3.4 的检查项定义手工核对任意一条，
-同样能得出「这一条该不该被判命中」。
+逐字段对比（包内 `VERIFY.md` 的「想把结论重算一遍」一节写的就是这个）。**不想装 Rust
+也可以**：`items.jsonl` 是纯文本，按 `docs/ARCHITECTURE.md` 3.3a（`checks.rs`，
+十条检查项与阈值的唯一来源）手工核对任意一条，同样能得出「这一条该不该被判命中」。
 
 ## 五、为什么这条路必须存在
 

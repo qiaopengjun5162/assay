@@ -578,7 +578,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 命令入口 | `crates/cli/src/main.rs` |
 | 前端视图 | `crates/web/src/app.rs` |
 | 前端数据模型 | `crates/web/src/model.rs` |
-| 前端样式 / 响应式断点 | `crates/web/style.css` |
+| 前端样式 / 响应式断点 | `crates/web/style/`（入口 `main.css`，拆成 64 个层文件） |
 | 分享卡片 / favicon | `web/og.png`、`web/favicon.svg`（`index.html` 里 copy-file） |
 | 无障碍门禁 | `scripts/a11y.sh`（`just a11y`） |
 | 真实入口走查（点击 / 翻页 / 上传） | `scripts/verify-ui.sh`（`just verify-ui`，`--live` / `--selftest`） |

@@ -4,6 +4,18 @@
 //! 这里只做「数据 → 几何」，不碰颜色、文案、SVG 元素。视图层拿到坐标自己去画，
 //! 这样同一套计算既能被单测钉住，也不会被 wasm 特有的 API 绑住。
 
+pub mod a11y;
+pub mod axis;
+pub mod bars;
+pub mod donut;
+pub mod heatmap;
+pub mod histogram;
+pub mod line;
+pub mod scale;
+pub mod scatter;
+pub mod tooltip;
+pub mod waterfall;
+
 use crate::model::HistoryPoint;
 
 /// 一条带标签的数据，按值排序后画条形图。

@@ -1,0 +1,1931 @@
+{
+  "version": 1,
+  "generatedFor": "crates/web",
+  "note": "前端展示 100 项任务图。约束与 tasks/task_graph.json 同构：一个任务只碰自己 files 里的文件，同一波次的 files 必须两两不相交，波次由 deps 算出而不是手写。注意 files 只保证「不撞车」，不保证「引用闭合」——搬文件类任务要把写死旧路径的引用方一起列上（见 docs/ENGINEERING_LESSONS_ZH.md 那条「搬文件比想象中贵」）。",
+  "frozen": [
+    "web/data.json",
+    "web/reports",
+    "web/evidence",
+    "web/TopProofs.lean",
+    "out-full",
+    "out-hzdata-20261204"
+  ],
+  "tasks": [
+    {
+      "id": "W001",
+      "area": "foundation",
+      "kind": "refactor",
+      "size": "L",
+      "status": "done",
+      "title": "样式表拆成 64 个所有权文件",
+      "why": "661 行单文件是并行协作的唯一天然死锁：100 个任务里有一半要改它。先按层拆开，后面每个任务才有一块只属于自己的样式文件。",
+      "files": [
+        "crates/web/style.css",
+        "crates/web/style/main.css",
+        "crates/web/style/tokens/color.css",
+        "crates/web/style/tokens/type.css",
+        "crates/web/style/tokens/space.css",
+        "crates/web/style/tokens/motion.css",
+        "crates/web/style/tokens/elevation.css",
+        "crates/web/style/tokens/theme-dark.css",
+        "crates/web/style/base/reset.css",
+        "crates/web/style/base/typography.css",
+        "crates/web/style/base/fonts.css",
+        "crates/web/style/base/a11y.css",
+        "crates/web/style/layout/shell.css",
+        "crates/web/style/layout/topbar.css",
+        "crates/web/style/layout/rhythm.css",
+        "crates/web/style/layout/responsive.css",
+        "crates/web/style/layout/footer.css",
+        "crates/web/style/layout/transitions.css",
+        "crates/web/style/components/icon.css",
+        "crates/web/style/components/table.css",
+        "crates/web/style/components/density.css",
+        "crates/web/style/components/mark.css",
+        "crates/web/style/components/facets.css",
+        "crates/web/style/components/segmented.css",
+        "crates/web/style/components/kpi.css",
+        "crates/web/style/components/verdict.css",
+        "crates/web/style/components/preview-table.css",
+        "crates/web/style/components/timeline.css",
+        "crates/web/style/components/verify.css",
+        "crates/web/style/components/tooltip.css",
+        "crates/web/style/components/command.css",
+        "crates/web/style/components/shortcuts.css",
+        "crates/web/style/components/toast.css",
+        "crates/web/style/components/drawer.css",
+        "crates/web/style/components/modal.css",
+        "crates/web/style/components/empty.css",
+        "crates/web/style/components/skeleton.css",
+        "crates/web/style/components/breadcrumb.css",
+        "crates/web/style/components/interactions.css",
+        "crates/web/style/components/scrollspy.css",
+        "crates/web/style/views/board.css",
+        "crates/web/style/views/board-row.css",
+        "crates/web/style/views/detail.css",
+        "crates/web/style/views/schema.css",
+        "crates/web/style/views/evidence.css",
+        "crates/web/style/views/explain.css",
+        "crates/web/style/views/proof.css",
+        "crates/web/style/views/proof-links.css",
+        "crates/web/style/views/dept.css",
+        "crates/web/style/views/depts.css",
+        "crates/web/style/views/checks.css",
+        "crates/web/style/views/compare.css",
+        "crates/web/style/views/notfound.css",
+        "crates/web/style/views/error.css",
+        "crates/web/style/charts/axis.css",
+        "crates/web/style/charts/line.css",
+        "crates/web/style/charts/donut.css",
+        "crates/web/style/charts/bars.css",
+        "crates/web/style/charts/histogram.css",
+        "crates/web/style/charts/heatmap.css",
+        "crates/web/style/charts/waterfall.css",
+        "crates/web/style/charts/scatter.css",
+        "crates/web/style/charts/a11y.css",
+        "crates/web/style/charts/palette.css",
+        "crates/web/style/print.css",
+        "crates/web/index.html"
+      ],
+      "accept": "just web 成功；crates/web/style/main.css 只含 @import 与注释；crates/web/style.css 已删除；just ui-shots 七视图无横向溢出",
+      "deps": []
+    },
+    {
+      "id": "W002",
+      "area": "foundation",
+      "kind": "refactor",
+      "size": "L",
+      "status": "done",
+      "title": "Rust 模块骨架一次建全",
+      "why": "每个任务都去改 mod.rs 就等于没有并行。把后续所有模块文件连声明一起先建出来，之后任何任务只动自己那一个文件。",
+      "files": [
+        "crates/web/src/main.rs",
+        "crates/web/src/charts.rs",
+        "crates/web/src/ui/mod.rs",
+        "crates/web/src/ui/tokens.rs",
+        "crates/web/src/ui/typography.rs",
+        "crates/web/src/ui/layout.rs",
+        "crates/web/src/ui/motion.rs",
+        "crates/web/src/ui/elevation.rs",
+        "crates/web/src/ui/icon.rs",
+        "crates/web/src/ui/theme.rs",
+        "crates/web/src/ui/navigation.rs",
+        "crates/web/src/ui/topbar.rs",
+        "crates/web/src/ui/footer.rs",
+        "crates/web/src/ui/breadcrumb.rs",
+        "crates/web/src/ui/skeleton.rs",
+        "crates/web/src/ui/error_panel.rs",
+        "crates/web/src/ui/table.rs",
+        "crates/web/src/ui/density.rs",
+        "crates/web/src/ui/segmented.rs",
+        "crates/web/src/ui/kpi.rs",
+        "crates/web/src/ui/verdict.rs",
+        "crates/web/src/ui/preview_table.rs",
+        "crates/web/src/ui/timeline.rs",
+        "crates/web/src/ui/empty.rs",
+        "crates/web/src/ui/tooltip.rs",
+        "crates/web/src/ui/command.rs",
+        "crates/web/src/ui/shortcuts.rs",
+        "crates/web/src/ui/toast.rs",
+        "crates/web/src/ui/drawer.rs",
+        "crates/web/src/ui/modal.rs",
+        "crates/web/src/ui/scrollspy.rs",
+        "crates/web/src/ui/copy_button.rs",
+        "crates/web/src/ui/palette.rs",
+        "crates/web/src/ui/skip_link.rs",
+        "crates/web/src/ui/i18n.rs",
+        "crates/web/src/ui/copy.rs",
+        "crates/web/src/ui/dataset_row.rs",
+        "crates/web/src/ui/virtual_list.rs",
+        "crates/web/src/charts/mod.rs",
+        "crates/web/src/charts/scale.rs",
+        "crates/web/src/charts/axis.rs",
+        "crates/web/src/charts/line.rs",
+        "crates/web/src/charts/donut.rs",
+        "crates/web/src/charts/bars.rs",
+        "crates/web/src/charts/histogram.rs",
+        "crates/web/src/charts/heatmap.rs",
+        "crates/web/src/charts/waterfall.rs",
+        "crates/web/src/charts/scatter.rs",
+        "crates/web/src/charts/a11y.rs",
+        "crates/web/src/charts/tooltip.rs",
+        "crates/web/src/platform/mod.rs",
+        "crates/web/src/platform/dom.rs",
+        "crates/web/src/platform/url.rs",
+        "crates/web/src/platform/file.rs",
+        "crates/web/src/platform/focus.rs",
+        "crates/web/src/platform/error.rs",
+        "crates/web/src/platform/storage.rs",
+        "crates/web/src/platform/download.rs",
+        "crates/web/src/platform/clipboard.rs",
+        "crates/web/src/platform/keys.rs",
+        "crates/web/src/platform/view_transition.rs",
+        "crates/web/src/platform/media.rs",
+        "crates/web/src/platform/http.rs",
+        "crates/web/src/platform/raf.rs",
+        "crates/web/src/platform/fonts.rs",
+        "crates/web/src/platform/sw.rs",
+        "crates/web/src/select/mod.rs",
+        "crates/web/src/select/sort.rs",
+        "crates/web/src/select/index.rs",
+        "crates/web/src/select/rank.rs",
+        "crates/web/src/select/highlight.rs",
+        "crates/web/src/select/facets.rs",
+        "crates/web/src/state/mod.rs",
+        "crates/web/src/state/url.rs",
+        "crates/web/src/state/prefs.rs",
+        "crates/web/src/state/router.rs",
+        "crates/web/src/state/anchors.rs",
+        "crates/web/src/format/mod.rs",
+        "crates/web/src/format/num.rs",
+        "crates/web/src/format/date.rs",
+        "crates/web/src/format/text.rs",
+        "crates/web/src/domain/mod.rs",
+        "crates/web/src/domain/validate.rs",
+        "crates/web/src/domain/export_csv.rs",
+        "crates/web/src/views/mod.rs",
+        "crates/web/src/views/board.rs",
+        "crates/web/src/views/dashboard.rs",
+        "crates/web/src/views/detail.rs",
+        "crates/web/src/views/proof.rs",
+        "crates/web/src/views/depts.rs",
+        "crates/web/src/views/dept.rs",
+        "crates/web/src/views/checks.rs",
+        "crates/web/src/views/compare.rs",
+        "crates/web/src/views/notfound.rs",
+        "crates/web/src/views/detail_schema.rs",
+        "crates/web/src/views/detail_evidence.rs",
+        "crates/web/src/views/detail_explain.rs",
+        "crates/web/src/views/proof_links.rs"
+      ],
+      "accept": "cargo check -p assay-web --target wasm32-unknown-unknown 退出 0；find crates/web/src -name '*.rs' | wc -l 不少于 95；每个新文件第一行是文档注释",
+      "deps": []
+    },
+    {
+      "id": "W003",
+      "area": "foundation",
+      "kind": "refactor",
+      "size": "M",
+      "status": "done",
+      "title": "三个视图搬进 views 目录",
+      "why": "视图与组件现在平铺在同一层，依赖方向全靠自觉。先按目录把边界画出来，后面的分层门禁才有东西可查。",
+      "files": [
+        "crates/web/src/views/board.rs",
+        "crates/web/src/views/dashboard.rs",
+        "crates/web/src/views/detail.rs",
+        "crates/web/src/board.rs",
+        "crates/web/src/dashboard.rs",
+        "crates/web/src/detail.rs",
+        "crates/web/src/app.rs",
+        "crates/web/src/main.rs",
+        "crates/web/src/verify.rs",
+        "scripts/check-evidence-marker.sh"
+      ],
+      "accept": "cargo test -p assay-web 全绿；git diff -M 显示三份文件相似度均高于 90%；crates/web/src/board.rs 等三个旧路径不存在",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W004",
+      "area": "foundation",
+      "kind": "refactor",
+      "size": "M",
+      "status": "todo",
+      "title": "纯函数离开 shell.rs",
+      "why": "shell.rs 现在既做路由又做格式化，纯函数和 DOM 操作混在一个 1,155 行的文件里，改格式化要重编译整个壳。",
+      "files": [
+        "crates/web/src/shell.rs",
+        "crates/web/src/format/num.rs",
+        "crates/web/src/format/date.rs",
+        "crates/web/src/state/url.rs",
+        "crates/web/src/select/sort.rs",
+        "crates/web/src/sort.rs"
+      ],
+      "accept": "cargo test -p assay-web 全绿；shell.rs 行数少于 400；fmt_num 的千分位、负数、零各有单测；crates/web/src/sort.rs 已删除",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W005",
+      "area": "foundation",
+      "kind": "refactor",
+      "size": "L",
+      "status": "todo",
+      "title": "web_sys 只许出现在 platform 层",
+      "why": "「前端只做调用」的前提是有一个能被 grep 验证的收口点。web_sys 散在视图里，任何一次改版都会重新长出直接操作 DOM 的代码。",
+      "files": [
+        "crates/web/src/platform/dom.rs",
+        "crates/web/src/platform/url.rs",
+        "crates/web/src/platform/file.rs",
+        "crates/web/src/platform/focus.rs",
+        "crates/web/src/platform/error.rs",
+        "crates/web/src/app.rs",
+        "crates/web/src/shell.rs",
+        "crates/web/src/views/detail.rs"
+      ],
+      "accept": "grep -rn 'web_sys::' crates/web/src --include=*.rs | grep -v 'src/platform/' 为空；cargo test -p assay-web 全绿；上传与恢复展板两条路径仍可用",
+      "deps": [
+        "W003"
+      ]
+    },
+    {
+      "id": "W006",
+      "area": "foundation",
+      "kind": "gate",
+      "size": "M",
+      "status": "todo",
+      "title": "布局几何快照门禁",
+      "why": "视觉回归不能靠人眼。把每个视图关键元素的盒模型量成数字存基线，改坏一处 padding 也能当场判红，且不需要图像解码依赖。",
+      "files": [
+        "scripts/ui-geom.sh",
+        "scripts/ui-geom-diff.py",
+        "crates/web/geometry-baseline.json"
+      ],
+      "accept": "bash scripts/ui-geom.sh --selftest 退出 0；把 .wrap 的 max-width 改小后 bash scripts/ui-geom.sh 退出 1",
+      "deps": [
+        "W001"
+      ]
+    },
+    {
+      "id": "W007",
+      "area": "foundation",
+      "kind": "gate",
+      "size": "M",
+      "status": "todo",
+      "title": "前端分层门禁",
+      "why": "依赖方向写进文档只挡得住第一次。views 不许碰 web_sys、charts 与 format 不许碰 Leptos、ui 不许反向依赖 views，这三条机器判。",
+      "files": [
+        "scripts/check-web-layers.py",
+        "Justfile"
+      ],
+      "accept": "python3 scripts/check-web-layers.py --selftest 退出 0；just check-web-layers 在当前代码上退出 0；在 views 里加一行 use leptos 后的越界用例判红",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W008",
+      "area": "design",
+      "kind": "gap",
+      "size": "M",
+      "status": "todo",
+      "title": "色彩令牌单一来源",
+      "why": "颜色散在 CSS 里，深色模式就一定是补丁。令牌先进 Rust，再由它生成 CSS 变量，两边不一致时测试当场红。",
+      "files": [
+        "crates/web/src/ui/tokens.rs",
+        "crates/web/style/tokens/color.css"
+      ],
+      "accept": "cargo test -p assay-web tokens 全绿；手改 color.css 里一个十六进制后同一测试红；令牌数不少于 24 个",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W009",
+      "area": "design",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "排版尺度与中文行高",
+      "why": "中文正文行高与西文不同，现在全站只有一套行高。把字号、行高、字重做成单调阶梯，中文标题才不挤。",
+      "files": [
+        "crates/web/src/ui/typography.rs",
+        "crates/web/style/tokens/type.css"
+      ],
+      "accept": "单测断言字号与行高阶梯单调递增；grep -rn 'font-size:' crates/web/style 里没有裸数值（除令牌文件）；标题启用 text-wrap: balance",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W010",
+      "area": "design",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "间距与栅格",
+      "why": "间距靠手感就是每次改版都重新对齐。四像素基准 + 有限档位，表格与卡片才能在同一根栅格上。",
+      "files": [
+        "crates/web/src/ui/layout.rs",
+        "crates/web/style/tokens/space.css"
+      ],
+      "accept": "间距值全部是 4 的倍数（单测遍历令牌断言）；grep -rn 'padding: [0-9]' crates/web/style 返回空",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W011",
+      "area": "design",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "动效令牌与减弱动效",
+      "why": "动效散写会让同一种展开有 120ms 和 240ms 两个版本。更关键的是没有 reduced-motion 兜底时，前庭敏感用户无法关掉它。",
+      "files": [
+        "crates/web/src/ui/motion.rs",
+        "crates/web/style/tokens/motion.css"
+      ],
+      "accept": "motion.css 含 prefers-reduced-motion 分支并把所有时长令牌归零；单测断言三档时长严格递增",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W012",
+      "area": "design",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "层级与阴影",
+      "why": "现在所有卡片同一个白底加一根灰线，弹层浮不起来。用半透明与模糊做四级层次，深色模式下阴影要换思路而不是换颜色。",
+      "files": [
+        "crates/web/src/ui/elevation.rs",
+        "crates/web/style/tokens/elevation.css"
+      ],
+      "accept": "四级阴影按高度单调递增（单测断言模糊半径与位移）；深色模式不出现纯黑阴影；grep 令牌文件不含裸 rgba",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W013",
+      "area": "design",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "深色模式与三态切换",
+      "why": "只有浅色等于把一半使用场景（夜间、投屏、开发终端）排除在外。三态 auto/light/dark 且跟随系统变化，是配得上「工具」而不是「网页」的最低要求。",
+      "files": [
+        "crates/web/src/ui/theme.rs",
+        "crates/web/src/platform/storage.rs",
+        "crates/web/src/state/prefs.rs",
+        "crates/web/style/tokens/theme-dark.css"
+      ],
+      "accept": "单测覆盖 auto 到 light 到 dark 到 auto 的循环与非法值回退；无 localStorage 时默认 auto；切换后 data-theme 与 aria-pressed 同步",
+      "deps": [
+        "W005",
+        "W008"
+      ]
+    },
+    {
+      "id": "W014",
+      "area": "design",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "字体回退链与零外链",
+      "why": "离线演练是这个项目的既定场景，任何外链字体都会让它白屏或降级成另一种字。字体栈必须自带中文回退且不外呼。",
+      "files": [
+        "crates/web/src/platform/fonts.rs",
+        "crates/web/style/base/fonts.css"
+      ],
+      "accept": "grep -rn 'fonts.googleapis\\|fonts.gstatic' crates/web 返回空；字体就绪后加 fonts-ready 类（类名常量唯一，有单测）；首屏不因字体未就绪而隐藏文字",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W015",
+      "area": "design",
+      "kind": "gap",
+      "size": "M",
+      "status": "todo",
+      "title": "内联 SVG 图标系统",
+      "why": "图标字体和远程图标库都是外链。图标做成 Rust 常量返回内联 SVG，才能离线、可主题化、可被读屏正确忽略。",
+      "files": [
+        "crates/web/src/ui/icon.rs",
+        "crates/web/style/components/icon.css"
+      ],
+      "accept": "每个图标返回带 aria-hidden 的 svg；单测断言图标不少于 12 个且 path 无重复；图标默认继承 currentColor",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W016",
+      "area": "shell",
+      "kind": "refactor",
+      "size": "M",
+      "status": "todo",
+      "title": "应用骨架组件化",
+      "why": "app.rs 现在同时做组合根、布局与文案，任何一个视图改动都要碰它。骨架抽成组件后，组合根只剩状态与分派。",
+      "files": [
+        "crates/web/src/ui/navigation.rs",
+        "crates/web/style/layout/shell.css",
+        "crates/web/src/app.rs"
+      ],
+      "accept": "app.rs 行数少于 220；页面顶层是 header、nav、main、footer 四个 landmark；cargo test -p assay-web route 全绿",
+      "deps": [
+        "W005",
+        "W017",
+        "W018",
+        "W019"
+      ]
+    },
+    {
+      "id": "W017",
+      "area": "shell",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "顶栏与当前路由高亮",
+      "why": "七个视图之间没有任何「你在哪」的信号，靠 URL 猜。粘性顶栏 + aria-current 是导航的基本礼貌。",
+      "files": [
+        "crates/web/src/ui/topbar.rs",
+        "crates/web/style/layout/topbar.css"
+      ],
+      "accept": "当前路由的链接带 aria-current=page（单测断言映射）；顶栏在滚动时保持可见；just ui-shots 无横向溢出",
+      "deps": [
+        "W015"
+      ]
+    },
+    {
+      "id": "W018",
+      "area": "shell",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "页脚：口径、时间与复现命令",
+      "why": "这份站点的可信度全在「你能自己验」上。页脚是放批次时间、数据来源、复现命令最自然的位置。",
+      "files": [
+        "crates/web/src/ui/footer.rs",
+        "crates/web/style/layout/footer.css"
+      ],
+      "accept": "页脚含生成时间、数据来源、一条可复制的校验命令；时间不是硬编码字符串而是取 data.json 字段；单测断言三段文案常量",
+      "deps": [
+        "W015"
+      ]
+    },
+    {
+      "id": "W019",
+      "area": "shell",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "面包屑与标题层级",
+      "why": "详情页与证明页现在只有一行标题，从榜单跳进去之后回不去上下文。面包屑同时解决导航与「这一页属于哪个批次」。",
+      "files": [
+        "crates/web/src/ui/breadcrumb.rs",
+        "crates/web/style/components/breadcrumb.css"
+      ],
+      "accept": "面包屑最后一级是当前页且不带链接；每级用 ol/li 结构；单测断言从路由反推的面包屑层级",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W020",
+      "area": "shell",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "阅读节奏与行宽",
+      "why": "全站 16px 行高 1.55 从结论读到脚注没有呼吸。编辑式排版靠留白与栏宽分层，不靠加粗和分割线。",
+      "files": [
+        "crates/web/style/layout/rhythm.css"
+      ],
+      "accept": "正文栏宽落在 66 到 78 个字符之间；段落与区块的垂直节奏只用间距令牌；grep -c '!important' 为 0",
+      "deps": [
+        "W001",
+        "W010"
+      ]
+    },
+    {
+      "id": "W021",
+      "area": "shell",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "容器查询替代视口断点",
+      "why": "同一个组件在侧栏和整页里需要的断点不同。视口断点会让卡片在窄容器里仍然按宽屏排版。",
+      "files": [
+        "crates/web/style/layout/responsive.css"
+      ],
+      "accept": "响应式改用容器查询，grep -c '@media (max-width' 为 0；just ui-shots 在 390 宽无横向溢出；三档容器宽度各有断言",
+      "deps": [
+        "W001",
+        "W010"
+      ]
+    },
+    {
+      "id": "W022",
+      "area": "shell",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "通用深链接锚点",
+      "why": "现在只有规则行能被 ?hl= 定位，证据、字段对照、AI 解读都分享不了位置。锚点要泛化成一个通用机制。",
+      "files": [
+        "crates/web/src/state/anchors.rs"
+      ],
+      "accept": "单测：任意白名单 section 名与 URL 往返一致；非法名回退页首且不 panic；锚点滚动尊重 reduced-motion",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W023",
+      "area": "shell",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "未知路由与 404 视图",
+      "why": "现在乱敲 hash 会落回榜单，用户以为链接有效。错误路径要明说「这条链接不存在」，并给出回到榜单的入口。",
+      "files": [
+        "crates/web/src/views/notfound.rs",
+        "crates/web/style/views/notfound.css",
+        "crates/web/src/app.rs"
+      ],
+      "accept": "访问 #/nope 渲染 404 视图且不显示榜单数据；单测断言 parse_route 对未知路径返回 NotFound；404 页有一键回榜单",
+      "deps": [
+        "W016"
+      ]
+    },
+    {
+      "id": "W024",
+      "area": "shell",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "骨架屏贴合真实布局",
+      "why": "现在的骨架块与真实内容尺寸不同，加载完成会跳一下。骨架的意义是消除布局位移，不是画几个灰条。",
+      "files": [
+        "crates/web/src/ui/skeleton.rs",
+        "crates/web/style/components/skeleton.css"
+      ],
+      "accept": "骨架的列数与真实表格列数一致（单测比对常量）；减弱动效下无闪烁动画；加载前后容器高度差小于 8 像素",
+      "deps": [
+        "W011"
+      ]
+    },
+    {
+      "id": "W025",
+      "area": "shell",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "错误面板与可读的失败",
+      "why": "加载失败现在只是一行红字加原始错误。失败信息要分清「文件格式不对」和「网络没通」，否则用户只会重试。",
+      "files": [
+        "crates/web/src/ui/error_panel.rs",
+        "crates/web/style/views/error.css"
+      ],
+      "accept": "面板带 role=alert 与一个可执行的下一步动作；错误分四类且文案常量唯一（单测）；不改动已有数据信号",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W026",
+      "area": "board",
+      "kind": "feat",
+      "size": "L",
+      "status": "todo",
+      "title": "数据表组件与分页器合一",
+      "why": "榜单表头不粘、排序只能靠一个下拉、分页条自成一套。列定义驱动的表格组件才能让排序、密度、虚拟滚动都挂在一个地方。",
+      "files": [
+        "crates/web/src/ui/table.rs",
+        "crates/web/style/components/table.css",
+        "crates/web/src/pager.rs"
+      ],
+      "accept": "表头粘性且带 aria-sort；列定义到单元格数量的映射有单测；分页器成为表格的一部分，pager.rs 不再被视图直接引用",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W027",
+      "area": "board",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "行密度三档",
+      "why": "500 行数据有人要一屏看 40 条，有人要看得清。密度做成可记忆的偏好，比替用户决定更诚实。",
+      "files": [
+        "crates/web/src/ui/density.rs",
+        "crates/web/style/components/density.css"
+      ],
+      "accept": "三档切换写入偏好并刷新后保持；单测断言档位到行高令牌的映射唯一；表格与详情页共用同一映射",
+      "deps": [
+        "W013"
+      ]
+    },
+    {
+      "id": "W028",
+      "area": "board",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "纯 Rust 搜索索引",
+      "why": "现在搜索是每次输入全表 contains，中文还只能整串命中。索引把中文按二元组切、英文按词切，输入即命中，且全程不碰 JS。",
+      "files": [
+        "crates/web/src/select/index.rs"
+      ],
+      "accept": "单测：中文二元组与英文前缀都能命中；500 行建索引耗时在上限内；空查询返回空结果而非全量",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W029",
+      "area": "board",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "相关性排序",
+      "why": "命中在名称、部门、说明里的权重完全不同，平权排序会让搜「停更」先出来一堆部门名。",
+      "files": [
+        "crates/web/src/select/rank.rs"
+      ],
+      "accept": "单测：名称命中排在部门命中之前，部门命中排在说明之前；同分保持原始顺序；空关键词时顺序等于默认排序",
+      "deps": [
+        "W028"
+      ]
+    },
+    {
+      "id": "W030",
+      "area": "board",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "命中高亮",
+      "why": "搜到了却不告诉用户为什么这条命中，等于让用户自己再找一遍。高亮要返回区间，渲染层负责转义。",
+      "files": [
+        "crates/web/src/select/highlight.rs",
+        "crates/web/style/components/mark.css"
+      ],
+      "accept": "单测：多段命中合并、区间不重叠、空查询零段；返回结构而非拼好的 HTML 字符串；高亮不超过三段",
+      "deps": [
+        "W028"
+      ]
+    },
+    {
+      "id": "W031",
+      "area": "board",
+      "kind": "feat",
+      "size": "L",
+      "status": "todo",
+      "title": "分面筛选",
+      "why": "复选框只有四个布尔值，筛不了「哪些部门 + 哪类问题」。分面要能多选、联动计数，并且选完还能看见别的选项。",
+      "files": [
+        "crates/web/src/select/facets.rs",
+        "crates/web/style/components/facets.css"
+      ],
+      "accept": "单测：同维度多选为或、跨维度为与、计数随其他维度联动；计数为 0 的选项仍显示但禁用；筛选结果数与榜单总数各自可断言",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W032",
+      "area": "board",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "筛选状态编码进 URL",
+      "why": "现在只有页码进 URL，筛选进不去，导致「我看到的那一屏」发不出去，也没法贴进评审材料。",
+      "files": [
+        "crates/web/src/state/url.rs"
+      ],
+      "accept": "单测：筛选、排序、分页三项往返一致；未知键被忽略而不是报错；超长值截断并保留可解析性",
+      "deps": [
+        "W004"
+      ]
+    },
+    {
+      "id": "W033",
+      "area": "board",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "分段排序控件",
+      "why": "三种排序现在是一个下拉框，键盘要按三下才换一次。分段控件一眼看全，左右键即切。",
+      "files": [
+        "crates/web/src/ui/segmented.rs",
+        "crates/web/src/select/sort.rs",
+        "crates/web/style/components/segmented.css"
+      ],
+      "accept": "左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过",
+      "deps": [
+        "W004"
+      ]
+    },
+    {
+      "id": "W034",
+      "area": "board",
+      "kind": "perf",
+      "size": "L",
+      "status": "todo",
+      "title": "虚拟滚动",
+      "why": "分页把 500 行切成 20 页，跨页比较就得来回点。虚拟滚动让一整批数据在同一屏里滚动可读，同时不牺牲首屏速度。",
+      "files": [
+        "crates/web/src/ui/virtual_list.rs",
+        "crates/web/src/platform/raf.rs",
+        "crates/web/style/components/virtual.css"
+      ],
+      "accept": "1000 行时 DOM 行节点不超过可见数加缓冲（单测断言上限）；键盘焦点跨窗口滚动不丢；滚动帧率在本地基准内",
+      "deps": [
+        "W026"
+      ]
+    },
+    {
+      "id": "W035",
+      "area": "board",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "榜单行：三个数字对齐",
+      "why": "空值率、滞后天数、得分现在是三个各自为政的文本。等宽数字加小数点对齐，扫一眼才能比较。",
+      "files": [
+        "crates/web/src/ui/dataset_row.rs",
+        "crates/web/style/views/board-row.css"
+      ],
+      "accept": "三个数值列使用等宽数字并右对齐；行内状态只用色块加点，不靠整行变色；just ui-shots 无横向溢出",
+      "deps": [
+        "W026",
+        "W030"
+      ]
+    },
+    {
+      "id": "W036",
+      "area": "board",
+      "kind": "gap",
+      "size": "S",
+      "status": "todo",
+      "title": "零结果空状态",
+      "why": "筛出 0 条时页面只剩一个空表格，用户会以为数据没加载。空状态要解释为什么空，并给一条退路。",
+      "files": [
+        "crates/web/src/ui/empty.rs",
+        "crates/web/style/components/empty.css",
+        "crates/web/src/views/board.rs"
+      ],
+      "accept": "零结果时出现清除筛选入口，点击后 URL 同步清空；单测断言空状态三段文案来自常量；有数据时不渲染空状态节点",
+      "deps": [
+        "W031"
+      ]
+    },
+    {
+      "id": "W037",
+      "area": "board",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "KPI 条组件化",
+      "why": "首页六个数字各写一遍格式与标签，改一次口径要改六处。KPI 做成组件后，数字只从格式化模块来。",
+      "files": [
+        "crates/web/src/ui/kpi.rs",
+        "crates/web/style/components/kpi.css"
+      ],
+      "accept": "六个 KPI 复用同一组件；数值走格式化模块而非就地拼接（单测断言调用）；KPI 条在窄容器下自动折行不溢出",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W038",
+      "area": "board",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "导出当前筛选为 CSV 与 JSON",
+      "why": "评审要带走的是「我看到的那一屏」，不是整批。导出必须等于当前筛选集合，且全程在浏览器里完成。",
+      "files": [
+        "crates/web/src/domain/export_csv.rs",
+        "crates/web/src/platform/download.rs"
+      ],
+      "accept": "单测：字段含逗号、引号、换行时转义正确；文件名含批次日期；导出条数等于当前筛选后条数",
+      "deps": [
+        "W005",
+        "W031"
+      ]
+    },
+    {
+      "id": "W039",
+      "area": "detail",
+      "kind": "refactor",
+      "size": "L",
+      "status": "todo",
+      "title": "详情页信息架构重排",
+      "why": "详情页现在把字段、样例、证据、证明、AI 解读平铺成等权区块，读者不知道先看哪。顺序本身就是结论：先结论，再证据，最后解读。",
+      "files": [
+        "crates/web/src/views/detail.rs",
+        "crates/web/style/views/detail.css"
+      ],
+      "accept": "首屏可见结论与证据入口；区块顺序固定且用章节锚点标注；cargo test -p assay-web detail 全绿",
+      "deps": [
+        "W040",
+        "W041",
+        "W042",
+        "W043",
+        "W047"
+      ]
+    },
+    {
+      "id": "W040",
+      "area": "detail",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "结论卡只下两种判断",
+      "why": "项目口径是「准确性明确不评价」，细节页却容易写出「质量差」。结论卡把可说与不可说钉死在文案常量里。",
+      "files": [
+        "crates/web/src/ui/verdict.rs",
+        "crates/web/style/components/verdict.css"
+      ],
+      "accept": "结论只出现「符合声明」与「不符合声明」两种；单测断言不存在评价性措辞常量；结论卡带一条可点的证据链接",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W041",
+      "area": "detail",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "声明字段与实际列对照",
+      "why": "「页面写 7 个字段，实际给 92 列」这句话现在是散文。逐列对照才能让人自己看见差在哪。",
+      "files": [
+        "crates/web/src/views/detail_schema.rs",
+        "crates/web/style/views/schema.css"
+      ],
+      "accept": "缺失列与多余列各用独立标记；声明列数为 0 时渲染说明而不是空表；单测覆盖三列以上的对齐",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W042",
+      "area": "detail",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "样例表渲染器",
+      "why": "样例是唯一能自己验的东西，现在被当成普通表格渲染，空列和整列为空看不出来。",
+      "files": [
+        "crates/web/src/ui/preview_table.rs",
+        "crates/web/style/components/preview-table.css"
+      ],
+      "accept": "空单元格渲染为可见占位符；整列为空时列头带标记；单测覆盖全空列与单行样例",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W043",
+      "area": "detail",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "证据时间线",
+      "why": "抓取时间、字节数、哈希现在是三行键值对，读不出「什么时候抓的、抓到了什么」。时间线把这些按发生顺序排出来。",
+      "files": [
+        "crates/web/src/ui/timeline.rs",
+        "crates/web/src/views/detail_evidence.rs",
+        "crates/web/style/components/timeline.css",
+        "crates/web/style/views/evidence.css"
+      ],
+      "accept": "时间线按时间排序（单测）；哈希可一键复制；每个节点键盘可达且有可读名称",
+      "deps": [
+        "W022"
+      ]
+    },
+    {
+      "id": "W044",
+      "area": "detail",
+      "kind": "harden",
+      "size": "M",
+      "status": "todo",
+      "title": "浏览器重算失败的定位",
+      "why": "重算失败只显示「不一致」，用户无法判断是文件被改还是命令拼错。失败要说清第几步、哪个文件。",
+      "files": [
+        "crates/web/src/verify.rs",
+        "crates/web/style/components/verify.css",
+        "crates/web/src/platform/clipboard.rs"
+      ],
+      "accept": "失败信息包含步骤名与文件名；四个既有文案常量仍被视图引用（现有快照测试绿）；复制命令走 platform 层",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W045",
+      "area": "detail",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "证明页排版",
+      "why": "Lean 源码现在是一整块等宽文本，定理与前提混在一起。证明页要能一眼看出证的是哪条命题。",
+      "files": [
+        "crates/web/src/views/proof.rs",
+        "crates/web/style/views/proof.css"
+      ],
+      "accept": "代码块可复制且有行号；定理名高亮且可深链接；just check-rule-parity 仍绿",
+      "deps": [
+        "W015"
+      ]
+    },
+    {
+      "id": "W046",
+      "area": "detail",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "证明与数据互跳",
+      "why": "证明是数据的子集，但页面上两者互不相认。定理能跳回它证的那一行，证明才不是装饰。",
+      "files": [
+        "crates/web/src/views/proof_links.rs",
+        "crates/web/style/views/proof-links.css"
+      ],
+      "accept": "每条定理可跳到对应数据集行；没有可证命题时显示既定说明而非空白；单测断言链接 id 与行 id 一致",
+      "deps": [
+        "W045"
+      ]
+    },
+    {
+      "id": "W047",
+      "area": "detail",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "AI 解读区块的边界标注",
+      "why": "模型生成的文字最容易被读成结论。区块必须固定标注来源与「不是结论」，且不能不显示。",
+      "files": [
+        "crates/web/src/views/detail_explain.rs",
+        "crates/web/style/views/explain.css"
+      ],
+      "accept": "标注文案来自常量且有单测；解读缺失时显示「本条没有解读」；解读文本不参与任何计数",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W048",
+      "area": "detail",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "部门页",
+      "why": "部门维度现在是首页一小块卡片，点进去只有名单。部门页要给出这个部门的问题构成与最严重的几条。",
+      "files": [
+        "crates/web/src/views/dept.rs",
+        "crates/web/style/views/dept.css"
+      ],
+      "accept": "部门内数据集复用榜单行组件；部门名做 URL 编码往返；just ui-shots 无横向溢出",
+      "deps": [
+        "W035"
+      ]
+    },
+    {
+      "id": "W049",
+      "area": "detail",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "部门索引页",
+      "why": "十二个部门卡现在是首页的附属品，没有自己的入口，也没法排序。索引页让「按部门看」成为一条正经路径。",
+      "files": [
+        "crates/web/src/views/depts.rs",
+        "crates/web/style/views/depts.css"
+      ],
+      "accept": "部门卡可键盘进入；排序与首页口径一致（停更数降序）；空部门不渲染卡片但有说明",
+      "deps": [
+        "W037"
+      ]
+    },
+    {
+      "id": "W050",
+      "area": "detail",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "规则页：阈值与命中数并排",
+      "why": "现在规则只以标签形式出现在行内，用户看不到「这条规则是什么」。规则页要把阈值、口径、命中数放在一起。",
+      "files": [
+        "crates/web/src/views/checks.rs",
+        "crates/web/style/views/checks.css"
+      ],
+      "accept": "阈值全部来自 constants.rs（grep 视图文件里的字面量 0.3 为空）；?hl= 高亮仍可用；每条规则有可点的命中列表入口",
+      "deps": [
+        "W022"
+      ]
+    },
+    {
+      "id": "W051",
+      "area": "detail",
+      "kind": "feat",
+      "size": "L",
+      "status": "todo",
+      "title": "批次对比页",
+      "why": "历史曲线已经记了七项计数，但没有一页能并排看两个批次差在哪。对比页是「这周到底变好了没有」的回答。",
+      "files": [
+        "crates/web/src/views/compare.rs",
+        "crates/web/style/views/compare.css",
+        "crates/web/src/app.rs",
+        "crates/web/src/shell.rs"
+      ],
+      "accept": "两个批次的七项计数并排显示并给出差值方向；只有一条历史时显示引导而非全零；路由可直达且可分享",
+      "deps": [
+        "W023",
+        "W032"
+      ]
+    },
+    {
+      "id": "W052",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "刻度与坐标轴基础",
+      "why": "五张图各写一套坐标换算，同一个量在不同图上刻度不一致。刻度与轴先抽成纯函数，图才有共同语言。",
+      "files": [
+        "crates/web/src/charts/scale.rs",
+        "crates/web/src/charts/axis.rs",
+        "crates/web/style/charts/axis.css"
+      ],
+      "accept": "单测：nice ticks 在 0、负值、极大值下标签不重叠；对数刻度拒绝 0 与负值；轴标签数量有上限",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W053",
+      "area": "viz",
+      "kind": "feat",
+      "size": "L",
+      "status": "todo",
+      "title": "历史折线图重构",
+      "why": "现在的历史图是一条没有坐标的 sparkline，看不出降了多少。折线图要带轴、带区间、带可读的悬停值。",
+      "files": [
+        "crates/web/src/charts/line.rs",
+        "crates/web/style/charts/line.css",
+        "crates/web/src/spark.rs"
+      ],
+      "accept": "单点与空数据不崩；鼠标与键盘都能读到点值；逐点值与原始计数逐个对得上；spark.rs 删除后无残留引用",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W054",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "问题构成环形图",
+      "why": "六类问题现在只有数字，看不出哪类占大头。环形图要能点图例过滤，而不是纯装饰。",
+      "files": [
+        "crates/web/src/charts/donut.rs",
+        "crates/web/style/charts/donut.css"
+      ],
+      "accept": "单测：切片和为一圈无缝隙、零总量渲染空环；图例点击可切换切片；扇区有可读名称",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W055",
+      "area": "viz",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "部门横向条形图",
+      "why": "部门排名现在是一列数字，长度差异要心算。条形图的长度就是答案。",
+      "files": [
+        "crates/web/src/charts/bars.rs",
+        "crates/web/style/charts/bars.css"
+      ],
+      "accept": "条长与数值成比例（单测断言比例）；标签右对齐到同一条基线；超过十二条时显示截断说明",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W056",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "空值率分布直方图",
+      "why": "均值与中位数说明不了「是不是两极分化」。直方图能把缺失值单独放一桶，看清分布形状。",
+      "files": [
+        "crates/web/src/charts/histogram.rs"
+      ],
+      "accept": "缺失值单独成桶且不计入分母（单测）；桶边界左闭右开；桶数随样本量调整但有上限",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W057",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "部门与问题类型热力矩阵",
+      "why": "部门和问题类型是两个维度，各自看都是一列数，叠起来才看得出「哪个部门集中出哪类问题」。",
+      "files": [
+        "crates/web/src/charts/heatmap.rs",
+        "crates/web/style/charts/heatmap.css"
+      ],
+      "accept": "每个单元格有可见数字与可读名称；色阶在明暗两主题下对比度均不低于 4.5；空单元格与零值可区分",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W058",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "问题构成瀑布图",
+      "why": "「纳入体检 500 个，最后 391 个有证明」中间的差额是一串筛选条件，瀑布图把这串条件画成台阶。",
+      "files": [
+        "crates/web/src/charts/waterfall.rs",
+        "crates/web/style/charts/waterfall.css"
+      ],
+      "accept": "台阶累计值与终止值一致（单测）；负向台阶与正向台阶用不同方向；每级有可读标签",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W059",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "空值率与滞后散点图",
+      "why": "「空值多」和「很久没更新」是两件事，散点能看出它们是否同时出现，以及有没有离群点。",
+      "files": [
+        "crates/web/src/charts/scatter.rs",
+        "crates/web/style/charts/scatter.css"
+      ],
+      "accept": "500 个点渲染不卡顿；重叠点用透明度表达密度而非抖动；点可键盘聚焦并读出两个坐标",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W060",
+      "area": "viz",
+      "kind": "a11y",
+      "size": "M",
+      "status": "todo",
+      "title": "每张图都有等价表格",
+      "why": "SVG 对读屏基本等于一张图。图表可访问性的正解不是加 aria-label，而是提供能读的等价数据表。",
+      "files": [
+        "crates/web/src/charts/a11y.rs",
+        "crates/web/style/charts/a11y.css"
+      ],
+      "accept": "每张图都关联一份可读表格（视觉隐藏但可聚焦）；just a11y 七视图 0 violations；表格数值与图形同源",
+      "deps": [
+        "W053",
+        "W054",
+        "W055",
+        "W056",
+        "W057",
+        "W058",
+        "W059"
+      ]
+    },
+    {
+      "id": "W061",
+      "area": "viz",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "图表提示框",
+      "why": "图上读数现在只能靠估。提示框要同时支持鼠标、键盘与触摸，而且不能越出容器。",
+      "files": [
+        "crates/web/src/ui/tooltip.rs",
+        "crates/web/src/charts/tooltip.rs",
+        "crates/web/style/components/tooltip.css"
+      ],
+      "accept": "Escape 与焦点移出都能关闭；定位被钳制在容器内（单测）；触摸长按可读值",
+      "deps": [
+        "W052"
+      ]
+    },
+    {
+      "id": "W062",
+      "area": "viz",
+      "kind": "a11y",
+      "size": "S",
+      "status": "todo",
+      "title": "色盲安全色板",
+      "why": "默认序列色在红绿色觉异常下会并成一条。色板要按模拟矩阵验两两可分，并给深色模式另配一套。",
+      "files": [
+        "crates/web/src/ui/palette.rs",
+        "crates/web/style/charts/palette.css"
+      ],
+      "accept": "单测用固定模拟矩阵断言六个序列色两两可区分；深色模式有独立色板；颜色不是唯一编码（同时有形状或标签）",
+      "deps": [
+        "W008"
+      ]
+    },
+    {
+      "id": "W063",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "L",
+      "status": "todo",
+      "title": "命令面板",
+      "why": "五百个数据集靠翻页找太慢。命令面板把「跳到某个数据集、某个视图、某条规则」压成一个输入框，全部在 Rust 里算。",
+      "files": [
+        "crates/web/src/ui/command.rs",
+        "crates/web/style/components/command.css",
+        "crates/web/src/app.rs"
+      ],
+      "accept": "Cmd/Ctrl+K 打开与 Escape 关闭；输入后可跳数据集、视图、规则三类目标；纯键盘能完成一次完整跳转",
+      "deps": [
+        "W028",
+        "W051",
+        "W064"
+      ]
+    },
+    {
+      "id": "W064",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "快捷键系统",
+      "why": "快捷键散在 on:keydown 里，冲突与输入框误触都会发生。统一注册表才能查冲突、能展示帮助。",
+      "files": [
+        "crates/web/src/platform/keys.rs",
+        "crates/web/src/ui/shortcuts.rs",
+        "crates/web/style/components/shortcuts.css"
+      ],
+      "accept": "问号打开帮助面板；输入框聚焦时不触发单键快捷键；单测覆盖修饰键归一化与冲突检测",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W065",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "Toast 通知",
+      "why": "复制成功、导出完成、恢复展板现在各自用一行静态文字，位置与时长都不一致。",
+      "files": [
+        "crates/web/src/ui/toast.rs",
+        "crates/web/style/components/toast.css"
+      ],
+      "accept": "role=status 且不抢焦点；同时最多三条，超出排队；悬停可暂停消失计时",
+      "deps": [
+        "W025"
+      ]
+    },
+    {
+      "id": "W066",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "移动端筛选抽屉",
+      "why": "筛选条在 390 宽下挤成三行，比表格还高。抽屉把筛选收起来，但保持键盘可达。",
+      "files": [
+        "crates/web/src/ui/drawer.rs",
+        "crates/web/style/components/drawer.css"
+      ],
+      "accept": "窄容器下筛选进入抽屉；关闭后焦点回到触发按钮；展开时背景 inert",
+      "deps": [
+        "W067",
+        "W031"
+      ]
+    },
+    {
+      "id": "W067",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "模态对话框",
+      "why": "要放大看一段 Lean 证明或一条样例时没有容器。模态的难点从来不是样式，是焦点与返回。",
+      "files": [
+        "crates/web/src/ui/modal.rs",
+        "crates/web/style/components/modal.css"
+      ],
+      "accept": "焦点陷阱与初始焦点正确；Escape 关闭并归还焦点；优先使用原生 dialog 元素",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W068",
+      "area": "interaction",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "交互三态一致",
+      "why": "链接、按钮、卡片各自实现 hover，focus 环又各不一样。三态统一是「看起来是一个产品」的最低成本。",
+      "files": [
+        "crates/web/style/components/interactions.css"
+      ],
+      "accept": "所有可点击元素都有 hover、active、focus-visible 三态；减弱动效下过渡全部关闭；grep 到三态选择器各不少于三条",
+      "deps": [
+        "W001",
+        "W011"
+      ]
+    },
+    {
+      "id": "W069",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "视图切换过渡",
+      "why": "换页是白屏一闪。用 View Transitions 做淡入，不支持时立即切换，不能为了动效牺牲可用性。",
+      "files": [
+        "crates/web/src/platform/view_transition.rs",
+        "crates/web/style/layout/transitions.css"
+      ],
+      "accept": "支持时淡入且时长走动效令牌；不支持时立即切换且不白屏；能力探测失败不 panic（单测）",
+      "deps": [
+        "W005",
+        "W011"
+      ]
+    },
+    {
+      "id": "W070",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "章节滚动导航",
+      "why": "详情页变成五个区块后，滚到一半就不知道自己在哪。侧边章节导航是长页面的必需品。",
+      "files": [
+        "crates/web/src/ui/scrollspy.rs",
+        "crates/web/style/components/scrollspy.css"
+      ],
+      "accept": "当前章节高亮与 URL 锚点同步；点击平滑滚动且尊重减弱动效；章节少于三段时不显示导航",
+      "deps": [
+        "W022"
+      ]
+    },
+    {
+      "id": "W071",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "统一复制反馈组件",
+      "why": "页面上有四处可复制内容：哈希、命令、文件名、链接，每处自己写一套成功提示，语气还不一样。",
+      "files": [
+        "crates/web/src/ui/copy_button.rs"
+      ],
+      "accept": "复制成功与失败都走 Toast；按钮状态 700 毫秒内还原；单测断言三种状态文案来自常量且互不重复",
+      "deps": [
+        "W044",
+        "W065"
+      ]
+    },
+    {
+      "id": "W072",
+      "area": "interaction",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "打印样式重构",
+      "why": "评审会把详情页打完带进会场。现在的打印结果把导航和按钮一起印上去了。",
+      "files": [
+        "crates/web/style/print.css"
+      ],
+      "accept": "打印时隐藏交互控件且展开折叠内容；外链 URL 以文字形式印出；打印样式只有一个 @media print 入口",
+      "deps": [
+        "W016"
+      ]
+    },
+    {
+      "id": "W073",
+      "area": "rustify",
+      "kind": "gate",
+      "size": "S",
+      "status": "todo",
+      "title": "platform 边界门禁",
+      "why": "W005 把 web_sys 收进了一个目录，但没有门禁，半年后视图里又会开始直接操作 DOM。",
+      "files": [
+        "scripts/check-web-platform.sh",
+        "Justfile"
+      ],
+      "accept": "bash scripts/check-web-platform.sh --selftest 退出 0；在 views 下临时加一行 web_sys:: 后脚本退出 1；just check-web-platform 通过",
+      "deps": [
+        "W005",
+        "W007"
+      ]
+    },
+    {
+      "id": "W074",
+      "area": "rustify",
+      "kind": "refactor",
+      "size": "M",
+      "status": "todo",
+      "title": "文案字典",
+      "why": "文案散在十个文件里，同一个概念有「加载中」与「正在加载」两种写法。字典让漏词与不一致可机器判。",
+      "files": [
+        "crates/web/src/ui/i18n.rs"
+      ],
+      "accept": "单测：所有键的中文文案非空且无前后空格；缺键返回键名而非 panic；重复值可被列出",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W075",
+      "area": "rustify",
+      "kind": "refactor",
+      "size": "M",
+      "status": "todo",
+      "title": "视图里的中文字面量清零",
+      "why": "文案字典建好了但没人用，就等于没建。这一步把视图层的中文字符串全部改成引用常量。",
+      "files": [
+        "crates/web/src/ui/copy.rs"
+      ],
+      "accept": "views 目录里匹配中文字符串字面量为 0（注释与文档注释除外）；快照测试引用 copy.rs 的常量；cargo test 全绿",
+      "deps": [
+        "W074"
+      ]
+    },
+    {
+      "id": "W076",
+      "area": "rustify",
+      "kind": "refactor",
+      "size": "S",
+      "status": "todo",
+      "title": "数字与日期格式化收口",
+      "why": "页面上有手写千分位、手写百分号、手写日期截断。格式化一旦散写，同一个数会出现两种样子。",
+      "files": [
+        "crates/web/src/format/num.rs",
+        "crates/web/src/format/date.rs"
+      ],
+      "accept": "单测覆盖千分位、负数、零、NaN、缺失日期；grep 视图里的百分号拼接为空；日期按批次时区显示且不带时区偏移",
+      "deps": [
+        "W004"
+      ]
+    },
+    {
+      "id": "W077",
+      "area": "rustify",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "文本截断按字素簇",
+      "why": "按字节截断会把 emoji 和组合字符切成乱码，按字符截断在中文里又不准宽度。",
+      "files": [
+        "crates/web/src/format/text.rs"
+      ],
+      "accept": "单测：组合字符与 emoji 不被切断；全角字符计两列宽；截断后长度不超过列宽上限",
+      "deps": [
+        "W004"
+      ]
+    },
+    {
+      "id": "W078",
+      "area": "rustify",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "偏好持久化与隐私说明",
+      "why": "主题与密度存进浏览器，就必须说清存了什么、怎么清。不做说明的本地存储是默认不透明。",
+      "files": [
+        "crates/web/src/state/prefs.rs"
+      ],
+      "accept": "存储键带版本前缀；损坏值回退默认且不 panic（单测）；页脚有清空本地偏好的入口",
+      "deps": [
+        "W013"
+      ]
+    },
+    {
+      "id": "W079",
+      "area": "rustify",
+      "kind": "refactor",
+      "size": "S",
+      "status": "todo",
+      "title": "媒体查询封装",
+      "why": "matchMedia 散在视图里，监听注册了就不注销，切主题多次后回调会叠加。",
+      "files": [
+        "crates/web/src/platform/media.rs"
+      ],
+      "accept": "grep -rn match_media 在 platform 之外为 0；监听可注销且重复注册不叠加（单测）；不支持时返回默认值",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W080",
+      "area": "rustify",
+      "kind": "harden",
+      "size": "M",
+      "status": "todo",
+      "title": "请求层：超时、中止、错误归类",
+      "why": "现在加载 data.json 失败只有一句原始错误，弱网下会一直挂在骨架屏上。",
+      "files": [
+        "crates/web/src/platform/http.rs"
+      ],
+      "accept": "请求带超时与取消；错误分为网络、状态码、解析三类（单测）；加载失败文案与现有页面一致",
+      "deps": [
+        "W005"
+      ]
+    },
+    {
+      "id": "W081",
+      "area": "rustify",
+      "kind": "refactor",
+      "size": "M",
+      "status": "todo",
+      "title": "路由定义只剩一处",
+      "why": "路由现在三处维护：枚举、kind_name、ALL_KINDS。新增一个视图要改三处，漏一处不会报错，只会少一个入口。",
+      "files": [
+        "crates/web/src/state/router.rs",
+        "crates/web/src/shell.rs",
+        "crates/web/src/app.rs"
+      ],
+      "accept": "kind_name 与 ALL_KINDS 由枚举派生；单测断言枚举数量与 ALL_KINDS 长度一致；七视图回归表全绿",
+      "deps": [
+        "W063"
+      ]
+    },
+    {
+      "id": "W082",
+      "area": "rustify",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "上传校验定位到字段",
+      "why": "上传错误现在只说「顶层不是对象」，用户不知道改哪。错误要能指到 datasets 三号元素的 score。",
+      "files": [
+        "crates/web/src/domain/validate.rs"
+      ],
+      "accept": "错误信息包含字段路径（单测）；缺字段、错类型、空数组各有专用文案；不合法输入不改变当前数据",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W083",
+      "area": "rustify",
+      "kind": "gate",
+      "size": "S",
+      "status": "todo",
+      "title": "纯函数目录覆盖率门禁",
+      "why": "format、select、charts 三块是纯函数，也是唯一能在 native 上便宜测完的部分。没有地板就全凭自觉。",
+      "files": [
+        "scripts/web-coverage.sh"
+      ],
+      "accept": "bash scripts/web-coverage.sh 输出三个目录行覆盖率均不低于 90%；低于地板时退出 1；--selftest 证明地板真会红",
+      "deps": [
+        "W028",
+        "W031",
+        "W052"
+      ]
+    },
+    {
+      "id": "W084",
+      "area": "rustify",
+      "kind": "harden",
+      "size": "S",
+      "status": "todo",
+      "title": "阈值口径保持单点",
+      "why": "前端刻意不依赖 core，阈值就必然存在两份。现有的跨 crate 阈值比对门禁不能因为重构被绕开。",
+      "files": [
+        "crates/web/src/constants.rs"
+      ],
+      "accept": "bash scripts/check-thresholds.sh 退出 0；constants.rs 仍是前端唯一阈值出处；新增阈值有注释指向 core 对应常量",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W085",
+      "area": "quality",
+      "kind": "gate",
+      "size": "S",
+      "status": "todo",
+      "title": "首屏体积预算",
+      "why": "视觉改造最容易把首屏拖胖：多一套字体、多一个动画库就能翻倍。预算要写成门禁，不是写进文档。",
+      "files": [
+        "scripts/web-budget.sh"
+      ],
+      "accept": "脚本对 wasm、css、data.json 的 gzip 体积各设上限并在超限时退出 1；--selftest 用假数字证明会红；输出实测值便于更新预算",
+      "deps": [
+        "W086"
+      ]
+    },
+    {
+      "id": "W086",
+      "area": "quality",
+      "kind": "perf",
+      "size": "S",
+      "status": "todo",
+      "title": "release 构建体积优化",
+      "why": "默认 release 与做过体积优化的 release 差一倍。但 strip 必须保持关闭，否则 bindgen 读不到目标特性段。",
+      "files": [
+        "crates/web/Trunk.toml"
+      ],
+      "accept": "just web 成功且 wasm gzip 体积下降；Trunk.toml 中 strip 仍为关闭；public_url 仍为相对路径",
+      "deps": [
+        "W002"
+      ]
+    },
+    {
+      "id": "W087",
+      "area": "quality",
+      "kind": "perf",
+      "size": "M",
+      "status": "todo",
+      "title": "首屏关键样式内联",
+      "why": "样式表被拆成几十个文件后，首屏要等一串请求。关键路径的那几条规则必须内联进 html。",
+      "files": [
+        "crates/web/index.html"
+      ],
+      "accept": "内联关键样式不超过 4 KB；无非关键样式阻塞渲染；public_url 与分享卡片标签未被破坏；首屏无样式闪烁",
+      "deps": [
+        "W016"
+      ]
+    },
+    {
+      "id": "W088",
+      "area": "quality",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "分享卡片随数据重生成",
+      "why": "分享卡现在是一张手放的图片，换批次后卡片上的数字就不再对。让它从当批数据渲出来。",
+      "files": [
+        "scripts/og-render.sh",
+        "web/og.png"
+      ],
+      "accept": "脚本用无头浏览器输出 1200×630 的 png；卡片上的数字来自当批 data.json；just bundle 后 just verify-bundle 绿",
+      "deps": [
+        "W037"
+      ]
+    },
+    {
+      "id": "W089",
+      "area": "quality",
+      "kind": "a11y",
+      "size": "S",
+      "status": "todo",
+      "title": "无障碍基线复位",
+      "why": "视觉改造最容易破坏的就是焦点顺序与跳转链接。改造完成后必须把基线重新钉一次。",
+      "files": [
+        "crates/web/src/ui/skip_link.rs",
+        "crates/web/style/base/a11y.css"
+      ],
+      "accept": "just a11y 七视图 violations 均为 0；首个 Tab 命中跳转链接；焦点环在明暗两主题下都可见",
+      "deps": [
+        "W016"
+      ]
+    },
+    {
+      "id": "W090",
+      "area": "quality",
+      "kind": "gate",
+      "size": "M",
+      "status": "todo",
+      "title": "纯键盘全流程门禁",
+      "why": "现有走查脚本用鼠标点。命令面板与快捷键上线后，键盘路径成了主路径，却没人验。",
+      "files": [
+        "scripts/verify-ui-keys.sh"
+      ],
+      "accept": "从顶栏 Tab 到表格、分页、详情、返回全流程无键盘陷阱；--selftest 证明去掉 tabindex 后会红；退出码 0",
+      "deps": [
+        "W064",
+        "W067"
+      ]
+    },
+    {
+      "id": "W091",
+      "area": "quality",
+      "kind": "gate",
+      "size": "S",
+      "status": "todo",
+      "title": "几何基线覆盖三档断点",
+      "why": "容器查询上线后，一个视图至少三种布局。只量一种等于只验了三分之一。",
+      "files": [
+        "scripts/ui-geom.sh"
+      ],
+      "accept": "七视图乘三档宽度全量建基线；改动一处间距后脚本退出 1；--selftest 仍绿",
+      "deps": [
+        "W006",
+        "W021"
+      ]
+    },
+    {
+      "id": "W092",
+      "area": "quality",
+      "kind": "gate",
+      "size": "M",
+      "status": "todo",
+      "title": "真人走查覆盖新入口",
+      "why": "项目已经吃过一次亏：自动化全绿，但分页第一版根本到不了第五页。新加的对比页、命令面板、导出必须进走查。",
+      "files": [
+        "scripts/verify-ui.sh"
+      ],
+      "accept": "新增命令面板跳转、批次对比、导出三条真实入口；bash scripts/verify-ui.sh 退出 0；--selftest 仍能判红",
+      "deps": [
+        "W039",
+        "W051",
+        "W063"
+      ]
+    },
+    {
+      "id": "W093",
+      "area": "quality",
+      "kind": "feat",
+      "size": "M",
+      "status": "todo",
+      "title": "断网仍可打开",
+      "why": "会场没网是既定场景。离线演练脚本已经在跑，但页面本身没有缓存策略，断网刷新就白屏。",
+      "files": [
+        "crates/web/src/platform/sw.rs",
+        "crates/web/sw.js",
+        "crates/web/Trunk.toml"
+      ],
+      "accept": "断网后刷新仍能打开榜单与详情；缓存版本随构建号变化；bash scripts/offline-rehearsal.sh 退出 0",
+      "deps": [
+        "W086"
+      ]
+    },
+    {
+      "id": "W094",
+      "area": "quality",
+      "kind": "feat",
+      "size": "S",
+      "status": "todo",
+      "title": "可安装清单",
+      "why": "离线可用之后差一步就能装到桌面。清单文件是这一步的全部成本。",
+      "files": [
+        "web/app.webmanifest",
+        "crates/web/index.html"
+      ],
+      "accept": "清单含 name、short_name、start_url、display 与两个尺寸图标；start_url 用相对路径以适配子目录部署；just bundle 与 just verify-bundle 绿",
+      "deps": [
+        "W087"
+      ]
+    },
+    {
+      "id": "W095",
+      "area": "quality",
+      "kind": "gate",
+      "size": "S",
+      "status": "todo",
+      "title": "双主题矩阵门禁",
+      "why": "深色模式上线时逐页看过，之后没人再看。主题是两套皮肤，扇描就得扫两遍。",
+      "files": [
+        "scripts/ui-theme.sh"
+      ],
+      "accept": "两主题乘七视图 axe 扫描 0 violations 且无横向溢出；--selftest 证明故意调低对比度后会红",
+      "deps": [
+        "W013"
+      ]
+    },
+    {
+      "id": "W096",
+      "area": "quality",
+      "kind": "a11y",
+      "size": "S",
+      "status": "todo",
+      "title": "文字放大 200% 不重叠",
+      "why": "只用组合框测试的人很多，系统字号放大到 200% 后卡片标题会盖住数字。",
+      "files": [
+        "scripts/ui-zoom.sh"
+      ],
+      "accept": "200% 文字缩放下七视图无重叠与溢出；截图落 target 目录；--selftest 证明固定高度容器会红",
+      "deps": [
+        "W021"
+      ]
+    },
+    {
+      "id": "W097",
+      "area": "quality",
+      "kind": "gate",
+      "size": "S",
+      "status": "todo",
+      "title": "打印产出校验",
+      "why": "打印样式改完没人会真的按打印预览。用无头浏览器出 pdf 数页数，比「看起来应该没问题」可靠。",
+      "files": [
+        "scripts/ui-print.sh"
+      ],
+      "accept": "详情页打印不超过两页；榜单打印不含交互控件；--selftest 证明正文溢出时会红",
+      "deps": [
+        "W072"
+      ]
+    },
+    {
+      "id": "W098",
+      "area": "gate",
+      "kind": "gate",
+      "size": "L",
+      "status": "todo",
+      "title": "新门禁接进 just check",
+      "why": "没接进 just check 的门禁等于不存在。这道任务把六处接头一次性对齐，并给每个新门禁配负向自测。",
+      "files": [
+        "Justfile",
+        "scripts/gate-negative.sh",
+        "scripts/check-local.sh",
+        "scripts/gate-timing.py",
+        ".github/workflows/ci.yml",
+        "AGENTS.md",
+        "PROGRESS.md"
+      ],
+      "accept": "just check 全绿；scripts/gate-negative.sh 覆盖每个新门禁且全部判红成功；python3 scripts/gate-timing.py --selftest 退出 0；CI wasm job 跑通",
+      "deps": [
+        "W006",
+        "W007",
+        "W073",
+        "W083",
+        "W085",
+        "W090",
+        "W091",
+        "W092",
+        "W095",
+        "W096",
+        "W097"
+      ]
+    },
+    {
+      "id": "W099",
+      "area": "gate",
+      "kind": "doc",
+      "size": "M",
+      "status": "todo",
+      "title": "架构与决策文档同步",
+      "why": "前端从三个文件变成八个目录，文档不跟上，下一个人会按旧结构找代码。",
+      "files": [
+        "docs/ARCHITECTURE.md",
+        "docs/USER_GUIDE_ZH.md",
+        "docs/DECISIONS.md"
+      ],
+      "accept": "just lint-docs 绿；python3 scripts/check-style.py 退出 0；docs/DECISIONS.md 新增一条记录设计令牌进 Rust 的取舍",
+      "deps": [
+        "W098"
+      ]
+    },
+    {
+      "id": "W100",
+      "area": "gate",
+      "kind": "verify",
+      "size": "M",
+      "status": "todo",
+      "title": "新界面交付演练",
+      "why": "所有门禁都是分项证据，只有一次从头到尾的演练能证明它们合起来还能用。",
+      "files": [
+        "scripts/demo-onstage.sh"
+      ],
+      "accept": "bash scripts/demo-onstage.sh --dry-run 退出 0；演练日志落 target 目录；七视图在演练中逐一打开且无失败步骤",
+      "deps": [
+        "W092",
+        "W098",
+        "W099"
+      ]
+    }
+  ]
+}

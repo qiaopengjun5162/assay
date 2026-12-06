@@ -1,0 +1,17 @@
+/* 结论卡：详情页最上面的那一块。
+ *
+ * 三种描边对应三种结论：通过（绿）、不符合（红）、什么都没测到（灰）。
+ * 「什么都没测到」刻意不做成绿色——绿等于通过，而这里只是没查。
+ */
+.verdict {
+  border: 1px solid var(--line); border-left: 5px solid var(--ok); background: var(--panel);
+  border-radius: 10px; padding: 16px 18px; margin-bottom: 18px;
+  font-size: 14px; color: var(--ink-2);
+}
+.verdict.bad { border-left-color: var(--bad); }
+/* 第三种结论：什么都没测到。用灰而不是绿——绿=通过，这里没有通过，只是没查。 */
+.verdict.na { border-left-color: var(--muted); }
+.verdict.na b { color: var(--ink-2); }
+.verdict b { font-size: 17px; color: var(--ink); }
+.verdict .btn { margin-left: 10px; }
+.verdict .chip { margin-left: 8px; }

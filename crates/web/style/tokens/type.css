@@ -1,0 +1,8 @@
+/* 字体族令牌。字号阶梯由 W009 接手。
+ *
+ * 只放字体栈：字号散落在各视图里（34px 的 h1、16px 的环形数字），
+ * 那些要等 W009 把尺度建出来再一起收，先不动，免得半套令牌反而更难改。
+ */
+:root {
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}

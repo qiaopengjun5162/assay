@@ -1,6 +1,5 @@
 //! 榜单主页 `#/`：筛选、排序、概览图、分页与首屏导语。
 
-use crate::dashboard::Dashboard;
 use crate::model::{Data, Row};
 use crate::pager;
 use crate::shell::checks_section;
@@ -9,6 +8,7 @@ use crate::shell::{
     set_query_in_hash, urlencoding, Route,
 };
 use crate::spark;
+use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
 
 /// 榜单的筛选与排序状态。

@@ -1,0 +1,10 @@
+/* 页脚：口径、生成时间、复现命令的最后一块地盘。
+ *
+ * W018 会把这三样真正填进去；现在只保留原样式，避免拆分这一步顺手改了内容。
+ */
+footer.site {
+  border-top: 1px solid var(--line); margin-top: 34px; padding-top: 16px;
+  color: var(--muted); font-size: 13px;
+}
+footer.site p { margin: 4px 0; }
+footer.site .foot-links a { font-weight: 600; }

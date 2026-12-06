@@ -1,0 +1,26 @@
+/* 证明页：通过印章、交叉入口、代码块。
+ *
+ * 代码块在屏幕上是深底浅字（好看），打印时会换成白底黑字——那条覆盖规则在
+ * print.css 里，这里只管屏幕上的样子。
+ */
+/* ---------- 证明页 ---------- */
+.pass-card {
+  display: flex; gap: 18px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 18px 20px; margin: 18px 0 20px;
+}
+.pass-card .stamp {
+  border: 3px solid var(--ok); color: var(--ok); background: var(--ok-bg);
+  border-radius: 8px; font-weight: 800; font-size: 22px; letter-spacing: 2px;
+  padding: 10px 18px; transform: rotate(-3deg); flex: none;
+}
+.pass-card p { margin: 4px 0 0; }
+
+/* 证明页 → 详情 / 报告的交叉入口。窄屏允许换行，别把按钮挤出视口。 */
+.xrefs { display: flex; flex-wrap: wrap; gap: 8px; margin: -8px 0 20px; }
+
+.mono-block, pre.code {
+  font-family: var(--mono); font-size: 13px; background: #0f1216; color: #e8edf3;
+  border-radius: 8px; padding: 12px 14px; overflow-x: auto; white-space: pre;
+}
+pre.code { line-height: 1.55; }

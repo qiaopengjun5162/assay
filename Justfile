@@ -26,10 +26,6 @@ typos:
     @command -v typos >/dev/null || { echo "未安装 typos：brew install typos-cli（或 cargo install typos-cli）"; exit 1; }
     typos
 
-# 第二平台探针：深圳的目录能不能枚举、接口要什么授权（只读，不需账号）
-probe-sz key="":
-    ./scripts/sz-probe.sh {{key}}
-
 # 依赖审计（许可证 + 漏洞 + 供应链）
 deny:
     cargo deny check
@@ -95,6 +91,12 @@ check-invariants:
 check-arch:
     ./scripts/check-architecture.sh --selftest
     ./scripts/check-architecture.sh
+
+# 前端分层：views 不许碰 web_sys / charts 与 format 不许碰 Leptos / ui 不许反向依赖 views。
+# 当前 views 有 4 处已知越界，按文件冻结计数（W005 收口后才清零，见 W073）。
+check-web-layers:
+    python3 scripts/check-web-layers.py --selftest
+    python3 scripts/check-web-layers.py
 
 # 变异测试：往源码里塞微小错误，考测试集抓不抓得住（覆盖率看不出这个）。
 # 不进 check：约 11 分钟，比其余门禁慢两个数量级；CI 有独立 job 必须跑。
@@ -215,7 +217,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。

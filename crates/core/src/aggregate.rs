@@ -17,7 +17,7 @@ pub type Ymd = (i64, i64, i64);
 ///
 /// 它原来是一个写死的常量 `NOW_YMD = (2026, 11, 14)`，理由是「数字必须能复现」。
 /// 但复现要的是「同一份输入 → 同一份输出」，而常量比这更强也更错：它让**所有**
-/// 批次都拿同一天当基准。深圳那批是 2026-12-05 抓的，却按 11-14 算滞后，于是
+/// 批次都拿同一天当基准。另一批是 2026-12-05 抓的，却按 11-14 算滞后，于是
 ///
 /// - 221 条的 `lagDays` 是负数（更新时间比基准日还晚），「距上次更新 -13 天」
 ///   这种话没有任何含义；
@@ -57,7 +57,7 @@ pub fn base_date_of(run_json_path: &str) -> Result<Ymd> {
 /// assert_eq!(cycle_threshold("1"), Some(7));      // 日更：允许滞后 7 天
 /// assert_eq!(cycle_threshold("365"), Some(400));  // 年更：400 天
 /// assert_eq!(cycle_threshold("每年"), Some(400)); // 中文写法同一个阈值
-/// assert_eq!(cycle_threshold("按日"), Some(7));   // 深圳的写法，走语义层
+/// assert_eq!(cycle_threshold("按日"), Some(7));   // 非数字写法，走语义层
 /// assert_eq!(cycle_threshold("每季"), None);      // 没定阈值 → 不判逾期，不猜
 /// assert_eq!(cycle_threshold("存档"), None);      // 认不出的写法 → 不猜
 /// ```
@@ -71,7 +71,7 @@ pub fn cycle_threshold(cycle: &str) -> Option<i64> {
     if let Some((_, days)) = BAD_CYCLE.iter().find(|(c, _)| *c == cycle) {
         return Some(*days);
     }
-    // 第二层：语义查表。新平台的写法（深圳「按日 / 按月 / 按年 / 按周」）在
+    // 第二层：语义查表。新平台的写法（「按日 / 按月 / 按年 / 按周」）在
     // `checks::CYCLE_TABLE` 的语义层与既有阈值对齐——阈值只定义一次，不按平台复制。
     // 认不出的写法仍是 `None`（`kind_threshold` 对 Unknown 返回 None），不猜。
     crate::checks::kind_threshold(crate::checks::parse_cycle(cycle))
@@ -453,7 +453,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     //
     // `tautology` 只对 `Some(origin)` 的条目判断；全为 `None` 时它是 false，
     // 于是「没有字段清单的批次」在 JSON 里看起来和「对照有效」一模一样。
-    // 深圳 2,781 条正是这种情况：`schemaMismatch: 0`、`schemaTautology: false`，
+    // 另一批 2,781 条正是这种情况：`schemaMismatch: 0`、`schemaTautology: false`，
     // 两项都漂亮，实际一个字段声明都没有。
     let no_basis = summary_declared_basis_is_empty(&items);
     if no_basis {
@@ -550,7 +550,7 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     };
     // 「超 90 天未更新」的分母是「能算出滞后天数的条目」，不是全部条目。
     // 一条都算不出时印 0 会被读成「全都刚更新过」——实际是「没有任何一条带
-    // 可用更新时间」。深圳那批 2,781 条、有样例 0 条，正文原本就同时印着
+    // 可用更新时间」。另一批 2,781 条、有样例 0 条，正文原本就同时印着
     // 「平均空值率 0.0%」和「超 90 天未更新 2,381」两个互相矛盾的说法。
     let lag_cell = if lags.is_empty() {
         "—（本批没有可用的更新时间）".to_string()
@@ -1262,7 +1262,7 @@ mod tests {
 
     /// 缺数据不许被印成 0——这是本项目最贵的一类假绿，三种形状一次验完。
     ///
-    /// 素材取自真实批次（深圳 2,781 条）：`withPreview: 0`、没有任何字段清单。
+    /// 素材取自真实批次（另一批 2,781 条）：`withPreview: 0`、没有任何字段清单。
     /// 修之前正文写「有样例：0；样例级平均空值率：0.0%；字段不一致：0」——
     /// 三个漂亮的读数，而这一批一个样例都没有、一个字段声明都没有。
     #[test]

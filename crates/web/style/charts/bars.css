@@ -55,7 +55,7 @@
   width: 100%;
   background: none;
   border: 0;
-  padding: 2px 0;
+  padding: var(--p-2) var(--p-0);
   cursor: pointer;
   text-align: left;
   font: inherit;

@@ -116,7 +116,7 @@ def check(pathspecs, name, offline):
     same, stale, own = [], [], []
     # 主干在本地 HEAD 之后改过哪些文件：这些文件本地再改，多半只是没同步。
     # 没有这条会误把「本地旧文案」当成「本地新工作」——实测 3 个过时文档
-    # （SZ_APPKEY vs SZ_APP_KEY）就这样被判成独有内容，提交上去等于回退修正。
+    # （同一个 key 的两种拼写）就这样被判成独有内容，提交上去等于回退修正。
     behind = git(["rev-list", "--count", f"HEAD..{ref}"]).stdout.strip()
     trunk_moved = set()
     if behind != "0":

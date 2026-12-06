@@ -127,16 +127,15 @@ bash scripts/demo-onstage.sh
 但 `--limit` / `--id-file` 和上一轮不一致时会直接报错——那不是续跑，是把两批拼起来。
 想扩大批次就换一个 `--out` 重跑。
 
-**换一个平台：`--source sz:`（深圳目录）。** 目录匿名可读，跑一遍就拿得到快照：
+**换一个平台：`--source hzdata:`（赛事受限数据接口）。** 目录与详情都可匿名枚举：
 
 ```bash
-# 只枚举目录（匿名）；样例要平台 appKey，从环境变量读，不进参数也不进证据
-./assay --out out-sz --source sz: audit --limit 5
+# 目录 23,897 条 / 239 页；详情一次给 metadata + preview 样例
+./assay --out out-hz --source hzdata: audit --limit 5
 ```
 
-不带 `SZ_APPKEY` 也能枚举，但每条会明确写「逐条体检未开启」：深圳目录只给字段**数量**，
-不给字段名与说明字数，硬判会把每一条都算成「说明过短」——那不是发现，是尺子缺一格
-（口径与开闸条件见 `docs/ARCHITECTURE.md` 第 8 节、`docs/audit/SHENZHEN.md`）。
+这个接口不给字段清单，声明只能取自样例表头，所以 schema 三项对它是重言式——
+报告里写明「样例级」，不把它当成「字段全对」的发现（口径见 `docs/ARCHITECTURE.md` 第 8 节）。
 
 ### 3.2.1 两次跑出来的东西一样吗：`diff`
 

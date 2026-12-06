@@ -216,7 +216,7 @@ pub(crate) fn list_view(
     // 「逾期 162 条」没有分母时，读者会把分母补成全部条目。这行把账摊开；
     // 老产物没这份账就整行不渲染（`timeliness_text` 返回 `None`）。
     let timeliness = crate::shell::timeliness_text(s.timeliness.as_ref());
-    // `null` 不是 `0`。深圳 2,781 条那批没有任何样例，两个卡片原本会印成
+    // `null` 不是 `0`。另一批 2,781 条那批没有任何样例，两个卡片原本会印成
     // 「0.0% 样例空值率」和「0 天 滞后中位数」——都读作「完美」，而这一批
     // 一个样例都没有。数值位印 `—`，标签自己说清为什么。
     let empty_pct = crate::shell::pct_or_dash(s.empty_rate_mean);
@@ -385,16 +385,41 @@ pub(crate) fn list_view(
     };
 
     let filtered = move || {
-        let q = search.get().to_lowercase();
+        let q = search.get();
         let dd = dept.get();
-        let mut v: Vec<Row> = rows
-            .get()
+        let all = rows.get();
+        // 关键词走倒排索引（`select::index`，W028）：中文按二元组、英文按前缀、
+        // 多个词取与。以前是「名称或部门里含这整串」，于是「公安 宁波」一条都搜不到。
+        //
+        // 三段文本都进索引：名称、部门、说明（AI 解读正文）。说明里才有「停更」
+        // 「样例全为空」这类词——不建进表，搜它们就是零结果。
+        //
+        // 空关键词 = 不筛（浏览全部），与「搜了但没有结果」是两件事。
+        //
+        // 索引每次重建而不缓存：500 行建表在毫秒内（`select::index` 的测试钉着上限），
+        // 缓存则要为 `rows` 的每次变化失效——多一份状态就多一处能忘。
+        let hits = (!q.trim().is_empty()).then(|| {
+            let idx = crate::select::index::Index::build(all.iter().map(|r| {
+                (
+                    r.name.as_str(),
+                    r.dept.as_str(),
+                    r.explain.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
+                )
+            }));
+            idx.search(q.trim())
+        });
+        // 命中的行按相关度重排（`select::rank`，W029）：名称里写着 > 部门是它 >
+        // 说明里提过。这一步只决定「先拿哪些行」，下面按用户选的排序键再排一次；
+        // `sort_rows` 是稳定排序，所以同分时保留的就是相关度顺序。
+        let picked: Vec<Row> = match &hits {
+            Some(h) => crate::select::rank::order(h)
+                .into_iter()
+                .map(|i| all[i].clone())
+                .collect(),
+            None => all.clone(),
+        };
+        let mut v: Vec<Row> = picked
             .into_iter()
-            .filter(|r| {
-                q.is_empty()
-                    || r.name.to_lowercase().contains(&q)
-                    || r.dept.to_lowercase().contains(&q)
-            })
             .filter(|r| dd.is_empty() || r.dept == dd)
             .filter(|r| !only_stopped.get() || r.stopped)
             .filter(|r| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
@@ -491,7 +516,7 @@ pub(crate) fn list_view(
         </section>
 
         <section class="filters" aria-label="筛选与排序">
-            <input class="search" type="search" placeholder="搜索数据集名称或部门…" aria-label="搜索数据集名称或部门"
+            <input class="search" type="search" placeholder="搜索名称、部门或说明，空格分词…" aria-label="搜索数据集名称、部门或说明"
                 prop:value=move || search.get()
                 on:input=move |e| {
                         search.set(event_target_value(&e));
@@ -702,7 +727,7 @@ mod tests {
 
     /// 覆盖率那句话：分母是榜上行数，不是「有证据的条数」。
     ///
-    /// 素材是深圳那批导出：榜上 20 行、`evidenceCount = 0`。修之前印的是
+    /// 素材是另一批导出：榜上 20 行、`evidenceCount = 0`。修之前印的是
     /// 「榜上 0 条全部有证据包」+「剩下那些是平台只给了表头，没有可证的命题」。
     #[test]
     fn coverage_sentence_uses_the_board_as_denominator() {

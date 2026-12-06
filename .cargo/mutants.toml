@@ -17,24 +17,23 @@
 # 文件都已被显式决定」——新增一个判定模块而不登记，闸门直接红。
 # 排除清单与其理由写在那个脚本里（TOML 没有注释位给结构化数据）。
 examine_globs = [
-  "crates/core/src/scoring.rs",         # 字段分类 + 问题分（不变量 1）
-  "crates/core/src/checks.rs",          # 阈值与权重登记表（不变量 10）
-  "crates/core/src/guard.rs",           # 解释层数字护栏：编数字是产品最严重的失效
-  "crates/core/src/drift.rs",           # 漂移判定与退出码 2（不变量 8）
-  "crates/core/src/export.rs",          # 榜单行同形（不变量 9）：列错位会让榜单不可比
-  "crates/core/src/proof.rs",           # 证明对象 = 存证对象（不变量 2）
-  "crates/core/src/history.rs",         # 历史曲线只记计数（不变量 11）
-  "crates/core/src/matrix.rs",          # 矩阵解析边界：行列错位会让命中表整体偏移
-  "crates/core/src/bundle.rs",          # 产物清单的双向闭包判定（不变量 12）
-  "crates/core/src/eval.rs",            # AI 解读评测台：分型与判定顺序，评错的代价和普通判定一样高
-  "crates/core/src/raw_table.rs",       # 存证快照编解码：证明链的格式契约，编解码不对称会让 proof 静默失真
-  "crates/core/src/field_baseline.rs",  # 声明 vs 实际对照：一致/不一致是给人看的结论，判错就是把重言式讲成发现
-  "crates/core/src/admission.rs",       # 准入模式：命中数 vs 阈值，判反了等于把「过」和「不过」互换
-  "crates/core/src/provenance.rs",      # 确权卡/合规表：勾错一项就是把「查到了」说成「没有」，或反之
-  "crates/core/src/redact.rs",          # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
-  "crates/core/src/diff.rs",            # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
-  "crates/core/src/aigc.rs",            # AI 生成内容隐式标识：编号算错或标识读错，会把「查到了」说成「没有」，或反向
-  "crates/core/src/shenzhen_source.rs", # 深圳目录分页与表格解析：缺页判定被改坏会拿半份目录继续算占比
+  "crates/core/src/scoring.rs",        # 字段分类 + 问题分（不变量 1）
+  "crates/core/src/checks.rs",         # 阈值与权重登记表（不变量 10）
+  "crates/core/src/guard.rs",          # 解释层数字护栏：编数字是产品最严重的失效
+  "crates/core/src/drift.rs",          # 漂移判定与退出码 2（不变量 8）
+  "crates/core/src/export.rs",         # 榜单行同形（不变量 9）：列错位会让榜单不可比
+  "crates/core/src/proof.rs",          # 证明对象 = 存证对象（不变量 2）
+  "crates/core/src/history.rs",        # 历史曲线只记计数（不变量 11）
+  "crates/core/src/matrix.rs",         # 矩阵解析边界：行列错位会让命中表整体偏移
+  "crates/core/src/bundle.rs",         # 产物清单的双向闭包判定（不变量 12）
+  "crates/core/src/eval.rs",           # AI 解读评测台：分型与判定顺序，评错的代价和普通判定一样高
+  "crates/core/src/raw_table.rs",      # 存证快照编解码：证明链的格式契约，编解码不对称会让 proof 静默失真
+  "crates/core/src/field_baseline.rs", # 声明 vs 实际对照：一致/不一致是给人看的结论，判错就是把重言式讲成发现
+  "crates/core/src/admission.rs",      # 准入模式：命中数 vs 阈值，判反了等于把「过」和「不过」互换
+  "crates/core/src/provenance.rs",     # 确权卡/合规表：勾错一项就是把「查到了」说成「没有」，或反之
+  "crates/core/src/redact.rs",         # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
+  "crates/core/src/diff.rs",           # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
+  "crates/core/src/aigc.rs",           # AI 生成内容隐式标识：编号算错或标识读错，会把「查到了」说成「没有」，或反向
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。

@@ -411,7 +411,7 @@ mod tests {
     /// 两个源不许写进同一份日志。
     ///
     /// 根因是日志点原来没有身份：唯一的防线是「条数差 2 倍就当不是一批」，
-    /// 而深圳（2,781）与浙江（24,322）差得够多能拦住，换成两个几千条的源就失效。
+    /// 而另一个平台（2,781）与浙江（24,322）差得够多能拦住，换成两个几千条的源就失效。
     /// 现在身份跟着点走，写之前就能判。
     #[test]
     fn appending_a_different_source_is_refused() {
@@ -422,16 +422,16 @@ mod tests {
         // 先记一条浙江的。
         append(p, point("2026-11-14", 5)).unwrap();
 
-        // 深圳的点写进来必须失败，且日志保持原样（不能写一半）。
-        let mut sz = point("2026-11-21", 6);
-        sz.platform = Some("深圳市政府数据开放平台（opendata.sz.gov.cn）".into());
-        let err = append(p, sz).expect_err("不同源必须拒绝");
+        // 另一个平台的点写进来必须失败，且日志保持原样（不能写一半）。
+        let mut hz = point("2026-11-21", 6);
+        hz.platform = Some("赛事受限开放数据（hzdata）".into());
+        let err = append(p, hz).expect_err("不同源必须拒绝");
         let msg = err.to_string();
         assert!(
             msg.contains("浙江省公共数据开放平台"),
             "要点名日志里的源：{msg}"
         );
-        assert!(msg.contains("深圳"), "要点名这一轮的源：{msg}");
+        assert!(msg.contains("hzdata"), "要点名这一轮的源：{msg}");
         assert!(msg.contains("--log"), "要给出下一步：{msg}");
 
         let after = read_log(p).unwrap();

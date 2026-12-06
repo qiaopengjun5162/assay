@@ -42,13 +42,12 @@
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
 - 任务图：`tasks/task_graph.json` **100/100 done**（`python3 scripts/task-graph.py --status` 看现状；
   2026-12-06 实测：100 完成 / 0 待办 / 0 受阻）。
-  先前记的三件「验收达标、实质未到位」不再计入待办，清单在
-  `docs/START_HERE_ZH.md` 第 4 节 A 表：T003（字段口径的最后一环正在用杭州目录补）、
-  T075（曲线仍只有 1 个点）、T093（仍无真实第三方复算记录）。
+  先前记的三件「验收达标、实质未到位」现只剩两件，清单在
+  `docs/START_HERE_ZH.md` 第 4 节 A 表：T075（曲线仍只有 1 个点）、
+  T093（仍无真实第三方复算记录）。T003 已随第二平台改走 hzdata 落地（见 D105）。
   先前那 4 项「做完了但还在 PR 里」的（T001 / T002 / T019 / T098）已经全部合进主干。
-  **T001 仍然只做完了一半**：匿名目录那部分（实抓 2,781 条）已落地，
-  「样例行要 `appKey`」那一段仍然真受阻。这种「一半」最容易被当成两种错答：
-  当成全做完（标 done）或当成没做（重写一遍）——它两头都不是。
+  **T001 现在算做完了**：第二平台不再选数据要实名 key 的那家，目录与详情都走
+  赛事受限数据接口（hzdata，23,897 条 / 239 页），不再有「一半」。
   「不许标 done」那条仍然有效：`--selftest` 全绿、模板字段齐全只证明机制可用，
   被**准备好**了不等于被**验证**了（这条翻过一次车，见 `docs/ENGINEERING_LESSONS_ZH.md`）。
 
@@ -60,21 +59,20 @@
 
 > 这一节一定会过期。读之前先探活：`git worktree list` + `git fetch && gh pr list`。
 > 写它的理由很具体：**主干的任务图里不含下面这些已经做完、还躺在 PR 里的活**。
-> 同一天里两个 AI 各写了一份深圳适配器（当时 683 行 vs 870 行），就是因为谁都没读到
+> 同一天里两个 AI 各写了一份第二平台适配器（当时 683 行 vs 870 行），就是因为谁都没读到
 > 对方的进度。领活前先看这张表，比翻任务图快。
+>
+> 本批还合过两个 AI 各写一份第二平台适配器的分支（#171 / #169 / #174 / #166）。
+> 适配器本身已按 D105 移除（不再接该平台），只留下其中两条字段口径决策，见 D90 / D96。
 
 | PR | 分支 | 做完的事 | 冲突面 |
 |---|---|---|---|
-| #171 | `feat/shenzhen-catalog` | 深圳适配器 **A 版**（主线），决策 D90–D95 | 与 #169 `add/add`；又与主干已落的 fmt/ui 修复撞 3 处（`explain.rs` / `verify-ui.sh` / `ui-shots.sh`），都取主干 |
-| #169 | `feat/rule-parity` | 深圳适配器 B 版 + 两条决策（字段名是标签 / 声明式收不进什么） | 适配器部分已被 #171+#174 取代；**那两条决策没有替代品，别整支关掉** |
-| #174 | `test/sz-http-stubs` | 给 A 版补 4 个 HTTP stub 测试 + `with_base` 注入口 | 叠在 #171 上，随它一起进 |
 | #172 | `fix/ci-unblock` | 解 #163 的 fmt / mutants / wasm 三红 | **主干已自行落下同样三笔**（`47cc809`/`07e63f2`/`aaf2a7c`）→ 现在对本干试合会撞 4 处，只剩经验库那段有价值（见下） |
 | #175 | `chore/gate-budgets` | 三条门禁预算按实测校准 + 一条排障经验 | 只动 `scripts/gate-timing.py` 与经验库 |
 | #170 | `chore/t098-status` | 把 T098 的成果记进任务图 | 与 #167 同批 |
 | #167 | `feat/ruleset-impact` | `compare_rulesets` + 7 个单测（T098） | 无 |
 | #165 | `feat/weekly-history` | 周报 history 追加脚本（T075） | 无 |
 | #164 | `docs/counterparty-verification` | 对手方记录模板（T093） | 无 |
-| #166 | `docs/shenzhen-fork-analysis` | 双实现对比（只分析，不改分支） | 无 |
 | #168 | `docs/parallel-dev-lessons` | 并行开发经验 | 与经验库其他条目同文件 |
 | #173 | `integrate/train-1205` | **预演列车**：9 个分支并入一棵树，40/40 全绿 | 测量仪，默认**不合** |
 
@@ -91,7 +89,7 @@
 `#171` 里也带着一份 `explain.rs` 的 fmt 修复，和主干撞在同一行（`};` vs `}`），取主干那份。
 
 按新顺序在 `rehearsal/v2`（基于 `aaf2a7c`、不含 `#172`）重跑了一次：9 条分支零冲突，
-只有 `chore/gate-budgets`（经验库并集）、`feat/shenzhen-catalog`（mutants 去重 + UI 取
+只有 `chore/gate-budgets`（经验库并集）、第二平台那支（mutants 去重 + UI 取
 `openRow`）、`feat/rule-parity`（决策顺延到 D96/D97）三处要人工解。结果 `just check`
 **40/40 / 257.1 秒 / 630 个用例 / 任务图 97-100 / 决策 95 条 / 清单 `605880ea7037`**，
 受阻项从 4 条降到 3 条——T001 的「匿名目录」那半合进来之后确实不再是阻塞项。
@@ -121,11 +119,8 @@
 
 | 冲突 | 解法 |
 |---|---|
-| `crates/core/src/shenzhen_source.rs`（`add/add`） | 取 A 版（#171）；B 的 HTTP 测试与 `with_base` 已搬到 #174 |
-| `crates/cli/src/main.rs` | 取 A 版接线 |
 | `docs/DECISIONS.md` | 两份新条目并存，编号**顺延**到对方最大值之后，正文按降序排 |
 | `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
-| `.cargo/mutants.toml` | 同一文件只登记一次：留 `aigc.rs` + `shenzhen_source.rs` 两行；加完跑 `taplo fmt` |
 | `docs/ENGINEERING_LESSONS_ZH.md` | 两侧都在末尾追加条目，取并集（谁的先写看合并顺序，不必统一） |
 | `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md` | 两侧都是新增小节（「风险前置」vs「根因优先」），取并集 |
 | `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
@@ -160,7 +155,7 @@
    `grep '<<<<<<<\|>>>>>>>'` 没有输出**不等于**没有标记。今天我就这样把一个还带
    `>>>>>>>` 的 `mutants.toml` 提交了，是 `taplo fmt --check` 抓出来的。
    自查用 `grep -E`，或者干脆直接跑那道会读它的门禁——门禁比眼睛可信。
-6. **整块取一侧之前先看两侧差什么**：`mutants.toml` 的冲突块 b 侧是「老清单 + shenzhen」，
+6. **整块取一侧之前先看两侧差什么**：`mutants.toml` 的冲突块 b 侧是「老清单 + 已删模块」，
    主干刚加的 `aigc.rs` 不在里面；整块取 b 侧等于把主干的新登记删了，而且**不会红**
    （少测一个文件是静默的）。取完先 diff 两侧条目集合，再把缺的补回来。
 7. **量冲突面不用建探针分支**：`git merge-tree --write-tree --name-only <主干> <分支>`
@@ -445,34 +440,23 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 
 待办（非阻塞）：
 
-1. **第二个平台**（原定上海，2026-11-18 实测被挡，见 D25）：
-   上海 `data.sh.gov.cn` 的 `/`、`/api/`、`/api/search` 全部返回 **HTTP 412** + 混淆 JS，
-   是瑞数类动态防护，连接口路径都进不去；江苏 403/504；山东、北京的目录页是服务端渲染 HTML。
-   **改候选为深圳**（`opendata.sz.gov.cn`）：勘察已做完，见 `docs/audit/SHENZHEN.md`。
-   两件事已经明确：目录 `POST /data/api/findPageByParams` **匿名**返回 2,791 条接口
-   （带字段数、数据量、更新周期），所以「停更」今天就能算——`./scripts/sz-probe.sh`
-   第 1b 节当场重算开放级别、周期覆盖率与过期数，不需要 key；但**样例行要 appKey**，
-   而 appKey 不是注册就有，要提交一个「应用成果」（选 web 应用，我们已有站点）
-   并逐个接口订阅。
-   拿到 key 后只剩三步：
-   a) `./scripts/sz-probe.sh <appKey>` 打一次，确认返回是表头/行还是别的形状
-   b) 把 `resId` 的斜杠换成下划线（写成斜杠会得到 200 + HTML，不报错）
-   c) 定字段口径：深圳返回拼音缩写（`NF`/`NMCZRKS`），平台声明是中文，
-      直接沿用浙江的「字段集合不一致」会把 2,791 条全标成问题
-   然后写一个 `CatalogSource` 实现：七个方法（目录分页 / 目录全量 / `meta` / `rows` /
-   `rows_from_raw` / `detail_raw` / `preview_raw`）。
-   **核心库其余模块不需要改**——平台形状从 trait 边界上清掉了（D25），
-   `tests/pipeline.rs` 的假平台不带任何真实平台 JSON 也能跑通全链路。
+1. ~~第二个平台~~ **已完成（改走赛事受限数据接口）**：原定上海，2026-11-18 实测被挡——
+   `data.sh.gov.cn` 的 `/`、`/api/`、`/api/search` 全部 **HTTP 412** + 混淆 JS（瑞数类
+   动态防护）；江苏 403/504；山东、北京的目录页是服务端渲染 HTML。
+   赛期改用赛事受限数据接口（hzdata），已落地成 `crates/core/src/hzdata_source.rs`：
+   目录 23,897 条 / 239 页全量枚举，详情一次给 `metadata` + `preview` 样例，30 条深检
+   跑出 671 条定理 PASS。接入只新增一个文件，`audit` / `aggregate` / `export` 零改动
+   （D25 的边界成立）。
+   已知边界：接口不给字段清单，声明取自样例表头（`DeclaredOrigin::SampleHeader`），
+   schema 三项因此是重言式，报告按「样例级」口径写。
 2. ~~证明从 100 扩到 500~~ **已完成**（2026-12-05 核对：`out-full/proofs.json` 是
    391 个可证数据集 / 4,970 条定理，证据包同为 500 份）。当时实测 63.9 s / 5,923 条 / 506K，
    见 ARCHITECTURE 第 8 节。剩下 109 个平台只给表头、没有可证命题，所以证明是**子集**
    （`proof ⊆ evidence`），不是三个集合必须相等。
 
-待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，4 项 todo、
-3 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数
-（适配器已落地：`crates/core/src/shenzhen_source.rs`，实抓 2,781 条 / 两页；
-CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APPKEY` 读），
-**样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
+待办（2026-12-06 复核：`tasks/task_graph.json` 100/100 done，0 待办 / 0 受阻）：
+第二条线只剩两件事不占任务分母——曲线要等第 2 个数据点（T075）、第三方独立复算
+要等别人愿意下场（T093）。第二平台已改走赛事受限数据接口并落地，见上面第 1 条。
 
 一个已经踩过的坑，别再踩：
 `CatalogSource` trait 已经就位，换平台只需新增一个实现（见待办 1）。
@@ -569,7 +553,6 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 正文数字的出处 | `scripts/check-claims.py`（标注就在 `docs/SUBMISSION.md` 正文里） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
 | 术语 / 中文写作门禁 | `scripts/check-terms.py`、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
-| 深圳平台勘察 | `scripts/sz-probe.sh`、`docs/audit/SHENZHEN.md` |
 | 前端 JSON | `crates/core/src/export.rs` |
 | 单数据集报告 | `crates/core/src/single.rs` |
 | 解释层 / 重试 | `crates/core/src/explain.rs` |
@@ -750,7 +733,7 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 - [ ] 窄视口（≈390px）无横向溢出，分享卡片能展开（见上一节）
 - [ ] `just a11y` 七个视图 `violations=0`；`incomplete` 四项的实测值见上一节表格，变了要重新量
 - [ ] `just verify-live` 通过：线上 github.io 与仓库冻结版逐字节一致、抽一条证据重算哈希对得上、报告与静态资源非 404（交付前对活站验一次，可传自定义域名验镜像）
-- [ ] `just verify-live-negative` 通过：本地假站点上 7 项破坏（data/结构/证据/资源/不可达）都能让线上终检变红，证明它不是橡皮图章
+- [ ] `just verify-live-negative` 通过：本地假站点上 8 项（正向基线 + 7 种破坏：data 被改 / 结构砍条 / 证据字节被改 / 证据文件消失 / 报告 404 / 资源取不到 / 站点不可达）都按预期反应，证明它不是橡皮图章
 - [ ] `just verify-release <tag>` 通过：release 10 资产齐、哈希全对、包内二进制可用
 - [ ] `web/reports` 覆盖导出的前 N 名；`proofs.json` 是其中有数据行的那部分（现为 500 / 391）
 - [ ] 文档更新（README / ARCHITECTURE / DECISIONS 至少一处）

@@ -22,6 +22,7 @@ pub mod motion;
 pub mod navigation;
 pub mod palette;
 pub mod preview_table;
+pub mod rhythm;
 pub mod scrollspy;
 pub mod segmented;
 pub mod shortcuts;

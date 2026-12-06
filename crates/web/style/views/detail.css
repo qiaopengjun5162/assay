@@ -26,7 +26,7 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: var(--p-14) var(--p-16);
 }
 .dim h3 {
   margin: 0 0 8px;
@@ -59,7 +59,7 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 16px 18px;
+  padding: var(--p-16) var(--p-18);
   margin-bottom: 16px;
 }
 .panel h2 {

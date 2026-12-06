@@ -290,7 +290,7 @@
       "area": "foundation",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "前端分层门禁",
       "why": "依赖方向写进文档只挡得住第一次。views 不许碰 web_sys、charts 与 format 不许碰 Leptos、ui 不许反向依赖 views，这三条机器判。",
       "files": [
@@ -307,7 +307,7 @@
       "area": "design",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "色彩令牌单一来源",
       "why": "颜色散在 CSS 里，深色模式就一定是补丁。令牌先进 Rust，再由它生成 CSS 变量，两边不一致时测试当场红。",
       "files": [
@@ -341,7 +341,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "间距与栅格",
       "why": "间距靠手感就是每次改版都重新对齐。四像素基准 + 有限档位，表格与卡片才能在同一根栅格上。",
       "files": [
@@ -375,7 +375,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "层级与阴影",
       "why": "现在所有卡片同一个白底加一根灰线，弹层浮不起来。用半透明与模糊做四级层次，深色模式下阴影要换思路而不是换颜色。",
       "files": [
@@ -518,7 +518,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "阅读节奏与行宽",
       "why": "全站 16px 行高 1.55 从结论读到脚注没有呼吸。编辑式排版靠留白与栏宽分层，不靠加粗和分割线。",
       "files": [
@@ -655,7 +655,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "纯 Rust 搜索索引",
       "why": "现在搜索是每次输入全表 contains，中文还只能整串命中。索引把中文按二元组切、英文按词切，输入即命中，且全程不碰 JS。",
       "files": [
@@ -671,7 +671,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "相关性排序",
       "why": "命中在名称、部门、说明里的权重完全不同，平权排序会让搜「停更」先出来一堆部门名。",
       "files": [

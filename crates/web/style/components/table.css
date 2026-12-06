@@ -16,11 +16,11 @@
   color: var(--muted);
   font-weight: 500;
   width: 150px;
-  padding: 7px 0;
+  padding: var(--p-7) var(--p-0);
   vertical-align: top;
 }
 .kv td {
-  padding: 7px 0;
+  padding: var(--p-7) var(--p-0);
   font-family: var(--mono);
   word-break: break-all;
 }
@@ -55,12 +55,12 @@
   letter-spacing: var(--tracking-kicker);
   color: var(--muted);
   text-transform: uppercase;
-  padding: 9px 16px;
+  padding: var(--p-9) var(--p-16);
   border-bottom: 1px solid var(--line);
   background: var(--bg-sunk);
 }
 .checktable td {
-  padding: 11px 16px;
+  padding: var(--p-11) var(--p-16);
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
@@ -152,7 +152,7 @@
   font-size: var(--fs-12);
   min-height: 34px;
   min-width: 34px;
-  padding: 5px 10px;
+  padding: var(--p-5) var(--p-10);
   border-radius: var(--radius);
   cursor: pointer;
   background: var(--panel);
@@ -183,7 +183,7 @@
 }
 .pggap {
   color: var(--muted);
-  padding: 0 2px;
+  padding: var(--p-0) var(--p-2);
 }
 /* 页码条收成窗口后，中间的页只能从这里直达 */
 .pgjump {
@@ -194,7 +194,7 @@
   color: var(--ink-2);
 }
 .pgjump select {
-  padding: 5px 8px;
+  padding: var(--p-5) var(--p-8);
   border-radius: var(--radius);
   border: 1px solid var(--line-strong);
   background: var(--panel);

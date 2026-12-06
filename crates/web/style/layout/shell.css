@@ -10,7 +10,7 @@
 .wrap {
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: 0 var(--gutter) var(--s-8);
+  padding: var(--p-0) var(--gutter) var(--s-8);
   position: relative;
 }
 

@@ -541,7 +541,7 @@ mod tests {
     fn two_dirs_from_different_sources_say_so_in_the_text() {
         let a = crate::testtmp::TmpDir::new("diff-src-a");
         let b = crate::testtmp::TmpDir::new("diff-src-b");
-        for (d, platform) in [(&a, "浙江省公共数据开放平台"), (&b, "深圳")] {
+        for (d, platform) in [(&a, "浙江省公共数据开放平台"), (&b, "杭州")] {
             std::fs::write(d.join("items.jsonl"), "{\"id\":\"a\"}\n").unwrap();
             std::fs::write(
                 d.join("run.json"),
@@ -551,7 +551,7 @@ mod tests {
         }
         let d = compare_dirs(&a.to_string_lossy(), &b.to_string_lossy()).unwrap();
         assert_eq!(d.a_platform.as_deref(), Some("浙江省公共数据开放平台"));
-        assert_eq!(d.b_platform.as_deref(), Some("深圳"));
+        assert_eq!(d.b_platform.as_deref(), Some("杭州"));
         assert!(d.to_text().contains("来自不同数据源"), "{}", d.to_text());
     }
 }

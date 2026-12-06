@@ -1,5 +1,58 @@
-/* segmented.css：归 W033 分段排序 所有，现在是空占位。
+/* 分段排序控件（W033）：三个排法并排，选中的那一段抬起来。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 为什么不用一排 `<button>`：同组原生 radio 自带左右键切换与 roving tabindex，
+ * 换按钮就要自己管焦点，而 `web_sys` 只许出现在 `platform/`。radio 本体不可见、
+ * 但仍铺满整段——`display: none` 会把它从键盘序里一起摘掉。
  */
+.segmented {
+  display: inline-flex;
+  gap: var(--p-2);
+  padding: var(--p-2);
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+.seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.seg input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seg-label {
+  padding: var(--p-5) var(--p-10);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-12);
+  color: var(--muted);
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+/* 选中：抬起来 + 一道 accent 内描边。不直接把底色刷成 accent——那样文字得换成
+   反色，两套主题里各有一套对比度要证明，而这里的「选了哪个」用形状就说得清。 */
+.seg input:checked + .seg-label {
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.seg:hover input:not(:checked) + .seg-label {
+  color: var(--ink);
+}
+/* 焦点环画在可见的那层上：radio 自己是透明的，环画上去等于没画。 */
+.seg input:focus-visible + .seg-label {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* 减弱动效：过渡全关，选中态立刻到位——淡入淡出在这里只是延迟反馈。 */
+@media (prefers-reduced-motion: reduce) {
+  .seg-label {
+    transition: none;
+  }
+}

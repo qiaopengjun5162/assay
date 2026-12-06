@@ -737,16 +737,15 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "分段排序控件",
       "why": "三种排序现在是一个下拉框，键盘要按三下才换一次。分段控件一眼看全，左右键即切。",
       "files": [
         "crates/web/src/ui/segmented.rs",
         "crates/web/src/select/sort.rs",
-        "crates/web/src/sort.rs",
         "crates/web/style/components/segmented.css"
       ],
-      "accept": "左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过；sort.rs 只剩 pub(crate) use crate::select::sort::*; 一处转发（视图侧 crate::sort:: 不改也能编，删转发留给 W036）",
+      "accept": "左右方向键切换且选中态与状态一致（同组原生 radio 的 checked——aria-pressed 只对 button 有意义，给 radio 加一个是错误用法）；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过（sort.rs 本身已由 W036 删除，转发这一步不再需要）",
       "deps": [
         "W004"
       ]

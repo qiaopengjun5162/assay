@@ -94,8 +94,8 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 54 |
-| 待办 | 46 |
+| 已完成 | 55 |
+| 待办 | 45 |
 | 波次深度 | 11 |
 | 规模分布 | 小 48 / 中 41 / 大 11 |
 
@@ -161,7 +161,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W029 | 相关性排序 | 小 | `crates/web/src/select/rank.rs` | 单测：名称命中排在部门命中之前，部门命中排在说明之前；同分保持原始顺序；空关键词时顺序等于默认排序 |
 | W030 | 命中高亮 | 小 | `crates/web/src/select/highlight.rs`、`crates/web/style/components/mark.css` | 单测：多段命中合并、区间不重叠、空查询零段；返回结构而非拼好的 HTML 字符串；高亮不超过三段 |
 | W032 | 筛选状态编码进 URL | 中 | `crates/web/src/state/url.rs` | 单测：筛选、排序、分页三项往返一致；未知键被忽略而不是报错；超长值截断并保留可解析性 |
-| W033 | 分段排序控件 | 小 | `crates/web/src/ui/segmented.rs` 等 4 个 | 左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过；sort.rs 只剩 pub(crate) use crate::select::sort::*; 一处转发（视图侧 crate::sort:: 不改也能编，删转发留给 W036） |
+| W033 | 分段排序控件 | 小 | `crates/web/src/ui/segmented.rs` 等 3 个 | 左右方向键切换且选中态与状态一致（同组原生 radio 的 checked——aria-pressed 只对 button 有意义，给 radio 加一个是错误用法）；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过（sort.rs 本身已由 W036 删除，转发这一步不再需要） |
 | W034 | 虚拟滚动 | 大 | `crates/web/src/ui/virtual_list.rs` 等 3 个 | 1000 行时 DOM 行节点不超过可见数加缓冲（单测断言上限）；键盘焦点跨窗口滚动不丢；滚动帧率在本地基准内 |
 | W036 | 零结果空状态 | 小 | `crates/web/src/ui/empty.rs` 等 4 个 | 零结果时出现清除筛选入口，点击后 URL 同步清空；单测断言空状态三段文案来自常量；有数据时不渲染空状态节点；顺带把视图里的 crate::sort:: 改成 crate::select::sort::，删掉 sort.rs 转发与 main.rs 的 mod sort |
 | W037 | KPI 条组件化 | 中 | `crates/web/src/ui/kpi.rs` 等 3 个 | 六个 KPI 复用同一组件；数值走格式化模块而非就地拼接（单测断言调用）；KPI 条在窄容器下自动折行不溢出；views/dashboard.rs 里不再就地拼百分比（grep '{:.1}%' 为 0），数值与标签一律走 format::num 与 ui::kpi |

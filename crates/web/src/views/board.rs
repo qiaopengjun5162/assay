@@ -11,6 +11,7 @@ use crate::shell::{
 use crate::spark;
 use crate::ui::empty;
 use crate::ui::kpi::{KpiBar, KpiRow, KpiValue, Tier};
+use crate::ui::segmented::SegmentedSort;
 use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
 
@@ -506,15 +507,13 @@ pub(crate) fn list_view(
                             page.set(1);
                             filters.write_to_hash(1);
                         } />
-                <select aria-label="排序方式" on:change=move |e| {
-                    sort.set(crate::select::sort::coerce_mode(&event_target_value(&e)).to_string());
+                {/* 排序控件（W033）：三段并排，左右键即切。旧版是个 `<select>`，
+                    键盘要按三下才能换一种排法，而且展开时看不到另外两项叫什么。 */}
+                <SegmentedSort current=sort on_pick=Callback::new(move |m: &'static str| {
+                    sort.set(m.to_string());
                     page.set(1);
                     filters.write_to_hash(1);
-                }>
-                    <option value="score" selected=move || sort.get() == "score">"按事实标记"</option>
-                    <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
-                    <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
-                </select>
+                }) />
             </div>
             {/* 分面（W031）：两个维度各自一组。同组多选取或、跨组取与，计数按
                 **其他**维度算——选了「停更」之后每个部门的数字仍是「这个部门有几条停更」，

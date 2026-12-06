@@ -230,16 +230,37 @@ f.onload = async () => {
     ck('清除筛选恢复 25 行', rows(doc).length === 25, txt(doc));
     ck('清空搜索后地址栏也干净了', !/[?&]q=/.test(w.location.hash), w.location.hash);
 
-    // 排序也进地址栏。排序不改行数，只看下拉框与 URL 对不对得上。
-    const sortSel = doc.querySelector('select[aria-label="排序方式"]');
-    sortSel.value = 'lag';
-    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+    // 排序是分段控件（W033）：三段并排、原生 radio。
+    // 左/右键切换是浏览器给同组 radio 的默认行为，JS 合成事件戳不动它，所以这里
+    // 只断「同一组、同一个 name、三段都在」——那正是拿得到键盘语义的前提。
+    const seg = (v) => doc.querySelector('.segmented input[value="' + v + '"]');
+    const segs = () => [...doc.querySelectorAll('.segmented .seg input')];
+    ck('排序是三段并排，不是下拉框',
+       segs().length === 3 && !doc.querySelector('select[aria-label="排序方式"]')
+         && segs().every(x => x.name === 'sort') && segs().every(x => x.type === 'radio'),
+       segs().length + ' 段 / name=' + (segs()[0] || {}).name);
+    ck('三段都有可见的名字且互不相同',
+       new Set([...doc.querySelectorAll('.segmented .seg-label')].map(x => x.textContent)).size === 3,
+       [...doc.querySelectorAll('.segmented .seg-label')].map(x => x.textContent).join(' / '));
+    ck('默认选中第一段', seg('score').checked && !seg('lag').checked,
+       segs().map(x => x.checked).join(','));
+    seg('lag').click();
     await sleep(400);
-    ck('排序写进地址栏', /[?&]sort=lag\b/.test(w.location.hash), w.location.hash);
-    sortSel.value = 'score';
-    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+    ck('点「按停更时长」写进地址栏', /[?&]sort=lag\b/.test(w.location.hash), w.location.hash);
+    ck('选中态跟着状态走：只剩 lag 是 checked',
+       seg('lag').checked && !seg('score').checked && !seg('empty').checked,
+       segs().map(x => x.value + '=' + x.checked).join(' '));
+    seg('score').click();
     await sleep(400);
-    ck('默认排序不写进地址栏', !/[?&]sort=/.test(w.location.hash), w.location.hash);
+    ck('点回默认排法不写进地址栏', !/[?&]sort=/.test(w.location.hash), w.location.hash);
+    // 带 sort= 的链接过来，选中态也得跟上（少了 prop:checked 的话，列表按空值率
+    // 排着、控件却指着「按事实标记」）。
+    w.location.hash = '#/?sort=empty';
+    await sleep(600);
+    ck('带 sort=empty 的链接选中第二段', seg('empty').checked && !seg('score').checked,
+       segs().map(x => x.value + '=' + x.checked).join(' '));
+    w.location.hash = '#/';
+    await sleep(500);
 
     // 分面（W031）：问题类型那组的复选框 → 地址栏 → 全新导航回来，状态要跟着 URL 走。
     // 少了 prop:checked 这一步，症状是「链接里明明写着 fpr=st，列表也筛了，

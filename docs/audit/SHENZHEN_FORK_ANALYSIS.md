@@ -107,6 +107,11 @@
    并在 `docs/audit/SHENZHEN.md` 和 CLI 帮助里同步。建议 `SZ_APP_KEY`
    （下划线，`SZ_KEY_ENV` 常量在 CLI 侧已有使用），但这属于口径决定，
    不是技术必然。
+   **2026-12-06 已定：用 `SZ_APPKEY`**（合并进来的实现是 A 的写法，
+   `shenzhen_source::KEY_ENV` 是唯一来源）。其余文档已按这个名字统一，
+   此前 `ARCHITECTURE` / `HANDOFF` / `USER_GUIDE` / `PROGRESS` 四处写的是
+   `SZ_APP_KEY`——按文档设环境变量的人会得到「缺 appKey」，而代码永远不会读他
+   设的那一项。
 5. **合并前两版都别再单独加功能**：继续各写只会扩大分叉面。
 
 ## 六、本文档不做什么

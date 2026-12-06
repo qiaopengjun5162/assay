@@ -471,7 +471,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，4 项 todo、
 3 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数
 （适配器已落地：`crates/core/src/shenzhen_source.rs`，实抓 2,781 条 / 两页；
-CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APP_KEY` 读），
+CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APPKEY` 读），
 **样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 
 一个已经踩过的坑，别再踩：

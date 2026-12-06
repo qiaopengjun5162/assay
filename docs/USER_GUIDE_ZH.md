@@ -134,7 +134,7 @@ bash scripts/demo-onstage.sh
 ./assay --out out-sz --source sz: audit --limit 5
 ```
 
-不带 `SZ_APP_KEY` 也能枚举，但每条会明确写「逐条体检未开启」：深圳目录只给字段**数量**，
+不带 `SZ_APPKEY` 也能枚举，但每条会明确写「逐条体检未开启」：深圳目录只给字段**数量**，
 不给字段名与说明字数，硬判会把每一条都算成「说明过短」——那不是发现，是尺子缺一格
 （口径与开闸条件见 `docs/ARCHITECTURE.md` 第 8 节、`docs/audit/SHENZHEN.md`）。
 

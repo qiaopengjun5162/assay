@@ -23,6 +23,9 @@
 }
 .bar-label {
   color: var(--ink-2);
+  /* 右对齐贴到轨道起点：长短不一的名字右边缘落在同一条竖线上，
+     差值才只由条长表达。左对齐时部门名的长度会先被读成差距。 */
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -69,4 +72,12 @@
 .bar-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+/* 截断说明：被截掉的条数与合计值由 charts::truncation_note 算，
+   这里只负责让它读起来是「图的脚注」而不是正文。 */
+.bars__note {
+  margin-top: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
 }

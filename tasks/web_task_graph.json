@@ -1131,7 +1131,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "部门横向条形图",
       "why": "部门排名现在是一列数字，长度差异要心算。条形图的长度就是答案。",
       "files": [

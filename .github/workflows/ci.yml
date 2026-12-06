@@ -374,7 +374,7 @@ jobs:
     # 40 是给冷缓存 + 拥挤留余量，不是给「跑不完」留借口。
     timeout-minutes: 40
     strategy:
-      # 一片失败不取消其他片：没有其它三片的结果，合并那一步判不了，只会得出
+      # 一片失败不取消其他片：没有其它七片的结果，合并那一步判不了，只会得出
       # 「不可信」，看不出是第几片出的问题。
       fail-fast: false
       matrix:
@@ -417,7 +417,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # 少一片就是少一批变异体，而判定只会看「并起来的结果够不够硬」——
-      # 它不会自己发现「本来该有 4 片」。`--merge-from` 缺一片直接退出 2。
+      # 它不会自己发现「本来该有 8 片」。`--merge-from` 缺一片直接退出 2。
       - name: 收取各片结果
         uses: actions/download-artifact@v4
         with:

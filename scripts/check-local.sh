@@ -45,6 +45,7 @@ declare -A SKIP=(
   [verify-package-selftest]="同上要 tar；打包/解包在 macOS 与 Linux 上文件数就不一样"
   [offline-selftest]="靠 unshare/网络命名空间断网，macOS 没有，三平台行为不可比"
   [wasm-offline-selftest]="要 wasm32-unknown-unknown target 与模型缓存，新环境得先装一轮"
+  [og-check]="要无头 Chrome；本机由 just check 跑，CI 在视觉 job 里跑，子集里不再多开一档"
   [ui-zoom]="要无头 Chrome 与构建好的 dist（just web），三平台都能跑但不在子集里重复建一遍前端"
   [web-coverage]="要 cargo-llvm-cov 并整轮重编 assay-web（llvm 插桩），子集里跑会把它变成分钟级；CI 的 coverage job 跑同一条命令"
 )

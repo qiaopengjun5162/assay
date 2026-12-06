@@ -60,6 +60,7 @@ GATES=(
   "verify-evidence|local|证据改一个字节、整份消失"
   "verify-reports|local|改掉报告里印的 SHA-256"
   "verify-bundle|local|孤儿文件、被改、缺失，三种都要红"
+  "og-check|selftest|门禁自带 --selftest：五个用例（过期 / 无摘要块 / 尺寸不对 / meta 不同步 / 干净卡）前四条必须红"
   "proofs|local|往证明里塞一行 sorry"
   "gate-negative|self|本脚本就是负向自测"
   "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的进度数字"
@@ -135,7 +136,7 @@ registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }';
 
 # 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本叫 check-architecture）。
 # 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" )
+declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" ["og-check"]="og-render" )
 
 script_of() {
   local gate="$1"

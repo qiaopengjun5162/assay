@@ -1059,7 +1059,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "批次对比页",
       "why": "历史曲线已经记了七项计数，但没有一页能并排看两个批次差在哪。对比页是「这周到底变好了没有」的回答。",
       "files": [

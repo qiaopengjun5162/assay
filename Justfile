@@ -165,6 +165,20 @@ bundle:
 verify-bundle:
     cargo run --release -q -p assay -- verify-bundle --root web
 
+# 分享卡片：从当批 web/data.json 重渲 1200×630 的 og.png。换批次后跑一次——
+# 图上的数字和页面正文同一个来源，手抄的那份迟早停在上一批。
+# `--check` 只验不写盘（PNG 里嵌的输入摘要 / 尺寸 / index.html 的 og: meta 三样），
+# `--selftest` 证明它抓得住过期、无摘要、尺寸不对、meta 不同步四种坏卡。
+# 不进 `just bundle`：清单刻意不收 og.png，重渲不该动一次整仓哈希。
+og:
+    ./scripts/og-render.sh
+
+og-check:
+    ./scripts/og-render.sh --check
+
+og-selftest:
+    ./scripts/og-render.sh --selftest
+
 # 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）。
 # 附带覆盖对账：`just check` 里新挂一道门禁，却没说清它靠什么证明会红，直接红。
 # --list 看登记表；--coverage 只做静态对账、不跑用例（秒回）。
@@ -228,7 +242,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。

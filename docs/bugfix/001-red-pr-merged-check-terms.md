@@ -58,3 +58,15 @@ crates/web/src/views/proof_links.rs:31: 「榜单」→ 改成 数据集目录 /
 - PR #281：`mergeCommit ec5f8f1`，检查结果见 `gh pr view 281 --json statusCheckRollup`。
 - 修复提交 `2a13891`；门禁 `scripts/merge-guard.sh` 自测输出
   「自测通过：该拦的七类都拦下，干净 PR 不误杀」。
+
+## 同日复发（#285）
+
+修完本条不到两小时，PR #285（W031 分面筛选）又在 `rust · fmt / clippy / test / deny`
+为 FAILURE、八个 mutants 分片还在跑的情况下被合入。这次合并用的是 merge commit 而不是
+squash，合并后那一轮 CI 反而绿了——所以 PR 级那口红是瞬时的（**推理**：同一分支上三次
+push 的 run 有两次是 cancelled，失败很可能来自被取消那轮的残留或当时盘满，
+日志在写这条时还取不到，标未验证）。
+
+复发说明一件事：**门禁存在 ≠ 门禁被走**。`just pr-ready` 只写了一处文档，没人念就不生效。
+下一步要么把它挂进合并动作本身（`gh` alias / shell 函数），要么在 PR 模板顶部要求贴
+`just pr-ready` 的输出——光有脚本，纪律还是靠记性。

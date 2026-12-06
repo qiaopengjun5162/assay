@@ -346,6 +346,11 @@ pr-ready NUMBER:
 merge-guard-selftest:
     ./scripts/merge-guard.sh --selftest
 
+# 合并：先过门禁，再合。只走 `gh pr merge` 等于没门禁——它不看 checks。
+merge-pr NUMBER:
+    ./scripts/merge-guard.sh --pr {{NUMBER}}
+    gh pr merge {{NUMBER}} --squash --delete-branch
+
 # README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
 # 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。
 # 门禁自己在临时目录里跑，--out 全部重定向，绝不写仓库。

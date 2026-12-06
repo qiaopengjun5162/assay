@@ -1238,7 +1238,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "图表提示框",
       "why": "图上读数现在只能靠估。提示框要同时支持鼠标、键盘与触摸，而且不能越出容器。",
       "files": [

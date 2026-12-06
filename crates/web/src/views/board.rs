@@ -10,6 +10,7 @@ use crate::shell::{
 };
 use crate::spark;
 use crate::ui::empty;
+use crate::ui::kpi::{KpiBar, KpiRow, KpiValue, Tier};
 use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
 
@@ -210,30 +211,21 @@ pub(crate) fn list_view(
     let timeliness = crate::shell::timeliness_text(s.timeliness.as_ref());
     // `null` 不是 `0`。另一批 2,781 条那批没有任何样例，两个卡片原本会印成
     // 「0.0% 样例空值率」和「0 天 滞后中位数」——都读作「完美」，而这一批
-    // 一个样例都没有。数值位印 `—`，标签自己说清为什么。
-    let empty_pct = crate::shell::pct_or_dash(s.empty_rate_mean);
-    let empty_pct_label = crate::shell::label_with_hint(
-        "样例级平均空值率",
-        s.empty_rate_mean.is_none(),
-        "本批没有样例",
-    );
-    let lag_median = crate::shell::days_or_dash(s.lag_median_days);
-    let lag_median_label = crate::shell::label_with_hint(
-        "更新滞后中位数（天）",
-        s.lag_median_days.is_none(),
-        "没有可用的更新时间",
-    );
+    // 一个样例都没有。数值位交给 `KpiValue::Percent/Days`，缺值印 `—`；
+    // 标签自己说清为什么（`hint` 只在缺值时才显示）。
+    let empty_pct = KpiValue::Percent(s.empty_rate_mean);
+    let lag_median = KpiValue::Days(s.lag_median_days);
     // 没有字段清单时，「声明列数与实际不符 0」是 0/0，不是「字段全对」。
-    let mismatch_num = if s.schema_no_basis {
-        "—".to_string()
+    let mismatch = if s.schema_no_basis {
+        KpiValue::Missing
     } else {
-        fmt_num(s.schema_mismatch)
+        KpiValue::Count(s.schema_mismatch)
     };
-    let mismatch_label = crate::shell::label_with_hint(
-        "声明列数与实际不符",
-        s.schema_no_basis,
-        "没有字段清单，无法对照",
-    );
+    // 分母是全部数据集；没有审计数时比例算不出来，印 `—` 而不是 0.0%。
+    let lag_over90 = KpiValue::Percent(crate::format::num::pct(
+        s.lag_over90_days as f64,
+        s.audited as f64,
+    ));
 
     let exhibit_view = exhibit.map(|e| {
         let id = e.id.clone();
@@ -415,17 +407,44 @@ pub(crate) fn list_view(
             颜色都挂条件：值为 0 就是「这一条没问题」，不该染色。以前这里
             写死 class，于是「不符 0 个」也是红的——红表示存在不符，0 不是。
             同理 schema_no_basis 时显示的是「—」（0/0 不可判定），也不是坏消息。 */}
-        <section class="stats">
-            <div class="stat"><div class="num">{fmt_num(s.audited)}</div><div class="lbl">"纳入体检的数据集"</div></div>
-            <div class={if s.lag_over90_days > 0 { "stat warn" } else { "stat" }}><div class="num">{format!("{:.1}%", if s.audited > 0 { s.lag_over90_days as f64 / s.audited as f64 * 100.0 } else { 0.0 })}</div>
-                <div class="lbl">{format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))}</div></div>
-            <div class={if s.empty_rate_over30 > 0 { "stat warn" } else { "stat" }}><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
-            <div class={if s.all_empty_column_datasets > 0 { "stat warn" } else { "stat" }}><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
-            <div class={if s.schema_mismatch > 0 && !s.schema_no_basis { "stat bad" } else { "stat" }}><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
-            <div class="stat"><div class="num">{fmt_num(s.stopped_update)}</div><div class="lbl">"标注停更"</div></div>
-            <div class="stat"><div class="num">{empty_pct}</div><div class="lbl">{empty_pct_label}</div></div>
-            <div class="stat"><div class="num">{lag_median}</div><div class="lbl">{lag_median_label}</div></div>
-        </section>
+        <KpiRow>
+            <KpiBar value=KpiValue::Count(s.audited) label="纳入体检的数据集" hint=None />
+            <KpiBar
+                value=lag_over90.clone()
+                label=format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))
+                hint=None
+                tier=Tier::for_count(s.lag_over90_days)
+            />
+            <KpiBar
+                value=KpiValue::Count(s.empty_rate_over30)
+                label="样例空值率 > 30%"
+                hint=None
+                tier=Tier::for_count(s.empty_rate_over30)
+            />
+            <KpiBar
+                value=KpiValue::Count(s.all_empty_column_datasets)
+                label="存在整列为空"
+                hint=None
+                tier=Tier::for_count(s.all_empty_column_datasets)
+            />
+            <KpiBar
+                value=mismatch.clone()
+                label="声明列数与实际不符"
+                hint=Some("没有字段清单，无法对照".to_string())
+                tier=Tier::for_mismatch(s.schema_mismatch, !s.schema_no_basis)
+            />
+            <KpiBar value=KpiValue::Count(s.stopped_update) label="标注停更" hint=None />
+            <KpiBar
+                value=empty_pct.clone()
+                label="样例级平均空值率"
+                hint=Some("本批没有样例".to_string())
+            />
+            <KpiBar
+                value=lag_median.clone()
+                label="更新滞后中位数（天）"
+                hint=Some("没有可用的更新时间".to_string())
+            />
+        </KpiRow>
         <p class="coverage">{coverage_text(rows.get().len(), s.evidence_count, s.proof_count, s.explain_count)}</p>
 
         <Dashboard data=data.clone() route=route />

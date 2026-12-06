@@ -567,38 +567,16 @@ fn top_writings(m: &std::collections::BTreeMap<String, u64>, n: usize) -> String
         .join(" / ")
 }
 
-/// 可选百分比 → 页面上的数字位。**`None` 印 `—`，绝不印 `0.0%`**。
-///
-/// `summary.emptyRateMean` 在没有可测样本时是 `null`，而卡片原本写的是
-/// `unwrap_or(0.0)`：一份没有样例的批次，首屏会印出「0.0% 样例级平均空值率」——
-/// 读者读成「数据很干净」，实际是「这条根本没测」。整个产品的卖点是
-/// 「它说的和它给的是不是一回事」，自己先把「没测」说成「满分」，后面的数字
-/// 就都不必看了。
-pub(crate) fn pct_or_dash(v: Option<f64>) -> String {
-    match v {
-        Some(x) => format!("{:.1}%", x * 100.0),
-        None => "—".to_string(),
-    }
-}
-
 /// 可选天数 → 页面上的数字位。`None` 印 `—`，`Some(0)` 照实印 `0`。
 ///
 /// 这两个必须分开：滞后中位数 `0` 天是真实结论（全都在今天更新），
 /// `null` 是「一条都算不出滞后天数」——把它们印成同一个 `0`，
 /// 等于把「无法测量」写成「表现最好」。
+/// 百分比与标签拼接同理收在 `ui::kpi`（W037）；这里只留仍在被引用的天数口径。
 pub(crate) fn days_or_dash(v: Option<i64>) -> String {
     match v {
         Some(d) => d.to_string(),
         None => "—".to_string(),
-    }
-}
-
-/// 数字位印 `—` 时，标签要自己说清为什么，不能留一个没头没脑的破折号。
-pub(crate) fn label_with_hint(base: &str, missing: bool, hint: &str) -> String {
-    if missing {
-        format!("{base}（{hint}）")
-    } else {
-        base.to_string()
     }
 }
 
@@ -876,23 +854,12 @@ mod tests {
     /// 另一批 2,781 条那批 `withPreview = 0`、`lagMedianDays = null`，
     /// 卡片原本会印成「0.0% 样例空值率」和「0 天 更新滞后中位数」，
     /// 两个都是最漂亮的读数，而这一批压根没有任何样例。
+    /// 百分比那一半随 W037 搬进 `ui::kpi` 的单测（同一组断言），这里只剩天数。
     #[test]
     fn missing_numbers_are_not_rendered_as_zero() {
-        assert_eq!(pct_or_dash(None), "—");
         assert_eq!(days_or_dash(None), "—");
 
         // 真的 0 要照实印 0：这里不能为了「避免误读」把真实结论也抹掉。
-        assert_eq!(pct_or_dash(Some(0.0)), "0.0%");
         assert_eq!(days_or_dash(Some(0)), "0");
-
-        // 数字位是破折号时，标签必须自己解释，否则读者只看到一个空指标。
-        assert!(
-            label_with_hint("样例级平均空值率", true, "本批没有样例").contains("本批没有样例"),
-            "缺数据时标签要说清原因"
-        );
-        assert_eq!(
-            label_with_hint("样例级平均空值率", false, "本批没有样例"),
-            "样例级平均空值率"
-        );
     }
 }

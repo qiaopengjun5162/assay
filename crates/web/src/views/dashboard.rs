@@ -7,6 +7,7 @@ use crate::shell::{
     boundary_notice, checks_section, fmt_num, pager_nav, row_view, urlencoding, Route,
 };
 use crate::ui::breadcrumb::Breadcrumb;
+use crate::ui::kpi::{self, KpiBar, KpiRow, KpiValue, Tier};
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，
@@ -83,7 +84,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
             (
                 format!("s{}", i % SLICE_CLASSES + 1),
                 s.label.clone(),
-                format!("{:.1}%", s.pct),
+                kpi::percent_text(s.pct),
             )
         })
         .collect();
@@ -353,22 +354,12 @@ pub(crate) fn dept_view(
         .collect();
     let shown = listed.len();
     let audited = data.summary.audited;
-    let share = if audited == 0 {
-        String::new()
-    } else {
-        format!("{:.2}%", d.n as f64 / audited as f64 * 100.0)
-    };
-    let pct = |a: u64| {
-        if d.n == 0 {
-            String::new()
-        } else {
-            format!("{:.1}%", a as f64 / d.n as f64 * 100.0)
-        }
-    };
-    let empty_avg = d
-        .empty_avg
-        .map(|v| format!("{:.1}%", v * 100.0))
-        .unwrap_or_else(|| "无样例".to_string());
+    // 两个百分比都走 ui::kpi：份额两位小数（份额常常不到 1%），部门内占比一位，
+    // 分母为 0 一律印 `—` 而不是 `0.0%`。
+    let share = kpi::share_text(d.n as f64, audited as f64);
+    // `d.n` 先取成局部量：闭包要活到 `'static`（view 宏），借一个临时引用不行。
+    let dept_n = d.n;
+    let pct = move |a: u64| kpi::pct_text(kpi::ratio(a as f64, dept_n as f64));
     let dept_href = format!("#/?dept={}", urlencoding(name));
     let hidden = d.n.saturating_sub(shown as u64);
 
@@ -383,25 +374,33 @@ pub(crate) fn dept_view(
         {/* 与首页同一套语义：红只给「声明与实际不符」，停更降为琥珀。
 
             两格都挂条件：值为 0 时是「这条没问题」，保持中性不染色。部门页
-            尤其明显——宁波这类部门不符数就是 0，写死 class 只会把 0 染成红。 */}
-        <section class="stats">
-            <div class={if d.stopped > 0 { "stat warn" } else { "stat" }}>
-                <div class="num">{fmt_num(d.stopped)}</div>
-                <div class="lbl">{format!("标了停更（占部门内 {}）", pct(d.stopped))}</div>
-            </div>
-            <div class={if d.mismatch > 0 { "stat bad" } else { "stat" }}>
-                <div class="num">{fmt_num(d.mismatch)}</div>
-                <div class="lbl">{format!("声明列数与实际不符（占 {}）", pct(d.mismatch))}</div>
-            </div>
-            <div class="stat">
-                <div class="num">{empty_avg}</div>
-                <div class="lbl">"样例级平均空值率"</div>
-            </div>
-            <div class="stat">
-                <div class="num">{fmt_num(rank as u64)}</div>
-                <div class="lbl">{format!("停更数量（共 {} 个部门）", fmt_num(total_depts as u64))}</div>
-            </div>
-        </section>
+            尤其明显——宁波这类部门不符数就是 0，写死 class 只会把 0 染成红。
+            分档、缺值、标签全部由 `ui::kpi` 决定，这里只给数。 */}
+        <KpiRow>
+            <KpiBar
+                value=KpiValue::Count(d.stopped)
+                label=format!("标了停更（占部门内 {}）", pct(d.stopped))
+                hint=None
+                tier=Tier::for_count(d.stopped)
+            />
+            <KpiBar
+                value=KpiValue::Count(d.mismatch)
+                label=format!("声明列数与实际不符（占 {}）", pct(d.mismatch))
+                hint=None
+                tier=Tier::for_mismatch(d.mismatch, true)
+            />
+            // 没有样例时印 `—`，标签自己说清原因：部门里一条样例都没有，是「没测」。
+            <KpiBar
+                value=KpiValue::Percent(d.empty_avg)
+                label="样例级平均空值率"
+                hint=Some("本部门没有样例".to_string())
+            />
+            <KpiBar
+                value=KpiValue::Count(rank as u64)
+                label=format!("停更数量（共 {} 个部门）", fmt_num(total_depts as u64))
+                hint=None
+            />
+        </KpiRow>
 
         <p class="filter-note">
             "这些是全量统计（"{fmt_num(audited)}" 个数据集都查过）。下面只列"

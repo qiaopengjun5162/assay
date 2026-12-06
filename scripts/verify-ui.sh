@@ -323,10 +323,11 @@ f.onload = async () => {
     if (await route(w, doc, '#/proof/' + encodeURIComponent('HuZoVx_QGmxtyEgbHu_Ulw=='),
                     d => !!d.querySelector('.pass-card'), '证明详情')) {
       const stamp = doc.querySelector('.pass-card .stamp');
-      const thm = doc.querySelector('.lean-lines .theorem');
+      const theoremLink = doc.querySelector('.lean-lines .theorem');
       ck('证明详情 PASS + 真定理（名字是可点的固定链接）',
-         !!stamp && !!thm && (thm.getAttribute('href') || '').includes('?t='),
-         (stamp?.textContent || '?') + ' / 定理=' + (thm?.textContent || '找不到 .lean-lines .theorem'));
+         !!stamp && !!theoremLink && (theoremLink.getAttribute('href') || '').includes('?t='),
+         (stamp?.textContent || '?') + ' / 定理=' +
+           (theoremLink?.textContent || '找不到 .lean-lines .theorem'));
     }
 
     // ⑦ 载入自己的 data.json / 恢复展板：真正的文件输入，不是改内部状态

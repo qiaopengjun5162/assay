@@ -272,7 +272,7 @@ pub fn aggregate(items_path, catalog_path, out_dir) -> Result<Value>;
 ```
 
 基准日不再写死在仓库里：每批 `run.json` 记下自己的 `capturedAt`，同一批重跑逐字可复现，
-换批就换基准日。拿不到就报错，不猜一个日期。见 D63。
+换批就换基准日。拿不到就报错，不猜一个日期。见 D101。
 
 - 排序并列时按首次出现顺序（复刻 Python `Counter.most_common` / 稳定排序）。
 - 所有比例保留 4 位小数，`round_to` 用格式化实现，与 Python `round` 同口径。
@@ -582,7 +582,7 @@ GET /v1/datasets/{ext_id}/history
 2. **证明对象 = 存证对象**：`proof` 必须优先读 `evidence/<id>/preview.json`。
 3. **哈希算在原始字节上**：证据包用 `post_raw`，不要 `send_json` 后重新序列化。
 4. **`proofs.json` 的 sha256 用 Python 兼容 JSON**（分隔符逗号+空格），否则历史哈希漂移。
-5. **基准日随批次**：从本批 `run.json` 的 `capturedAt` 读，不读系统时间；同一批重跑结论相同，换批次基准日跟着换。见 D63。
+5. **基准日随批次**：从本批 `run.json` 的 `capturedAt` 读，不读系统时间；同一批重跑结论相同，换批次基准日跟着换。见 D101。
 6. **模型不参与取数、不参与算数**：解释层的输入只有事实字典，输出必须过 `guard::check`。
 7. **前端零写入**：WASM 只 GET，不 POST；断网也要能看已加载的数据。
 8. **CI 不访问政府网站**：CI 只跑单测与黄金文件（`fixtures/expected.lean`）。

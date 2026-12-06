@@ -43,7 +43,7 @@ BLOCK = re.compile(re.escape(START) + r"(.*?)" + re.escape(END), re.S)
 #: 保留空号而不重排，因为文档按号引用，重排会让所有「见 D83」指错地方。
 GAPS: dict[int, str] = {
     46: "提纲里排过号、正文从未落笔（历史里不存在，不是删的）；保留空号避免引用位移",
-    63: "同 D46：提纲排过号、从未落笔；保留空号避免引用位移",
+    63: "同 D46：提纲排过号、从未落笔；保留空号避免引用位移（main 上一度用它记「基准日属于批次」，合入主干时改号 D101）",
 }
 
 NOTE = "（这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）"
@@ -94,7 +94,9 @@ def structural(rows: list[tuple[int, str, str]], gaps: dict[int, str]) -> list[s
     seen: set[int] = set()
     for n in nums:
         if n in seen:
-            problems.append(f"编号 D{n} 出现了不止一次：同一个号指向两条决策，引用会指错")
+            problems.append(
+                f"编号 D{n} 出现了不止一次：同一个号指向两条决策，引用会指错"
+            )
         seen.add(n)
     if nums:
         for n in range(1, max(nums) + 1):
@@ -105,7 +107,9 @@ def structural(rows: list[tuple[int, str, str]], gaps: dict[int, str]) -> list[s
                 )
     for num, _, status in rows:
         if status != "有效" and not re.fullmatch(r"被 D\d+ 取代", status):
-            problems.append(f"D{num} 的状态写成「{status}」，只认「有效」与「被 D<n> 取代」")
+            problems.append(
+                f"D{num} 的状态写成「{status}」，只认「有效」与「被 D<n> 取代」"
+            )
     return problems
 
 
@@ -127,7 +131,10 @@ def check(path: Path, gaps: dict[int, str] | None = None) -> int:
     text = read(path)
     rows = entries(text)
     if not rows:
-        print("  正文里一条 `## D<n>` 都没找到：这不是「索引一致」，是读错了文件", file=sys.stderr)
+        print(
+            "  正文里一条 `## D<n>` 都没找到：这不是「索引一致」，是读错了文件",
+            file=sys.stderr,
+        )
         return 1
     problems = structural(rows, GAPS if gaps is None else gaps)
     want = render(rows)
@@ -138,15 +145,21 @@ def check(path: Path, gaps: dict[int, str] | None = None) -> int:
         have = [ln for ln in m.group(1).splitlines() if ln.startswith("|")]
         want_rows = [ln for ln in want.splitlines() if ln.startswith("|")]
         stale = next(
-            (f"表里是「{a}」，正文是「{b}」"
-             for a, b in zip(have, want_rows) if a != b),
+            (
+                f"表里是「{a}」，正文是「{b}」"
+                for a, b in zip(have, want_rows)
+                if a != b
+            ),
             f"表里 {len(have)} 行，正文 {len(want_rows)} 行",
         )
         problems.append(f"索引表与正文不一致：{stale}")
     if problems:
         for p in problems:
             print(f"  ✗ {p}", file=sys.stderr)
-        print("  改法：just decisions-index（重写表）；结构问题按提示改正文。", file=sys.stderr)
+        print(
+            "  改法：just decisions-index（重写表）；结构问题按提示改正文。",
+            file=sys.stderr,
+        )
         return 1
     print(f"  ✓ {len(rows)} 条决策：索引与正文一致，编号不重复、不跳号。")
     return 0
@@ -223,9 +236,7 @@ def selftest() -> int:
     def drop() -> None:
         text = f.read_text(encoding="utf-8")
         f.write_text(
-            re.sub(
-                re.escape(START) + r".*?" + re.escape(END), "", text, flags=re.S
-            ),
+            re.sub(re.escape(START) + r".*?" + re.escape(END), "", text, flags=re.S),
             encoding="utf-8",
         )
 

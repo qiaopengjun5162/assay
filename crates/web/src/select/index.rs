@@ -227,7 +227,11 @@ fn index_terms(text: &str) -> Vec<String> {
 
 /// 查询用：中文只切二元组（单字段查单字表）。查询也切单字会让「公安」退化成
 /// 「公」与「安」两个词元的与——不连续的「公……安」也会命中，等于把误命中放大。
-fn query_terms(query: &str) -> Vec<String> {
+///
+/// `pub(crate)` 是给 W030 的命中高亮用的：它要标的那几段必须与这里切出来的
+/// 词元一一对应。高亮自己再切一遍，就会有一天出现「列表说命中、行里没标」——
+/// 两份切法都不报错，只是给出两个答案。
+pub(crate) fn query_terms(query: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for token in tokens(query) {
         match token {

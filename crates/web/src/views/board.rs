@@ -624,6 +624,10 @@ pub(crate) fn list_view(
             // 一次算出「这页的行」和「页码条」：同一个筛选+排序结果，
             // 分两处各算一遍等于把 500 行排两次，还容易两处对不上。
             let all = filtered();
+            // 高亮用的就是这一轮筛选的关键词。`filtered()` 已经读过 `search`，
+            // 这里再读一次是为了拿到值本身：翻页不重建行，打字则整块重算，
+            // 标出来的段就跟着关键词走。
+            let q = search.get();
             let total = all.len();
             let cur = pager::clamp_page(page.get(), total);
             let (start, here) = pager::slice(&all, cur);
@@ -633,7 +637,7 @@ pub(crate) fn list_view(
                 .iter()
                 .cloned()
                 .enumerate()
-                .map(|(i, r)| row_view(start + i, r, route))
+                .map(|(i, r)| row_view(start + i, r, route, q.trim()))
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows_view}</section>

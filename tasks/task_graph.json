@@ -51,7 +51,7 @@
       "files": [
         "docs/DECISIONS.md"
       ],
-      "accept": "新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。剩余：映射表未经真实响应核验（无 appKey），D96 标「未验证」——拿到 key 后第一件事是用一条完整真实响应核映射表。",
+      "accept": "新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。**口径已定**：适配器不做映射比对、只比字段数，所以映射准不准不影响结论——这是边界不是待办。",
       "deps": [
         "T002"
       ],

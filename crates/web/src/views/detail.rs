@@ -3,6 +3,7 @@
 use crate::model::{Data, Row};
 use crate::pager;
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
+use crate::ui::breadcrumb::Breadcrumb;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use leptos::prelude::*;
 use sha2::Digest;
@@ -24,7 +25,7 @@ pub(crate) fn proofs_index(
         .collect();
     let count = proven.len();
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 机器证明"</nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">"机器证明索引"</h1>
         <p class="lede">
             "榜上有 "{fmt_num(count as u64)}" 条数据集的数值结论由 Lean 4 内核复核过。"
@@ -52,7 +53,17 @@ pub(crate) fn proofs_index(
 
 pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl IntoView {
     let Some(r) = data.datasets.iter().find(|r| r.id == id).cloned() else {
-        return view! { <section class="panel"><h2>"找不到这个数据集"</h2><p class="hint">"链接可能来自另一份 data.json。"</p></section> }.into_any();
+        // 找不到也要留面包屑与回头路：这一条通常是「链接来自另一份 data.json」或
+        // 手改了地址栏，把人困在一句死胡同的错误信息上没有任何帮助。
+        return view! {
+            <Breadcrumb route=route />
+            <section class="panel">
+                <h2>"找不到这个数据集"</h2>
+                <p class="hint">"链接可能来自另一份 data.json。"</p>
+                <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
+            </section>
+        }
+        .into_any();
     };
     let id_for_proof = r.id.clone();
     let bad = r.declared_cols != r.sample_cols || r.all_empty_cols > 0 || r.stopped;
@@ -151,7 +162,7 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     let report_href = r.report_path();
 
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 数据集详情"</nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">{r.name.clone()}</h1>
         <div class="meta-chips">
             <a class="chip" href=format!("#/?dept={}", urlencoding(&r.dept))
@@ -580,15 +591,10 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl I
         p.cols
     );
     // 证明页的读者多半是从报告或群里直接点进来的，必须能一步回到判定现场。
-    let back_id = r.id.clone();
     let xref_id = r.id.clone();
     let report_href = r.report_path();
     view! {
-        <nav class="crumb" aria-label="面包屑">
-            <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / "
-            <a href=format!("#/detail/{}", urlencoding(&back_id))
-               on:click=move |_| route.set(Route::Detail(back_id.clone()))>"详情"</a>" / 证明"
-        </nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">{r.name.clone()}</h1>
         <div class="pass-card">
             <div class="stamp">"PASS"</div>

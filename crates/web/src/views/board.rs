@@ -216,7 +216,7 @@ pub(crate) fn list_view(
     // 「逾期 162 条」没有分母时，读者会把分母补成全部条目。这行把账摊开；
     // 老产物没这份账就整行不渲染（`timeliness_text` 返回 `None`）。
     let timeliness = crate::shell::timeliness_text(s.timeliness.as_ref());
-    // `null` 不是 `0`。深圳 2,781 条那批没有任何样例，两个卡片原本会印成
+    // `null` 不是 `0`。另一批 2,781 条那批没有任何样例，两个卡片原本会印成
     // 「0.0% 样例空值率」和「0 天 滞后中位数」——都读作「完美」，而这一批
     // 一个样例都没有。数值位印 `—`，标签自己说清为什么。
     let empty_pct = crate::shell::pct_or_dash(s.empty_rate_mean);
@@ -702,7 +702,7 @@ mod tests {
 
     /// 覆盖率那句话：分母是榜上行数，不是「有证据的条数」。
     ///
-    /// 素材是深圳那批导出：榜上 20 行、`evidenceCount = 0`。修之前印的是
+    /// 素材是另一批导出：榜上 20 行、`evidenceCount = 0`。修之前印的是
     /// 「榜上 0 条全部有证据包」+「剩下那些是平台只给了表头，没有可证的命题」。
     #[test]
     fn coverage_sentence_uses_the_board_as_denominator() {

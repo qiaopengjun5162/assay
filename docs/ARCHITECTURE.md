@@ -634,17 +634,13 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   **不要在 `meta`、`rows` 之外把平台原始 JSON 递出去**——那等于让 `audit` 重新认识
   一家平台的结构，抽象就白抽了。`tests/pipeline.rs` 里的 `FixtureSource` 只返回
   字段名和行、完全不带任何平台的 JSON，它跑通就说明下游确实没耦合（D25）。
-  第二个外部平台（深圳，2026-12-05）就是这条边界的外部检验：`shenzhen_source.rs`
-  把 `resId / resTitle / officeName / openLevelName / recordTotal / updateCycle /
-  dataUpdateTime` 归一化成 `CatalogRecord`，`audit` 一行没改；匿名实抓 2,781 条、
-  取数方式与平台自报市级 + 区级计数一致。它的 `meta()` **故意**返回 `Unusable`——
-  目录只给 `openFieldCount`（数量），给不出字段名与说明字数，硬跑会把 2,781 条
-  全判成「说明过短」：抽象没漏，是尺子缺一格（任务图 T003）。
-  证据请求也故意不给：把 `appKey` 写进 `EvidenceRequest` 等于把凭据随产物提交。
-  接法是 `--source sz:`（与其他源一样的前缀路由，`make_source` 是唯一认平台名单的地方）；
-  `appKey` 只从环境变量 `SZ_APPKEY` 读——写进参数会留在 shell 历史与 `ps` 里，
-  而这个 key 还会随调试输出扩散。实测：不带 key 枚举 2,781 条 + 落快照，
-  随后每条的 `detailError` 点名缺什么，不返回空结论。
+  第二个外部平台（赛事受限数据接口，2026-12-05）就是这条边界的外部检验：`hzdata_source.rs`
+  把目录与详情归一化成 `CatalogRecord`，`audit` 一行没改；目录实抓 23,897 条 / 239 页，
+  详情一次给 metadata + preview 样例，`rows_from_raw` 从同一串原始字节解析回表格，
+  保证「体检的表格」与「存证的快照」逐字同源。它不给字段清单，声明只能取自样例表头
+  （`DeclaredOrigin::SampleHeader`），schema 三项因此是重言式——报告按「样例级」口径写，
+  不把它当成「字段全对」的发现（T003）。接法是 `--source hzdata:`（与其他源一样的前缀
+  路由，`make_source` 是唯一认源名单的地方）。
 - **加指标**：在 `Dataset` 增加字段 → `audit` 计算 → `aggregate` 统计 → `export` 透出 → 前端展示。
 - **扩证明**：`prove --top N`。实测（2026-11-18，M2 Pro，D23）：
   500 条 → 4,970 定理 / 19.7 s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、

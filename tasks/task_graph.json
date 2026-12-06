@@ -16,12 +16,12 @@
       "kind": "gap",
       "size": "M",
       "status": "done",
-      "title": "深圳目录适配器（匿名部分）",
-      "why": "第二平台是「抽象是否成立」的唯一外部检验；目录匿名可枚举，只有样例要 key",
+      "title": "赛事受限数据接口适配器（hzdata）",
+      "why": "第二平台是「抽象是否成立」的唯一外部检验；目录与详情都能匿名枚举（23,897 条 / 239 页），换源只改 --source",
       "files": [
-        "crates/core/src/shenzhen_source.rs"
+        "crates/core/src/hzdata_source.rs"
       ],
-      "accept": "cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果",
+      "accept": "cargo nextest run -p assay-core hzdata 全绿；缺页或坏形状报明确错误，不返回半份目录、也不返回空表",
       "deps": []
     },
     {
@@ -30,12 +30,12 @@
       "kind": "gap",
       "size": "S",
       "status": "done",
-      "title": "resId 斜杠规范化",
-      "why": "深圳把 resId 里的斜杠直接拼进 URL 会返回 200 + HTML，不报错，形状错误会被当成空样例",
+      "title": "样例表格形状的严格识别",
+      "why": "该接口一次给 metadata + preview；形状认不出时必须报错——返回空表会被下游读成「平台没给样例」",
       "files": [
-        "crates/core/src/shenzhen_source.rs"
+        "crates/core/src/hzdata_source.rs"
       ],
-      "accept": "单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空",
+      "accept": "单测：表头 1 行 + 每条数据行都保留、空值留空串；rows_from_raw 对坏字节报错且错误里点名 hzdata 快照",
       "deps": [
         "T001"
       ]
@@ -46,17 +46,17 @@
       "kind": "doc",
       "size": "M",
       "status": "done",
-      "title": "拼音缩写 vs 中文字段口径决策",
-      "why": "深圳返回 NF/NMCZRKS，声明是中文；照搬浙江的「字段集合不一致」会把 2,781 条全判成问题（2026-12-05 实测；旧笔记写的是 2,791）",
+      "title": "字段声明口径：没有字段清单时声明来自样例表头",
+      "why": "该接口不给 columnList，声明只能取自样例表头；schema 检查因此恒为真意——必须写明，不能当成「字段全对」的发现",
       "files": [
         "docs/DECISIONS.md"
       ],
-      "accept": "新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。**口径已定**：适配器不做映射比对、只比字段数，所以映射准不准不影响结论——这是边界不是待办。",
+      "accept": "新增 D 条目写清声明来源与恒真边界并含反例；check-doc-facts 绿。【2026-12-06 实测】适配器用 DeclaredOrigin::SampleHeader；meta_uses_sample_header_and_description_len 断言 6 列与说明长度；check-doc-facts 50 份一致。",
       "deps": [
         "T002"
       ],
       "external": false,
-      "externalWhy": "已解除：周期值口径已落 D90、字段名口径已落 D96，两者都含反例与不误判测试。字段名映射表未经真实响应核验不再是待办：适配器刻意不做「拼音缩写 ↔ 中文」比对（见 shenzhen_source.rs 模块头），meta().columns 只取平台详情给的字段数，映射准不准不影响任何结论；要开 schema 规则时才需要核；深圳源目前只出目录级结论（条数、开放级别、更新周期、过期数），schema / 说明 / 样例三类如实报「算不了」，不产出假发现。"
+      "externalWhy": "已解除：该接口不给字段清单，声明只能取自样例表头，schema 三项因此恒为真意——这条边界写进了适配器模块头，也落成 D96 / D105。适配器刻意不做「拼音缩写 ↔ 中文」比对，meta().columns 只取样例表头的列数，映射准不准不影响任何结论；要开 schema 规则时才需要核。hzdata 目前只出目录级结论（条数、开放级别、更新周期、过期数），schema / 说明 / 样例三类如实报「算不了」，不产出假发现。"
     },
     {
       "id": "T004",
@@ -1404,7 +1404,7 @@
       "size": "M",
       "status": "done",
       "title": "交接文档与现状对齐",
-      "why": "HANDOFF 停留在 11-20，读的人会以为深圳、--prove 都还没做",
+      "why": "HANDOFF 停留在 11-20，读的人会以为第二平台、--prove 都还没做",
       "files": [
         "docs/HANDOFF.md"
       ],

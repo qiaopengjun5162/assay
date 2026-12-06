@@ -15,7 +15,6 @@ mod term;
 use assay_core::api::{CatalogSource, Client};
 use assay_core::{
     fixture_source::FixtureSource, hzdata_source::HzdataSource, news_source::NewsSource,
-    shenzhen_source::SzSource,
 };
 use clap::{Parser, Subcommand};
 use std::path::Path;
@@ -54,8 +53,8 @@ pub(crate) struct Cli {
     #[arg(long, global = true, default_value = "out-full")]
     out: String,
 
-    /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口 /
-    /// `sz:`深圳开放平台。省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
+    /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口。
+    /// 省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
     #[arg(long, global = true)]
     source: Option<String>,
 
@@ -124,9 +123,9 @@ pub(crate) enum Command {
         /// 跑批历史日志。只读，嵌进 data.json 的 history。
         ///
         /// 默认是 `<out>/history/summary.json`（跟着产物目录走，不是跟着当前目录）。
-        /// 原来默认 `history/summary.json` 是 CWD 相对的：从仓库根导出深圳批次时，
-        /// 它安静地把浙江那一轮巡检嵌进深圳的 data.json，页面上就会出现
-        /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条深圳数据上方。
+        /// 原来默认 `history/summary.json` 是 CWD 相对的：从仓库根导出别家批次时，
+        /// 它安静地把浙江那一轮巡检嵌进那批的 data.json，页面上就会出现
+        /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条数据上方。
         #[arg(long)]
         history: Option<String>,
     },
@@ -514,13 +513,7 @@ pub(crate) fn make_source_with_baseline(
                         None => Ok(Box::new(src)),
                     }
                 }
-                None => match s.strip_prefix("sz:") {
-                    // `sz:` 后的串同样忽略。深圳的目录匿名可读、样例要 `appKey`
-                    // （环境变量 `SZ_APPKEY`）——没 key 时 `meta()` 会直接报错，
-                    // 不会产出「声明 0 列 / 样例 0 行」的假结论。
-                    Some(_) => Ok(Box::new(SzSource::new())),
-                    None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
-                },
+                None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
             },
         },
         None => Ok(Box::new(Client::new())),
@@ -742,20 +735,6 @@ mod tests {
         assert!(
             src.platform().contains("hzdata"),
             "应切到 HzdataSource，实际 platform={}",
-            src.platform()
-        );
-    }
-
-    /// `sz:` 前缀必须切到深圳适配器，且**构造阶段不触网**。
-    ///
-    /// 这条测试在 CI 上跑，所以只验「选对了适配器」——真去请求目录会让网络
-    /// 成为单测的依赖，那种测试迟早变成「本机绿、CI 红」。
-    #[test]
-    fn make_source_switches_to_shenzhen_prefix() {
-        let src = make_source(Some("sz:")).expect("sz: 前缀应走深圳适配器");
-        assert!(
-            src.platform().contains("深圳"),
-            "应切到 SzSource，实际 platform={}",
             src.platform()
         );
     }

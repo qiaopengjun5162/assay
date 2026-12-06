@@ -310,6 +310,19 @@ jobs:
               files=$(git diff --name-only "$before" "$target")
             fi
           fi
+          # PR 上按**整个 PR 的差异**判，不按最后一条提交判。
+          # 只判末条提交的旧写法有个静默漏洞：196 个提交的发布 PR，只要最后一条提交是
+          # 文档，`non_doc` 就是空的，整轮变异门禁被 skip；而 GitHub 把 skipped 的必需
+          # 检查算作通过（不算失败），分支保护照样放行。实测本分支 #163 就踩过：
+          # 8 片刚在 d536a42 上真跑起来，下一个 c214f5f 只改了 PROGRESS.md 就被判成
+          # “这轮不用跑”。跳过不等于通过，但只有日志里这么写，状态栏只有一个灰色的对勾。
+          if [ -z "$base" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            pr_base="${{ github.event.pull_request.base.sha }}"
+            if [ -n "$pr_base" ] && git cat-file -e "${pr_base}^{commit}" 2>/dev/null; then
+              base="PR 基线 $pr_base ($(git rev-parse --short "$pr_base"))"
+              files=$(git diff --name-only "$pr_base" "$target")
+            fi
+          fi
           if [ -z "$base" ]; then
             if git rev-parse --verify -q "${target}^1" >/dev/null; then
               base="${target}^1 ($(git rev-parse --short "${target}^1"))"

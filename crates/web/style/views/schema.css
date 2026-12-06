@@ -1,5 +1,207 @@
-/* schema.css：归 W041 字段对照 所有，现在是空占位。
+/* schema.css：归 W041 声明字段与实际列对照 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这一块的形状是一件仪器读数，不是一篇说明：计数一行、逐列表一张，标记贴在
+ * 列名旁边。所以只有三种颜色身份——
+ *   - `缺`（声明里有、样例里没有）走全站唯一的那支红：这是「声明没兑现」，
+ *     与详情页别处「不一致」同色，读者不用学第二套语义；
+ *   - `多`（样例里有、声明里没有）走中性灰：多出来的列不一定是错，
+ *     有时只是平台不写声明，标红会让 98 行的表整片烧起来；
+ *   - 其余文字一律 --muted / --line，让列名自己是唯一的重心（--ink）。
+ *
+ * 颜色与间距全部走令牌：色值在 tokens/color.css（W008 钉的唯一来源），
+ * 间距走 --s-* / --p-*，不写裸数字——W010 的栅格门禁要求从令牌来。
+ * 没有 --ink-3，需要第三级灰就用 --muted。
  */
+
+/* 面板本体。`.panel` 给底与边框（detail.css），这里只补自己的内部节奏。 */
+.schema-compare {
+  margin-block: var(--s-5) var(--s-4);
+}
+
+/* 计数行：五个数并排，前后两段用点分隔。
+ * 数字走 --mono 且开 tabular：这一句就是在让人做减法，比例字体下对不齐行。 */
+.schema-counts {
+  margin: var(--s-1) 0 var(--s-3);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-px-13);
+  line-height: var(--lh-snug);
+  /* 窄屏可以换行，但只许在点分隔处断——长句挤成一列也比整页横向溢出好。 */
+  overflow-wrap: anywhere;
+}
+
+/* 说明类小字：口径、图例、边界。中性色，不抢列名。 */
+.schema-note,
+.schema-hint {
+  margin: var(--s-2) 0;
+  color: var(--muted);
+  font-size: var(--fs-px-12);
+  line-height: var(--lh-body);
+  max-width: var(--prose);
+}
+
+/* 计数不自洽的说明：左边一道红线，不整块染底。
+ * 整块染底会让它看起来像「错误」，而它说的是「这份产物自己还没对齐」，表格仍然可用。 */
+.schema-conflict {
+  padding-inline-start: var(--s-3);
+  border-inline-start: 3px solid var(--bad-line);
+  color: var(--ink-2);
+}
+
+/* 「没有声明可对照」「逐列同名」：都是结论级的一句话，给深一点的颜色与略大的字，
+ * 别让它读起来像脚注。 */
+.schema-empty {
+  color: var(--ink-2);
+  font-size: var(--fs-px-13);
+}
+
+/* 没有声明时把样例列平铺出来：三栏起，窄屏退到一栏。
+ * 用多栏而不是表格，是因为这时根本没有「对照」这层结构可画。 */
+.schema-plain {
+  margin: var(--s-2) 0 var(--s-3);
+  padding-inline-start: var(--s-5);
+  columns: 3;
+  column-gap: var(--s-5);
+  color: var(--ink);
+  font-size: var(--fs-px-13);
+  line-height: var(--lh-body);
+}
+
+.schema-plain li {
+  break-inside: avoid;
+  margin-bottom: var(--s-1);
+}
+
+/* 表格。横向溢出交给外层的 .tablewrap（components/table.css），
+ * 宁可让这张表自己滚，也不让整页左右晃。 */
+.schema-table {
+  width: 100%;
+  margin-top: var(--s-2);
+  border-collapse: collapse;
+  font-size: var(--fs-px-13);
+  line-height: var(--lh-snug);
+}
+
+/* 表头下压一条深线：这是「以上是表头」的唯一分界，不给底色的原因是
+ * 长表滚起来之后一块灰会一直挂在上面。 */
+.schema-table thead th {
+  text-align: start;
+  padding: var(--p-6) var(--p-8);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-weight: 500;
+  font-size: var(--fs-px-12);
+  white-space: nowrap;
+}
+
+.schema-table td {
+  padding: var(--p-5) var(--p-8);
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+}
+
+/* 行号：定宽 + tabular，四位数以后不许把列名顶歪。 */
+.schema-no {
+  width: 3.5em;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.schema-name {
+  color: var(--ink);
+  /* 平台字段里真有长串英文与下划线，不折断会把表顶破。 */
+  overflow-wrap: anywhere;
+}
+
+/* 标记列定宽，两种标记都靠左对齐在同一条竖线上：一列一行的表里，
+ * 标记如果各自长度不同地漂，扫视就变成了逐个读。 */
+.schema-mark-col {
+  width: 11em;
+  white-space: nowrap;
+}
+
+.schema-mark {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-inline-end: var(--s-2);
+  padding: var(--p-0) var(--p-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--fs-px-11);
+  font-weight: 700;
+  text-align: center;
+  line-height: var(--lh-snug);
+}
+
+/* 缺：全站唯一的红，只给「声明答应过、样例里没有」。 */
+.schema-mark-miss {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+}
+
+/* 多：中性。多出来的列不一定是错，染红会把整张表烧成一片。 */
+.schema-mark-extra {
+  color: var(--ink-2);
+  background: var(--bg-sunk);
+  border-color: var(--line-strong);
+}
+
+/* 标记后面那句整句：单字离开它只剩猜。窄屏留在原地会挤掉列名，那时收起，
+ * 单字仍然有 title 与图例兜底。 */
+.schema-mark-text {
+  color: var(--muted);
+  font-size: var(--fs-px-11);
+}
+
+/* 长表的折叠头：像一行按钮，但保留 details 的原生键盘与读屏行为。 */
+.schema-more {
+  margin-top: var(--s-2);
+}
+
+.schema-more summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: var(--p-5) var(--p-10);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  font-size: var(--fs-px-12);
+}
+
+.schema-more summary:hover,
+.schema-more summary:focus-visible {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.schema-more[open] summary {
+  margin-bottom: var(--s-2);
+}
+
+/* 表题：读屏与打印要看得到，屏幕上已经在计数行里说过一遍，故收起。 */
+.schema-caption {
+  caption-side: top;
+  text-align: start;
+  padding-bottom: var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-px-12);
+}
+
+@media (max-width: 720px) {
+  .schema-plain {
+    columns: 1;
+  }
+
+  /* 窄屏藏起整句，标记列退回只放单字。 */
+  .schema-mark-text {
+    display: none;
+  }
+
+  .schema-mark-col {
+    width: 6em;
+  }
+}

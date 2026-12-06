@@ -1025,7 +1025,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "部门索引页",
       "why": "十二个部门卡现在是首页的附属品，没有自己的入口，也没法排序。索引页让「按部门看」成为一条正经路径。",
       "files": [

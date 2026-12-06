@@ -190,26 +190,39 @@ pub mod dashboard {
     pub const DEPTS_LEDE_MID: &str = " 个部门，按停更数据集数量排序。";
     pub const DEPTS_LEDE_SUF: &str =
         "点部门看它的全量体检数字——这里统计覆盖全部数据集，不只是榜上前 500 名。";
+    /// 部门索引卡：两个数字的单位。数字本身由视图填，单位留在文案里。
+    pub const DEPT_CARD_DATASETS: &str = "条数据集";
+    pub const DEPT_CARD_PROBLEMS: &str = "条有问题";
+    /// 空部门在索引里那一格的说明。空部门不建卡片，卡片上的三个 0 会被读成「都合格」。
+    pub const DEPT_CARD_EMPTY: &str = "无条目";
+
     /// 两处分页条的 `aria-label`：一个在部门索引，一个在部门页的条目列表。
     pub const PAGER_DEPTS: &str = "部门分页";
-    pub const PAGER_DEPT_LIST: &str = "部门目录分页";
 
     /// 部门卡上的三个数。`{}` 依次是数据集数、停更数、字段对不上数。
     pub fn dept_card_meta(n: u64, stopped: u64, mismatch: u64) -> String {
         format!("{n} 个数据集 · 停更 {stopped} · 字段对不上 {mismatch}")
     }
+}
 
-    /// 部门页：部门名对不上时。
-    pub const DEPT_MISSING: &str = "找不到这个部门";
-    pub const DEPT_MISSING_HINT: &str =
-        "部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。";
+/// 部门页（`#/dept/<部门名>`）：抬头、分布概览、最差的几条、口径声明。
+///
+/// 这一页的文案有一个额外的负担：它替读者挑了几条，就得当场把「挑法」和
+/// 「不做排名」讲清楚。口径段的五条不是装饰，`SCOPE_ITEMS` 由测试钉住条数——
+/// 少一条（尤其「不排名」那条）页面就变成了一份没说法的挑选。
+pub mod dept {
+    pub const BACK_CATALOG: &str = "← 回目录";
 
-    /// 部门页抬头：三条夹着部门数与全量占比。
-    pub const DEPT_HEAD_PRE: &str = "该部门共 ";
-    pub const DEPT_HEAD_MID: &str = " 个数据集，占全量 ";
-    pub const DEPT_HEAD_SUF: &str = " · 体检于 ";
+    /// 部门名对不上时。
+    pub const MISSING: &str = "找不到这个部门";
+    pub const MISSING_HINT: &str = "部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。";
 
-    /// 部门页的四格 KPI 标签。
+    /// 抬头：三条夹着部门数与全量占比，末尾接体检时间。
+    pub const HEAD_PRE: &str = "该部门共 ";
+    pub const HEAD_MID: &str = " 个数据集，占全量 ";
+    pub const HEAD_SUF: &str = " · 体检于 ";
+
+    /// 四格 KPI 标签。
     pub fn kpi_stopped(share: &str) -> String {
         format!("标了停更（占部门内 {share}）")
     }
@@ -222,7 +235,7 @@ pub mod dashboard {
         format!("停更数量（共 {total_depts} 个部门）")
     }
 
-    /// 部门页的口径说明：全量与榜上的那一截分开说，省得被读成「藏数据」。
+    /// 口径说明：全量与榜上的那一截分开说，省得被读成「藏数据」。
     pub const SCOPE_PRE: &str = "这些是全量统计（";
     pub const SCOPE_MID: &str = " 个数据集都查过）。下面只列";
     pub const SCOPE_TOP: &str = "榜上前 500 名";
@@ -236,20 +249,115 @@ pub mod dashboard {
     }
     pub const SCOPE_ORDER: &str = " 标记相同时按部门名定先后。";
 
-    /// 部门页：这个部门在榜上一条都没有。
+    /// 分布概览。
+    pub const SPREAD_LABEL: &str = "问题构成";
+    pub const SPREAD_TITLE: &str = "分布概览";
+    /// 导语把两个分母一次说清：空值率只数有样例的，周期数全部。
+    pub fn spread_lede(shown: usize, measured: usize) -> String {
+        format!(
+            "榜上这 {shown} 条里，有样例的 {measured} 条：空值率只统计这 {measured} 条，更新周期看全部 {shown} 条。"
+        )
+    }
+    pub const BAND_TITLE: &str = "样例空值率的分档";
+    pub const CYCLE_TITLE: &str = "更新周期构成";
+    /// 一条样例都没有：说没拿到，不画一排 0。
+    pub const NO_SAMPLE: &str = "没拿到这个部门的样例：平台只给了表头，空值率分不出来。";
+
+    /// 空值率六档。前两档必须分开：没测不是 0%。
+    pub const BAND_NO_SAMPLE: &str = "没拿到样例";
+    pub const BAND_ZERO: &str = "空值 0%";
+    pub const BAND_UNDER_GATE: &str = "0–30%";
+    pub const BAND_MID: &str = "30–60%";
+    pub const BAND_HIGH: &str = "60–90%";
+    pub const BAND_OVER: &str = "90% 以上";
+
+    /// 最差的几条。`{}` 是上限条数。
+    pub const WORST_TITLE: &str = "最差的几条";
+    pub fn worst_note(n: usize) -> String {
+        format!("按问题分从高到低取前 {n} 条；点标题进详情，看它是哪一条、为什么。")
+    }
+    /// 榜上这几条一条样例都没有：挑不出来，就直说。
+    pub const WORST_NONE: &str = "这几条都没有样例，挑不出「最差」——没测不等于没问题。";
+
+    /// 口径声明。位置在完整列表之前：先讲读法，再放条目。
+    pub const SCOPE_LABEL: &str = "这一页的口径";
+    pub const SCOPE_TITLE: &str = "这一页怎么读";
+    pub const SCOPE_ITEMS: [(&str, &str); 5] = [
+        (
+            "不排名",
+            "只把问题分最高的几条提到前面——第 1 条不比第 2 条「更差一个名次」，同分时按目录顺序。",
+        ),
+        (
+            "问题分只用于排序",
+            "它由几条事实标记加权而来，不是分数；换一批数据或换一版权重，两边的分都不能直接比。",
+        ),
+        (
+            "分布只数榜上这几条",
+            "全量的统计在抬头四格里，分母是这个部门的全部数据集，两者不是一回事，别拿一个去说另一个。",
+        ),
+        (
+            "没样例就是没测",
+            "平台只给表头时，空值率与「最差的几条」都留空，不补 0。",
+        ),
+        (
+            "准确性不评价",
+            "没有权威源可比，评了就是编。",
+        ),
+    ];
+
+    /// 这个部门在榜上一条都没有。
     pub const EMPTY_TITLE: &str = "这个部门的目录条目";
     pub const EMPTY_PRE: &str = "该部门的 ";
     pub const EMPTY_MID: &str = " 个数据集都不在前 500 名内，所以这里没有可列的条目。";
     pub const EMPTY_SUF: &str = "这不等于它们没问题：目录只发布前 500 条。";
 
-    /// 部门页的列表标题与「只看这个部门」的入口。
+    /// 完整列表的标题、分页名与「只看这个部门」的入口。
     pub const LIST_TITLE: &str = "榜上前 500 名里的这个部门";
+    pub const PAGER_DEPT_LIST: &str = "部门目录分页";
     pub const LIST_FILTER_PRE: &str = "在目录里只看这 ";
     pub const LIST_FILTER_SUF: &str = " 条";
 
     /// 页脚说明：空值率的分母是拿到样例的那部分。
     pub const EMPTY_AVG_NOTE: &str =
         "平均空值率只统计拿到样例的数据集（每份 5 行左右），拿不到样例的记作「无样例」，不是 0。";
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// 口径段必须留着「不排名」：它被删掉，这一页就成了一份没说法的挑选，
+        /// 而页面上没有任何别的地方会说这句话。
+        #[test]
+        fn scope_items_keep_the_no_rank_line() {
+            assert_eq!(SCOPE_ITEMS.len(), 5);
+            assert!(
+                SCOPE_ITEMS.iter().any(|(t, _)| *t == "不排名"),
+                "口径段少了「不排名」"
+            );
+        }
+
+        /// 六档文案两两不同：重复的档位在图上看起来像同一档被画了两次。
+        #[test]
+        fn band_labels_are_distinct() {
+            let all = [
+                BAND_NO_SAMPLE,
+                BAND_ZERO,
+                BAND_UNDER_GATE,
+                BAND_MID,
+                BAND_HIGH,
+                BAND_OVER,
+            ];
+            let unique: std::collections::BTreeSet<&str> = all.into_iter().collect();
+            assert_eq!(unique.len(), all.len(), "档位文案有重复");
+        }
+
+        /// 导语两个分母都写出来，且不相同也不塌成一个数。
+        #[test]
+        fn spread_lede_names_both_denominators() {
+            let s = spread_lede(43, 41);
+            assert!(s.contains("43") && s.contains("41"), "{s}");
+        }
+    }
 }
 
 /// 详情页：AI 解读与证据区块。

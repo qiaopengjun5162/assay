@@ -7,9 +7,11 @@
 
 三条规则（来自 WEB_TASK_GRAPH_100.md「具体分三层」）：
 
-1. **views 不许碰 web_sys**：组件层只依赖 Leptos 与纯函数层，浏览器 API 收在
-   `platform/`。当前有 5 处已知越界（W005 负责收口），所以按文件冻结计数基线：
-   超出即红，减少（迁走）放行。零容忍要等 W073，那时 W005 已经做完。
+1. **业务层不许碰 web_sys**：除 `platform/` 之外（`views/`、`ui/`、`state/`、
+   `app.rs`、`shell.rs` 等）一律零容忍。浏览器 API 只许从 `platform/` 的具名函数
+   进——那层带 native 降级，业务层因此在 `cargo test` 里能整页渲染。
+   W005 之前这里是「按文件冻结计数」的基线；收口完成后基线已清空，
+   剩下的机制只为一件事：哪天有人再加一处，报错里能点名是哪个文件。
 2. **charts / format 不许碰 Leptos**：这两层是纯函数，必须能在 native 上便宜地测。
    一旦引 Leptos，它们就得连 wasm 一起编译，覆盖率门禁随之失效。当前干净，零容忍。
 3. **ui 不许反向依赖 views**：`ui/` 是可复用组件，`views/` 是页面组装；反向引用
@@ -33,17 +35,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-# views 里允许的 web_sys 处数：按文件冻结，不是按行号——行号会随无关改动漂移，
-# 按行号冻结会变成「改个注释就红」的噪声源。这里记的是「当前已知的欠账」，
-# 不是「允许的增长额度」：数字只能降，不能升。
-# W005 收口完成后，把这张表清空、规则改成零容忍（W073 会做）。
-WEB_SYS_BASELINE: dict[str, int] = {
-    "views/detail.rs": 3,
-    "views/proof.rs": 1,
-    # W043 的哈希复制：`platform::clipboard` 还是 W071 的空占位，先由视图直接写。
-    # W071 落地后这一处随 `detail.rs` 的同名函数一起搬走，届时把本行删掉（只降不升）。
-    "views/detail_evidence.rs": 1,
-}
+# 业务层里允许的 web_sys 处数：按文件冻结，不是按行号——行号会随无关改动漂移，
+# 按行号冻结会变成「改个注释就红」的噪声源。表本身仍是「欠账登记」，不是额度：
+# 数字只能降，不能升。
+#
+# W005 把 5 处全部搬进 `platform/` 之后，这张表**空了**：任何业务层文件再出现
+# `web_sys::` 都会因为 `allowed = 0` 当场红，报错里点名是哪个文件。留空表而不删机制，
+# 是为了保留「按文件点名」这句报错——W073 的门禁只判退出码，两者不冲突。
+WEB_SYS_BASELINE: dict[str, int] = {}
+
+# `web_sys` 唯一允许出现的目录（相对 crates/web/src）。
+WEB_SYS_HOME = "platform/"
 
 # 这三处目录是纯函数层：不许出现 Leptos 的任何入口。
 PURE_DIRS = ("charts", "format")
@@ -146,11 +148,11 @@ def check(root: Path) -> list[tuple[str, str]]:
         return [("crates/web/src", "前端源码目录不在了：这次改动可能换了目录结构")]
 
     bad: list[tuple[str, str]] = []
-    # 规则 1：views 的 web_sys 按文件计数，与冻结基线比对。
+    # 规则 1：业务层（除 platform/ 之外）不许出现 web_sys，按文件计数比对冻结基线。
     counts: dict[str, int] = {}
     for path in files:
         r = rel(path, root)
-        if not r.startswith("views/"):
+        if r.startswith(WEB_SYS_HOME):
             continue
         code = strip_noise(path.read_text(encoding="utf-8"))
         hits = code.count(WEB_SYS_TOKEN)
@@ -162,8 +164,8 @@ def check(root: Path) -> list[tuple[str, str]]:
             bad.append(
                 (
                     name,
-                    f"views 里出现 {hits} 处 web_sys::，冻结基线是 {allowed} 处；"
-                    "浏览器 API 归 platform/（W005），不要从视图层直接摸",
+                    f"业务层出现 {hits} 处 web_sys::，冻结基线是 {allowed} 处；"
+                    "浏览器 API 归 platform/（W005），不要从业务层直接摸",
                 )
             )
 
@@ -217,7 +219,7 @@ def selftest() -> int:
     src_rel = "crates/web/src"
 
     def fresh(root: Path) -> None:
-        for d in ("views", "charts", "format", "ui", "platform"):
+        for d in ("views", "charts", "format", "ui", "state", "platform"):
             _write(root / src_rel / d / "mod.rs", "// 骨架\n")
 
     scenarios: list[tuple[str, object, bool, str]] = []
@@ -227,7 +229,7 @@ def selftest() -> int:
 
     case("干净骨架", lambda r: None, False, "")
 
-    # 越界样本 1：views 里新增 web_sys（基线为 0 的 views/mod.rs）。
+    # 越界样本 1：views 里新增 web_sys（基线已清空，任何一处都算越界）。
     case(
         "views 新增 web_sys",
         lambda r: _write(
@@ -235,7 +237,37 @@ def selftest() -> int:
             "pub fn f() { let _ = web_sys::window(); }\n",
         ),
         True,
-        "views 里出现",
+        "业务层出现",
+    )
+    # 越界样本 1b：ui 是业务层，同样零容忍（W005 之前它根本不在扫描范围里）。
+    case(
+        "ui 新增 web_sys",
+        lambda r: _write(
+            r / src_rel / "ui/mod.rs",
+            "pub fn f() { let _ = web_sys::document(); }\n",
+        ),
+        True,
+        "业务层出现",
+    )
+    # 越界样本 1c：state 也是业务层。
+    case(
+        "state 新增 web_sys",
+        lambda r: _write(
+            r / src_rel / "state/mod.rs",
+            "pub fn f() { let _ = web_sys::window(); }\n",
+        ),
+        True,
+        "业务层出现",
+    )
+    # 合法样本：platform/ 就是 web_sys 的家，这里不该报。
+    case(
+        "platform 里的 web_sys 放过",
+        lambda r: _write(
+            r / src_rel / "platform/mod.rs",
+            "pub fn window() -> Option<web_sys::Window> { web_sys::window() }\n",
+        ),
+        False,
+        "",
     )
     # 越界样本 2：charts 里 use leptos。
     case(
@@ -338,7 +370,7 @@ def main() -> int:
     violations = check(root)
     if not violations:
         print(
-            "前端分层边界成立：views 的 web_sys 未超冻结基线，"
+            "前端分层边界成立：业务层无 web_sys（全在 platform/），"
             "charts/format 无 Leptos，ui 无反向依赖。"
         )
         return 0

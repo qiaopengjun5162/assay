@@ -36,6 +36,8 @@ use leptos::html;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::platform::dom::{self, Element, FocusEvent, KeyboardEvent};
+use crate::platform::focus;
 use crate::platform::raf::Frame;
 
 /// 视窗上下各多铺几行。
@@ -298,25 +300,15 @@ fn row_shell(
 ///
 /// 每帧全量重量一遍渲染出来的这几十行：比逐行挂 `ResizeObserver` 便宜，也不用管
 /// 「哪一行是新的」。差值不到 0.5px 的不写，免得自己把自己叫醒。
-fn measure_rows(el: &web_sys::Element, metrics: RwSignal<Metrics>) {
-    let Ok(nodes) = el.query_selector_all("[data-index]") else {
-        return;
-    };
-    let mut found: Vec<(usize, f64)> = Vec::with_capacity(nodes.length() as usize);
-    for i in 0..nodes.length() {
-        let Some(node) = nodes.item(i) else {
-            continue;
-        };
-        let Ok(node) = node.dyn_into::<web_sys::Element>() else {
-            continue;
-        };
-        let Some(idx) = node
-            .get_attribute("data-index")
-            .and_then(|raw| raw.parse::<usize>().ok())
+fn measure_rows(el: &Element, metrics: RwSignal<Metrics>) {
+    let mut found: Vec<(usize, f64)> = Vec::new();
+    for node in dom::query_all(el, "[data-index]") {
+        let Some(idx) =
+            dom::attribute(&node, "data-index").and_then(|raw| raw.parse::<usize>().ok())
         else {
             continue;
         };
-        let h = node.get_bounding_client_rect().height();
+        let (_, h) = dom::border_box(&node);
         found.push((idx, h));
     }
     let dirty = metrics.with_untracked(|m| found.iter().any(|(i, h)| m.diff(*i, *h) > 0.5));
@@ -335,26 +327,14 @@ fn measure_rows(el: &web_sys::Element, metrics: RwSignal<Metrics>) {
 /// 只在两种情况下搬：焦点本来就在这棵树里，或者焦点已经落在 `body` 上。
 /// `body` 是「焦点被重排销毁」与「从来没落定」的共同样子；读者点了页面别处的
 /// 链接时 `active_element` 是那个链接，这时不该把焦点拽回来。
-fn focus_row(el: &web_sys::Element, index: usize) {
-    let active = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.active_element());
-    let owned = match active {
-        Some(active) => {
-            let node: &web_sys::Node = active.unchecked_ref();
-            el.contains(Some(node)) || active.node_name() == "BODY"
-        }
-        None => true,
-    };
-    if !owned {
+fn focus_row(el: &Element, index: usize) {
+    if !focus::focus_is_within(el) {
         return;
     }
-    let Ok(Some(node)) = el.query_selector(&format!("[data-index=\"{index}\"]")) else {
+    let Some(node) = dom::query_selector(el, &format!("[data-index=\"{index}\"]")) else {
         return;
     };
-    if let Ok(node) = node.dyn_into::<web_sys::HtmlElement>() {
-        let _ = node.focus();
-    }
+    focus::focus(&node);
 }
 
 /// 虚拟滚动列表。
@@ -444,7 +424,7 @@ pub fn VirtualList(
     };
 
     let on_key = {
-        move |ev: web_sys::KeyboardEvent| {
+        move |ev: KeyboardEvent| {
             // 用整块的平均行高算一屏：估计值只该管首帧，估得离谱时翻页会一次
             // 跳过头。行高簿里是量过的真值，平均值跟着它走。
             let page = metrics.with_untracked(|m| {
@@ -470,11 +450,11 @@ pub fn VirtualList(
         }
     };
 
-    let on_focus_in = move |ev: web_sys::FocusEvent| {
+    let on_focus_in = move |ev: FocusEvent| {
         let Some(target) = ev.target() else {
             return;
         };
-        let target: &web_sys::Element = target.unchecked_ref();
+        let target: &Element = target.unchecked_ref();
         if let Some(idx) = target
             .get_attribute("data-index")
             .and_then(|raw| raw.parse::<usize>().ok())

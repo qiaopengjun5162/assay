@@ -332,9 +332,7 @@ fn section_view(
                            on:click=move |ev| {
                                ev.prevent_default();
                                // 自己写 hash + 自己滚：路由值没变，不会触发重渲染。
-                               if let Some(w) = web_sys::window() {
-                                   let _ = w.location().set_hash(&href);
-                               }
+                               crate::platform::url::set_hash(&href);
                                scroll_to_id_instant(theorem_id(&scroll_name));
                            }>{name}</a>
                         <span class="theorem-tail">{tail}</span>

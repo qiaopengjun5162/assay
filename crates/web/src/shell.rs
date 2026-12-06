@@ -82,21 +82,12 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     Route::NotFound
 }
 
-/// `web_sys::window()` 的 native 安全版。
+/// `platform::dom::window()` 的转发：调用方既有 `shell::window()`，也有平台层直取，
+/// 这里只负责把老的读点留在原处（W039 之后接着做 W005，别为了改名再扫一遍全仓）。
 ///
-/// 非 wasm 目标上直接叫 `web_sys::window()` 会 panic（`js_sys` 的全局对象是 wasm
-/// 静态导入，native 下取不到）。视图要能在 `cargo test` 里整页渲染，取窗口就统一
-/// 走这里：wasm 下与原来逐字等价，native 下给 `None`——调用方本来就都按
-/// 「拿不到窗口」处理。
-pub(crate) fn window() -> Option<web_sys::Window> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        web_sys::window()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        None
-    }
+/// native 下给 `None`——理由见 `platform::dom::window` 的文档。
+pub(crate) fn window() -> Option<crate::platform::dom::Window> {
+    crate::platform::dom::window()
 }
 
 /// 等一帧再滚到某个锚点。路由是 hash、视图是现渲染的，浏览器不会等元素出现，
@@ -118,23 +109,12 @@ pub(crate) fn scroll_to_id_instant(id: impl Into<String>) {
 }
 
 fn scroll_to_id(id: impl Into<String>, smooth: bool) {
-    use wasm_bindgen::prelude::*;
     let id: String = id.into();
-    let cb = Closure::<dyn FnMut()>::new(move || {
-        let el = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id(&id));
-        if let Some(el) = el {
-            let _ = el.dyn_ref::<web_sys::Element>().map(|e| {
-                e.scroll_into_view_with_bool(smooth);
-            });
+    crate::platform::dom::after_tick(move || {
+        if let Some(el) = crate::platform::dom::element_by_id(&id) {
+            crate::platform::dom::scroll_into_view(&el, smooth);
         }
     });
-    if let Some(w) = web_sys::window() {
-        let _ =
-            w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), 0);
-    }
-    cb.forget();
 }
 
 /// 首屏 CTA / 目录行 → 详情页的证据锚点。

@@ -25,6 +25,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
 use crate::charts::tooltip::{closes_on, place, Close, Content, Placement, Point, Size, EDGE_GAP};
+use crate::platform::dom::{self, Element, Event, FocusEvent, KeyboardEvent, PointerEvent};
 
 /// 触摸长按多久算「要读」。450ms 短于系统长按菜单（约 500ms），又不至于一碰就弹。
 pub const LONG_PRESS_MS: u64 = 450;
@@ -108,12 +109,8 @@ pub fn Tooltip(
     let layer = NodeRef::<html::Div>::new();
     let wrap = NodeRef::<html::Span>::new();
     let press = StoredValue::new(None::<TimeoutHandle>);
-    let listeners = StoredValue::new_local(
-        None::<(
-            Closure<dyn FnMut(web_sys::Event)>,
-            Closure<dyn FnMut(web_sys::Event)>,
-        )>,
-    );
+    let listeners =
+        StoredValue::new_local(None::<(Closure<dyn FnMut(Event)>, Closure<dyn FnMut(Event)>)>);
 
     let viewport = move || Size {
         w: document_width(),
@@ -123,15 +120,9 @@ pub fn Tooltip(
     let measure = move || -> Size {
         layer
             .get_untracked()
-            .map(|el| {
-                el.unchecked_ref::<web_sys::Element>()
-                    .get_bounding_client_rect()
-            })
-            .filter(|r| r.width() > 0.0 && r.height() > 0.0)
-            .map_or(ESTIMATE, |r| Size {
-                w: r.width(),
-                h: r.height(),
-            })
+            .map(|el| dom::border_box(el.unchecked_ref::<Element>()))
+            .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+            .map_or(ESTIMATE, |(w, h)| Size { w, h })
     };
 
     let recompute = move || {
@@ -151,19 +142,11 @@ pub fn Tooltip(
             listeners.set_value(None);
             return;
         }
-        if let Some(win) = web_sys::window() {
+        if let Some(win) = dom::window() {
             listeners.with_value(|pair| {
                 if let Some((scroll, resize)) = pair {
-                    let _ = win.remove_event_listener_with_callback_and_bool(
-                        "scroll",
-                        scroll.as_ref().unchecked_ref(),
-                        true,
-                    );
-                    let _ = win.remove_event_listener_with_callback_and_bool(
-                        "resize",
-                        resize.as_ref().unchecked_ref(),
-                        true,
-                    );
+                    dom::unlisten(&win, "scroll", scroll, true);
+                    dom::unlisten(&win, "resize", resize, true);
                 }
             });
         }
@@ -174,21 +157,13 @@ pub fn Tooltip(
         if !cfg!(target_arch = "wasm32") || listeners.with_value(Option::is_some) {
             return;
         }
-        let Some(win) = web_sys::window() else {
+        let Some(win) = dom::window() else {
             return;
         };
-        let scroll = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| recompute());
-        let resize = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| recompute());
-        let _ = win.add_event_listener_with_callback_and_bool(
-            "scroll",
-            scroll.as_ref().unchecked_ref(),
-            true,
-        );
-        let _ = win.add_event_listener_with_callback_and_bool(
-            "resize",
-            resize.as_ref().unchecked_ref(),
-            true,
-        );
+        let scroll = Closure::<dyn FnMut(Event)>::new(move |_| recompute());
+        let resize = Closure::<dyn FnMut(Event)>::new(move |_| recompute());
+        dom::listen(&win, "scroll", &scroll, true);
+        dom::listen(&win, "resize", &resize, true);
         listeners.set_value(Some((scroll, resize)));
     };
 
@@ -242,12 +217,12 @@ pub fn Tooltip(
             tabindex=focusable.then_some("0")
             aria-label=label
             aria-describedby=described_by
-            on:pointerenter=move |ev: web_sys::PointerEvent| {
+            on:pointerenter=move |ev: PointerEvent| {
                 if ev.pointer_type() != "touch" {
                     show(Point { x: ev.client_x() as f64, y: ev.client_y() as f64 });
                 }
             }
-            on:pointermove=move |ev: web_sys::PointerEvent| {
+            on:pointermove=move |ev: PointerEvent| {
                 if open.get_untracked() && !latched.get_untracked() {
                     anchor.set_value((ev.client_x() as f64, ev.client_y() as f64));
                     recompute();
@@ -258,7 +233,7 @@ pub fn Tooltip(
                     close();
                 }
             }
-            on:pointerdown=move |ev: web_sys::PointerEvent| {
+            on:pointerdown=move |ev: PointerEvent| {
                 let p = Point { x: ev.client_x() as f64, y: ev.client_y() as f64 };
                 if ev.pointer_type() == "touch" {
                     if latched.get_untracked() {
@@ -279,24 +254,24 @@ pub fn Tooltip(
             }
             on:focusin=move |_| {
                 if let Some(el) = wrap.get_untracked() {
-                    let rect = el.unchecked_ref::<web_sys::Element>().get_bounding_client_rect();
+                    let rect = dom::bounding_rect(el.unchecked_ref::<Element>());
                     show(Point {
                         x: rect.left() + rect.width() / 2.0,
                         y: rect.bottom(),
                     });
                 }
             }
-            on:focusout=move |ev: web_sys::FocusEvent| {
+            on:focusout=move |ev: FocusEvent| {
                 let stays = ev
                     .related_target()
-                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .and_then(|t| t.dyn_into::<Element>().ok())
                     .and_then(|el| el.closest(".tip-anchor").ok().flatten())
                     .is_some();
                 if !stays {
                     close();
                 }
             }
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
+            on:keydown=move |ev: KeyboardEvent| {
                 if ev.key() == "Escape" && closes_on(Close::Escape, latched.get_untracked()) {
                     close();
                 }
@@ -318,22 +293,14 @@ pub fn Tooltip(
 }
 
 /// 视窗宽度。拿不到 `documentElement` 时退回 `innerWidth`，再拿不到给 0。
+///
+/// 实现在 `platform::dom::viewport_size`（W005），这里留名是因为测试与死代码
+/// 引用点名的是它。
 fn document_width() -> f64 {
     if !cfg!(target_arch = "wasm32") {
         return 0.0;
     }
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.document_element())
-        .map_or_else(
-            || {
-                web_sys::window()
-                    .and_then(|w| w.inner_width().ok())
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0)
-            },
-            |el| f64::from(el.client_width()),
-        )
+    dom::viewport_size().0
 }
 
 /// 视窗高度。同 [`document_width`]。
@@ -341,30 +308,12 @@ fn document_height() -> f64 {
     if !cfg!(target_arch = "wasm32") {
         return 0.0;
     }
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.document_element())
-        .map_or_else(
-            || {
-                web_sys::window()
-                    .and_then(|w| w.inner_height().ok())
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0)
-            },
-            |el| f64::from(el.client_height()),
-        )
+    dom::viewport_size().1
 }
 
 /// 下一帧再跑一次。native 下没有帧，直接跑——测试里 effect 被丢掉时这不改变结果。
-fn after_frame(f: impl FnOnce() + 'static) {
-    if !cfg!(target_arch = "wasm32") {
-        return;
-    }
-    let Some(win) = web_sys::window() else {
-        return;
-    };
-    let cb = Closure::once_into_js(f);
-    let _ = win.request_animation_frame(cb.unchecked_ref());
+fn after_frame(f: impl FnOnce() + Send + 'static) {
+    dom::next_frame(f);
 }
 
 /// 进程内唯一的层 id。用文本 id 而不是索引：同页多个提示框时不能撞。

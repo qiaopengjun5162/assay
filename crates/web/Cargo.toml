@@ -48,6 +48,9 @@ web-sys = { version = "0.3", features = [
   # 需要 `FocusOptions` 才能传 `preventScroll`——不传的话聚焦会自己再滚一次，
   # 把滚动动画打断。
   "FocusOptions",
+  # 平台层的失败出口（W005）：`platform::error` 把被吞掉的浏览器错误报进控制台。
+  # 这一条是 web-sys 里少见的全小写特性名（其余都是类型名）。
+  "console",
 ] }
 
 [dev-dependencies]

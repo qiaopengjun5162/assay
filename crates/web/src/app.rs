@@ -4,6 +4,7 @@
 //! 只做组合根：持有全局信号、分派视图。视图实现分别落在 board / dashboard / detail / shell。
 
 use crate::model::Data;
+use crate::platform::{dom, file, focus, url};
 use crate::shell::{fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::footer::SiteFooter;
 use crate::ui::skeleton::skeleton_view;
@@ -26,11 +27,7 @@ pub fn App() -> impl IntoView {
     // 免得用户看着别人的数据以为是自己刚载入的那份。
     let source_label = RwSignal::new("本站展板数据".to_string());
     let load_error = RwSignal::new(String::new());
-    let route = RwSignal::new(
-        web_sys::window()
-            .map(|w| parse_route(&w.location().hash().unwrap_or_default()))
-            .unwrap_or(Route::List),
-    );
+    let route = RwSignal::new(parse_route(&url::current_hash()));
     // 四处列表各记各的页码，都放在根组件而不是各自的视图里：从详情页点回来时
     // 视图会整个重建，页码若跟着局部信号走就会跳回第 1 页——读者刚看到第 12 页，
     // 点开一条再回来却发现回到开头，这是分页最招人烦的毛病。
@@ -53,8 +50,8 @@ pub fn App() -> impl IntoView {
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
         use wasm_bindgen::prelude::*;
-        let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
-            if let Some(w) = web_sys::window() {
+        let cb = Closure::<dyn FnMut(dom::Event)>::new(move |_| {
+            if let Some(w) = dom::window() {
                 let hash = w.location().hash().unwrap_or_default();
                 let r = parse_route(&hash);
                 let q = hash.split_once('?').map(|(_, q)| q).unwrap_or("");
@@ -99,8 +96,8 @@ pub fn App() -> impl IntoView {
                 }
             }
         });
-        if let Some(w) = web_sys::window() {
-            let _ = w.add_event_listener_with_callback("hashchange", cb.as_ref().unchecked_ref());
+        if let Some(w) = dom::window() {
+            dom::listen(&w, "hashchange", &cb, false);
         }
         cb.forget();
     }
@@ -132,20 +129,13 @@ pub fn App() -> impl IntoView {
     // 载入用户自己 export 的 data.json：读文件 → 纯函数解析校验 → 替换信号。
     // 错误只写进 load_error，绝不半途改 data——否则旧数据被清空、新的又没进来，
     // 页面会卡在「正在加载」的骨架，用户以为站点坏了。
-    let on_upload = move |input: web_sys::HtmlInputElement| {
-        use wasm_bindgen_futures::JsFuture;
-        let file = input.files().and_then(|list| list.get(0));
-        let Some(file) = file else {
-            return;
-        };
-        let name = file.name();
+    let on_upload = move |input: dom::HtmlInputElement| {
         let data = data;
         let source_label = source_label;
         let load_error = load_error;
         leptos::task::spawn_local(async move {
-            match JsFuture::from(file.text()).await {
-                Ok(js) => {
-                    let text = js.as_string().unwrap_or_default();
+            match file::read_first_text(&input).await {
+                Ok((name, text)) => {
                     // `apply` 只在解析成功时才把新数据写进 `loaded`：失败时旧数据
                     // 一个字节都不动（见 `domain::validate` 的同名测试）。
                     let mut loaded = None;
@@ -159,7 +149,7 @@ pub fn App() -> impl IntoView {
                         Err(e) => load_error.set(e),
                     }
                 }
-                Err(_) => load_error.set("读文件失败，请重试".into()),
+                Err(()) => load_error.set("读文件失败，请重试".into()),
             }
         });
     };
@@ -173,12 +163,7 @@ pub fn App() -> impl IntoView {
                 不能让它真的改 hash——那是路由，`#main` 会被解析成「回榜单」。 */}
             <a class="skip" href="#main" on:click=move |e| {
                 e.prevent_default();
-                if let Some(el) = web_sys::window()
-                    .and_then(|w| w.document())
-                    .and_then(|d| d.get_element_by_id("main"))
-                {
-                    let _ = el.dyn_ref::<web_sys::HtmlElement>().map(|h| h.focus());
-                }
+                focus::focus_by_id("main");
             }>"跳到主要内容"</a>
             // 顶栏（品牌、数据来源、四个导航入口）在 `ui/topbar.rs`。
             // 「当前在哪一项」由 `Nav::of` 从路由反推，四个链接与高亮
@@ -188,7 +173,7 @@ pub fn App() -> impl IntoView {
                     <label class="load-btn" title="选一个自己用 assay export 导出的 data.json，网页立刻改成你的数据">
                         "载入我的 data.json"
                         <input type="file" accept=".json,application/json" on:change=move |ev| {
-                            if let Some(input) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                            if let Some(input) = ev.target().and_then(|t| t.dyn_into::<dom::HtmlInputElement>().ok()) {
                                 on_upload(input);
                             }
                         } />
@@ -254,9 +239,7 @@ pub fn App() -> impl IntoView {
                 // 打错的地址要原样印出来：只印「404」读者没法对照出错在哪个字符上。
                 // hash 只有一个来源——此刻的地址栏。
                 (_, Route::NotFound) => {
-                    let bad_path = web_sys::window()
-                        .map(|w| w.location().hash().unwrap_or_default())
-                        .unwrap_or_default();
+                    let bad_path = url::current_hash();
                     notfound_view(route, bad_path).into_any()
                 }
                 (None, _) => {

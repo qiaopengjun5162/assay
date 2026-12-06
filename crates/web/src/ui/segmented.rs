@@ -23,10 +23,10 @@
 //! 的全部。接线在 `views/board.rs`（归后续任务），在接线前没有运行时调用方，
 //! 文件末尾显式点名。
 
+use crate::platform::dom::{self, KeyboardEvent};
 use crate::ui::copy::segmented as text;
 use leptos::html;
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
 
 /// 组名。读屏进入这一组时念的那句话，不写进视觉上。
 pub const GROUP_LABEL: &str = text::GROUP_LABEL;
@@ -120,7 +120,7 @@ pub fn Segmented(
             role="group"
             aria-label=GROUP_LABEL
             node_ref=group
-            on:keydown=move |ev: web_sys::KeyboardEvent| {
+            on:keydown=move |ev: KeyboardEvent| {
                 let len = SEGMENTS.len();
                 let at = index_of(&current.get_untracked());
                 let Some(to) = step(at, len, &ev.key()) else {
@@ -164,10 +164,8 @@ fn focus_key(group: &NodeRef<html::Div>, key: &str) {
         return;
     };
     let selector = format!("[data-key=\"{key}\"]");
-    if let Ok(Some(node)) = el.query_selector(&selector) {
-        if let Ok(btn) = node.dyn_into::<web_sys::HtmlElement>() {
-            let _ = btn.focus();
-        }
+    if let Some(node) = dom::query_selector(&el, &selector) {
+        crate::platform::focus::focus(&node);
     }
 }
 

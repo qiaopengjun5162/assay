@@ -61,15 +61,19 @@ pub fn EvidenceTimeline(
 }
 
 /// 写剪贴板。只在安全上下文可用（`file://` 打开时没有），失败给一句能照做的事。
+///
+/// 写入本身搬到了 `platform::clipboard`（W005）；这里只把两种失败翻成这一块自己的
+/// 文案——「环境没有」与「这次被拒」的下一步动作不同，不能并成一句。
 async fn write_text(text: &str) -> Result<(), String> {
-    let clipboard = web_sys::window()
-        .map(|w| w.navigator().clipboard())
-        .ok_or_else(|| text::CLIPBOARD_UNAVAILABLE.to_string())?;
-    let promise = clipboard.write_text(text);
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map(|_| ())
-        .map_err(|_| text::CLIPBOARD_REFUSED.to_string())
+    match crate::platform::clipboard::write_text(text).await {
+        Ok(()) => Ok(()),
+        Err(crate::platform::clipboard::CopyError::Unavailable) => {
+            Err(text::CLIPBOARD_UNAVAILABLE.to_string())
+        }
+        Err(crate::platform::clipboard::CopyError::Refused) => {
+            Err(text::CLIPBOARD_REFUSED.to_string())
+        }
+    }
 }
 
 #[cfg(test)]

@@ -249,7 +249,7 @@
       "area": "foundation",
       "kind": "refactor",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "web_sys 只许出现在 platform 层",
       "why": "「前端只做调用」的前提是有一个能被 grep 验证的收口点。web_sys 散在视图里，任何一次改版都会重新长出直接操作 DOM 的代码。",
       "files": [

@@ -3,8 +3,8 @@
 //! W004 把原本长在 `shell.rs` 里的 URL 编解码搬到这里。分两截：
 //! `decode` / `urlencoding` / `query_*` / `merge_query` 是纯函数，native 可测；
 //! `hash_query_*` / `set_*_in_hash` 是它们唯一被允许碰浏览器的几个出口。
-//! W032 会在这层之上加筛选与排序的键，W005 会把 `web_sys::` 的部分挪进
-//! `platform::url`——届时这个文件只剩纯函数。
+//! W032 会在这层之上加筛选与排序的键。W005 已经把摸浏览器的部分挪进
+//! `platform::url`——这个文件只剩纯函数。
 //!
 //! 一条贯穿全文件的规矩：**「没写」不等于「写了空值」**。`None` 表示地址栏里
 //! 根本没有这个键，`Some("")` 表示写了但值是空的。两者混为一谈时，「从详情页
@@ -172,13 +172,10 @@ pub(crate) fn merge_query(hash: &str, pairs: &[(&str, Option<&str>)]) -> String 
 /// 空值是**删键**而不是写 `k=`：缺省值写出来只是噪音，删掉之后「刷新回到默认视图」
 /// 和「默认视图的 URL 不带参数」是同一件事，旧链接也照常工作。
 pub(crate) fn set_query_in_hash(pairs: &[(&str, Option<String>)]) {
-    let Some(w) = web_sys::window() else {
-        return;
-    };
-    let hash = w.location().hash().unwrap_or_default();
+    let hash = crate::platform::url::current_hash();
     let borrowed: Vec<(&str, Option<&str>)> =
         pairs.iter().map(|(k, v)| (*k, v.as_deref())).collect();
-    replace_hash(&w, &merge_query(&hash, &borrowed));
+    replace_hash(&merge_query(&hash, &borrowed));
 }
 
 /// 把页码写进地址栏：`#/?p=3`、`#/depts?dp=2`，保留同视图的其他键。
@@ -190,10 +187,10 @@ pub(crate) fn set_page_in_hash(key: &str, page: usize) {
 
 /// `replaceState` 的薄封装。失败就算了：地址栏没更新不影响这一页渲染，
 /// 不该因为浏览器拒绝改 URL 就让翻页按钮失效。
-fn replace_hash(w: &web_sys::Window, hash: &str) {
-    if let Ok(history) = w.history() {
-        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(hash));
-    }
+///
+/// 具体调用在 `platform::url`（W005），这里保留名字是因为文档与测试按它说话。
+fn replace_hash(hash: &str) {
+    crate::platform::url::replace_hash(hash);
 }
 
 #[cfg(test)]

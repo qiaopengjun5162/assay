@@ -170,27 +170,13 @@ pub(crate) fn scroll_to(section: Section) {
 
 /// 等一帧再把焦点放到落点元素上。
 ///
-/// `prevent_scroll`：滚到哪由 [`scroll_to`] 决定，聚焦若再按自己的规则滚一次，
+/// `preventScroll`：滚到哪由 [`scroll_to`] 决定，聚焦若再按自己的规则滚一次，
 /// 两段动画会互相打断。落点元素必须带 `tabindex="-1"`——普通 `<section>` 不可聚焦。
+///
+/// 实现搬到了 `platform::focus`（W005）；这里只留一句话，免得读到这里的人以为
+/// 焦点规则还长在视图里。
 fn focus_after_render(id: &str) {
-    use wasm_bindgen::prelude::*;
-    let id = id.to_string();
-    let cb = Closure::<dyn FnMut()>::new(move || {
-        let el = crate::shell::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id(&id))
-            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
-        if let Some(el) = el {
-            let opts = web_sys::FocusOptions::new();
-            opts.set_prevent_scroll(true);
-            let _ = el.focus_with_options(&opts);
-        }
-    });
-    if let Some(w) = crate::shell::window() {
-        let _ =
-            w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), 0);
-    }
-    cb.forget();
+    crate::platform::focus::focus_by_id_after_tick(id);
 }
 
 /// 系统是否要求减弱动效。
@@ -198,10 +184,7 @@ fn focus_after_render(id: &str) {
 /// 取不到就当作**没有**开：浏览器不支持 `matchMedia` 或是无 DOM 的测试环境时，
 /// 按默认（有动画）走，比反过来「静默关掉所有滚动」更接近读者预期。
 fn reduced_motion() -> bool {
-    crate::shell::window()
-        .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok())
-        .flatten()
-        .is_some_and(|m| m.matches())
+    crate::platform::dom::prefers_reduced_motion()
 }
 
 /// 页面载入时按 `?s=` 定位；没写或写错就什么都不做（停在页首）。

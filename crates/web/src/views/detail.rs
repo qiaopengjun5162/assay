@@ -495,9 +495,7 @@ fn ShareLinkButton() -> impl IntoView {
     let err = RwSignal::new(String::new());
 
     let copy = move |_| {
-        let url = web_sys::window()
-            .and_then(|w| w.location().href().ok())
-            .unwrap_or_default();
+        let url = crate::platform::url::current_href();
         if url.is_empty() {
             err.set(text::ERR_NO_HASH.to_string());
             return;
@@ -591,15 +589,18 @@ fn ProofTheorems(dataset: String, index: usize) -> impl IntoView {
 }
 
 /// 写剪贴板。web-sys 的 `write_text` 返回 Promise，用已有的 futures crate 等它。
+///
+/// 写入本身在 `platform::clipboard`（W005）；这里只负责把失败翻成详情页自己的文案。
 async fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    let clipboard = web_sys::window()
-        .map(|w| w.navigator().clipboard())
-        .ok_or_else(|| text::ERR_NO_CLIPBOARD.to_string())?;
-    let promise = clipboard.write_text(text);
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(|_| text::ERR_CLIPBOARD_FAILED.to_string())?;
-    Ok(())
+    match crate::platform::clipboard::write_text(text).await {
+        Ok(()) => Ok(()),
+        Err(crate::platform::clipboard::CopyError::Unavailable) => {
+            Err(text::ERR_NO_CLIPBOARD.to_string())
+        }
+        Err(crate::platform::clipboard::CopyError::Refused) => {
+            Err(text::ERR_CLIPBOARD_FAILED.to_string())
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

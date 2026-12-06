@@ -2,6 +2,10 @@
 
 填表时直接复制下面各段。所有数字都是冻结口径，不要现场改、不要凭记忆报别的数。
 
+数字源在 `web/data.json` 的 `summary`（首页大数）与 `docs/ARTIFACT_FACTS.json`（赛事那几项）。
+首页大数**没有门禁**：要改就四处一起改——`README.md`、`docs/PITCH.md`、本文件、`docs/PITCH_DECK_ZH.md`，
+改完逐项对一遍 `summary`，别只改其中一处（2026-12-06 手工核过一致）。
+
 ## 赛道
 
 ```

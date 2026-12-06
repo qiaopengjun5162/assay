@@ -84,6 +84,10 @@ FACTS_REGISTERED_CALLS: dict[str, frozenset[str]] = {
     "crates/cli/src/commands.rs": frozenset(
         {"let facts = checks::Facts::of(d);"}
     ),
+    # 唯一一条「没有基准日」的退路：整批都没有更新时间时才走这里，交出去的
+    # 就是数据集本身，没有手拼任何字段。只要有更新时间就必走 `with_catalog`，
+    # 而那条分支拿不到本批 `run.json` 会直接报错（不变量 4）。
+    "crates/cli/src/term.rs": frozenset({"_ => checks::Facts::of(d),"}),
 }
 
 #: 命中即判「在 checks.rs 之外构造事实」。`\b` 让 `PureFacts {`、`HardFacts`

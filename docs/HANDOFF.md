@@ -471,7 +471,7 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 待办（2026-12-05 复核后仍只有这两条；其余都在 `tasks/task_graph.json` 里，4 项 todo、
 3 项受阻）：深圳目录的**匿名部分**已经能算开放级别、周期覆盖率与过期数
 （适配器已落地：`crates/core/src/shenzhen_source.rs`，实抓 2,781 条 / 两页；
-CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APP_KEY` 读），
+CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APPKEY` 读），
 **样例行仍要 appKey**——这一步不是代码问题，是对方要「应用成果 + 逐接口订阅」。
 
 一个已经踩过的坑，别再踩：
@@ -539,7 +539,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 5. **哈希算原始字节。** 证据包用 `api::post_raw`；不要 `send_json` 后重新序列化再哈希。
 6. **`proofs.json` 的 sha256 用 Python 兼容 JSON**（`[["a", "b"], ...]`，分隔符逗号+空格）。
    换成紧凑格式会让历史哈希全部漂移。
-7. **基准日写死** `NOW_YMD = (2026, 11, 14)`，不读系统时间。
+7. **基准日随批次**：从本批 `run.json` 的 `capturedAt` 读，不读系统时间；同一批重跑结论相同，换批次基准日跟着换。见 D63。
 8. **模型不参与取数与算数。** 解释层输入只有事实字典；输出必须过 `guard::check`。
 9. **任何 key 不进仓库/日志/聊天。** 本地走 `ASSAY_LLM_KEY` 或 Hermes 配置。
 10. **不要引入 Python 运行时依赖。** 仓库目标是全 Rust；脚本只允许 bash（`ci/`）。

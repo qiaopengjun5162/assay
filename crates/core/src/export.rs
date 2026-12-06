@@ -94,13 +94,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     let tables = SideTables::load(opts.proofs_path, opts.evidence_path, opts.explanations_path);
     let catalog = load_update_times(opts.catalog_path)?;
 
-    let mut rows: Vec<Value> = items
-        .iter()
-        .map(|d| row(d, &catalog, &tables, opts.reports_dir))
-        .collect();
-    sort_by_score_desc(&mut rows);
-
-    let total = rows.len();
+    let total = items.len();
     let mut summary = summary;
     // 快照日期必须来自这次跑批，不能写死。
     //
@@ -130,6 +124,18 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
             opts.items_path
         ))
     })?;
+
+    // 基准日要等快照日期判完之后再取：快照日期缺了有 `--snapshot-date` 这条出路，
+    // 先报它，调用方才知道怎么补；基准日缺了没有出路，放后面报。
+    // 两者读的是同一个 `capturedAt`，但前一个可以用证据兜底，后一个不能。
+    let base = run_base_date(opts.items_path)?;
+    let mut rows: Vec<Value> = items
+        .iter()
+        .map(|d| row(d, &catalog, &tables, opts.reports_dir, base))
+        .collect();
+    sort_by_score_desc(&mut rows);
+    debug_assert_eq!(total, rows.len(), "一行输入对应一行产物，不许中途丢行");
+
     if let Some(m) = summary.as_object_mut() {
         m.insert("proofCount".into(), json!(tables.proofs.len()));
         m.insert("evidenceCount".into(), json!(tables.evidence.len()));
@@ -150,10 +156,9 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 之前这些阈值只存在于 Rust 源码里，读者想问「你们凭什么说它有问题、门槛多少」
     // 只能去翻代码——而翻代码的人不会相信结论，信结论的人不会去翻代码。
     // 命中数是按这一批全量算的（不受 `--limit` 影响），所以「N/M」两数都对得上。
-    let tally =
-        crate::checks::tally(items.iter().map(|d| {
-            crate::checks::Facts::with_catalog(d, catalog.get(&d.id).map(|s| s.as_str()))
-        }));
+    let tally = crate::checks::tally(items.iter().map(|d| {
+        crate::checks::Facts::with_catalog(d, catalog.get(&d.id).map(|s| s.as_str()), base)
+    }));
     let checks_json: Vec<crate::checks::CheckRow> = tally
         .iter()
         .map(|(c, hits)| crate::checks::CheckRow::new(c, *hits, total))
@@ -163,7 +168,13 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     let history_json: Vec<crate::history::Point> = match opts.history_path {
         Some(p) => {
             let points = crate::history::read_log(p)?;
-            keep_only_this_batch(points, origin.0.as_deref(), p, total)
+            let batch = keep_only_this_batch(points, origin.0.as_deref(), p, total);
+            // 提示只在这里打印，取舍结果从上面的返回值来：
+            // 判了什么、为什么判，测试能直接断言，不用去 grep 终端。
+            if let Some(msg) = batch.notice.as_deref() {
+                crate::ui::progress(format_args!("{msg}"));
+            }
+            batch.kept
         }
         None => Vec::new(),
     };
@@ -283,6 +294,17 @@ fn sort_by_score_desc(rows: &mut [Value]) {
     });
 }
 
+/// 这一批的基准日（滞后天数的「今天」），取自 `items.jsonl` 旁边的 `run.json`。
+///
+/// 与 [`captured_at_of`] 读的是同一个字段，但**处理方式相反**：那边缺文件返回
+/// `None`、由调用方退到证据里的抓取时间；这边缺文件直接报错。原因是两者拿这个
+/// 日期做的事不一样——快照日期只是页面上的标注，基准日决定每一条数据的滞后天数。
+/// 拿一个错的基准日算滞后，结果是全表都错，而且看起来很正常。
+fn run_base_date(items_path: &str) -> Result<crate::aggregate::Ymd> {
+    let dir = Path::new(items_path).parent().unwrap_or(Path::new("."));
+    crate::aggregate::base_date_of(&dir.join("run.json").to_string_lossy())
+}
+
 /// 读这次跑批的开跑时间（`audit` 写在 `items.jsonl` 旁边的 `run.json`）。
 ///
 /// 为什么不做成必填参数：清单本来就躺在产物目录里，多一个「别忘了传」的参数
@@ -294,11 +316,14 @@ fn captured_at_of(items_path: &str) -> Option<String> {
     v["capturedAt"].as_str().map(str::to_string)
 }
 
-/// 过滤结果：留下的点 + 要打印的警告（没有就是 `None`）。
-#[derive(Debug, Default, PartialEq, Eq)]
-struct BatchKeep {
+/// 取舍的结果：留下的点 + 一句该不该说的话。
+///
+/// 提示文案以前直接在函数里打印，于是「排除了几条」「该不该警告」这两件事
+/// 只存在于终端里——改坏 `before - kept.len()` 或把 `> 0` 写错，没有任何测试
+/// 看得见。落成返回值之后，条数和文案都能断言（`ui.rs` 的规矩：结论走返回值）。
+struct BatchHistory {
     kept: Vec<crate::history::Point>,
-    warning: Option<String>,
+    notice: Option<String>,
 }
 
 /// 只留**属于这一批**的历史点：按源身份过滤，不按条数猜。
@@ -323,22 +348,21 @@ struct BatchKeep {
 /// 判定和打印混在一个函数里时，「丢了几条」这个数就永远没人验——`before -
 /// kept.len()` 一旦写成 `before + kept.len()`，印出来的「N 条不属于本批」
 /// 会多报一倍，而它出现在页头那句「本周已记下第一条」旁边，读者会当成结论。
-fn decide_keep(
+fn keep_only_this_batch(
     points: Vec<crate::history::Point>,
     current: Option<&str>,
     path: &str,
     total: usize,
-) -> BatchKeep {
+) -> BatchHistory {
     let Some(current) = current.map(str::trim).filter(|s| !s.is_empty()) else {
-        if points.is_empty() {
-            return BatchKeep::default();
-        }
-        return BatchKeep {
+        let n = points.len();
+        return BatchHistory {
             kept: Vec::new(),
-            warning: Some(format!(
-                "⚠ 警告：本批没有源标注（{path} 旁边没有 run.json 的 platform），{} 条历史点一律不嵌进 data.json——无法证明它们属于这一批。",
-                points.len()
-            )),
+            notice: (n > 0).then(|| {
+                format!(
+                    "⚠ 警告：本批没有源标注（{path} 旁边没有 run.json 的 platform），{n} 条历史点一律不嵌进 data.json——无法证明它们属于这一批。"
+                )
+            }),
         };
     };
     let before = points.len();
@@ -347,27 +371,14 @@ fn decide_keep(
         .filter(|p| p.platform.as_deref().map(str::trim) == Some(current))
         .collect();
     let dropped = before - kept.len();
-    let warning = if dropped > 0 {
-        Some(format!(
-            "⚠ 警告：历史日志 {path} 里 {dropped} 条记录不属于「{current}」，已排除（本批 {total} 条）。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。"
-        ))
-    } else {
-        None
-    };
-    BatchKeep { kept, warning }
-}
-
-fn keep_only_this_batch(
-    points: Vec<crate::history::Point>,
-    current: Option<&str>,
-    path: &str,
-    total: usize,
-) -> Vec<crate::history::Point> {
-    let BatchKeep { kept, warning } = decide_keep(points, current, path, total);
-    if let Some(w) = warning {
-        crate::ui::progress(format_args!("{w}"));
+    BatchHistory {
+        kept,
+        notice: (dropped > 0).then(|| {
+            format!(
+                "⚠ 警告：历史日志 {path} 里 {dropped} 条记录不属于「{current}」，已排除（本批 {total} 条）。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。"
+            )
+        }),
     }
-    kept
 }
 
 /// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
@@ -511,10 +522,11 @@ pub fn index_rows(
     // 读进来也会被 `light_row` 丢掉，白付一次反序列化。
     let tables = SideTables::load(proofs_path, None, None);
     let catalog = load_update_times(catalog_path)?;
+    let base = run_base_date(items_path)?;
 
     let mut rows: Vec<Value> = items
         .iter()
-        .map(|d| light_row(&row(d, &catalog, &tables, None), None))
+        .map(|d| light_row(&row(d, &catalog, &tables, None, base), None))
         .collect();
     sort_by_score_desc(&mut rows);
     Ok(rows)
@@ -525,9 +537,10 @@ fn row(
     catalog: &HashMap<String, String>,
     tables: &SideTables,
     reports_dir: Option<&str>,
+    base: crate::aggregate::Ymd,
 ) -> Value {
     let update_time = catalog.get(&d.id).cloned();
-    let facts = crate::checks::Facts::with_catalog(d, update_time.as_deref());
+    let facts = crate::checks::Facts::with_catalog(d, update_time.as_deref(), base);
     let lag = facts.lag_days();
     let overdue = facts.overdue();
     let report = reports_dir
@@ -587,6 +600,16 @@ mod tests {
     use crate::model::Dataset;
     use std::collections::HashSet;
 
+    /// export / index_rows 现在必须有基准日：滞后天数 = 基准日 − 更新时间。
+    /// 夹具统一写一份，漏一条就红得莫名其妙。
+    fn write_base_date(dir: &std::path::Path) {
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-11-14T00:00:00+08:00"}"#,
+        )
+        .unwrap();
+    }
+
     fn ids(n: usize) -> Vec<String> {
         // 前缀高度相似，模拟平台 base64 id 的形状
         (0..n).map(|i| format!("Y2F0YWxvZ0lk{i:08}==")).collect()
@@ -604,13 +627,15 @@ mod tests {
             ..Default::default()
         };
         let tables = SideTables::default();
-        let v = row(&d, &HashMap::new(), &tables, None);
+        // 基准日不影响 `declaredSource`：这里只验「来源有没有原样带走」。
+        const BASE: crate::aggregate::Ymd = (2026, 11, 14);
+        let v = row(&d, &HashMap::new(), &tables, None, BASE);
         assert!(
             v["declaredSource"].is_null(),
             "没记录来源时是 null，前端据此不显示徽标：{v}"
         );
         d.declared_source = Some("sample-header".to_string());
-        let v = row(&d, &HashMap::new(), &tables, None);
+        let v = row(&d, &HashMap::new(), &tables, None, BASE);
         assert_eq!(
             v["declaredSource"], "sample-header",
             "来源必须原样进 data.json，别在导出时丢掉"
@@ -804,6 +829,12 @@ mod tests {
             ..Default::default()
         };
         fs::write(&items_path, serde_json::to_string(&d).unwrap() + "\n").unwrap();
+        // 基准日取自 `items.jsonl` 旁边的 `run.json`（不变量 4）：缺了就不算滞后。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"schema":"assay-run/v1","platform":"测试平台","capturedAt":"2026-11-14T00:00:00+08:00"}"#,
+        )
+        .unwrap();
         let summary_path = dir.join("summary.json");
         fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
         let out_path = dir.join("data.json");
@@ -844,14 +875,29 @@ mod tests {
         );
         assert_eq!(api, json!("/sz/{catalog,detail,preview}"), "接口路径同理");
 
-        // ② 没有 run.json（老产物 / 手搓 items）→ 两项都缺席，不猜。
+        // ② 没有 run.json（老产物 / 手搓 items）→ 导出直接拒：基准日缺了，
+        //    「滞后多少天」整列都无从算起，而滞后又决定问题分与排序。
+        //    以前这里能过、只是来源写成 null；换口径之后「猜一个基准日」比「不导出」更糟。
         fs::remove_file(dir.join("run.json")).unwrap();
-        let (source, api) = run(&out_path);
+        let err = export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: Some("2026-12-05"),
+            history_path: None,
+            shards: None,
+        })
+        .unwrap_err();
         assert!(
-            source.is_null(),
-            "不知道来源就写 null，不许默认成浙江：{source}"
+            format!("{err}").contains("run.json"),
+            "缺基准日要明说缺的是 run.json，不能退回一个猜的日期：{err}"
         );
-        assert!(api.is_null(), "接口路径同理：{api}");
     }
 
     /// 一块历史点的构造：只关心「它说的源是谁」。
@@ -873,7 +919,7 @@ mod tests {
     ///
     /// `before - kept.len()` 写成 `+` 时会印出「5 条不属于本批」而实际只有 1 条；
     /// 全留下时又不该开口。这两种都在 stdout 上，用例抓不到打印，所以判定与文案
-    /// 拆到 `decide_keep`，这里断言的是它的返回值。
+    /// 拆到 `keep_only_this_batch`，这里断言的是它的返回值。
     #[test]
     fn the_dropped_count_in_the_warning_is_what_was_actually_dropped() {
         let points = vec![
@@ -881,32 +927,32 @@ mod tests {
             hist_point(Some("深圳")),
             hist_point(Some("浙江")),
         ];
-        let k = decide_keep(points, Some("深圳"), "history.json", 5);
+        let k = keep_only_this_batch(points, Some("深圳"), "history.json", 5);
         assert_eq!(k.kept.len(), 2);
-        let w = k.warning.expect("丢了一条就该说话");
+        let w = k.notice.expect("丢了一条就该说话");
         assert!(w.contains("1 条记录不属于「深圳」"), "{w}");
         assert!(w.contains("本批 5 条"), "要交代这一批有多大：{w}");
 
         // 一条都没丢：不许开口。`>` 写成 `>=` / `==` / `<` 都会在这里翻车。
         let points = vec![hist_point(Some("深圳"))];
-        let k = decide_keep(points, Some("深圳"), "history.json", 1);
+        let k = keep_only_this_batch(points, Some("深圳"), "history.json", 1);
         assert_eq!(k.kept.len(), 1);
-        assert_eq!(k.warning, None, "全都属于本批时不该有警告");
+        assert_eq!(k.notice, None, "全都属于本批时不该有警告");
     }
 
     /// 源身份未知：一条都不留，且说清原因；日志本来就是空的就别说话。
     #[test]
     fn an_unknown_batch_embeds_nothing_and_says_so() {
         let points = vec![hist_point(Some("浙江")), hist_point(None)];
-        let k = decide_keep(points, None, "history.json", 5);
+        let k = keep_only_this_batch(points, None, "history.json", 5);
         assert!(k.kept.is_empty(), "不知道属于哪一批就一条都不嵌");
-        let w = k.warning.expect("要说清为什么嵌不进去");
+        let w = k.notice.expect("要说清为什么嵌不进去");
         assert!(w.contains("没有源标注"), "{w}");
         assert!(w.contains("2 条历史点"), "要报出被挡下的条数：{w}");
 
-        let k = decide_keep(Vec::new(), None, "history.json", 5);
+        let k = keep_only_this_batch(Vec::new(), None, "history.json", 5);
         assert!(k.kept.is_empty());
-        assert_eq!(k.warning, None, "空日志没有可挡的东西，不用刷屏");
+        assert_eq!(k.notice, None, "空日志没有可挡的东西，不用刷屏");
     }
 
     /// 历史日志串批要拦下来。
@@ -1014,12 +1060,69 @@ mod tests {
         );
     }
 
+    /// 取舍结果要能从返回值看出来：留下几条、排除了几条、什么情况下不吭声。
+    ///
+    /// 这段文案以前只打印到终端，「排除了 1 条」与「排除了 3 条」在测试眼里
+    /// 一模一样——现在条数进返回值，改坏减法或比较符当场红。
+    #[test]
+    fn batch_history_reports_what_it_dropped() {
+        let p = |platform: Option<&str>| {
+            crate::history::Point::from_summary(
+                "2026-11-14",
+                &json!({
+                    "audited": 5, "withPreview": 5, "lagOver90Days": 0,
+                    "schemaMismatch": 0, "allEmptyColumnDatasets": 0,
+                    "stoppedUpdate": 0, "emptyRateOver30": 0
+                }),
+                platform,
+            )
+            .expect("字段齐全")
+        };
+        let sz = "深圳市政府数据开放平台（opendata.sz.gov.cn）";
+
+        // 同源照留，别源排掉，并在提示里说清排掉几条。
+        let batch = keep_only_this_batch(
+            vec![p(Some(sz)), p(Some("浙江省公共数据开放平台")), p(Some(sz))],
+            Some(sz),
+            "history.json",
+            2781,
+        );
+        assert_eq!(batch.kept.len(), 2);
+        let notice = batch.notice.expect("排掉了一条就必须说");
+        assert!(notice.contains("1 条记录不属于"), "{notice}");
+        assert!(notice.contains("本批 2781 条"), "{notice}");
+
+        // 全是同源 → 没什么可说的。
+        let batch = keep_only_this_batch(vec![p(Some(sz))], Some(sz), "history.json", 1);
+        assert_eq!(batch.kept.len(), 1);
+        assert!(
+            batch.notice.is_none(),
+            "一条都没排掉就不该吭声：{:?}",
+            batch.notice
+        );
+
+        // 本批没有源身份（None 或全空白）→ 一条都不嵌，并说明几条被挡在外面。
+        for unknown in [None, Some("   ")] {
+            let batch =
+                keep_only_this_batch(vec![p(Some(sz)), p(None)], unknown, "history.json", 1);
+            assert!(batch.kept.is_empty(), "身份未知时不许嵌任何历史点");
+            let notice = batch.notice.expect("挡下了点就必须说");
+            assert!(notice.contains("2 条历史点一律不嵌"), "{notice}");
+        }
+
+        // 没有点、也没有身份 → 连提示都不必有。
+        let batch = keep_only_this_batch(Vec::new(), None, "history.json", 0);
+        assert!(batch.kept.is_empty());
+        assert!(batch.notice.is_none(), "空日志不该报警");
+    }
+
     #[test]
     fn index_rows_matches_index_json_rows() {
         // ingest 写库的字段必须与 index.json 逐字段同形。两者都从 `row()` 派生，
         // 但只要有人改了 INDEX_FIELDS 却忘了另一边，这里立刻红——这正是
         // 「字段分类只有一处实现」在跨产物上的落点。
         let dir = crate::testtmp::TmpDir::new("index-rows");
+        write_base_date(&dir);
 
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
@@ -1120,6 +1223,9 @@ mod tests {
         let summary_path = dir.join("summary.json");
         fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
 
+        // 基准日必须显式给，不能靠常量补齐。
+        write_base_date(&dir);
+
         // 第二条没有 `updateTime`：它不该被塞进表里，也不该把整张表读崩。
         let catalog_path = dir.join("catalog_snapshot.json");
         let stamp = "2019-03-04 00:00:00";
@@ -1155,7 +1261,7 @@ mod tests {
         assert_eq!(row["updateTime"], stamp, "目录时间没进到行里");
         assert_eq!(
             row["lagDays"],
-            serde_json::json!(crate::aggregate::lag_days(stamp)),
+            serde_json::json!(crate::aggregate::lag_days(stamp, (2026, 11, 14))),
             "滞后天数不是从目录时间算的"
         );
         assert_eq!(
@@ -1271,6 +1377,7 @@ mod tests {
     #[test]
     fn empty_hash_or_empty_text_is_not_attached() {
         let dir = crate::testtmp::TmpDir::new("export-empty-meta");
+        write_base_date(&dir);
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
         for i in 0..2 {
@@ -1364,6 +1471,7 @@ mod tests {
     #[test]
     fn index_rows_drops_proofs_without_hash() {
         let dir = crate::testtmp::TmpDir::new("export-index-hash");
+        write_base_date(&dir);
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
         for i in 0..2 {
@@ -1412,6 +1520,7 @@ mod tests {
     #[test]
     fn zero_shards_means_no_split() {
         let dir = crate::testtmp::TmpDir::new("export-zero-shards");
+        write_base_date(&dir);
         let items_path = dir.join("items.jsonl");
         let d = Dataset {
             id: "id/0".into(),

@@ -1110,12 +1110,19 @@ fn build_eval_facts(items_path: &str, catalog_path: &str) -> assay_core::Result<
             "{catalog_path} 解析出 0 条目录记录，无法重建事实字典"
         )));
     }
+    // 基准日与生产路径同源：这一批的 `run.json`。少了它，评测台重算出的滞后天数
+    // 和线上不是一把尺子，而评测结果看不出这种偏差。
+    let dir = std::path::Path::new(items_path)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let base = aggregate::base_date_of(&dir.join("run.json").to_string_lossy())?;
     let lags: std::collections::HashMap<String, i64> = catalog
         .iter()
         .filter_map(|r| {
             r.update_time
                 .as_deref()
-                .and_then(aggregate::lag_days)
+                .and_then(|t| aggregate::lag_days(t, base))
                 .map(|d| (r.id.clone(), d))
         })
         .collect();
@@ -1628,6 +1635,13 @@ mod eval_tests {
             "updateCycle": "7",
         });
         fs::write(dir.join("items.jsonl"), format!("{one}\n")).unwrap();
+        // 评测台要从同一份 `run.json` 取基准日，才能和生产用同一把尺子算滞后天数。
+        // 没有它，`build_eval_facts` 会直接报错——这不是可以省掉的夹具。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-11-14T00:00:00+08:00"}"#,
+        )
+        .unwrap();
     }
 
     fn write_catalog(dir: &Path, id: &str) {

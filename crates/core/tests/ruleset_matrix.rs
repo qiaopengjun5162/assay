@@ -14,7 +14,11 @@ use assay_core::checks::{self, Facts, RuleSet};
 use assay_core::model::Dataset;
 use serde_json::json;
 
-/// 基准日固定为 `NOW_YMD`（2026-11-14），所以「几天没更新」在这里是确定值。
+/// 基准日在这里固定成 2026-11-14，所以「几天没更新」是确定值。
+///
+/// 生产里基准日取自本批 `run.json`（不变量 4）；这张表要的只是「一个不动的刻度」，
+/// 所以写死一个值并把每个调用点都传给 `with_catalog`——两处都改才算改了口径。
+const TEST_BASE: (i64, i64, i64) = (2026, 11, 14);
 const RECENT: &str = "2026-11-10T00:00:00+08:00";
 const ANCIENT: &str = "2020-01-01T00:00:00+08:00";
 
@@ -93,7 +97,7 @@ fn fixtures() -> Vec<(&'static str, Dataset, &'static str)> {
 
 /// 某个样本在某套规则集下命中了哪些检查项（按 `ALL` 顺序，逗号连接）。
 fn hits(ruleset: RuleSet, d: &Dataset, update_time: &str) -> String {
-    let f = Facts::with_catalog(d, Some(update_time));
+    let f = Facts::with_catalog(d, Some(update_time), TEST_BASE);
     let ids: Vec<&str> = checks::ALL
         .iter()
         .filter(|c| ruleset.contains(c) && checks::fires(c, &f))
@@ -157,7 +161,7 @@ fn the_three_rulesets_stay_disjoint_where_they_claim_to_be() {
             ruleset,
             facts
                 .iter()
-                .map(|(d, ut)| Facts::with_catalog(d, Some(*ut))),
+                .map(|(d, ut)| Facts::with_catalog(d, Some(*ut), TEST_BASE)),
         );
         // 每条检查的命中数不能超过样本数。
         for (c, n) in &tally {

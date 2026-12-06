@@ -265,10 +265,14 @@ pub fn check(manifest: &Manifest, actual: &[Entry]) -> Check;
 ### 3.6 `aggregate.rs`
 
 ```rust
-pub const NOW_YMD: (i64, i64, i64) = (2026, 11, 14);
-pub fn lag_days(update_time: &str) -> Option<i64>;
+pub type Ymd = (i64, i64, i64);
+pub fn base_date_of(run_json_path: &str) -> Result<Ymd>;  // 本批 run.json 的 capturedAt
+pub fn lag_days(update_time: &str, base: Ymd) -> Option<i64>;
 pub fn aggregate(items_path, catalog_path, out_dir) -> Result<Value>;
 ```
+
+基准日不再写死在仓库里：每批 `run.json` 记下自己的 `capturedAt`，同一批重跑逐字可复现，
+换批就换基准日。拿不到就报错，不猜一个日期。见 D63。
 
 - 排序并列时按首次出现顺序（复刻 Python `Counter.most_common` / 稳定排序）。
 - 所有比例保留 4 位小数，`round_to` 用格式化实现，与 Python `round` 同口径。
@@ -578,7 +582,7 @@ GET /v1/datasets/{ext_id}/history
 2. **证明对象 = 存证对象**：`proof` 必须优先读 `evidence/<id>/preview.json`。
 3. **哈希算在原始字节上**：证据包用 `post_raw`，不要 `send_json` 后重新序列化。
 4. **`proofs.json` 的 sha256 用 Python 兼容 JSON**（分隔符逗号+空格），否则历史哈希漂移。
-5. **基准日写死**：`NOW_YMD` 是常量，不读系统时间；否则今天跑和明天跑结论不同。
+5. **基准日随批次**：从本批 `run.json` 的 `capturedAt` 读，不读系统时间；同一批重跑结论相同，换批次基准日跟着换。见 D63。
 6. **模型不参与取数、不参与算数**：解释层的输入只有事实字典，输出必须过 `guard::check`。
 7. **前端零写入**：WASM 只 GET，不 POST；断网也要能看已加载的数据。
 8. **CI 不访问政府网站**：CI 只跑单测与黄金文件（`fixtures/expected.lean`）。
@@ -626,7 +630,7 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   全判成「说明过短」：抽象没漏，是尺子缺一格（任务图 T003）。
   证据请求也故意不给：把 `appKey` 写进 `EvidenceRequest` 等于把凭据随产物提交。
   接法是 `--source sz:`（与其他源一样的前缀路由，`make_source` 是唯一认平台名单的地方）；
-  `appKey` 只从环境变量 `SZ_APP_KEY` 读——写进参数会留在 shell 历史与 `ps` 里，
+  `appKey` 只从环境变量 `SZ_APPKEY` 读——写进参数会留在 shell 历史与 `ps` 里，
   而这个 key 还会随调试输出扩散。实测：不带 key 枚举 2,781 条 + 落快照，
   随后每条的 `detailError` 点名缺什么，不返回空结论。
 - **加指标**：在 `Dataset` 增加字段 → `audit` 计算 → `aggregate` 统计 → `export` 透出 → 前端展示。

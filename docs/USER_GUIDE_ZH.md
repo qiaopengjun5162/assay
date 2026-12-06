@@ -134,7 +134,7 @@ bash scripts/demo-onstage.sh
 ./assay --out out-sz --source sz: audit --limit 5
 ```
 
-不带 `SZ_APP_KEY` 也能枚举，但每条会明确写「逐条体检未开启」：深圳目录只给字段**数量**，
+不带 `SZ_APPKEY` 也能枚举，但每条会明确写「逐条体检未开启」：深圳目录只给字段**数量**，
 不给字段名与说明字数，硬判会把每一条都算成「说明过短」——那不是发现，是尺子缺一格
 （口径与开闸条件见 `docs/ARCHITECTURE.md` 第 8 节、`docs/audit/SHENZHEN.md`）。
 
@@ -210,7 +210,7 @@ bash scripts/demo-onstage.sh
 
 机制已经接好：每周的定时巡检在 `just audit` 之后会再跑一次 `just history`，把这一轮的七个原始计数追加到 `history/summary.json`（同一天重跑是替换、不重复画点），攒到不同日期的第二条时网站会自动长出趋势线。
 
-想手动记一轮要注意两点：光跑 `just audit` **不会**写历史，得再显式跑 `just history`；而且项目的基准日是固定常量，拿**同一份数据**重跑不会让计数变化，画出来只是一条平线——真趋势只能靠数据本身随周变化累积，不能靠反复跑同一批数据凑点。挂定时任务见 [SCHEDULING.md](SCHEDULING.md)。
+想手动记一轮要注意两点：光跑 `just audit` **不会**写历史，得再显式跑 `just history`；而且基准日写在**这一批**的 `run.json` 里（抓取那一刻的 `capturedAt`），拿**同一批数据**重跑不会让计数变化，画出来只是一条平线——真趋势只能靠数据本身随周变化累积，不能靠反复跑同一批数据凑点。挂定时任务见 [SCHEDULING.md](SCHEDULING.md)。
 
 曲线只画**原始计数**（滞后数、错位数、整列全空数等），不画"问题分"：分数会随权重变，两把尺子画一张图上就没法比了。
 

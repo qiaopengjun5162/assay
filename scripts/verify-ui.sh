@@ -316,11 +316,17 @@ f.onload = async () => {
       ck('逾期项确实只标注', ruleCell('overdue-claim') === '只标注', ruleCell('overdue-claim'));
     }
 
-    // ⑥ 机器证明详情：PASS 印章 + 定理示例
+    // ⑥ 机器证明详情：PASS 印章 + 原文里的真定理
+    // W045 起这一页不只列结论摘要，而是把 `TopProofs.lean` 按真实行号排出来，
+    // 定理名做成 `?t=<名字>` 的固定链接。所以断言要看那个链接而不是旧版的
+    // `pre[aria-label="定理示例"]`——否则页面改好了、断言还停在旧结构上。
     if (await route(w, doc, '#/proof/' + encodeURIComponent('HuZoVx_QGmxtyEgbHu_Ulw=='),
                     d => !!d.querySelector('.pass-card'), '证明详情')) {
-      ck('证明详情 PASS + 定理', !!doc.querySelector('.pass-card .stamp') &&
-         !!doc.querySelector('pre[aria-label="定理示例"]'), doc.querySelector('.pass-card .stamp')?.textContent || '?');
+      const stamp = doc.querySelector('.pass-card .stamp');
+      const thm = doc.querySelector('.lean-lines .theorem');
+      ck('证明详情 PASS + 真定理（名字是可点的固定链接）',
+         !!stamp && !!thm && (thm.getAttribute('href') || '').includes('?t='),
+         (stamp?.textContent || '?') + ' / 定理=' + (thm?.textContent || '找不到 .lean-lines .theorem'));
     }
 
     // ⑦ 载入自己的 data.json / 恢复展板：真正的文件输入，不是改内部状态

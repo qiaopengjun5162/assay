@@ -1,5 +1,46 @@
-/* scrollspy.css：归 W070 章节导航 所有，现在是空占位。
+/* scrollspy.css：W070 章节导航。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 详情页有五个区块后，「现在读到哪儿」不靠滚动条猜。侧边导航只做三件事：
+ * 标出当前章、让点击滚到那一章、章节太少时整块不出现。
+ *
+ * 平滑滚动写在 motion.css 的全局规则里，并已被 `(prefers-reduced-motion: reduce)`
+ * 压成 auto——这里不重复声明，否则两处规则打架时谁生效要看加载顺序。
+ * 导航自身的高亮过渡在这里声明，同样必须尊重减弱动效。
  */
+.scrollspy {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  font-size: var(--fs-12);
+}
+.scrollspy ol {
+  list-style: none;
+  margin: 0;
+  padding: var(--p-0);
+  border-left: 1px solid var(--line);
+}
+.scrollspy li {
+  margin: 0;
+}
+.scrollspy a {
+  display: block;
+  padding: var(--p-4) var(--p-8);
+  color: var(--muted);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+.scrollspy a:hover {
+  color: var(--ink);
+}
+.scrollspy a[aria-current="true"] {
+  color: var(--ink);
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollspy a {
+    transition: none;
+  }
+}

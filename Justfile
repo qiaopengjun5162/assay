@@ -217,7 +217,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -333,6 +333,18 @@ check-unsafe:
 check-pr-target:
     ./scripts/check-pr-target.sh --selftest
     ./scripts/check-pr-target.sh
+
+# 合并前置：CI 没全绿就不许合。`gh pr merge` 只看冲突面、不看 checks，
+# 于是「带着红合入」在单人仓库里是默认行为（#281 就是这样把 check-terms 的红
+# 带进主干的）。这里是本地门禁；真正的把关是在合之前手动跑一次 `just pr-ready N`。
+# 不进 `gates`：它需要 PR 号与网络，`just check` 里没有「合哪个 PR」这个事实。
+pr-ready NUMBER:
+    ./scripts/merge-guard.sh --pr {{NUMBER}}
+
+# 负向自测：FAILURE / CANCELLED / 还在跑 / 一个 check 都没有 / 冲突 / 草稿 / base 选错，
+# 七类都必须拦下；干净 PR 不许误杀。
+merge-guard-selftest:
+    ./scripts/merge-guard.sh --selftest
 
 # README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
 # 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。

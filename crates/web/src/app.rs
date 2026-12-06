@@ -5,7 +5,9 @@
 
 use crate::model::Data;
 use crate::pager;
-use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route, SiteFooter};
+use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route};
+use crate::ui::footer::SiteFooter;
+use crate::ui::topbar::Topbar;
 use crate::views::board::{list_view, Filters};
 use crate::views::dashboard::{checks_page, dept_view, depts_index};
 use crate::views::detail::{detail_view, proof_view, proofs_index};
@@ -169,27 +171,10 @@ pub fn App() -> impl IntoView {
                     let _ = el.dyn_ref::<web_sys::HtmlElement>().map(|h| h.focus());
                 }
             }>"跳到主要内容"</a>
-            <header class="topbar">
-                <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
-                <div class="top-meta">{move || source_label.get()}</div>
-                <nav class="top-nav" aria-label="主导航">
-                    {/* 当前所在的那一项要能被指出来两次：给眼睛的是样式（`aria-current`
-                        选择器在 topbar.css 里），给读屏的是这个属性本身。只做视觉高亮，
-                        屏幕阅读器用户就永远不知道自己站在哪一页。
-                        详情页归「数据集目录」：从榜单点进去，面包屑的上一级就是它。 */}
-                    <a href="#/" aria-current=move || {
-                        matches!(route.get(), Route::List | Route::Detail(_)).then_some("page")
-                    } on:click=move |_| { route.set(Route::List); }>"数据集目录"</a>
-                    <a href="#/depts" aria-current=move || {
-                        matches!(route.get(), Route::Depts | Route::Dept(_)).then_some("page")
-                    } on:click=move |_| { route.set(Route::Depts); }>"部门"</a>
-                    <a href="#/proofs" aria-current=move || {
-                        matches!(route.get(), Route::Proofs | Route::Proof(_)).then_some("page")
-                    } on:click=move |_| { route.set(Route::Proofs); }>"证明"</a>
-                    <a href="#/checks" aria-current=move || {
-                        (route.get() == Route::Checks).then_some("page")
-                    } on:click=move |_| { route.set(Route::Checks); }>"判定规则"</a>
-                </nav>
+            // 顶栏（品牌、数据来源、四个导航入口）在 `ui/topbar.rs`。
+            // 「当前在哪一项」由 `Nav::of` 从路由反推，四个链接与高亮
+            // 是同一张表的两面，不在这里各写一遍。
+            <Topbar route=route source=source_label>
                 <div class="load-own">
                     <label class="load-btn" title="选一个自己用 assay export 导出的 data.json，网页立刻改成你的数据">
                         "载入我的 data.json"
@@ -203,7 +188,7 @@ pub fn App() -> impl IntoView {
                         <button type="button" class="load-reset" on:click=move |_| on_reset()>"恢复展板"</button>
                     })}
                 </div>
-            </header>
+            </Topbar>
             <main id="main" tabindex="-1">
             {move || {
                 let err = load_error.get();

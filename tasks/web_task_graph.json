@@ -467,7 +467,7 @@
       "area": "shell",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "顶栏与当前路由高亮",
       "why": "七个视图之间没有任何「你在哪」的信号，靠 URL 猜。粘性顶栏 + aria-current 是导航的基本礼貌。",
       "files": [
@@ -484,7 +484,7 @@
       "area": "shell",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "页脚：口径、时间与复现命令",
       "why": "这份站点的可信度全在「你能自己验」上。页脚是放批次时间、数据来源、复现命令最自然的位置。",
       "files": [

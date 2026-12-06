@@ -379,13 +379,16 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   `#/proofs`（全部可证条目）。顶栏四个入口：榜单 / 部门索引 / 证明索引 / 判定规则。
 - 源码按依赖方向拆开（原 `app.rs` 单文件近 1,950 行）：`app.rs` 只留 `App` 组合根（持有
   全局信号、分派视图），视图实现落 `board.rs`（榜单）、`dashboard.rs`（概览图 / 判定规则 /
-  部门页）、`detail.rs`（详情 / 证明 / 浏览器复核），被多处复用的路由解析、格式化、分页条、
-  行组件、页脚落 `shell.rs`。依赖严格单向 `app → board/dashboard/detail → shell`，
-  无环；跨模块函数用 `pub(crate)`，`#[component]` 的可见性随之带出 props 结构体。
-  测试随被测函数搬到 shell（路由）与 board（导语）的 `mod tests`。见 D43。
+  部门页）、`detail.rs`（详情 / 浏览器复核）、`proof.rs`（证明页），被多处复用的路由解析、
+  格式化、分页条、行组件落 `shell.rs`；不持有状态、也不碰浏览器 API 的展示件落 `ui/`
+  （`topbar.rs` 顶栏与当前页高亮、`footer.rs` 页脚口径与复现命令、`breadcrumb.rs` 面包屑）。
+  依赖严格单向 `app → ui/board/dashboard/detail/proof → shell`，无环；跨模块函数用
+  `pub(crate)`，`#[component]` 的可见性随之带出 props 结构体。
+  测试随被测函数搬到 shell（路由）与 board（导语）的 `mod tests`。见 D43、D58。
 - 数据只读 `data.json`；不做任何写操作、不调平台接口。
 - 七个视图：榜单（搜索/部门/排序/三个筛选，每页 25 条分页）、详情（六维体检卡 + 字段差异 +
-  AI 解读 + 证据 + 证明入口 + 报告下载）、证明（PASS、哈希、定理示例、下载）、判定规则
+  AI 解读 + 证据 + 证明入口 + 报告下载）、证明（PASS、哈希、`TopProofs.lean` 原文按行号排版
+  与定理名深链接、下载）、判定规则
   （10 条检查项与全量命中数）、部门（全量统计 + 本部门榜上条目分页）、部门索引 `#/depts`
   （全量 2,500 个部门，分页）、证明索引 `#/proofs`（全部可证条目，分页）。后两个复用同一份
   `data.json`，不是新口径。

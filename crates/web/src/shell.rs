@@ -1,5 +1,9 @@
-//! 全站共享基础设施：路由解析、格式化、滚动、分页条、榜单行组件、页脚。
+//! 全站共享基础设施：路由解析、格式化、滚动、分页条、榜单行组件。
 //! 这些被多个视图复用，放在独立的底层模块里保证依赖单向（视图 → shell，不反向）。
+//!
+//! 页脚（W018）与顶栏（W017）已经搬进 `ui/`：它们只描述「长什么样」，
+//! 不持有状态，也没有浏览器 API——放在这里的代价是每改一句文案都要重新
+//! 读一遍跟它无关的路由代码。
 
 use crate::model::{CheckRow, Row};
 use crate::pager;
@@ -404,58 +408,6 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
                 }).collect_view()}
             </div>
         </div>
-    }
-}
-
-/// 页脚那句「数据来源」。
-///
-/// 原来这里是字面量「数据来源 浙江省公共数据开放平台」：`web/data.json` 里明明有
-/// `source` 字段（由 `export` 从 `run.json` 取），页脚却不读它。换成深圳批次后，
-/// 2,781 条深圳数据集的页脚仍然写着浙江——**页面替数据认了一个它没去过的平台**。
-///
-/// 缺字段（老产物）时说「未标注来源」，不补默认值：`docs/FINAL_SPEC_ZH.md`
-/// 第 5 条要求页脚写「实际调用的接口」，而猜一个出来正好违反它。
-fn source_line(source: Option<String>) -> String {
-    match source.map(|s| s.trim().to_string()) {
-        Some(s) if !s.is_empty() => format!("数据来源 {s}"),
-        _ => "数据来源未标注（产物里没有 source 字段）".to_string(),
-    }
-}
-
-/// 页脚三个视图共用。详情页、证明页也要能一眼看到「这是哪天的数据、代码在哪」——
-/// 只挂在榜单页的话，从群里点进来直接落在详情页的读者就找不到出处。
-#[component]
-pub(crate) fn SiteFooter(
-    generated_at: String,
-    total: u64,
-    shown: usize,
-    source: Option<String>,
-) -> impl IntoView {
-    view! {
-        <footer class="site">
-            <p>
-                "体检于 " <span class="nw">{generated_at}</span> " · 共 " {fmt_num(total)}
-                " 个数据集，展示前 " {shown.to_string()} " 个 · " {source_line(source)}
-            </p>
-            <p class="foot-links">
-                <a href="#/checks">"判定规则（10 条检查项）"</a>
-                " · "
-                <a href="https://github.com/qiaopengjun5162/assay" target="_blank" rel="noopener">"源码"</a>
-                " · "
-                <a href="https://github.com/qiaopengjun5162/assay/releases/latest"
-                   target="_blank" rel="noopener">"下载校验器（离线复核）"</a>
-                " · "
-                <a href="https://github.com/qiaopengjun5162/assay/blob/main/docs/DECISIONS.md"
-                   target="_blank" rel="noopener">"方法与决策记录"</a>
-                " · "
-                <a href="https://github.com/qiaopengjun5162/assay/issues"
-                   target="_blank" rel="noopener">"发现算错了？开 issue"</a>
-            </p>
-            <p class="hint">
-                "这是一个纯静态页面：没有账号、没有埋点、不向服务器发任何写请求。"
-                "「在浏览器里重算」用的是你自己这台机器上的 CPU。"
-            </p>
-        </footer>
     }
 }
 
@@ -897,24 +849,5 @@ mod tests {
             label_with_hint("样例级平均空值率", false, "本批没有样例"),
             "样例级平均空值率"
         );
-    }
-
-    /// 页脚不许替数据认平台：`source` 是什么就写什么，没有就说没有。
-    ///
-    /// 原来这里是字面量「数据来源 浙江省公共数据开放平台」。产物里一直有
-    /// `source` 字段，页脚不读它——换成深圳批次后，2,781 条深圳数据的页脚
-    /// 仍然写着浙江。这类错误不会报错，只会让整页的可信度一次性归零。
-    #[test]
-    fn footer_source_follows_the_artifact_and_never_claims_zhejiang() {
-        let sz = source_line(Some("深圳市政府数据开放平台（opendata.sz.gov.cn）".into()));
-        assert!(sz.contains("深圳"), "{sz}");
-        assert!(!sz.contains("浙江"), "别把上一批的平台贴到这一批上：{sz}");
-
-        // 缺字段 / 空串都说「未标注」，不补默认值。
-        for missing in [None, Some(String::new()), Some("   ".into())] {
-            let line = source_line(missing);
-            assert!(line.contains("未标注"), "{line}");
-            assert!(!line.contains("浙江"), "{line}");
-        }
     }
 }

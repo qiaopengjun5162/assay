@@ -10,8 +10,42 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-/// 报告的基准日。写成常量而不是 `now()`：数字必须能复现。
-pub const NOW_YMD: (i64, i64, i64) = (2026, 11, 14);
+/// 日期三元组（年, 月, 日）。基准日与更新时间都走这一个类型。
+pub type Ymd = (i64, i64, i64);
+
+/// 这一批的基准日：**跑批那一刻**，来自 `run.json` 的 `capturedAt`。
+///
+/// 它原来是一个写死的常量 `NOW_YMD = (2026, 11, 14)`，理由是「数字必须能复现」。
+/// 但复现要的是「同一份输入 → 同一份输出」，而常量比这更强也更错：它让**所有**
+/// 批次都拿同一天当基准。深圳那批是 2026-12-05 抓的，却按 11-14 算滞后，于是
+///
+/// - 221 条的 `lagDays` 是负数（更新时间比基准日还晚），「距上次更新 -13 天」
+///   这种话没有任何含义；
+/// - 「超 90 天未更新」按 11-14 算是 2,381，按 12-05 算是 2,407，差了 26 条——
+///   中间那三周里变旧的数据被当成还新着。
+///
+/// `capturedAt` 同样是**一批一个值、写下来就不再变**，所以复现性一点没丢：
+/// 拿同一份 `items.jsonl` + 同一个 `run.json` 重跑，结论逐字相同。
+///
+/// 拿不到就报错，不退回任何缺省日期——缺了基准日，滞后天数根本无从谈起，
+/// 猜一个等于给整份报告编数字。
+pub fn base_date_of(run_json_path: &str) -> Result<Ymd> {
+    let text = fs::read_to_string(run_json_path).map_err(|e| {
+        crate::Error::Other(format!(
+            "读不到这一批的 run.json（{run_json_path}）：{e}。\
+             滞后天数要有基准日才算得出来，缺了就不算，不猜。"
+        ))
+    })?;
+    let v: Value = serde_json::from_str(&text)
+        .map_err(|e| crate::Error::Other(format!("{run_json_path} 不是合法 JSON：{e}")))?;
+    let stamp = v["capturedAt"].as_str().unwrap_or("");
+    parse_update_time(stamp).ok_or_else(|| {
+        crate::Error::Other(format!(
+            "{run_json_path} 的 capturedAt 是 {stamp:?}：这不是一个可解析的日期，\
+             不能当基准日。滞后天数宁可不给，也不能对着一个猜出来的日期算。"
+        ))
+    })
+}
 
 /// 声称的更新频率 → 允许的最大滞后天数。
 pub const BAD_CYCLE: [(&str, i64); 5] =
@@ -57,15 +91,19 @@ pub fn parse_update_time(s: &str) -> Option<(i64, i64, i64)> {
     Some((y, m, d))
 }
 
-/// 与 Python `(datetime(2026,11,14) - dt).days` 同口径：
+/// 与 Python `(datetime(基准日) - dt).days` 同口径：
 /// 基准是当天 00:00，带时分秒的时间戳会少算一天（向下取整）。
-pub fn lag_days(update_time: &str) -> Option<i64> {
+///
+/// `base` 是这一批的基准日，由 [`base_date_of`] 从 `run.json` 读出来。
+/// 它不再是一个写死的常量：常量会让「12-05 抓的批次按 11-14 算」这种错
+/// 安静地算出负数。
+pub fn lag_days(update_time: &str, base: Ymd) -> Option<i64> {
     let dt = parse_update_time(update_time)?;
     let has_time = update_time
         .get(11..19)
         .map(|t| t != "00:00:00")
         .unwrap_or(false);
-    Some(days_between(NOW_YMD, dt) - i64::from(has_time))
+    Some(days_between(base, dt) - i64::from(has_time))
 }
 
 pub fn load_catalog(path: &str) -> Result<Vec<CatalogRecord>> {
@@ -204,10 +242,15 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
     // 榜单标题里的数据源名：`audit` 把它写进同目录的 `run.json`。
     // 不能写死「浙江」——换个源（比如公众号日报条目）跑出来的榜会顶着浙江地名，
     // 读者第一眼就被误导。缺这个字段的老批次退回中性标题，不猜。
-    let platform = fs::read_to_string(Path::new(out_dir).join("run.json"))
+    let run_json = Path::new(out_dir).join("run.json");
+    let platform = fs::read_to_string(&run_json)
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .and_then(|v| v["platform"].as_str().map(str::to_string));
+
+    // 基准日同理，但**不允许缺**：数据源名缺了只是标题变中性，
+    // 基准日缺了「几天没更新」就整个不存在。
+    let base = base_date_of(&run_json.to_string_lossy())?;
 
     // 时效性
     let mut lags: Vec<i64> = Vec::new();
@@ -220,11 +263,13 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         else {
             continue;
         };
-        let Some(d) = lag_days(&ut) else { continue };
+        let Some(d) = lag_days(&ut, base) else {
+            continue;
+        };
         lags.push(d.max(0));
         // 「逾期」的判定只有 `checks::Facts::overdue` 一处实现，
         // 这里不再自己写 `d > limit`——两处各写一遍就是下一个分叉点。
-        if crate::checks::Facts::with_catalog(it, Some(&ut)).overdue() {
+        if crate::checks::Facts::with_catalog(it, Some(&ut), base).overdue() {
             overdue += 1;
         }
     }
@@ -567,15 +612,111 @@ mod tests {
     /// 否则说明「两份逐字相同」的判断错了，或迁移改了行为。见 D60。
     #[test]
     fn golden_days_between_survives_util_migration() {
-        let now = (2026, 11, 14); // NOW_YMD，基准日的实测值
+        let then = (2026, 11, 14); // 当时的实测基准日，现只用于钉住算法行为
         for (b, want) in [
-            (now, 0),
+            (then, 0),
             ((2025, 11, 14), 365),
             ((2000, 2, 29), 9755),   // 闰日
             ((1900, 2, 28), 46_280), // 世纪非闰
             ((1970, 1, 1), 20_771),
         ] {
-            assert_eq!(days_between(now, b), want, "NOW_YMD - {b:?}");
+            assert_eq!(days_between(then, b), want, "{then:?} - {b:?}");
         }
+    }
+
+    /// 建一份只有一条数据的最小批次，更新时间固定在 12-04。
+    /// `captured_at` 决定这一批的基准日，`tag` 让并行测试互不踩目录。
+    fn batch_dir(tag: &str, captured_at: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("assay-basedate-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("items.jsonl"),
+            "{\"id\":\"d1\",\"name\":\"测试\",\"declaredCols\":2,\"sampleRows\":5,\"emptyRate\":0.1,\"descLen\":30,\"updateCycle\":\"按日\"}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("catalog.json"),
+            r#"[{"id":"d1","updateTime":"2026-12-04 00:00:00"}]"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("run.json"),
+            format!(r#"{{"capturedAt":"{captured_at}","platform":"测试源"}}"#),
+        )
+        .unwrap();
+        dir
+    }
+
+    /// 反例测试：基准日属于批次，不属于仓库。
+    ///
+    /// 同一条 12-04 更新的数据，按旧常量 11-14 算会得出 **-20 天**（未来数据），
+    /// 再被 `max(0)` 抹成 0，看起来「今天刚更新」；按本批 12-05 算才是真实的 1 天。
+    /// 若有人把基准日改回常量，这条立刻红。
+    #[test]
+    fn base_date_belongs_to_the_batch_not_to_the_repo() {
+        assert_eq!(
+            lag_days("2026-12-04 00:00:00", (2026, 11, 14)),
+            Some(-20),
+            "旧常量会把这批数据算成未来更新"
+        );
+        let old = batch_dir("old-base", "2026-11-14T00:00:00+08:00");
+        let now = batch_dir("now-base", "2026-12-05T20:14:38+08:00");
+        let a = aggregate(
+            &old.join("items.jsonl").to_string_lossy(),
+            &old.join("catalog.json").to_string_lossy(),
+            &old.to_string_lossy(),
+        )
+        .unwrap();
+        let b = aggregate(
+            &now.join("items.jsonl").to_string_lossy(),
+            &now.join("catalog.json").to_string_lossy(),
+            &now.to_string_lossy(),
+        )
+        .unwrap();
+        assert_eq!(a["lagMedianDays"], serde_json::json!(0));
+        assert_eq!(
+            b["lagMedianDays"],
+            serde_json::json!(1),
+            "换基准日必须跟着变"
+        );
+        fs::remove_dir_all(&old).unwrap();
+        fs::remove_dir_all(&now).unwrap();
+    }
+
+    /// 反例测试：改成读 `run.json` 没有牺牲可复现性。
+    /// 同一批产物（含同一个 run.json）跑两次，summary 必须逐字节相同。
+    #[test]
+    fn same_batch_reproduces_the_same_numbers() {
+        let dir = batch_dir("repro", "2026-12-05T20:14:38+08:00");
+        let items = dir.join("items.jsonl").to_string_lossy().to_string();
+        let cat = dir.join("catalog.json").to_string_lossy().to_string();
+        let out = dir.to_string_lossy().to_string();
+        aggregate(&items, &cat, &out).unwrap();
+        let first = fs::read(dir.join("summary.json")).unwrap();
+        aggregate(&items, &cat, &out).unwrap();
+        let second = fs::read(dir.join("summary.json")).unwrap();
+        assert_eq!(first, second, "同一批跑两次必须逐字节相同");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 反例测试：缺基准日或基准日不可解析时，宁可不产出，也不猜一个日期。
+    #[test]
+    fn missing_or_invalid_base_date_is_refused_not_guessed() {
+        let dir = batch_dir("bad-base", "2026-12-05T20:14:38+08:00");
+        let items = dir.join("items.jsonl").to_string_lossy().to_string();
+        let cat = dir.join("catalog.json").to_string_lossy().to_string();
+        let out = dir.to_string_lossy().to_string();
+
+        fs::remove_file(dir.join("run.json")).unwrap();
+        let err = aggregate(&items, &cat, &out).unwrap_err();
+        assert!(format!("{err}").contains("run.json"), "{err}");
+        assert!(!dir.join("summary.json").exists(), "失败时不能留半份产物");
+
+        fs::write(dir.join("run.json"), r#"{"capturedAt":"昨天"}"#).unwrap();
+        let err = aggregate(&items, &cat, &out).unwrap_err();
+        assert!(format!("{err}").contains("可解析的日期"), "{err}");
+        assert!(!dir.join("summary.json").exists(), "失败时不能留半份产物");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

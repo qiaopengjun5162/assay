@@ -1,5 +1,25 @@
-/* icon.css：归 W015 图标系统 所有，现在是空占位。
+/* 图标：零外链的内联 SVG，随文字着色。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 尺寸用 em 而不是 px：图标跟着文字一起缩放，系统字号调到 200% 时不会变成
+ * 一个小方块。颜色一律不写死——svg 上是 stroke="currentColor"，
+ * 谁围着它谁决定颜色（红色徽标里的图标要是画成黑色，状态色就白设了）。
  */
+.icon {
+  display: inline-flex;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  /* 与文字基线对齐：inline-flex 默认按底边排，会整体偏高一点。 */
+  vertical-align: -0.125em;
+}
+.icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 面包屑分隔符：不是内容，是路标。淡一档，读者才先看到层级文字。 */
+.crumb-sep {
+  display: inline-flex;
+  color: var(--line-strong);
+}

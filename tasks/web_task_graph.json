@@ -429,7 +429,7 @@
       "area": "design",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "内联 SVG 图标系统",
       "why": "图标字体和远程图标库都是外链。图标做成 Rust 常量返回内联 SVG，才能离线、可主题化、可被读屏正确忽略。",
       "files": [
@@ -501,7 +501,7 @@
       "area": "shell",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "面包屑与标题层级",
       "why": "详情页与证明页现在只有一行标题，从榜单跳进去之后回不去上下文。面包屑同时解决导航与「这一页属于哪个批次」。",
       "files": [
@@ -1466,7 +1466,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "文案字典",
       "why": "文案散在十个文件里，同一个概念有「加载中」与「正在加载」两种写法。字典让漏词与不一致可机器判。",
       "files": [

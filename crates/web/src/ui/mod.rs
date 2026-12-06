@@ -1,0 +1,39 @@
+//! 组件层：只描述「长什么样、点了会怎样」，不碰浏览器 API。
+//!
+//! 子模块的归属写在各自文件头；这里只登记名字。
+
+pub mod breadcrumb;
+pub mod command;
+pub mod copy;
+pub mod copy_button;
+pub mod dataset_row;
+pub mod density;
+pub mod drawer;
+pub mod elevation;
+pub mod empty;
+pub mod error_panel;
+pub mod footer;
+pub mod i18n;
+pub mod icon;
+pub mod kpi;
+pub mod layout;
+pub mod modal;
+pub mod motion;
+pub mod navigation;
+pub mod palette;
+pub mod preview_table;
+pub mod scrollspy;
+pub mod segmented;
+pub mod shortcuts;
+pub mod skeleton;
+pub mod skip_link;
+pub mod table;
+pub mod theme;
+pub mod timeline;
+pub mod toast;
+pub mod tokens;
+pub mod tooltip;
+pub mod topbar;
+pub mod typography;
+pub mod verdict;
+pub mod virtual_list;

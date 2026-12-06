@@ -3,12 +3,12 @@
 //! 路由走 hash（`#/detail/<id>`），刷新可直达；不引第三方路由库。
 //! 只做组合根：持有全局信号、分派视图。视图实现分别落在 board / dashboard / detail / shell。
 
-use crate::board::{list_view, Filters};
-use crate::dashboard::{checks_page, dept_view, depts_index};
-use crate::detail::{detail_view, proof_view, proofs_index};
 use crate::model::Data;
 use crate::pager;
 use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route, SiteFooter};
+use crate::views::board::{list_view, Filters};
+use crate::views::dashboard::{checks_page, dept_view, depts_index};
+use crate::views::detail::{detail_view, proof_view, proofs_index};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 

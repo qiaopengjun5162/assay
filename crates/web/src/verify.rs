@@ -116,7 +116,9 @@ mod tests {
     /// 而重算徽标恰好是最容易被读成「数据没问题」的那句话，说错就得改两处。
     #[test]
     fn badge_wording_comes_from_one_constant() {
-        let page = include_str!("detail.rs");
+        // 路径写死是故意的：这道测试防的就是「把详情页搬走，然后常量没人引用了」
+        // ——路径不对时 include_str! 直接编译失败，比断言变红更早。
+        let page = include_str!("views/detail.rs");
         assert!(page.contains("BADGE_MATCH"), "详情页没引用成功徽标常量");
         assert!(page.contains("BADGE_MISMATCH"), "详情页没引用失败徽标常量");
         assert!(page.contains("BTN_IDLE"), "按钮文案也要引用常量");

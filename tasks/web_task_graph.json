@@ -620,7 +620,7 @@
       "area": "board",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "数据表组件与分页器合一",
       "why": "榜单表头不粘、排序只能靠一个下拉、分页条自成一套。列定义驱动的表格组件才能让排序、密度、虚拟滚动都挂在一个地方。",
       "files": [
@@ -631,7 +631,8 @@
       "accept": "表头粘性且带 aria-sort；列定义到单元格数量的映射有单测；分页器成为表格的一部分，pager.rs 不再被视图直接引用",
       "deps": [
         "W002"
-      ]
+      ],
+      "done": "表头粘性 + aria-sort + 列定义驱动格数；分页器并进 ui::table，pager.rs 只经表格 re-export，视图里 crate::pager 零命中；11 条纯函数单测"
     },
     {
       "id": "W027",

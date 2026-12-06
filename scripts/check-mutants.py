@@ -660,14 +660,26 @@ def run_one_shard(root: Path, k: int, n: int, jobs: str) -> int:
         shard_out,
         "--shard",
         f"{k}/{n}",
-        # 测试超时的下限。cargo-mutants 默认按「基线测试时间 × 5」自动定阈值，
-        # 当前基线 8s → 41s；而变异体那一步的 test 阶段实测正常就要 32~33s
-        # （编译变体之后还要链接 + 跑全量 lib 测试），余量只剩 25%，机器一忙
-        # 就把**被测试抓住**的变异体记成 TIMEOUT。本轮实证：eval.rs 的
-        # `delete match arm (true, false)` 在 CI 上是 50s TIMEOUT，本地把这条
-        # arm 删掉跑全量 `cargo test -p assay-core --lib`，1.17s 内两个测试失败
+        # 测试超时的下限，**唯一出处**：`.cargo/mutants.toml` 里不再写
+        # `minimum_test_timeout`——CLI 参数覆盖配置文件，两处定义只会让人读错
+        # 权威值（配置写 60、这里写 90 并存过一阵，真正生效的只有 90）。
+        #
+        # 这个数被调过四次，每次都有证据：
+        #   20 秒 → 8 路并行下被基线放大成 38 秒/次，8 个「循环不前进」的变异体
+        #           吃掉 5 分钟墙钟
+        #   5 秒  → 假超时：drift 的算术变异明明「被杀死的」，只因测试跑了 6 秒
+        #   15 秒 → 本地够、CI 不够：run 47,611,178,350 的 shard 4 独有 9 条超时，
+        #           而 field_baseline 的 `delete !` 本地 1.67 秒就红了 7 条
+        #   90 秒 → 见下
+        #
+        # cargo-mutants 默认按「基线测试时间 × 5」自动定阈值，当前基线 8 秒
+        # → 41 秒；而变异体那一步的 test 阶段实测正常就要 32~33 秒（编译变体
+        # 之后还要链接 + 跑全量 lib 测试），余量只剩 25%，机器一忙就把**被测试
+        # 抓住**的变异体记成 TIMEOUT。本轮实证：eval.rs 的
+        # `delete match arm (true, false)` 在 CI 上是 50 秒 TIMEOUT，本地把这条
+        # arm 删掉跑全量 `cargo test -p assay-core --lib`，1.17 秒内两个测试失败
         # ——它是 caught，不是挂起。真挂起的（guard::extract 那 8 条）照样会在
-        # 90s 被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
+        # 90 秒被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
         "--minimum-test-timeout",
         "90",
     ]

@@ -13,7 +13,9 @@
 #   ./scripts/check-mutants.sh            # 跑一遍并判定（约 7~11 分钟，8 核）
 #   ./scripts/check-mutants.sh --report    # 复用上次结果，只判定
 #   ./scripts/check-mutants.sh --selftest  # 证明每条判定都会红（秒级，不编译）
-#   JOBS=4 ./scripts/check-mutants.sh      # 限制并行
+#   ./scripts/check-mutants.sh --jobs 4  # 限制并行（不传时 cargo-mutants 取核数）
+#     ——这里不能写 `JOBS=4 ./scripts/check-mutants.sh`：脚本只把参数转交给 python，
+#       根本不读 `JOBS`；要不用 `--jobs`，要不给 cargo-mutants 自己的 `CARGO_MUTANTS_JOBS`。
 #   ./scripts/check-mutants.sh --shards 2  # 分两片依次跑再合并
 #     ——本机对单个进程有约 10 分钟上限，整轮会被中断；分片是绕开它的办法。
 #       CI 没有这个限制，一次跑完。

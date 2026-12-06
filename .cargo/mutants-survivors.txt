@@ -16,10 +16,11 @@
 # 记成 caught——于是任意变异体都会随机看起来「被杀死了」。修掉 testtmp 之后，
 # 换机器不再改变结论，这一分类随之删除。
 #
-# 现状（2026-12-06）：947 个变异体（887 计分 + 60 不可编译），26 条存活（错过 16 +
-# 超时 10），杀死率 97.1%。白名单 24 条 = 24 个唯一键：等价变异 7、只能靠超时 8、
-# 待补 9。条数与键数不等是正常的：上限看 outcome 条数（26），登记与比对看唯一键，
-# 同一变异文本在同一文件多处出现只登记一次（`guard::extract` 的三处 `i += 1` 归一键）。
+# 现状（2026-12-06 傍晚重判）：951 个变异体（891 计分 + 60 不可编译），CI 上 20 条存活
+# （错过 10 + 超时 10），杀死率 97.6%。白名单 18 条 = 18 个唯一键：等价变异 4、
+# 只能靠超时 8、待补 6。条数与键数不等是正常的：登记与比对看唯一键，同一变异文本在同一
+# 文件多处出现只登记一次（`guard::extract` 的三处 `i += 1` 归一键）；上限看**行数**，
+# 而它要同时盖住本地实测的 26 行（同一批键在更多位置出现），所以上限仍是 26（D102）。
 # 上一版是 2026-11-30 的 411 个 / 21 条存活。涨的原因是**取样范围变了**，不是放宽：
 # 2026-12-06 之前一次把 aigc / diff / shenzhen_source / proof / redact /
 # field_baseline / admission / provenance / raw_table 纳入 examine_globs，
@@ -37,6 +38,20 @@
 # ② `proof.rs` 的 `&&`→`||` 与 `==`→`!=` 从「待补」改判「只能靠超时」：去重判定恒真后
 #    循环不前进，这种错误不给错答案、只挂起，为它改判定结构不值得；
 # ③ `checks.rs` 的同一条 `parse_cycle` 曾登记两遍（两个 tail 各一行），合并为一条。
+# 2026-12-06 傍晚：上一版注释已经写了「这些条目该删」，行却还留着——注释与清单在
+# 合并里分叉了，门禁红在「白名单已过期」上。本轮按 `cargo mutants --list` 实测删了 6 条：
+#   ① `shenzhen_source::post_form` 的 3 条：`300 * (attempt + 1)` 已抽成 `retry_delay`，
+#      变异体根本不再生成（`--list` 里查无此项），留着是会永远过期的死条目；
+#   ② `proof::prove_top_with` 的 `* with +` / `* with /` / `evidence_exists -> bool with true`：
+#      CI run 的 outcomes 里三条都是 CaughtMutant，删。
+# 同轮还查清了一条**假的**存活：`eval.rs:276 delete match arm (true, false)`。本地单跑
+# 3.0 秒测试被杀死（`-j 2`，8 个变异体 48 秒全 caught），CI 却记成 Timeout——不是断言
+# 没扎到，是超时被负载撑爆：cargo-mutants 的时限 = `timeout_multiplier` × 基线测试时长，
+# 基线是在机器还空着时量的（8~11 秒），而 8 个分片 job × `--jobs 4` 争同一台机器时
+# 单次测试实测要 25~56 秒。5 倍基线（40 秒）正好落在这道缝里，判出来的「超时」是负载。
+# 所以时限改成 8 倍（见 `.cargo/mutants.toml`），没有把这条登记成「只能靠超时」——
+# 登记一条其实会被杀死的变异体，等于把门禁关掉一格。
+#
 # 「白名单过期」是硬红，所以每一条都是按本轮实际存活者核过的，不是历史遗留。
 crates/core/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：只有 `s` 恰好等于尾巴本身（`更新` / `一次`，长度 2）时才有分歧，此时变异体把 `trimmed` 削成空串、`lookup("")` 与 `lookup("更新")` 同为 None，结局都是 Unknown；词表里没有长度正好 2 且以这两个尾巴结尾的键。（同一条只登记一次：旧条目说「两个 tail 都是 6 字节」，那只是同一判定的另一半。）⚠ 将来若把 `更新` 这类两字写法加进 `CYCLE_TABLE`，这条要重新判，不能沿用
 crates/core/src/drift.rs: replace < with <= in DriftReport::to_markdown  # 待补：`drop_pp.abs() < 0.005` 的等号边界没有用例——要构造正好 0.005 的跌幅，验证「半个百分点以下不显示」
@@ -51,12 +66,6 @@ crates/core/src/guard.rs: replace || with && in extract  # 只能靠超时：同
 crates/core/src/history.rs: replace > with >= in merge  # 等价变异：len == MAX_POINTS 时 drop = 0，drain 是空操作
 crates/core/src/proof.rs: replace && with || in prove_top_with  # 只能靠超时：`while taken.iter().any(|(s, id)| *s == stem && *id != d.id)` 的 `&&` 改成 `||` 后，已有条目恒满足 `*s != stem`，循环不再前进，测试只能挂起
 crates/core/src/proof.rs: replace == with != in prove_top_with  # 只能靠超时：同一处 `*s == stem` 改反，第一次入表后条件永真，循环不前进
-crates/core/src/shenzhen_source.rs: replace * with / in SzSource::post_form  # 等价变异：`300 * (attempt + 1)` 改成 `/` 只改变 sleep 的毫秒数（300/150/100），请求次数、请求序列与返回值逐字不变；要抓住它只能断言墙钟，那会让门禁随机器负载随机红
-crates/core/src/shenzhen_source.rs: replace * with + in SzSource::post_form  # 等价变异：`300 * (attempt + 1)` 改成 `300 + (attempt + 1)`，只差 sleep 毫秒数，请求与返回值不变
-crates/core/src/shenzhen_source.rs: replace + with * in SzSource::post_form  # 等价变异：`(attempt + 1)` 改成 `(attempt * 1)`，只差 sleep 毫秒数，请求与返回值不变
-crates/core/src/proof.rs: replace * with + in prove_top_with  # 待补：定理批量大小的换算只在真跑 lean 时才有结果，需假二进制
-crates/core/src/proof.rs: replace * with / in prove_top_with  # 待补：同上
-crates/core/src/proof.rs: replace evidence_exists -> bool with true  # 待补：缺「证据缺失时不生成证明」的用例，现有用例只覆盖「存在」
 crates/core/src/proof.rs: replace require_lean -> Result<()> with Ok(())  # 待补：查的是 lean 可执行文件是否存在，要假 PATH 才能注入
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, "xyzzy".into())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, String::new())  # 待补：同上

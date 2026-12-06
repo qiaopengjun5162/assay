@@ -588,7 +588,10 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 
 - **CI 的 mutants 慢**：本机 8 核 7~11 分钟，CI 4 核且 `--jobs 4`，2026-12-05 实测
   40 分钟仍在编译 → 原来被 timeout 砍成 `cancelled`，看着像「测试不过」，其实是没跑完。
-  现在同分支只跑最新一轮（`concurrency`），timeout 放到 75 分钟（D89）。
+  现在同分支只跑最新一轮（`concurrency`）、分 8 片并行，单片 `timeout-minutes: 40`（D98）。
+  分片并行会抬高单次测试时长（实测 25~56 秒，而基线只有 8~11 秒），所以判定用的
+  `timeout_multiplier` 是 8 而不是默认的 5（D102）——5 倍会落在「负载 vs 代码」的缝里，
+  把已被杀死的变异体报成超时。
 - **代理**：本机访问 crates.io / GitHub 需 `HTTPS_PROXY=http://127.0.0.1:7890`。
   `cargo deny` 要拉 advisory 库，同样需要。
 - **push**：除了代理，还得把 HTTP/2 关掉，否则大 push 常断在半路：

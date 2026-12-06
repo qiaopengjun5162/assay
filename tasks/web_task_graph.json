@@ -358,7 +358,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "动效令牌与减弱动效",
       "why": "动效散写会让同一种展开有 120ms 和 240ms 两个版本。更关键的是没有 reduced-motion 兜底时，前庭敏感用户无法关掉它。",
       "files": [

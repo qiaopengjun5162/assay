@@ -28,11 +28,27 @@ fn checks_tally(
         Default::default()
     };
 
+    // 基准日只在**真的有更新时间**时才需要：没有更新时间就没有滞后天数，
+    // 也就没有「几天没更新」可言。反过来，有更新时间却没有 run.json 就必报错——
+    // 那时候缺的不是一个可选字段，而是整列结论的分母。
+    let base = if update.is_empty() {
+        None
+    } else {
+        let dir = Path::new(items_path).parent().unwrap_or(Path::new("."));
+        Some(aggregate::base_date_of(
+            &dir.join("run.json").to_string_lossy(),
+        )?)
+    };
+
     let tally = checks::tally_for(
         ruleset,
-        items
-            .iter()
-            .map(|d| checks::Facts::with_catalog(d, update.get(&d.id).map(|s| s.as_str()))),
+        items.iter().map(|d| {
+            let ut = update.get(&d.id).map(|s| s.as_str());
+            match (ut, base) {
+                (Some(t), Some(b)) => checks::Facts::with_catalog(d, Some(t), b),
+                _ => checks::Facts::of(d),
+            }
+        }),
     );
     Ok((tally, items.len()))
 }

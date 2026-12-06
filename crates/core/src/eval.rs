@@ -563,9 +563,12 @@ mod tests {
     /// 不能把「算不了」报成「没有变化」。
     #[test]
     fn overdue_only_counts_when_the_catalog_gives_a_date() {
+        // 基准日在这里只当「一个写死的刻度」用：分支只看「有日期 / 没日期」，
+        // 不看逾期了多少天。具体取值不影响结论，和 `checks` 测试里的同一个值。
+        const TEST_BASE: crate::aggregate::Ymd = (2026, 11, 14);
         let mut stale = ds("stale");
         stale.update_cycle = Some(serde_json::json!(7));
-        let with_date = Facts::with_catalog(&stale, Some("2025-01-01"));
+        let with_date = Facts::with_catalog(&stale, Some("2025-01-01"), TEST_BASE);
         let r = compare_rulesets([with_date], RuleSet::HardFacts, RuleSet::Default);
         assert_eq!(r.rows[0].added, vec!["overdue-claim"]);
 

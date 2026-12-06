@@ -419,7 +419,9 @@ mod tests {
         );
         let src = NewsSource::open(&p).unwrap();
         let (_, _, page) = src.catalog_page(1).unwrap();
-        let lag = crate::aggregate::lag_days(page[0].update_time.as_deref().unwrap());
+        // 基准日在这里只是个夹具（源适配器不关心「哪一批」）；用固定值是为了可复现。
+        let lag =
+            crate::aggregate::lag_days(page[0].update_time.as_deref().unwrap(), (2026, 11, 14));
         assert!(lag.is_some(), "RFC3339 时间必须能算出 lagDays");
         assert!(lag.unwrap() > 90, "2025-01-01 相对基准日必须判为超期");
         std::fs::remove_file(&p).unwrap();

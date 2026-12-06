@@ -375,6 +375,9 @@ impl CheckRow {
 pub struct Facts<'a> {
     pub d: &'a Dataset,
     pub update_time: Option<&'a str>,
+    /// 这一批的基准日。`None` 只出现在「根本没读目录」的构造里——
+    /// 没有更新时间就没有滞后天数，两者同进同退。
+    pub base: Option<crate::aggregate::Ymd>,
 }
 
 impl<'a> Facts<'a> {
@@ -383,15 +386,30 @@ impl<'a> Facts<'a> {
         Self {
             d,
             update_time: None,
+            base: None,
         }
     }
 
-    pub fn with_catalog(d: &'a Dataset, update_time: Option<&'a str>) -> Self {
-        Self { d, update_time }
+    /// 读目录时的构造。基准日**必须**一起给：滞后天数是「基准日 − 更新时间」，
+    /// 少一个就只剩猜。原来它由 `aggregate::NOW_YMD` 这个常量补齐，
+    /// 于是「12-05 抓的批次按 11-14 算」也能算出数来，只是算出来的没意义。
+    pub fn with_catalog(
+        d: &'a Dataset,
+        update_time: Option<&'a str>,
+        base: crate::aggregate::Ymd,
+    ) -> Self {
+        Self {
+            d,
+            update_time,
+            base: Some(base),
+        }
     }
 
     pub fn lag_days(&self) -> Option<i64> {
-        self.update_time.and_then(crate::aggregate::lag_days)
+        match (self.update_time, self.base) {
+            (Some(t), Some(b)) => crate::aggregate::lag_days(t, b),
+            _ => None,
+        }
     }
 
     /// 声称的周期都过了还没更新。算不了（写法不认识 / 认得但没阈值）时
@@ -834,6 +852,10 @@ mod tests {
     use super::*;
     use crate::model::Dataset;
 
+    /// 测试里的基准日。原来它由 `aggregate::NOW_YMD` 这个常量偷偷补上，
+    /// 现在必须显式给——这正是这次改动的目的：基准日属于某一批，不属于仓库。
+    const TEST_BASE: crate::aggregate::Ymd = (2026, 11, 14);
+
     fn ds(declared: usize, sample: usize) -> Dataset {
         Dataset {
             declared_cols: declared,
@@ -1109,8 +1131,8 @@ mod tests {
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("1"));
         assert!(!Facts::of(&d).overdue());
-        assert!(Facts::with_catalog(&d, Some("2020-01-01")).overdue());
-        assert!(!Facts::with_catalog(&d, None).overdue());
+        assert!(Facts::with_catalog(&d, Some("2020-01-01"), TEST_BASE).overdue());
+        assert!(!Facts::with_catalog(&d, None, TEST_BASE).overdue());
     }
 
     /// 判不了的两个来源都不算逾期——「算不了就明说算不了」，不猜成逾期。
@@ -1119,13 +1141,13 @@ mod tests {
         // ① 写法不在词表：`6` 是浙江里真实存在的 635 条，6 天还是 6 个月不知道。
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("6"));
-        assert!(!Facts::with_catalog(&d, Some("2020-01-01")).overdue());
+        assert!(!Facts::with_catalog(&d, Some("2020-01-01"), TEST_BASE).overdue());
 
         // ② 认得语义但没有阈值：季度是明确的，只是没人定「多少天算逾期」。
         //    这一条以前混在①里，于是「该补词」和「该定阈值」永远分不开。
         let mut q = ds(1, 1);
         q.update_cycle = Some(serde_json::json!("按季"));
-        let f = Facts::with_catalog(&q, Some("2020-01-01"));
+        let f = Facts::with_catalog(&q, Some("2020-01-01"), TEST_BASE);
         assert!(!f.overdue());
         assert_eq!(
             f.overdue_verdict(),
@@ -1205,7 +1227,7 @@ mod tests {
             for t in times {
                 let mut d = ds(1, 1);
                 d.update_cycle = Some(serde_json::json!(c));
-                let f = Facts::with_catalog(&d, t);
+                let f = Facts::with_catalog(&d, t, TEST_BASE);
                 let verdict = f.overdue_verdict();
                 assert_eq!(
                     f.overdue(),
@@ -1224,17 +1246,17 @@ mod tests {
 
         // 目录里没有这个字段
         assert_eq!(
-            Facts::with_catalog(&d, None).overdue_verdict(),
+            Facts::with_catalog(&d, None, TEST_BASE).overdue_verdict(),
             OverdueVerdict::Undecided(NoVerdict::NoUpdateTime)
         );
         // 有字段但是空串：和「没有」是同一件事，都是源头没给
         assert_eq!(
-            Facts::with_catalog(&d, Some("  ")).overdue_verdict(),
+            Facts::with_catalog(&d, Some("  "), TEST_BASE).overdue_verdict(),
             OverdueVerdict::Undecided(NoVerdict::NoUpdateTime)
         );
         // 有值但解析不出日期：这是平台换了格式，要人去看
         assert_eq!(
-            Facts::with_catalog(&d, Some("2026年11月")).overdue_verdict(),
+            Facts::with_catalog(&d, Some("2026年11月"), TEST_BASE).overdue_verdict(),
             OverdueVerdict::Undecided(NoVerdict::BadDate)
         );
 
@@ -1242,7 +1264,7 @@ mod tests {
         let mut no_cycle = ds(1, 1);
         no_cycle.update_cycle = None;
         assert_eq!(
-            Facts::with_catalog(&no_cycle, Some("2020-01-01")).overdue_verdict(),
+            Facts::with_catalog(&no_cycle, Some("2020-01-01"), TEST_BASE).overdue_verdict(),
             OverdueVerdict::Undecided(NoVerdict::NoCycle)
         );
 
@@ -1250,7 +1272,7 @@ mod tests {
         let mut unknown = ds(1, 1);
         unknown.update_cycle = Some(serde_json::json!("有数据更新时"));
         assert_eq!(
-            Facts::with_catalog(&unknown, Some("2020-01-01")).overdue_verdict(),
+            Facts::with_catalog(&unknown, Some("2020-01-01"), TEST_BASE).overdue_verdict(),
             OverdueVerdict::Undecided(NoVerdict::UnknownCycle)
         );
     }
@@ -1264,14 +1286,14 @@ mod tests {
         // 写法不认识
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("6"));
-        let v = Facts::with_catalog(&d, Some("2020-01-01")).overdue_verdict();
+        let v = Facts::with_catalog(&d, Some("2020-01-01"), TEST_BASE).overdue_verdict();
         assert!(!v.decided());
         assert_ne!(v, OverdueVerdict::WithinCycle);
 
         // 认得但没有阈值：日期再新也一样判不了——缺的是阈值，不是日期。
         let mut fresh = ds(1, 1);
         fresh.update_cycle = Some(serde_json::json!("按季"));
-        assert!(!Facts::with_catalog(&fresh, Some("2026-11-13"))
+        assert!(!Facts::with_catalog(&fresh, Some("2026-11-13"), TEST_BASE)
             .overdue_verdict()
             .decided());
     }
@@ -1337,18 +1359,18 @@ mod tests {
     ///
     /// 用 `>=` 时「正好到期」会被判成逾期，而这一天的数据集在账面上并不欠；
     /// 差一天的错误不会让任何测试挂掉，只会让榜单每天多出几百条误报。
-    /// 日期以 `aggregate::NOW_YMD`（2026-11-14，不变量 4）为基准：改基准日时
-    /// 这条会红，那是应该的——基准日变了，所有滞后判定都要重新确认。
+    /// 日期以 `TEST_BASE`（2026-11-14）为基准：改基准日时这条会红，
+    /// 那是应该的——基准日变了，所有滞后判定都要重新确认。
     #[test]
     fn overdue_boundary_is_strictly_greater_than_limit() {
         let mut d = ds(1, 1);
         d.update_cycle = Some(serde_json::json!("1")); // 允许滞后 7 天
         assert!(
-            !Facts::with_catalog(&d, Some("2026-11-07")).overdue(),
+            !Facts::with_catalog(&d, Some("2026-11-07"), TEST_BASE).overdue(),
             "滞后 7 天正好等于上限，不该算逾期"
         );
         assert!(
-            Facts::with_catalog(&d, Some("2026-11-06")).overdue(),
+            Facts::with_catalog(&d, Some("2026-11-06"), TEST_BASE).overdue(),
             "滞后 8 天超过上限，该算逾期"
         );
     }
@@ -1867,7 +1889,7 @@ mod tests {
                 .find(|c| c.id == id)
                 .unwrap_or_else(|| panic!("用例写了不存在的规则 {id}"));
             let facts = match update_time {
-                Some(t) => Facts::with_catalog(&d, Some(t)),
+                Some(t) => Facts::with_catalog(&d, Some(t), TEST_BASE),
                 None => Facts::of(&d),
             };
             let got = fires_core(check.kind, &PureFacts::from_facts(&facts));

@@ -189,8 +189,9 @@ assay checks --items out-full/items.jsonl
 - **逐项对账**：其余各数等于 `summary` 的同名字段——`allEmptyColumnDatasets`
   3,976、`emptyRateOver30` 1,097、`stoppedUpdate` 8,843、
   `claimedCycleOverdue` 2,940、`noDescription` 130。
-- **基准日写死**在 `aggregate::NOW_YMD`（2026-11-14），不是「今天」。
-  数字要能复现，就不能跟着日历走；换个日期重跑，得到的是另一批数，不是这一张。
+- **基准日取自本批**：`aggregate::base_date_of` 从 `run.json` 的 `capturedAt` 读（不变量 4，
+  D63），不读系统时间、也不退回写死的常量。同一批重跑得到同一张表（复现性来自
+  「一份输入一个值」）；换一批就是另一张表，两批之间不互相比较。
 
 ## 11 与其它文档的分工
 

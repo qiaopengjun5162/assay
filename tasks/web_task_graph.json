@@ -1515,7 +1515,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "文本截断按字素簇",
       "why": "按字节截断会把 emoji 和组合字符切成乱码，按字符截断在中文里又不准宽度。",
       "files": [

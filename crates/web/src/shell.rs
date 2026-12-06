@@ -517,8 +517,10 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
     // （「已证」说的是这份数据有证明，不是哪条检查项命中），不做成链接——
     // 让人点进规则表找不到东西，比不给链接更糟。
     let mut chips: Vec<(&str, String, Option<&'static str>)> = Vec::new();
+    // 「停更」用琥珀不用红：这是平台自己声明的状态，不是我们查出的「说的和给的不一样」。
+    // 整页十几行都挂着红标签时，红就不再指向那个真正要证明的不一致了（D30 同一条口径）。
     if r.stopped {
-        chips.push(("chip bad", "停更".into(), Some(RULE_STOPPED)));
+        chips.push(("chip warn", "停更".into(), Some(RULE_STOPPED)));
     }
     if r.empty_rate > 0.0 {
         chips.push((

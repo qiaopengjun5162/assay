@@ -3,12 +3,39 @@
  * 部门卡是链接不是按钮：可以右键新开、可以复制地址，转发给同事也直达那个部门。
  * 翻页后要滚回网格顶部，所以 .deptgrid 带 scroll-margin-top，让开 sticky 顶栏。
  */
-.deptgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; scroll-margin-top: 76px; }
-.deptcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-a.deptcard {
-  display: block; text-decoration: none; color: inherit;
+.deptgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+  scroll-margin-top: 76px;
 }
-a.deptcard:hover { border-color: var(--ink-2); background: #fbfbfc; text-decoration: none; }
-a.deptcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.deptcard .dname { font-weight: 600; font-size: 14px; line-height: 1.35; margin-bottom: 6px; }
-.deptcard .dmeta { color: var(--muted); font-size: 12px; }
+.deptcard {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+a.deptcard {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+}
+a.deptcard:hover {
+  border-color: var(--ink-2);
+  background: var(--bg-sunk);
+  text-decoration: none;
+}
+a.deptcard:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.deptcard .dname {
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.35;
+  margin-bottom: 6px;
+}
+.deptcard .dmeta {
+  color: var(--muted);
+  font-size: 12px;
+}

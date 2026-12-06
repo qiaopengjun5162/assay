@@ -1,14 +1,51 @@
-/* 最小复位：只做三件事——统一盒模型、去掉默认边距、把页面底色与字体钉住。
+/* 最小复位：统一盒模型、去掉默认边距、把页面底色与字体钉住。
  *
- * 刻意不引 normalize.css：站点的元素种类很少，多一份外部复位只是多一处要读的代码。
+ * 刻意不引 normalize.css：站点的元素种类很少，多一份外部复位只是多一处
+ * 要读的代码。
+ *
+ * 正文 15px/1.7：中文在这一档最好读。h1 到 h3 的默认字号在这里统一交给
+ * 各视图，不给元素级默认值——否则「这里该多大」会有两处答案。
  */
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
-html, body {
+html,
+body {
   margin: 0;
   padding: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font: var(--fs-15) / var(--lh-body) var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 选中色用强调色的 18% 透明版：默认的蓝色选区会盖住高亮文字，
+   把「这条命中哪条规则」的唯一线索糊掉。 */
+::selection {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* 键盘焦点必须看得见，鼠标点击不该留下框。
+   :focus-visible 是这两种情况的唯一可靠区分——用 :focus 会让点击后
+   留一圈框，用 outline:none 会让键盘用户彻底失明。 */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+/* 表格、图表里的数字要等宽：这一页到处在「并排比较两个数」，
+   比例字体下 1 比 8 窄，列会错位。 */
+[class*="num"],
+.kicker,
+.meta,
+table {
+  font-variant-numeric: tabular-nums;
 }

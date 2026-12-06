@@ -173,10 +173,22 @@ pub fn App() -> impl IntoView {
                 <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
                 <div class="top-meta">{move || source_label.get()}</div>
                 <nav class="top-nav" aria-label="主导航">
-                    <a href="#/" on:click=move |_| { route.set(Route::List); }>"数据集目录"</a>
-                    <a href="#/depts" on:click=move |_| { route.set(Route::Depts); }>"部门"</a>
-                    <a href="#/proofs" on:click=move |_| { route.set(Route::Proofs); }>"证明"</a>
-                    <a href="#/checks" on:click=move |_| { route.set(Route::Checks); }>"判定规则"</a>
+                    {/* 当前所在的那一项要能被指出来两次：给眼睛的是样式（`aria-current`
+                        选择器在 topbar.css 里），给读屏的是这个属性本身。只做视觉高亮，
+                        屏幕阅读器用户就永远不知道自己站在哪一页。
+                        详情页归「数据集目录」：从榜单点进去，面包屑的上一级就是它。 */}
+                    <a href="#/" aria-current=move || {
+                        matches!(route.get(), Route::List | Route::Detail(_)).then_some("page")
+                    } on:click=move |_| { route.set(Route::List); }>"数据集目录"</a>
+                    <a href="#/depts" aria-current=move || {
+                        matches!(route.get(), Route::Depts | Route::Dept(_)).then_some("page")
+                    } on:click=move |_| { route.set(Route::Depts); }>"部门"</a>
+                    <a href="#/proofs" aria-current=move || {
+                        matches!(route.get(), Route::Proofs | Route::Proof(_)).then_some("page")
+                    } on:click=move |_| { route.set(Route::Proofs); }>"证明"</a>
+                    <a href="#/checks" aria-current=move || {
+                        (route.get() == Route::Checks).then_some("page")
+                    } on:click=move |_| { route.set(Route::Checks); }>"判定规则"</a>
                 </nav>
                 <div class="load-own">
                     <label class="load-btn" title="选一个自己用 assay export 导出的 data.json，网页立刻改成你的数据">

@@ -1,47 +1,181 @@
-/* 顶栏与「载入自己的 data.json」。
+/* 顶栏：品牌、数据来源、主导航、载入自己的 data.json。
  *
- * 这一段里混着两个职责：导航（.topbar / .brand / .top-nav）与文件导入
- * （.load-own / .load-btn / .load-reset / .load-error / .load-notice）。
- * W017 会把导航重构成组件，W025 会把错误提示换成错误面板，届时各取所需。
+ * 顶栏吸顶，但不是靠给 .topbar 加背景——它嵌在 .wrap 里（居中、1180 宽），
+ * 直接上背景会得到一条「悬在中间的横条」。背景条交给 ::before 出血。
+ *
+ * 顶部一条发丝线 + 轻微模糊：滚动时内容从下面穿过去，不遮住任何一个字。
+ *
+ * 出血刻意**不用** `100vw`：`100vw` 把经典滚动条的宽度也算进去（Linux/Windows
+ * 约 15px），居中铺开时右侧多出半个滚动条宽，直接生出横向滚动条。macOS 是覆盖式
+ * 滚动条，`100vw == clientWidth`，本地截图永远看不出——只有 CI 的 Linux runner
+ * 能量出来（scripts/ui-shots.sh：SW=383 > 375）。两条规则分工见下。
  */
-/* ---------- 顶栏 ---------- */
 .topbar {
-  display: flex; align-items: center; gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: var(--topbar-h);
+  /* 吸顶后不再继承 .wrap 的上下留白，用自高度把内容撑开 */
+  margin-bottom: var(--s-2);
+}
+/* 窄屏：.wrap 的左右留白（--gutter）就是元素到屏幕边缘的全部距离，
+   两边各推一个 gutter 正好贴边；这是真实盒子，不产生溢出。
+   纵向跟随元素自身高度——≤820px 顶栏会换成两行（见 responsive.css）。 */
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  left: calc(var(--gutter) * -1);
+  right: calc(var(--gutter) * -1);
+  z-index: -1;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
-.brand { font-size: 18px; font-weight: 800; letter-spacing: .4px; padding: 14px 0; }
-.brand .mark { color: var(--bad); }
-.top-meta { color: var(--muted); font-size: 13px; }
-.top-nav { margin-left: auto; display: flex; gap: 8px; font-size: 14px; }
-.top-nav a { padding: 10px 4px; display: inline-block; }
+/* 宽屏：.wrap 被 max-width 卡住，出血量不再是 gutter，于是把这一层改成 fixed——
+   fixed 的包含块是视口，`left/right: 0` 就是**可见宽度**（不含滚动条），而 .topbar
+   本身吸在 top:0 一动不动，两层重合，肉眼看不出区别。 */
+@media (min-width: 821px) {
+  .topbar::before {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    height: var(--topbar-h);
+  }
+}
 
-/* 载入自己的 data.json：label 包住 file input，隐藏原生控件但保留键盘可达。 */
-.load-own { display: flex; align-items: center; gap: 8px; }
-.load-btn {
-  display: inline-block; padding: 7px 11px; font-size: 13px; cursor: pointer;
-  color: var(--accent); border: 1px solid var(--line-strong); border-radius: 6px;
+.brand {
+  font-size: var(--fs-17);
+  font-weight: 800;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
-.load-btn:hover { border-color: var(--accent); }
-.load-btn input[type=file] {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
+/* 「数验」两个字是站名，红是它的记号，不是「出问题了」——所以只在品牌位用红，
+   页面里其他任何地方都不许再出现这个红（见 tokens/color.css 第 1 条）。 */
+.brand .mark {
+  color: var(--bad);
 }
-.load-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top-meta {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-13);
+}
+.top-nav a {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  transition:
+    background var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.top-nav a:hover {
+  background: var(--bg-sunk);
+  color: var(--ink);
+  text-decoration: none;
+}
+/* 当前路由靠 aria-current 标出来，不靠 JS 再加一个 class：
+   屏幕阅读器读得到，样式也只有一处来源。 */
+.top-nav a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--bg-sunk);
+}
+
+/* 载入自己的 data.json：label 包住 file input，隐藏原生控件但保留键盘可达。 */
+.load-own {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.load-btn {
+  display: inline-block;
+  padding: 6px 11px;
+  font-size: var(--fs-12);
+  cursor: pointer;
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  white-space: nowrap;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.load-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.load-btn input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+.load-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .load-reset {
-  padding: 7px 11px; font-size: 13px; cursor: pointer; background: transparent;
-  color: var(--muted); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 11px;
+  font-size: var(--fs-12);
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
-.load-reset:hover { color: var(--ink); border-color: var(--line-strong); }
-.load-error {
-  margin: 12px 0; padding: 11px 14px; font-size: 14px;
-  color: var(--bad); background: var(--bad-bg);
-  border: 1px solid var(--bad); border-radius: 6px;
+.load-reset:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
 }
-/* 载入自己数据时的常驻提示：讲清证据链边界，避免点开链接拿到本站文件却以为是自己的。 */
+
+/* 载入自己数据时的两种提示：坏文件与「这份数据不是本站的」。
+   边框用左粗边而不是四边同色——四边同色的告警块会把这一屏变成红框，
+   而真正要紧的只有那一条。 */
+.load-error,
 .load-notice {
-  margin: 12px 0; padding: 11px 14px; font-size: 14px;
-  color: var(--warn); background: var(--warn-bg);
-  border: 1px solid var(--warn); border-radius: 6px;
+  margin: var(--s-3) 0;
+  padding: 10px 14px;
+  font-size: var(--fs-13);
+  line-height: var(--lh-body);
+  border-radius: var(--radius);
+  border: 1px solid;
+  border-left-width: 3px;
 }
-.load-notice code { font-family: var(--mono); }
+.load-error {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+  border-left-color: var(--bad);
+}
+.load-notice {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
+  border-left-color: var(--warn);
+}
+.load-notice code,
+.load-error code {
+  font-family: var(--mono);
+}

@@ -290,7 +290,7 @@
       "area": "foundation",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "前端分层门禁",
       "why": "依赖方向写进文档只挡得住第一次。views 不许碰 web_sys、charts 与 format 不许碰 Leptos、ui 不许反向依赖 views，这三条机器判。",
       "files": [

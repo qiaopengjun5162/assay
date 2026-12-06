@@ -9,6 +9,7 @@ use crate::shell::{
     set_query_in_hash, urlencoding, Route,
 };
 use crate::spark;
+use crate::ui::empty;
 use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
 
@@ -54,7 +55,7 @@ impl Default for FilterValues {
         Self {
             search: String::new(),
             sel: Selection::default(),
-            sort: crate::sort::MODES[0],
+            sort: crate::select::sort::MODES[0],
         }
     }
 }
@@ -66,7 +67,7 @@ impl FilterValues {
         Self {
             search: query_value(query, "q").unwrap_or_default(),
             sel: Selection::parse(query),
-            sort: crate::sort::coerce_mode(&sort),
+            sort: crate::select::sort::coerce_mode(&sort),
         }
     }
 }
@@ -105,7 +106,8 @@ impl Filters {
             changed = true;
         }
         if let Some(v) = query_value(query, "sort") {
-            self.sort.set(crate::sort::coerce_mode(&v).to_string());
+            self.sort
+                .set(crate::select::sort::coerce_mode(&v).to_string());
             changed = true;
         }
         // 两个维度各自独立覆盖：地址栏里写了哪一维就换哪一维。
@@ -138,6 +140,21 @@ impl Filters {
         !self.search.get().is_empty() || !self.sel.get().is_empty()
     }
 
+    /// 清掉筛选并回到第 1 页，地址栏同步写干净。
+    ///
+    /// 两个入口共用：筛选行里的「清除筛选」与零结果空状态（W036）里的那颗
+    /// 按钮。要做的是同样四件事——清关键词、清两个维度、回第 1 页、写回地址栏，
+    /// 抄两份的话，某天只改了其中一处，两颗按钮就会给出不同结果，而页面上
+    /// 没有任何东西会报错。
+    ///
+    /// 排序不算筛选，这里不动它：读者选的排法是他自己的偏好。
+    pub(crate) fn clear(self, page: RwSignal<usize>) {
+        self.search.set(String::new());
+        self.sel.update(|s| s.clear());
+        page.set(1);
+        self.write_to_hash(1);
+    }
+
     /// 把筛选与排序连同页码一次写回地址栏。缺省值写 `None`，即删键。
     ///
     /// 传入 `page` 而不是在这里读信号：清筛选、改筛选都是「回到第 1 页」，
@@ -148,7 +165,10 @@ impl Filters {
         let sel = self.sel.get_untracked();
         let mut pairs: Vec<(&'static str, Option<String>)> = vec![
             ("q", (!search.is_empty()).then_some(search)),
-            ("sort", (sort != crate::sort::MODES[0]).then_some(sort)),
+            (
+                "sort",
+                (sort != crate::select::sort::MODES[0]).then_some(sort),
+            ),
         ];
         // 筛选的键只由 `Selection` 产出：它同时负责把四个老键写成 `None`（删掉），
         // 这里再手写一遍就会有一处忘了删。
@@ -368,7 +388,7 @@ pub(crate) fn list_view(
             .into_iter()
             .filter(|r| picked.admits(r))
             .collect();
-        crate::sort::sort_rows(&mut v, sort.get().as_str());
+        crate::select::sort::sort_rows(&mut v, sort.get().as_str());
         v
     };
 
@@ -468,7 +488,7 @@ pub(crate) fn list_view(
                             filters.write_to_hash(1);
                         } />
                 <select aria-label="排序方式" on:change=move |e| {
-                    sort.set(crate::sort::coerce_mode(&event_target_value(&e)).to_string());
+                    sort.set(crate::select::sort::coerce_mode(&event_target_value(&e)).to_string());
                     page.set(1);
                     filters.write_to_hash(1);
                 }>
@@ -585,13 +605,7 @@ pub(crate) fn list_view(
                             {prob_detail}
                         </span>
                         " "
-                        <button class="linkbtn" on:click=move |_| {
-                            search.set(String::new());
-                            sel.update(|s| s.clear());
-                            page.set(1);
-                            // 排序不算筛选，清筛选不动它——读者选的排法是他自己的偏好。
-                            filters.write_to_hash(1);
-                        }>"清除筛选"</button>
+                        <button class="linkbtn" on:click=move |_| filters.clear(page)>"清除筛选"</button>
                     </p>
                 }
             })
@@ -606,6 +620,19 @@ pub(crate) fn list_view(
             // 标出来的段就跟着关键词走。
             let q = search.get();
             let total = all.len();
+            // 零结果（W036）：什么都没命中时，这一块原本是彻底空的——行没有，
+            // 分页条也不渲染（只有一页时 `pager_nav` 返回 `None`），读者面前是
+            // 一片空白，而唯一提到「0」的是上面那行小字。空状态要把这块地方
+            // 占住，并当场给一条退路。
+            if empty::should_show(total, filters.any_active()) {
+                let on_clear = Callback::new(move |()| filters.clear(page));
+                return view! {
+                    <section class="board" id="board">
+                        <empty::EmptyState total=rows.get().len() on_clear=on_clear />
+                    </section>
+                }
+                    .into_any();
+            }
             let cur = pager::clamp_page(page.get(), total);
             let (start, here) = pager::slice(&all, cur);
             // 序号是**全局名次**（start + i），不是页内序号：
@@ -620,6 +647,7 @@ pub(crate) fn list_view(
                 <section class="board" id="board">{rows_view}</section>
                 {pager_nav(total, cur, page, "board", "目录分页", "p")}
             }
+                .into_any()
         }}
         {checks_view}
     }
@@ -894,7 +922,7 @@ mod tests {
         assert_eq!(FilterValues::parse("sort=xyz").sort, "score");
         assert_eq!(FilterValues::parse("sort=").sort, "score");
         assert_eq!(FilterValues::parse("").sort, "score");
-        for m in crate::sort::MODES {
+        for m in crate::select::sort::MODES {
             assert_eq!(FilterValues::parse(&format!("sort={m}")).sort, m);
         }
     }

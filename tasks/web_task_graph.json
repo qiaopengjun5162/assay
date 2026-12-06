@@ -792,7 +792,7 @@
       "area": "board",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "零结果空状态",
       "why": "筛出 0 条时页面只剩一个空表格，用户会以为数据没加载。空状态要解释为什么空，并给一条退路。",
       "files": [

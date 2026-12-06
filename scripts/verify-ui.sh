@@ -310,6 +310,34 @@ f.onload = async () => {
        !/[?&](q|dept|st|em|mm|fdp|fpr)=/.test(w.location.hash), w.location.hash);
     ck('清除筛选后恢复 25 行', rows(doc).length === 25, rows(doc).length + ' 行');
 
+    // 零结果空状态（W036）。筛到 0 条时这块原本是彻底空的：行没有、分页条也不渲染
+    // （只有一页时 `pager_nav` 返回 `None`），读者面前一片空白，唯一提到「0」的
+    // 是上面那行小字——很容易读成「网站坏了」。三段文案各答一题，逐字断言。
+    // 清筛选会写地址栏，触发一次重建——上面取的 `input` 已经是旧节点，
+    // 往旧节点上写 `value` 不会给到页面（症状就是这里一行都没筛）。用前重新查。
+    const box = doc.querySelector('input.search');
+    box.value = 'zzzz';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(500);
+    const emptyText = (sel) => (doc.querySelector(sel) || {}).textContent || '';
+    ck('筛出 0 条时列表区换成空状态，不是一片空白',
+       rows(doc).length === 0 && !!doc.querySelector('.board .empty'), rows(doc).length + ' 行');
+    ck('空状态第一段：为什么空',
+       emptyText('.empty-why') === '这组筛选在目录里没命中任何一条。', emptyText('.empty-why'));
+    // 第二段必须带目录总数：没有分母的「0」读起来就像「没有这条数据」。
+    ck('空状态第二段：数据还在，并给出目录总数',
+       /目录里\s*500\s*条还在/.test(emptyText('.empty-not-lost')), emptyText('.empty-not-lost'));
+    ck('空状态第三段：给一条退路，带按钮',
+       emptyText('.empty-way-out').includes('去掉一两个条件')
+         && !!doc.querySelector('.empty-way-out button.linkbtn'), emptyText('.empty-way-out'));
+    ck('零结果时不渲染分页条', !doc.querySelector('.pager'), txt(doc));
+    doc.querySelector('.empty-way-out button.linkbtn').click();
+    await sleep(500);
+    ck('空状态里的清除筛选回到 25 行、空状态消失',
+       rows(doc).length === 25 && !doc.querySelector('.empty'), rows(doc).length + ' 行');
+    ck('空状态里的清除筛选把地址栏也清了',
+       !/[?&](q|dept|st|em|mm|fdp|fpr)=/.test(w.location.hash), w.location.hash);
+
     await click(doc, '下一页');
     ck('榜单点下一页', txt(doc).includes('第 26-50 条') && nums(doc)[0] === '26',
        txt(doc) + ' 首行=' + nums(doc)[0]);

@@ -52,8 +52,8 @@ pub(crate) const VERIFY_CMD: &str =
 /// 页脚那句「数据来源」。
 ///
 /// 原来是字面量「数据来源 浙江省公共数据开放平台」：`web/data.json` 里明明有
-/// `source` 字段（由 `export` 从 `run.json` 取），页脚却不读它。换成深圳批次后，
-/// 2,781 条深圳数据集的页脚仍然写着浙江——**页面替数据认了一个它没去过的平台**。
+/// `source` 字段（由 `export` 从 `run.json` 取），页脚却不读它。换成别家批次后，
+/// 2,781 条另一个平台数据集的页脚仍然写着浙江——**页面替数据认了一个它没去过的平台**。
 ///
 /// 缺字段（老产物）时说「未标注来源」，不补默认值：`docs/FINAL_SPEC_ZH.md`
 /// 第 5 条要求页脚写「实际调用的接口」，而猜一个出来正好违反它。
@@ -139,13 +139,13 @@ mod tests {
     /// 页脚不许替数据认平台：`source` 是什么就写什么，没有就说没有。
     ///
     /// 原来这里是字面量「数据来源 浙江省公共数据开放平台」。产物里一直有
-    /// `source` 字段，页脚不读它——换成深圳批次后，2,781 条深圳数据的页脚
+    /// `source` 字段，页脚不读它——换成别家批次后，2,781 条另一个平台数据的页脚
     /// 仍然写着浙江。这类错误不会报错，只会让整页的可信度一次性归零。
     #[test]
     fn footer_source_follows_the_artifact_and_never_claims_zhejiang() {
-        let sz = source_line(Some("深圳市政府数据开放平台（opendata.sz.gov.cn）".into()));
-        assert!(sz.contains("深圳"), "{sz}");
-        assert!(!sz.contains("浙江"), "别把上一批的平台贴到这一批上：{sz}");
+        let hz = source_line(Some("赛事受限开放数据（hzdata）".into()));
+        assert!(hz.contains("hzdata"), "{hz}");
+        assert!(!hz.contains("浙江"), "别把上一批的平台贴到这一批上：{hz}");
 
         // 缺字段 / 空串都说「未标注」，不补默认值。
         for missing in [None, Some(String::new()), Some("   ".into())] {

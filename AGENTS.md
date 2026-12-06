@@ -130,6 +130,9 @@ CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试�
 ## 平台与环境的已知坑
 
 - **代理**：crates.io / GitHub 需 `HTTPS_PROXY=http://127.0.0.1:7890`。
+  **`cargo deny check` 无代理时是静默挂死**：实测 75 秒 0 字节输出（直连丢包，TCP 一直等），
+  带代理 3.3 秒过。`just check` 停在这里时屏幕上看不出任何差别——预算只警告、不杀进程，
+  没有超时能把它打断。判据：停在 `deny` 且 CPU 空闲、无输出 → 先怀疑网络，不是 `deny.toml`。
 - **CI 必须置空 `RUSTFLAGS`**：`.cargo/config.toml` 有 `-C target-cpu=native`，
   异代 runner 上产物会 SIGILL。见 `docs/ENGINEERING_LESSONS_ZH.md` 与 ci.yml 顶部注释。
 - **trunk 必须保留 `public_url = "./"`**：GitHub Pages 在 `/assay/` 子路径，绝对路径会 404 白屏。

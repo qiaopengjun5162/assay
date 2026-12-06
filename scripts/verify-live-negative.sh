@@ -156,8 +156,56 @@ build_site
 rm -f "$SITE"/reports/*.md
 run_gate report-404 1 "FAIL"
 
+# ⑥ 资源取不到（空回复 000，不是 404）→ exit 2，不能报成「资源缺失」。
+# 用自定义服务：其余路径照常返回，只对 favicon.svg 不回一个字节就断开——
+# 这就是本地实测里代理偶发的那一下（curl 记 000），它跟「文件不存在」是两件事。
+kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; PID=""
+build_site
+# 新起一个端口：上面那个 http.server 是用子 shell 起的，kill 子 shell 未必带走 python，
+# 复现时实测过「Address already in use」。⑥ 用独立端口，不去赌清理时序。
+RST_PORT="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+RST_BASE="http://127.0.0.1:$RST_PORT"
+cat > "$TMP/rst_server.py" <<'PY'
+import functools, http.server, socketserver, sys
+root, port, victim = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+
+
+class H(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.lstrip("/") == victim:
+            self.close_connection = True
+            try:
+                self.connection.close()
+            except OSError:
+                pass
+            return
+        return super().do_GET()
+
+    def log_message(self, *a):
+        pass
+
+
+socketserver.TCPServer.allow_reuse_address = True
+handler = functools.partial(H, directory=root)
+with socketserver.TCPServer(("127.0.0.1", port), handler) as httpd:
+    httpd.serve_forever()
+PY
+python3 "$TMP/rst_server.py" "$SITE" "$RST_PORT" favicon.svg &
+PID=$!
+for i in $(seq 1 25); do
+  [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 "$RST_BASE/data.json" 2>/dev/null)" == "200" ]] && break
+  sleep 0.2
+done
+bash "$GATE" "$RST_BASE" >"$TMP/resource-unreach.log" 2>&1
+rc=$?
+if [[ "$rc" -eq 2 ]] && grep -qF "取不到" "$TMP/resource-unreach.log" && ! grep -qE "^  FAIL" "$TMP/resource-unreach.log"; then
+  ok "resource-unreach" "rc=2"
+else
+  bad "resource-unreach" "rc=$rc, 期望 2 且无 FAIL"
+fi
+
 echo "── 退出码语义 ────────────────────────────"
-# ⑥ 站点不可达（重试 3 次后取不到 data.json）→ exit 2，与「校验失败 exit 1」区分。
+# ⑦ 站点不可达（重试 3 次后取不到 data.json）→ exit 2，与「校验失败 exit 1」区分。
 kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; PID=""
 # 换一个没人监听的端口。
 DEAD_PORT="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"

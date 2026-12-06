@@ -12,7 +12,15 @@
 # 用法：bash scripts/verify-live.sh [base_url]
 #   省略 base_url 用默认站点；可传自定义域名验证镜像。
 # 不需要 gh CLI、不需要 Rust、不需要数据库——纯 curl + python3，谁都能跑。
-# 退出码：0 = 线上可被信任地复核；非 0 = 部署过期 / 证据对不上 / 资源缺失。
+# 退出码：0 = 线上可被信任地复核；1 = 部署过期 / 证据对不上 / 资源缺失；
+#         2 = 取不到（网络不通，四步里有东西根本没量到）——2 不等于 1：
+#             「没量到」不能当成「站点有问题」，也不能当成「通过」。
+#
+# 为什么 000 要单独分一档：本地实测（2026-12-06）同一条命令连跑两次，④ 里
+# 每次红的是**不同**的一个资源（一次 favicon.svg、一次 reports/…md），单独重跑
+# 那个 URL 五次全是 200——代理在并发连接上偶发空回复，curl 记成 000。
+# 旧写法把 000 当「资源缺失」报 FAIL，于是收尾语说「线上站点不能作为可信交付」，
+# 而站点其实是好的。尺子把「没量到」和「量错了」混成一句话，两边都不可信。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,8 +31,22 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 fail=0
+unreach=0
 ok()   { printf '  OK   %s\n' "$1"; }
 bad()  { printf '  FAIL %s\n' "$1"; fail=$((fail + 1)); }
+# 取不到与缺失必须分开计：前者是网络，后者是站点。
+miss() { printf '  取不到 %s（重试 4 次仍是 000，网络问题，不是 404）\n' "$1"; unreach=$((unreach + 1)); }
+
+# 只要状态码。000 是 curl 的「连不上 / 空回复」，不代表资源不存在，所以重试。
+code_of() {
+  local url="$1" code i
+  for i in 1 2 3 4; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url" 2>/dev/null)"
+    [[ "$code" != "000" ]] && { printf '%s' "$code"; return 0; }
+    sleep 1
+  done
+  printf '000'
+}
 
 # 网络抖动重试三次；拿到空文件也当失败（代理有时返回 200 + 错误页）。
 fetch() {
@@ -133,8 +155,12 @@ PY
 
   echo "── ④ 报告与站点资源可达 ────────────────"
   for rel in "$REPORT" favicon.svg og.png; do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/$rel")"
-    [[ "$code" == 200 ]] && ok "$rel ($code)" || bad "$rel (HTTP $code)"
+    code="$(code_of "$BASE/$rel")"
+    case "$code" in
+      200) ok "$rel ($code)" ;;
+      000) miss "$rel" ;;
+      *)   bad "$rel (HTTP $code)" ;;
+    esac
   done
 fi
 
@@ -142,5 +168,10 @@ echo "────────────────────────�
 if [[ "$fail" -ne 0 ]]; then
   echo "  $fail 项不通过，线上站点不能作为可信交付。" >&2
   exit 1
+fi
+if [[ "$unreach" -ne 0 ]]; then
+  echo "  $unreach 项取不到（重试 4 次仍是 000）：网络没通，不是站点缺文件。" >&2
+  echo "  这不是通过也不是不通过——重跑一次即可；别拿这一轮的结果下结论。" >&2
+  exit 2
 fi
 echo "  线上部署最新、证据可自证、资源齐备——评委打开网址就能自己验。"

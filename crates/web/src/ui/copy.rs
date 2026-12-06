@@ -128,3 +128,126 @@ pub mod checks {
     pub const MACHINE_OR: &str = " 或 data.json 的 ";
     pub const MACHINE_FIELD: &str = " 字段。";
 }
+
+/// 概览图、判定规则页、部门索引与部门页。
+///
+/// 数字夹在句子中间的地方拆成「前段 / 中段 / 后段」三条常量：视图里那三段之间
+/// 夹着 `<b>` 与数字，合成一个 `format!` 会把标记挤掉。带数字的整句仍是函数。
+pub mod dashboard {
+    /// 更新周期的码值 → 人话。数字码翻完还要把码值留在括号里（`每年（365）`）：
+    /// 平台数据里 `365` 与「每年」是两套来源，翻成同一个名字会让图例出现两个「每年」。
+    pub fn cycle_with_code(human: &str, code: &str) -> String {
+        format!("{human}（{code}）")
+    }
+    pub const CYCLE_NEVER: &str = "不更新";
+    pub const CYCLE_LONG_STOPPED: &str = "长期停更";
+    pub const CYCLE_DAILY: &str = "每日";
+    pub const CYCLE_WEEKLY: &str = "每周";
+    pub const CYCLE_MONTHLY: &str = "每月";
+    pub const CYCLE_YEARLY: &str = "每年";
+    /// 环形图第 7 类之后的合并项：屏幕上不出现彩虹。
+    pub const CYCLE_OTHER: &str = "其他";
+
+    /// 概览区的抬头。
+    pub const REGION_LABEL: &str = "体检结果概览图";
+    pub const TITLE: &str = "一眼看懂这批数据";
+    pub const LEDE: &str = "下面四张图只读本页数据，不重新抓、不重新算；点部门条可直接筛到该部门。";
+
+    pub const CARD_CYCLE: &str = "更新周期分布";
+    pub const CARD_CYCLE_LABEL: &str = "更新周期分布环形图";
+    /// 环形图圆心那行数字下面的单位。
+    pub const DONUT_UNIT: &str = "个数据集";
+
+    pub const CARD_MISMATCH: &str = "字段与声明对不对得上";
+    /// 错位图的分母说明：三段夹着两个数字。
+    pub const MISMATCH_DEN_PRE: &str = "分母是全部 ";
+    pub const MISMATCH_DEN_MID: &str = " 条，不是榜上前 ";
+    pub const MISMATCH_DEN_SUF: &str = " 条";
+
+    pub const CARD_DEPT: &str = "停更最多的部门";
+    pub const CARD_DEPT_SUB: &str = "点部门名即可筛到该部门，看它的具体条目";
+
+    pub const CARD_LAG: &str = "更新滞后分布";
+    /// 滞后图的分母说明：只统计有日期的那一截，缺日期单列。
+    pub const LAG_DEN_PRE: &str = "只统计榜上 ";
+    pub const LAG_DEN_SUF: &str = " 条有日期的明细；无日期单列，不当成 0 天";
+
+    /// 判定规则页。
+    pub const CHECKS_TITLE: &str = "判定规则：每条结论的出处";
+    pub const CHECKS_LEDE_A: &str = "这里列出全部检查项、阈值、命中数和它在排序里的权重。";
+    pub const CHECKS_LEDE_B: &str = "目录里任何一条，都能在这张表里找到它命中了哪些检查项。";
+    pub const BACK_CATALOG: &str = "← 回目录";
+
+    /// 边界声明块：这一页先说自己不声称什么，再看上面的表。
+    pub const BOUNDARY_LABEL: &str = "边界声明";
+    pub const BOUNDARY_TITLE: &str = "这份报告不声称什么";
+    pub const BOUNDARY_LEDE_A: &str = "尺子的边界和尺子本身一样重要。下面四条是我们刻意不做的事——";
+    pub const BOUNDARY_LEDE_B: &str = "看目录时请连这几条一起看，别把体检结论当成担保。";
+
+    /// 部门索引。
+    pub const DEPTS_TITLE: &str = "全部部门";
+    pub const DEPTS_LEDE_PRE: &str = "共 ";
+    pub const DEPTS_LEDE_MID: &str = " 个部门，按停更数据集数量排序。";
+    pub const DEPTS_LEDE_SUF: &str =
+        "点部门看它的全量体检数字——这里统计覆盖全部数据集，不只是榜上前 500 名。";
+    /// 两处分页条的 `aria-label`：一个在部门索引，一个在部门页的条目列表。
+    pub const PAGER_DEPTS: &str = "部门分页";
+    pub const PAGER_DEPT_LIST: &str = "部门目录分页";
+
+    /// 部门卡上的三个数。`{}` 依次是数据集数、停更数、字段对不上数。
+    pub fn dept_card_meta(n: u64, stopped: u64, mismatch: u64) -> String {
+        format!("{n} 个数据集 · 停更 {stopped} · 字段对不上 {mismatch}")
+    }
+
+    /// 部门页：部门名对不上时。
+    pub const DEPT_MISSING: &str = "找不到这个部门";
+    pub const DEPT_MISSING_HINT: &str =
+        "部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。";
+
+    /// 部门页抬头：三条夹着部门数与全量占比。
+    pub const DEPT_HEAD_PRE: &str = "该部门共 ";
+    pub const DEPT_HEAD_MID: &str = " 个数据集，占全量 ";
+    pub const DEPT_HEAD_SUF: &str = " · 体检于 ";
+
+    /// 部门页的四格 KPI 标签。
+    pub fn kpi_stopped(share: &str) -> String {
+        format!("标了停更（占部门内 {share}）")
+    }
+    pub fn kpi_mismatch(share: &str) -> String {
+        format!("声明列数与实际不符（占 {share}）")
+    }
+    pub const KPI_EMPTY_AVG: &str = "样例级平均空值率";
+    pub const KPI_NO_PREVIEW: &str = "本部门没有样例";
+    pub fn kpi_rank(total_depts: &str) -> String {
+        format!("停更数量（共 {total_depts} 个部门）")
+    }
+
+    /// 部门页的口径说明：全量与榜上的那一截分开说，省得被读成「藏数据」。
+    pub const SCOPE_PRE: &str = "这些是全量统计（";
+    pub const SCOPE_MID: &str = " 个数据集都查过）。下面只列";
+    pub const SCOPE_TOP: &str = "榜上前 500 名";
+    pub const SCOPE_HOLD: &str = "里属于这个部门的 ";
+    pub const SCOPE_TAIL: &str = " 条；";
+    /// 被前 500 截掉的那些条：`{}` 是条数。
+    pub fn scope_hidden(hidden: u64) -> String {
+        format!(
+            "另外 {hidden} 条未列入——目录只发布前 500 条，未列入不代表没问题，只代表事实标记没排进前 500。"
+        )
+    }
+    pub const SCOPE_ORDER: &str = " 标记相同时按部门名定先后。";
+
+    /// 部门页：这个部门在榜上一条都没有。
+    pub const EMPTY_TITLE: &str = "这个部门的目录条目";
+    pub const EMPTY_PRE: &str = "该部门的 ";
+    pub const EMPTY_MID: &str = " 个数据集都不在前 500 名内，所以这里没有可列的条目。";
+    pub const EMPTY_SUF: &str = "这不等于它们没问题：目录只发布前 500 条。";
+
+    /// 部门页的列表标题与「只看这个部门」的入口。
+    pub const LIST_TITLE: &str = "榜上前 500 名里的这个部门";
+    pub const LIST_FILTER_PRE: &str = "在目录里只看这 ";
+    pub const LIST_FILTER_SUF: &str = " 条";
+
+    /// 页脚说明：空值率的分母是拿到样例的那部分。
+    pub const EMPTY_AVG_NOTE: &str =
+        "平均空值率只统计拿到样例的数据集（每份 5 行左右），拿不到样例的记作「无样例」，不是 0。";
+}

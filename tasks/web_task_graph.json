@@ -412,7 +412,7 @@
       "area": "design",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "字体回退链与零外链",
       "why": "离线演练是这个项目的既定场景，任何外链字体都会让它白屏或降级成另一种字。字体栈必须自带中文回退且不外呼。",
       "files": [

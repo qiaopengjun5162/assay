@@ -163,7 +163,13 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     let history_json: Vec<crate::history::Point> = match opts.history_path {
         Some(p) => {
             let points = crate::history::read_log(p)?;
-            keep_only_this_batch(points, origin.0.as_deref(), p, total)
+            let batch = keep_only_this_batch(points, origin.0.as_deref(), p, total);
+            // 提示只在这里打印，取舍结果从上面的返回值来：
+            // 判了什么、为什么判，测试能直接断言，不用去 grep 终端。
+            if let Some(msg) = batch.notice.as_deref() {
+                crate::ui::progress(format_args!("{msg}"));
+            }
+            batch.kept
         }
         None => Vec::new(),
     };
@@ -294,6 +300,16 @@ fn captured_at_of(items_path: &str) -> Option<String> {
     v["capturedAt"].as_str().map(str::to_string)
 }
 
+/// 取舍的结果：留下的点 + 一句该不该说的话。
+///
+/// 提示文案以前直接在函数里打印，于是「排除了几条」「该不该警告」这两件事
+/// 只存在于终端里——改坏 `before - kept.len()` 或把 `> 0` 写错，没有任何测试
+/// 看得见。落成返回值之后，条数和文案都能断言（`ui.rs` 的规矩：结论走返回值）。
+struct BatchHistory {
+    kept: Vec<crate::history::Point>,
+    notice: Option<String>,
+}
+
 /// 只留**属于这一批**的历史点：按源身份过滤，不按条数猜。
 ///
 /// 起点是一个真事故：`--history` 的默认值曾是 CWD 相对的 `history/summary.json`，
@@ -314,15 +330,17 @@ fn keep_only_this_batch(
     current: Option<&str>,
     path: &str,
     total: usize,
-) -> Vec<crate::history::Point> {
+) -> BatchHistory {
     let Some(current) = current.map(str::trim).filter(|s| !s.is_empty()) else {
-        if !points.is_empty() {
-            crate::ui::progress(format_args!(
-                "⚠ 警告：本批没有源标注（{path} 旁边没有 run.json 的 platform），{} 条历史点一律不嵌进 data.json——无法证明它们属于这一批。",
-                points.len()
-            ));
-        }
-        return Vec::new();
+        let n = points.len();
+        return BatchHistory {
+            kept: Vec::new(),
+            notice: (n > 0).then(|| {
+                format!(
+                    "⚠ 警告：本批没有源标注（{path} 旁边没有 run.json 的 platform），{n} 条历史点一律不嵌进 data.json——无法证明它们属于这一批。"
+                )
+            }),
+        };
     };
     let before = points.len();
     let kept: Vec<_> = points
@@ -330,12 +348,14 @@ fn keep_only_this_batch(
         .filter(|p| p.platform.as_deref().map(str::trim) == Some(current))
         .collect();
     let dropped = before - kept.len();
-    if dropped > 0 {
-        crate::ui::progress(format_args!(
-            "⚠ 警告：历史日志 {path} 里 {dropped} 条记录不属于「{current}」，已排除（本批 {total} 条）。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。"
-        ));
+    BatchHistory {
+        kept,
+        notice: (dropped > 0).then(|| {
+            format!(
+                "⚠ 警告：历史日志 {path} 里 {dropped} 条记录不属于「{current}」，已排除（本批 {total} 条）。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。"
+            )
+        }),
     }
-    kept
 }
 
 /// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
@@ -925,6 +945,62 @@ mod tests {
             0,
             "没有源标注的历史点不许嵌：无法证明它属于这一批"
         );
+    }
+
+    /// 取舍结果要能从返回值看出来：留下几条、排除了几条、什么情况下不吭声。
+    ///
+    /// 这段文案以前只打印到终端，「排除了 1 条」与「排除了 3 条」在测试眼里
+    /// 一模一样——现在条数进返回值，改坏减法或比较符当场红。
+    #[test]
+    fn batch_history_reports_what_it_dropped() {
+        let p = |platform: Option<&str>| {
+            crate::history::Point::from_summary(
+                "2026-11-14",
+                &json!({
+                    "audited": 5, "withPreview": 5, "lagOver90Days": 0,
+                    "schemaMismatch": 0, "allEmptyColumnDatasets": 0,
+                    "stoppedUpdate": 0, "emptyRateOver30": 0
+                }),
+                platform,
+            )
+            .expect("字段齐全")
+        };
+        let sz = "深圳市政府数据开放平台（opendata.sz.gov.cn）";
+
+        // 同源照留，别源排掉，并在提示里说清排掉几条。
+        let batch = keep_only_this_batch(
+            vec![p(Some(sz)), p(Some("浙江省公共数据开放平台")), p(Some(sz))],
+            Some(sz),
+            "history.json",
+            2781,
+        );
+        assert_eq!(batch.kept.len(), 2);
+        let notice = batch.notice.expect("排掉了一条就必须说");
+        assert!(notice.contains("1 条记录不属于"), "{notice}");
+        assert!(notice.contains("本批 2781 条"), "{notice}");
+
+        // 全是同源 → 没什么可说的。
+        let batch = keep_only_this_batch(vec![p(Some(sz))], Some(sz), "history.json", 1);
+        assert_eq!(batch.kept.len(), 1);
+        assert!(
+            batch.notice.is_none(),
+            "一条都没排掉就不该吭声：{:?}",
+            batch.notice
+        );
+
+        // 本批没有源身份（None 或全空白）→ 一条都不嵌，并说明几条被挡在外面。
+        for unknown in [None, Some("   ")] {
+            let batch =
+                keep_only_this_batch(vec![p(Some(sz)), p(None)], unknown, "history.json", 1);
+            assert!(batch.kept.is_empty(), "身份未知时不许嵌任何历史点");
+            let notice = batch.notice.expect("挡下了点就必须说");
+            assert!(notice.contains("2 条历史点一律不嵌"), "{notice}");
+        }
+
+        // 没有点、也没有身份 → 连提示都不必有。
+        let batch = keep_only_this_batch(Vec::new(), None, "history.json", 0);
+        assert!(batch.kept.is_empty());
+        assert!(batch.notice.is_none(), "空日志不该报警");
     }
 
     #[test]

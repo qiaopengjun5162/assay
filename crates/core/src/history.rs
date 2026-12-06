@@ -240,6 +240,23 @@ mod tests {
     }
 
     #[test]
+    fn blank_platform_is_unknown_not_its_own_source() {
+        // 全空白的 platform 与 `None` 同义：它证明不了「这条是哪个源的」。
+        // 留着 `Some("")` 会让两个空串互相认出对方，来自两个不同批次。
+        let p =
+            Point::from_summary("2026-11-14", &summary(), Some("   ")).expect("指标齐全就该读出点");
+        assert_eq!(p.platform, None, "空白身份必须回落成未知");
+
+        let p = Point::from_summary("2026-11-14", &summary(), Some(" 浙江省公共数据开放平台 "))
+            .expect("指标齐全就该读出点");
+        assert_eq!(
+            p.platform.as_deref(),
+            Some("浙江省公共数据开放平台"),
+            "两侧空白要剪掉"
+        );
+    }
+
+    #[test]
     fn bad_date_is_rejected() {
         assert!(Point::from_summary("2026-11", &summary(), SOME_ZJ).is_none());
         assert!(Point::from_summary("2026-13-01", &summary(), SOME_ZJ).is_none());

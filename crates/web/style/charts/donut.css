@@ -33,7 +33,7 @@
 .legend {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--p-0);
   font-size: var(--fs-12);
   flex: 1;
   min-width: 0;

@@ -20,7 +20,7 @@
  */
 .hero {
   position: relative;
-  padding: var(--s-8) 0 var(--s-7);
+  padding: var(--s-8) var(--p-0) var(--s-7);
   background: var(--band);
   color: var(--band-ink);
   box-shadow: 0 0 0 100vmax var(--band);
@@ -125,7 +125,7 @@
   background: var(--bad-bg);
   border: 1px solid var(--bad-line);
   border-radius: var(--radius-pill);
-  padding: 2px 9px;
+  padding: var(--p-2) var(--p-9);
 }
 .exhibit-dept {
   color: var(--muted);
@@ -211,7 +211,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   margin: var(--s-5) 0 var(--s-2);
-  padding: 0;
+  padding: var(--p-0);
   list-style: none;
   overflow: hidden;
 }

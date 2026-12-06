@@ -10,7 +10,7 @@
   border: 1px solid var(--line-strong);
   background: var(--panel);
   color: var(--ink);
-  padding: 9px 15px;
+  padding: var(--p-9) var(--p-15);
   border-radius: var(--radius);
   font-size: var(--fs-13);
   font-weight: 600;
@@ -37,7 +37,7 @@
   color: var(--bg);
   border-color: var(--ink);
   font-size: var(--fs-15);
-  padding: 11px 20px;
+  padding: var(--p-11) var(--p-20);
 }
 .btn-primary:hover {
   background: var(--ink-2);
@@ -49,7 +49,7 @@
 .linkbtn {
   background: none;
   border: 0;
-  padding: 0;
+  padding: var(--p-0);
   margin: 0;
   font: inherit;
   color: var(--accent);

@@ -341,7 +341,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "间距与栅格",
       "why": "间距靠手感就是每次改版都重新对齐。四像素基准 + 有限档位，表格与卡片才能在同一根栅格上。",
       "files": [

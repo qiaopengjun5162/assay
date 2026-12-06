@@ -5,7 +5,7 @@
  */
 .spark {
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 12px 14px 10px; color: var(--bad);
+  padding: var(--p-12) var(--p-14) var(--p-10); color: var(--bad);
 }
 .spark .spark-h { color: var(--ink-2); font-size: 13px; }
 .spark .spark-num {

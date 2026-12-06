@@ -12,14 +12,19 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: var(--s-3);
-  display: flex;
-  gap: var(--s-2);
-  flex-wrap: wrap;
-  align-items: center;
+  /* W031：从「一行挤满」改成两段——上面搜索 + 排序，下面两组分面。
+     分面不能塞回同一行：部门有几十个，flex 换行会把搜索框挤到第二屏。 */
+  display: block;
   margin: var(--s-5) 0 var(--s-3);
   position: sticky;
   top: var(--topbar-h);
   z-index: 10;
+}
+.filters-row {
+  display: flex;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  align-items: center;
 }
 input[type="search"],
 select {
@@ -43,18 +48,109 @@ select:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.check {
+/* ---------- 分面（W031） ---------- */
+/* 两个维度各自一块 fieldset：组的边界要看得见，否则读者不知道「同组取或」
+   说的是哪几个选项。计数用等宽数字——3 和 30 宽度不一样时，一整列就没法竖着比。 */
+.facets {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+.facet {
+  margin: 0;
+  padding: var(--p-0);
+  border: 0;
+  min-width: 0;
+}
+.facet legend {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: var(--p-0);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.facet-hint {
+  font-size: var(--fs-11);
+  font-weight: 400;
+  color: var(--muted);
+}
+.facet-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--s-2);
+  /* 部门有几十个：限高 + 滚动。不限高的话，筛选条吸顶时会占掉大半屏，
+     而它盖住的正是读者要看的榜单。 */
+  max-height: 150px;
+  overflow: auto;
+}
+/* 问题类型只有四个，不需要滚动条——留着它反而像「还有东西没显示」。 */
+.facet-problem .facet-opts {
+  max-height: none;
+  overflow: visible;
+}
+.facet-opt {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: var(--fs-13);
+  gap: 6px;
+  padding: var(--p-2) var(--p-9) var(--p-2) var(--p-7);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: var(--fs-12);
   color: var(--ink-2);
   cursor: pointer;
 }
-.check input {
-  width: 16px;
-  height: 16px;
+.facet-opt:hover {
+  border-color: var(--line-strong);
+}
+/* 选中靠边框 + 淡底，不靠字色：字色一变，部门名和计数就容易读成两个东西。 */
+.facet-opt.on {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--ink);
+}
+.facet-opt input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
   accent-color: var(--accent);
+}
+/* 键盘 Tab 到复选框时整颗 chip 一起亮：只亮 14px 的方框，在一排 chip 里很难找到。 */
+.facet-opt:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.facet-count {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+.facet-opt.on .facet-count {
+  color: var(--accent);
+}
+/* 计数为 0 且没选中：还在，但点不了。降低对比度而不是藏起来——藏起来，
+   「这个条件下没有数据」就变成「这个选项不存在」，读者会以为自己记错了。 */
+.facet-opt.off {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.facet-opt.off:hover {
+  border-color: var(--line);
+}
+/* 窄屏单列：两栏各占半屏时，部门名会被截成「省政府机构/省…」。 */
+@media (max-width: 720px) {
+  .facets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facet-opts {
+    max-height: 120px;
+  }
 }
 
 /* 筛选后的一行说明：榜上几条 vs 部门全量几条。

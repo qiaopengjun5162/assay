@@ -1,5 +1,128 @@
-/* waterfall.css：归 W058 瀑布图 所有，现在是空占位。
+/* waterfall.css：归 W058 瀑布图 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 方向就是这张图的论据：往下的台阶是「筛掉」，往上的台阶是「放回」。方向由
+ * charts/waterfall.rs 按 delta 符号定，这里只负责把两种方向画得**不看颜色也分得清**：
+ * 下落段比柱浅一档、上升段带强调色，且两者都不落地——悬空本身就是「这是一步，
+ * 不是结论」。落地的只有起点与终点两根柱。
+ *
+ * 纵轴从 0 起：几何里按「0..起点」算满高，CSS 不做任何 min-height 截断，
+ * 否则图上那点差额会被撑大成一个假比例。
+ *
+ * 条的圆角只给 2px：太圆会把 1px 的零变动台阶糊成一个点。
  */
+
+.chart-waterfall {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  /* 标签两根线会伸到绘图区外，别让 viewBox 裁掉 */
+  overflow: visible;
+}
+
+/* 基线：整张图只有这一条实线，0 条的位置就是它。 */
+.chart-waterfall__baseline {
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+/* 层级引导线：从上一级的下边缘连到下一级，虚线表示「这里是同一水平，不是数据」。 */
+.chart-waterfall__lead {
+  stroke: var(--line);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-2) var(--p-2);
+}
+
+.chart-waterfall__bar {
+  stroke: none;
+  rx: var(--p-2);
+}
+
+/* 起点与终点是落地的柱，用正文墨色：它们是读者要记住的两个数。 */
+.chart-waterfall__bar--column {
+  fill: var(--ink-2);
+}
+
+/* 被筛掉的一级是过程，不是结论——浅一档，视线先落在两端的柱上。 */
+.chart-waterfall__bar--drop {
+  fill: var(--chart-3);
+}
+
+/* 放回的条用绿色系：它是「往回长」的那几级，和单向递减区分开。 */
+.chart-waterfall__bar--rise {
+  fill: var(--chart-4);
+}
+
+/* 条旁读数。柱的读数加粗、台阶的读数标灰，被筛掉的数不抢结论的位置。 */
+.chart-waterfall__value {
+  fill: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-11);
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  dominant-baseline: auto;
+  /* 压在引导线上时先描一圈底色，字不糊 */
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: var(--p-2);
+  stroke-linejoin: round;
+}
+
+.chart-waterfall__value--step {
+  fill: var(--muted);
+}
+
+.chart-waterfall__value--column {
+  font-weight: 700;
+}
+
+.chart-waterfall__value--end {
+  fill: var(--ink);
+}
+
+/* 级标签竖排：中文竖排天然可读，英文与数字用 upright 也站得住；
+ * 竖排把横向位置整个留给条本身，24 级也不会把图挤窄。 */
+.chart-waterfall__label {
+  fill: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-px-11);
+  line-height: var(--lh-snug);
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  text-anchor: start;
+}
+
+.chart-waterfall__label--column {
+  fill: var(--ink-2);
+  font-weight: 600;
+}
+
+/* 等价读法：悬停/聚焦时把「500 → 473」整句摊开，竖排标签只承担定位。 */
+.chart-waterfall__caption {
+  fill: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-10);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.chart-waterfall__slot:hover .chart-waterfall__caption,
+.chart-waterfall__slot:focus-visible .chart-waterfall__caption {
+  opacity: 1;
+}
+
+/* 键盘走查：整列聚成一组，焦点落在列上而不是条上（条在 SVG 里不可聚焦）。 */
+.chart-waterfall__slot:focus-visible {
+  outline: var(--p-2) solid var(--accent);
+  outline-offset: var(--p-2);
+}
+
+/* 零变动的台阶只有 1px：补一点描边让它仍是一根看得见的搁板，
+ * 不然「这一条没筛掉任何东西」会被读成「这里漏了一级」。 */
+.chart-waterfall__bar--flat {
+  stroke: var(--muted);
+  stroke-width: var(--p-1);
+}

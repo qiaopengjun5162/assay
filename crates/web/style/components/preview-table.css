@@ -1,5 +1,184 @@
-/* preview-table.css：归 W042 样例表 所有，现在是空占位。
+/* 样例表：详情页里「平台给的这几行长什么样」。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 归 W042 所有。这张表不是数据展示，是**证据**：读者拿它和自己预期对照，
+ * 所以三件事都要看得见——
+ *   1. 空格子有可见占位（—），不是一片空白。空白格分不清「值是空」与「没渲染」；
+ *   2. 整列为空的列，列头上挂一枚「整列为空」的标记。一列全空正是「字段声明了、
+ *      数据没有」最直接的证据，靠颜色或对齐是看不出来的；
+ *   3. 列宽由 Rust 按整列内容算一次、写进 colgroup，配 table-layout: fixed 定死。
+ *      逐行按内容撑开的话，换一行整张表就抖一次。
+ *
+ * 宽表只让**这张表自己**横向滚（.pt-wrap），不让整页左右晃：页面主体是竖着读的，
+ * 一滚就把正文和证据一起带走。滚动区带 tabindex，键盘也能滚。
+ *
+ * 颜色与间距一律走令牌：红只给「不一致」，这张表本身没有判断，所以除了列头标记
+ * 之外全是灰阶。
  */
+
+.pt-fig {
+  margin: var(--s-3) 0;
+}
+
+/* 列数与范围说明贴在表上方，字号小于正文：它是口径，不是结论。 */
+.pt-cap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  align-items: baseline;
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.pt-count {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.pt-scope {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+  line-height: var(--lh-snug);
+}
+
+/* 滚动边界就是表的边界：描边加在滚动区上，表格本身不再描一次。 */
+.pt-wrap {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  -webkit-overflow-scrolling: touch;
+}
+/* 键盘滚动的焦点要看得见；用与全站一致的焦点环，不另做一套。 */
+.pt-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* fixed 是稳定列宽的前提：宽度只认 colgroup，内容不许反向撑开列。 */
+.pt-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  min-width: 100%;
+  font-size: var(--fs-12);
+  color: var(--ink-2);
+}
+
+.pt-table thead th {
+  padding: var(--p-8) var(--p-10);
+  text-align: left;
+  vertical-align: bottom;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: var(--tracking-kicker);
+  color: var(--muted);
+  background: var(--bg-sunk);
+  border-bottom: 1px solid var(--line-strong);
+  /* 列头可以折行：它是名字，折行比截断更容易认。 */
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pt-col-name {
+  display: block;
+}
+/* 没给列名的列：名字本身就是编号，用斜体之外最便宜的信号——虚线底。 */
+.pt-table th.unnamed .pt-col-name {
+  border-bottom: 1px dotted var(--line-strong);
+}
+/* 整列为空：列头挂一枚描边胶囊。用描边而不是红底，红留给「不一致」。 */
+.pt-col-mark {
+  display: inline-block;
+  margin-top: var(--p-2);
+  padding: var(--p-0) var(--p-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-11);
+  font-weight: 500;
+  letter-spacing: normal;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.pt-table tbody td {
+  padding: var(--p-7) var(--p-10);
+  border-bottom: 1px solid var(--line);
+  /* 数字列与日期列要按小数点、按秒对齐：等宽数字才有对齐可言。 */
+  font-variant-numeric: tabular-nums;
+  vertical-align: top;
+  /* 单元格在 Rust 侧已经按显示列宽截断，这里是不让超长串越过列宽的第二道； */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pt-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* 空格子：占位符本身要弱于真值，否则读者会把它当成数据。 */
+.pt-table td.pt-cell-empty {
+  color: var(--muted);
+  font-family: var(--mono);
+  user-select: none;
+}
+
+/* 数字右对齐，单位与百分号跟着数字走到列右侧。 */
+.pt-table td.pt-num {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+/* 只有列头时那一行占位：横跨整行，居左但不缩进，读起来仍是一句话。 */
+.pt-table tr.pt-only-header td {
+  padding: var(--p-12) var(--p-10);
+  color: var(--muted);
+  font-style: normal;
+  white-space: normal;
+}
+
+/* 被截断的行数说明：贴在表尾，弱化成注脚。 */
+.pt-table tfoot td.pt-more {
+  padding: var(--p-6) var(--p-10);
+  border-top: 1px solid var(--line);
+  background: var(--bg-sunk);
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+
+/* 整个样例缺失 / 缺列头：一句明文，不搭一张空表。 */
+.pt-missing {
+  padding: var(--p-12) var(--p-14);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.pt-missing-title {
+  margin: 0 0 var(--s-1);
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  line-height: var(--lh-body);
+}
+
+/* 窄屏：字号收一档，列宽仍由 colgroup 定，横滚不变。 */
+@media (max-width: 640px) {
+  .pt-table,
+  .pt-table tr.pt-only-header td {
+    font-size: var(--fs-11);
+  }
+  .pt-table thead th {
+    padding: var(--p-6) var(--p-8);
+  }
+}
+
+/* 打印：横向滚动在纸上不存在，宽表按纸宽压平，列头灰底去掉省墨。 */
+@media print {
+  .pt-wrap {
+    overflow: visible;
+    border-color: var(--line-strong);
+  }
+  .pt-table thead th {
+    background: transparent;
+  }
+}

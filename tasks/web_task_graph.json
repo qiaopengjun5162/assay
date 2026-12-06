@@ -358,7 +358,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "动效令牌与减弱动效",
       "why": "动效散写会让同一种展开有 120ms 和 240ms 两个版本。更关键的是没有 reduced-motion 兜底时，前庭敏感用户无法关掉它。",
       "files": [
@@ -535,7 +535,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "容器查询替代视口断点",
       "why": "同一个组件在侧栏和整页里需要的断点不同。视口断点会让卡片在窄容器里仍然按宽屏排版。",
       "files": [
@@ -568,7 +568,7 @@
       "area": "shell",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "未知路由与 404 视图",
       "why": "现在乱敲 hash 会落回榜单，用户以为链接有效。错误路径要明说「这条链接不存在」，并给出回到榜单的入口。",
       "files": [
@@ -687,7 +687,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "命中高亮",
       "why": "搜到了却不告诉用户为什么这条命中，等于让用户自己再找一遍。高亮要返回区间，渲染层负责转义。",
       "files": [
@@ -704,7 +704,7 @@
       "area": "board",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "分面筛选",
       "why": "复选框只有四个布尔值，筛不了「哪些部门 + 哪类问题」。分面要能多选、联动计数，并且选完还能看见别的选项。",
       "files": [
@@ -721,7 +721,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "筛选状态编码进 URL",
       "why": "现在只有页码进 URL，筛选进不去，导致「我看到的那一屏」发不出去，也没法贴进评审材料。",
       "files": [
@@ -792,7 +792,7 @@
       "area": "board",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "零结果空状态",
       "why": "筛出 0 条时页面只剩一个空表格，用户会以为数据没加载。空状态要解释为什么空，并给一条退路。",
       "files": [
@@ -885,7 +885,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "声明字段与实际列对照",
       "why": "「页面写 7 个字段，实际给 92 列」这句话现在是散文。逐列对照才能让人自己看见差在哪。",
       "files": [
@@ -902,7 +902,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "样例表渲染器",
       "why": "样例是唯一能自己验的东西，现在被当成普通表格渲染，空列和整列为空看不出来。",
       "files": [
@@ -1041,7 +1041,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "规则页：阈值与命中数并排",
       "why": "现在规则只以标签形式出现在行内，用户看不到「这条规则是什么」。规则页要把阈值、口径、命中数放在一起。",
       "files": [
@@ -1078,7 +1078,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "刻度与坐标轴基础",
       "why": "五张图各写一套坐标换算，同一个量在不同图上刻度不一致。刻度与轴先抽成纯函数，图才有共同语言。",
       "files": [
@@ -1114,7 +1114,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "问题构成环形图",
       "why": "六类问题现在只有数字，看不出哪类占大头。环形图要能点图例过滤，而不是纯装饰。",
       "files": [
@@ -1131,7 +1131,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "部门横向条形图",
       "why": "部门排名现在是一列数字，长度差异要心算。条形图的长度就是答案。",
       "files": [
@@ -1148,7 +1148,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "空值率分布直方图",
       "why": "均值与中位数说明不了「是不是两极分化」。直方图能把缺失值单独放一桶，看清分布形状。",
       "files": [
@@ -1164,7 +1164,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "部门与问题类型热力矩阵",
       "why": "部门和问题类型是两个维度，各自看都是一列数，叠起来才看得出「哪个部门集中出哪类问题」。",
       "files": [
@@ -1181,7 +1181,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "问题构成瀑布图",
       "why": "「纳入体检 500 个，最后 391 个有证明」中间的差额是一串筛选条件，瀑布图把这串条件画成台阶。",
       "files": [
@@ -1198,7 +1198,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "空值率与滞后散点图",
       "why": "「空值多」和「很久没更新」是两件事，散点能看出它们是否同时出现，以及有没有离群点。",
       "files": [
@@ -1311,7 +1311,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "Toast 通知",
       "why": "复制成功、导出完成、恢复展板现在各自用一行静态文字，位置与时长都不一致。",
       "files": [
@@ -1498,7 +1498,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "数字与日期格式化收口",
       "why": "页面上有手写千分位、手写百分号、手写日期截断。格式化一旦散写，同一个数会出现两种样子。",
       "files": [
@@ -1647,7 +1647,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "首屏体积预算",
       "why": "视觉改造最容易把首屏拖胖：多一套字体、多一个动画库就能翻倍。预算要写成门禁，不是写进文档。",
       "files": [

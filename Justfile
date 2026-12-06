@@ -217,7 +217,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -333,6 +333,23 @@ check-unsafe:
 check-pr-target:
     ./scripts/check-pr-target.sh --selftest
     ./scripts/check-pr-target.sh
+
+# 合并前置：CI 没全绿就不许合。`gh pr merge` 只看冲突面、不看 checks，
+# 于是「带着红合入」在单人仓库里是默认行为（#281 就是这样把 check-terms 的红
+# 带进主干的）。这里是本地门禁；真正的把关是在合之前手动跑一次 `just pr-ready N`。
+# 不进 `gates`：它需要 PR 号与网络，`just check` 里没有「合哪个 PR」这个事实。
+pr-ready NUMBER:
+    ./scripts/merge-guard.sh --pr {{NUMBER}}
+
+# 负向自测：FAILURE / CANCELLED / 还在跑 / 一个 check 都没有 / 冲突 / 草稿 / base 选错，
+# 七类都必须拦下；干净 PR 不许误杀。
+merge-guard-selftest:
+    ./scripts/merge-guard.sh --selftest
+
+# 合并：先过门禁，再合。只走 `gh pr merge` 等于没门禁——它不看 checks。
+merge-pr NUMBER:
+    ./scripts/merge-guard.sh --pr {{NUMBER}}
+    gh pr merge {{NUMBER}} --squash --delete-branch
 
 # README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
 # 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。
@@ -466,10 +483,12 @@ prove top="100":
     cargo run --release -p assay -- --out {{out}} prove --top {{top}}
 
 # 6) 单数据集报告（前 N 名 → Markdown，随站点发布）
-reports top="100" dest="web/reports":
-    # 证据必须取入库的 web/evidence：out-full/evidence 只有 11-14 的 100 份，
-    # 用它重生成会让 500 份报告全丢哈希段。verify-reports 会在门禁里拦住。
-    cargo run --release -p assay -- --out {{out}} reports --top {{top}} --dest {{dest}} --evidence-dir web/evidence --no-explain
+# evidence_dir 默认 web/evidence：重生成入库的那 500 份报告必须用入库证据，
+# out-full/evidence 只有 11-14 的 100 份，拿它生成会让报告全丢哈希段，verify-reports 会红。
+# 但 smoke 这类「本批自洽」的流程必须显式传本批的 <out>/evidence——
+# 否则报告哈希指向冻结批次，verify-reports 同样会红（0/5 实测，2026-12-06）。
+reports top="100" dest="web/reports" evidence_dir="web/evidence":
+    cargo run --release -p assay -- --out {{out}} reports --top {{top}} --dest {{dest}} --evidence-dir {{evidence_dir}} --no-explain
 
 # 7) 导出静态站数据（history 会被嵌进 data.json，前端据此画曲线）
 export limit="500" dest="web/data.json" history="history/summary.json":
@@ -512,15 +531,21 @@ all: audit report history explain evidence prove reports export bundle web
     echo "完成：just serve 预览"
 
 # 小样本端到端自检（不覆盖正式产物）
-smoke:
-    just out=out-smoke audit 8 200
-    just out=out-smoke report
-    just out=out-smoke explain 3 2
-    just out=out-smoke evidence 5 2
-    just out=out-smoke prove 5
-    just out=out-smoke reports 5 out-smoke/reports
-    just out=out-smoke export 50 out-smoke/data.json
-    echo "smoke 通过：out-smoke/ 下有榜单、解读、证据、证明、报告、前端数据"
+# out 是位置参数，换目录重复跑用 `just smoke out-smoke-2`——别写 `just smoke out=xxx`：
+# 本 Justfile 已有全局 out 变量，那样会展开成 `out=xxx` 双层前缀（2026-12-06 实测）。
+# audit 拒绝在已有 done.txt 的目录上续跑，防的是拿旧 items 算新结论。
+# reports 必须传本批的 {{out}}/evidence（默认那个 web/evidence 是冻结批次，哈希会对不上）。
+smoke out="out-smoke":
+    just out={{out}} audit 8 200
+    just out={{out}} report
+    just out={{out}} explain 3 2
+    just out={{out}} evidence 5 2
+    just out={{out}} prove 5
+    just out={{out}} reports 5 {{out}}/reports {{out}}/evidence
+    just out={{out}} export 50 {{out}}/data.json
+    # 闭环：报告里印的哈希必须等于本批证据；这一步漏掉，前面 0/5 也不会被发现
+    cargo run --release -q -p assay -- verify-reports {{out}}/data.json {{out}}/reports {{out}}/evidence
+    echo "smoke 通过：{{out}}/ 下有榜单、解读、证据、证明、报告、前端数据，报告哈希逐份自洽"
 
 # 篡改演示：改一位数字，让内核当场拒绝
 tamper:

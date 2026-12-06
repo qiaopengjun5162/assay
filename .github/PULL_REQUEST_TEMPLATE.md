@@ -3,6 +3,11 @@
 > **标题遵循 Conventional Commits**（例：`feat(cli): add drift subcommand`）。
 > `commit-lint` 校验的是分支上的提交；PR 标题不过钩子，但如果以后切成 squash
 > merge，标题会原样成为 `main` 上的提交信息。
+>
+> **合并前跑 `just merge-pr <编号>`**：它先跑 `scripts/merge-guard.sh`，CI 没全绿就合不动。
+> 明知红要合，用 `./scripts/merge-guard.sh --pr <编号> --force "理由"`，理由贴在本 PR 里。
+> `gh pr merge` 自己只看有没有冲突、不看 checks——#281 与 #285 都是这么带着红进去的
+> （`docs/bugfix/001`）。
 
 ## 改动类型
 

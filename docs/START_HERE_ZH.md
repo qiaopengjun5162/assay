@@ -13,6 +13,11 @@
 当前进度：**完成 100 / 100（100%）**，待办 0，受阻 0；此刻可开工 0 项 —— 无。另 0 项卡在外部条件（无）。
 <!-- PROGRESS:END -->
 
+> 上面这行是**后端任务图**（T001–T100）的计数。前端另有 100 项任务图（W001–W100，
+> `tasks/web_task_graph.json`），当前 44 / 100，剩 56 项，进度与依赖用
+> `python3 scripts/web-task-graph.py --status` 看、明细见
+> `docs/WEB_TASK_GRAPH_100.md`。两张图分开算，别拿一行当全项目的进度。
+
 ## 0. 三十秒判断这里是不是你要的
 
 | 你想干的事 | 这里做不做 |
@@ -187,6 +192,10 @@ python3 scripts/task-graph.py --check
 # ⑧ 交活：贴命令的真实输出，不贴形容词
 ```
 
+第 ⑧ 步之前还有一步合并动作：**合 PR 前跑 `just pr-ready <PR号>`**。
+`gh pr merge` 只看有没有冲突、不看 checks，#281 就是这样带着红的 CI 进的主干
+（事故记录 `docs/bugfix/001`）。明知红要合，`--force "理由"` 且理由写进 PR 评论。
+
 第 ⑧ 步是最容易被含糊掉的一步，所以写死：**交活时必须贴两样东西**——
 验收命令的原始输出，和 `just check` 的最后一行。看到「已完成」「应该没问题」「测试都过了」
 而没有任何输出，等于没做。
@@ -224,6 +233,7 @@ python3 scripts/task-graph.py --check
 | 环境、代理、离线、wasm 构建 | `docs/HANDOFF.md` 的「环境坑」一节 |
 | 有人质疑「这不就是打分吗」 | `docs/QA_POSITIONING_ZH.md` 与 `docs/BOUNDARIES_ZH.md` |
 | 不知道还剩什么 | `python3 scripts/task-graph.py --status` |
+| 门禁红了，但怀疑是机器的问题（盘满、代理、时间） | `docs/bugfix/`（先看错误行判定方向，再按事故记录处置） |
 
 ## 8. 一页交接卡（换手时复制这段）
 

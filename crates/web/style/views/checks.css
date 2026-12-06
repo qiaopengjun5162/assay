@@ -1,11 +1,16 @@
-/* 规则页：章节标题与说明。
+/* 规则页：章节说明、阈值列与三态命中读数。
  *
- * 表格本体在 components/table.css（W026 会把列定义收进去），这里只管这一页的
- * 章节节奏与代码样式。分母是「全量条数」而不是榜上行数——这段口径写在正文里。
+ * 表格本体在 components/table.css（底纹、边框、行距都是它的），这里只加这一页
+ * 自己的三样东西：
+ *   1. 阈值列——与命中列紧邻，读者一眼就能把「门槛」和「数」对上；
+ *   2. 命中读数的三态——没测 / 0 / 命中数，**三态不靠颜色**（色盲与灰度打印
+ *      都要能分）：没测是虚线胶囊 + 问号，0 是实心 0 + 「查过」；
+ *   3. 每行的命中列表入口。
+ *
+ * 分母是「全量条数」而不是目录展示的行数——这段口径写在正文里，也印在每一格上，
+ * 否则 100 / 24,322 会被读成「目录里那 100 条有问题」。
  */
-/* ---------- 检查项清单 ---------- */
-/* 分母是「全量条数」而不是榜上行数，所以命中数与百分比必须放在一起看，
- * 否则 100 / 24,322 会被误读成「榜上 100 条有问题」。 */
+/* ---------- 章节 ---------- */
 .checks {
   margin: 34px 0 8px;
 }
@@ -24,4 +29,114 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: var(--p-1) var(--p-5);
+}
+
+/* ---------- 阈值列 ---------- */
+/* 阈值写得比正文小一档、走等宽：它是「10 字」「30%」这类要逐字读的界线，
+ * 不是句子。宽度给足，宁可让表格自己横向滚，也不让阈值折行去撞命中列。 */
+.checkstable .c-limit {
+  width: 208px;
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.checkstable .limit {
+  display: block;
+}
+/* 登记表里有、这页没跟上的规则：说出来，别留白——留白像「这条没有阈值」。 */
+.checkstable .limit.is-unregistered {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ---------- 命中列 ---------- */
+.checkstable .c-hit {
+  width: 168px;
+  text-align: right;
+  white-space: nowrap;
+}
+.checkstable .reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--p-5);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-13);
+  line-height: 1.4;
+}
+.checkstable .reading b {
+  font-weight: 700;
+  color: var(--ink);
+}
+/* 没测：虚线胶囊 + 问号。虚线是「这里本该有个数、但没查」的记号，
+ * 与实心的 0 在灰度打印里也分得开。 */
+.checkstable .is-unmeasured {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  padding: var(--p-0) var(--p-8);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  cursor: help;
+}
+.checkstable .rd-q {
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.checkstable .rd-tag,
+.checkstable .rd-share,
+.checkstable .rd-den {
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+/* 0 与没测再靠「查过」两个字分开一次：只有形状差异时，
+ * 读者仍可能以为「0 = 这一条没跑」。 */
+.checkstable .is-zero .rd-tag {
+  letter-spacing: 0.02em;
+}
+.checkstable .is-hit .rd-share {
+  color: var(--ink-2);
+}
+
+/* ---------- 命中列表入口 ---------- */
+.checkstable .c-list {
+  display: block;
+  margin-top: var(--p-2);
+  font-size: var(--fs-12);
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.checkstable .c-list:hover,
+.checkstable .c-list:focus-visible {
+  text-decoration: underline;
+}
+
+/* 图例是脚注，不该跟阈值抢注意力。 */
+.checks .hint.legend {
+  margin-top: var(--s-3);
+}
+
+/* ---------- 窄屏 ---------- */
+/* responsive.css 按「第 4 列是权重」隐藏表头。这里多插了阈值列，那条选择器
+ * 会把「命中」的表头隐掉而留下格子，所以按类重排一次：表头第 4 列显示回来、
+ * 计分列整列让位（它只影响排序）。选择器多一层 .checks 是为了压过
+ * responsive.css——它的 @import 排在本文件之后。 */
+@media (max-width: 640px) {
+  .checks .checkstable thead th:nth-child(4) {
+    display: table-cell;
+  }
+  .checkstable thead th.c-w,
+  .checkstable td.c-w {
+    display: none;
+  }
+  .checkstable .c-dim {
+    display: none;
+  }
+  .checkstable .c-limit {
+    width: auto;
+  }
+  .checkstable .c-hit {
+    width: auto;
+  }
 }

@@ -2,12 +2,14 @@
 
 use crate::model::{Data, Row};
 use crate::pager;
+use crate::select::facets::{self, Selection};
 use crate::shell::checks_section;
 use crate::shell::{
-    fmt_num, hash_query_string, pager_nav, query_flag, query_value, row_view, scroll_to_evidence,
+    fmt_num, hash_query_string, pager_nav, query_value, row_view, scroll_to_evidence,
     set_query_in_hash, urlencoding, Route,
 };
 use crate::spark;
+use crate::ui::empty;
 use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
 
@@ -23,19 +25,17 @@ use leptos::prelude::*;
 /// | 信号 | 键 | 值 |
 /// |---|---|---|
 /// | `search` | `q` | 关键词原文，空则不写 |
-/// | `dept` | `dept` | 部门名（沿用详情页部门标签已在用的键） |
+/// | `sel` 的部门 | `fdp` | 部门名（逐项编码后用 `,` 连接），空则不写 |
+/// | `sel` 的问题 | `fpr` | 问题码 `st` / `em` / `ae` / `mm`，逗号分隔 |
 /// | `sort` | `sort` | `score` / `empty` / `lag`，`score` 是缺省不写 |
-/// | `only_stopped` | `st` | `1` |
-/// | `only_empty` | `em` | `1` |
-/// | `only_mismatch` | `mm` | `1` |
+///
+/// 老的单选键 `dept` 与开关 `st` / `em` / `mm` 仍然认（详情页的部门标签还在生成
+/// `#/?dept=…`），见 `Selection::parse`；写回时一律删掉，地址栏里不留两套。
 #[derive(Clone, Copy)]
 pub(crate) struct Filters {
     pub search: RwSignal<String>,
-    pub dept: RwSignal<String>,
+    pub sel: RwSignal<Selection>,
     pub sort: RwSignal<String>,
-    pub only_stopped: RwSignal<bool>,
-    pub only_empty: RwSignal<bool>,
-    pub only_mismatch: RwSignal<bool>,
 }
 
 /// 从 query 解析出来的**纯值**，不含信号。
@@ -46,22 +46,16 @@ pub(crate) struct Filters {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FilterValues {
     pub search: String,
-    pub dept: String,
+    pub sel: Selection,
     pub sort: &'static str,
-    pub only_stopped: bool,
-    pub only_empty: bool,
-    pub only_mismatch: bool,
 }
 
 impl Default for FilterValues {
     fn default() -> Self {
         Self {
             search: String::new(),
-            dept: String::new(),
-            sort: crate::sort::MODES[0],
-            only_stopped: false,
-            only_empty: false,
-            only_mismatch: false,
+            sel: Selection::default(),
+            sort: crate::select::sort::MODES[0],
         }
     }
 }
@@ -72,11 +66,8 @@ impl FilterValues {
         let sort = query_value(query, "sort").unwrap_or_default();
         Self {
             search: query_value(query, "q").unwrap_or_default(),
-            dept: query_value(query, "dept").unwrap_or_default(),
-            sort: crate::sort::coerce_mode(&sort),
-            only_stopped: query_flag(query, "st"),
-            only_empty: query_flag(query, "em"),
-            only_mismatch: query_flag(query, "mm"),
+            sel: Selection::parse(query),
+            sort: crate::select::sort::coerce_mode(&sort),
         }
     }
 }
@@ -95,11 +86,8 @@ impl Filters {
     fn from_values(v: FilterValues) -> Self {
         Self {
             search: RwSignal::new(v.search),
-            dept: RwSignal::new(v.dept),
+            sel: RwSignal::new(v.sel),
             sort: RwSignal::new(v.sort.to_string()),
-            only_stopped: RwSignal::new(v.only_stopped),
-            only_empty: RwSignal::new(v.only_empty),
-            only_mismatch: RwSignal::new(v.only_mismatch),
         }
     }
 
@@ -117,56 +105,76 @@ impl Filters {
             self.search.set(v);
             changed = true;
         }
-        if let Some(v) = query_value(query, "dept") {
-            self.dept.set(v);
-            changed = true;
-        }
         if let Some(v) = query_value(query, "sort") {
-            self.sort.set(crate::sort::coerce_mode(&v).to_string());
+            self.sort
+                .set(crate::select::sort::coerce_mode(&v).to_string());
             changed = true;
         }
-        for (key, sig) in [
-            ("st", self.only_stopped),
-            ("em", self.only_empty),
-            ("mm", self.only_mismatch),
-        ] {
-            if let Some(v) = query_value(query, key) {
-                sig.set(v == "1");
-                changed = true;
+        // 两个维度各自独立覆盖：地址栏里写了哪一维就换哪一维。
+        //
+        // 不能拿 `Selection::parse` 的结果整体覆盖：详情页的部门标签生成的是
+        // `#/?dept=X`，那一跳只想换部门，却会把读者刚勾好的问题类型一并清掉。
+        let has_depts = ["fdp", "dept"]
+            .iter()
+            .any(|k| query_value(query, k).is_some());
+        let has_problems = ["fpr", "st", "em", "mm"]
+            .iter()
+            .any(|k| query_value(query, k).is_some());
+        if has_depts || has_problems {
+            let incoming = Selection::parse(query);
+            let mut cur = self.sel.get_untracked();
+            if has_depts {
+                cur.adopt_depts(&incoming);
             }
+            if has_problems {
+                cur.adopt_problems(&incoming);
+            }
+            self.sel.set(cur);
+            changed = true;
         }
         changed
     }
 
     /// 有没有任何筛选生效。「清除筛选」按钮与命中提示都按它判断。
     pub(crate) fn any_active(self) -> bool {
-        !self.search.get().is_empty()
-            || !self.dept.get().is_empty()
-            || self.only_stopped.get()
-            || self.only_empty.get()
-            || self.only_mismatch.get()
+        !self.search.get().is_empty() || !self.sel.get().is_empty()
     }
 
-    /// 把六个筛选键连同页码一次写回地址栏。缺省值写 `None`，即删键。
+    /// 清掉筛选并回到第 1 页，地址栏同步写干净。
+    ///
+    /// 两个入口共用：筛选行里的「清除筛选」与零结果空状态（W036）里的那颗
+    /// 按钮。要做的是同样四件事——清关键词、清两个维度、回第 1 页、写回地址栏，
+    /// 抄两份的话，某天只改了其中一处，两颗按钮就会给出不同结果，而页面上
+    /// 没有任何东西会报错。
+    ///
+    /// 排序不算筛选，这里不动它：读者选的排法是他自己的偏好。
+    pub(crate) fn clear(self, page: RwSignal<usize>) {
+        self.search.set(String::new());
+        self.sel.update(|s| s.clear());
+        page.set(1);
+        self.write_to_hash(1);
+    }
+
+    /// 把筛选与排序连同页码一次写回地址栏。缺省值写 `None`，即删键。
     ///
     /// 传入 `page` 而不是在这里读信号：清筛选、改筛选都是「回到第 1 页」，
     /// 而翻页是「不改筛选只改页码」——两个调用方对页码的意图不同，让它们各自说清楚。
     pub(crate) fn write_to_hash(self, page: usize) {
         let search = self.search.get_untracked();
-        let dept = self.dept.get_untracked();
         let sort = self.sort.get_untracked();
-        let stopped = self.only_stopped.get_untracked();
-        let empty = self.only_empty.get_untracked();
-        let mismatch = self.only_mismatch.get_untracked();
-        set_query_in_hash(&[
+        let sel = self.sel.get_untracked();
+        let mut pairs: Vec<(&'static str, Option<String>)> = vec![
             ("q", (!search.is_empty()).then_some(search)),
-            ("dept", (!dept.is_empty()).then_some(dept)),
-            ("sort", (sort != crate::sort::MODES[0]).then_some(sort)),
-            ("st", stopped.then(|| "1".to_string())),
-            ("em", empty.then(|| "1".to_string())),
-            ("mm", mismatch.then(|| "1".to_string())),
-            ("p", (page > 1).then(|| page.to_string())),
-        ]);
+            (
+                "sort",
+                (sort != crate::select::sort::MODES[0]).then_some(sort),
+            ),
+        ];
+        // 筛选的键只由 `Selection` 产出：它同时负责把四个老键写成 `None`（删掉），
+        // 这里再手写一遍就会有一处忘了删。
+        pairs.extend(sel.pairs());
+        pairs.push(("p", (page > 1).then(|| page.to_string())));
+        set_query_in_hash(&pairs);
     }
 }
 
@@ -176,23 +184,7 @@ pub(crate) fn list_view(
     page: RwSignal<usize>,
     filters: Filters,
 ) -> impl IntoView {
-    let Filters {
-        search,
-        dept,
-        sort,
-        only_stopped,
-        only_empty,
-        only_mismatch,
-    } = filters;
-
-    let mut depts: Vec<String> = data
-        .datasets
-        .iter()
-        .map(|r| r.dept.clone())
-        .filter(|d| !d.is_empty())
-        .collect();
-    depts.sort();
-    depts.dedup();
+    let Filters { search, sel, sort } = filters;
 
     let s = data.summary.clone();
     // 部门全量条数：筛完只显示榜上那几条，得能说清「其余不在前 500 名里」
@@ -384,48 +376,19 @@ pub(crate) fn list_view(
         })
     };
 
+    // 分面筛选（W031）：同维度取或、跨维度取与，口径全在 `select::facets`。
+    //
+    // 关键词那一步（倒排索引 + 相关度）在 `after_search` 里，这里和分面计数各调一次。
+    // 试过用 `Memo` 缓存：它要求 `T: PartialEq`，而 `Row` 没有实现（也不该为一个
+    // 只服务于缓存的理由去给数据模型加约束），而 500 行建表在毫秒内——两份计算
+    // 比一份「忘了失效」的缓存便宜得多。
     let filtered = move || {
-        let q = search.get();
-        let dd = dept.get();
-        let all = rows.get();
-        // 关键词走倒排索引（`select::index`，W028）：中文按二元组、英文按前缀、
-        // 多个词取与。以前是「名称或部门里含这整串」，于是「公安 宁波」一条都搜不到。
-        //
-        // 三段文本都进索引：名称、部门、说明（AI 解读正文）。说明里才有「停更」
-        // 「样例全为空」这类词——不建进表，搜它们就是零结果。
-        //
-        // 空关键词 = 不筛（浏览全部），与「搜了但没有结果」是两件事。
-        //
-        // 索引每次重建而不缓存：500 行建表在毫秒内（`select::index` 的测试钉着上限），
-        // 缓存则要为 `rows` 的每次变化失效——多一份状态就多一处能忘。
-        let hits = (!q.trim().is_empty()).then(|| {
-            let idx = crate::select::index::Index::build(all.iter().map(|r| {
-                (
-                    r.name.as_str(),
-                    r.dept.as_str(),
-                    r.explain.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
-                )
-            }));
-            idx.search(q.trim())
-        });
-        // 命中的行按相关度重排（`select::rank`，W029）：名称里写着 > 部门是它 >
-        // 说明里提过。这一步只决定「先拿哪些行」，下面按用户选的排序键再排一次；
-        // `sort_rows` 是稳定排序，所以同分时保留的就是相关度顺序。
-        let picked: Vec<Row> = match &hits {
-            Some(h) => crate::select::rank::order(h)
-                .into_iter()
-                .map(|i| all[i].clone())
-                .collect(),
-            None => all.clone(),
-        };
-        let mut v: Vec<Row> = picked
+        let picked = sel.get();
+        let mut v: Vec<Row> = after_search(&rows.get(), &search.get())
             .into_iter()
-            .filter(|r| dd.is_empty() || r.dept == dd)
-            .filter(|r| !only_stopped.get() || r.stopped)
-            .filter(|r| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
-            .filter(|r| !only_mismatch.get() || r.schema_kind.contains("不一致"))
+            .filter(|r| picked.admits(r))
             .collect();
-        crate::sort::sort_rows(&mut v, sort.get().as_str());
+        crate::select::sort::sort_rows(&mut v, sort.get().as_str());
         v
     };
 
@@ -516,57 +479,81 @@ pub(crate) fn list_view(
         </section>
 
         <section class="filters" aria-label="筛选与排序">
-            <input class="search" type="search" placeholder="搜索名称、部门或说明，空格分词…" aria-label="搜索数据集名称、部门或说明"
-                prop:value=move || search.get()
-                on:input=move |e| {
-                        search.set(event_target_value(&e));
-                        page.set(1);
-                        filters.write_to_hash(1);
-                    } />
-            <select aria-label="按部门筛选" on:change=move |e| {
-                dept.set(event_target_value(&e));
-                page.set(1);
-                filters.write_to_hash(1);
-            }>
-                <option value="" selected=move || dept.get().is_empty()>"全部部门"</option>
-                {depts.into_iter().map(|d| {
-                    let val = d.clone();
-                    let label = d.clone();
-                    // 用 option 的 selected 而不是 select 的 value：
-                    // `#/?dept=…` 进来时 options 还没渲染，prop:value 会被吞掉，
-                    // 结果列表筛好了、下拉却显示「全部部门」。
-                    view! {
-                        <option value=val.clone() selected=move || dept.get() == val>{label}</option>
-                    }
-                }).collect_view()}
-            </select>
-            <select aria-label="排序方式" on:change=move |e| {
-                sort.set(crate::sort::coerce_mode(&event_target_value(&e)).to_string());
-                page.set(1);
-                filters.write_to_hash(1);
-            }>
-                <option value="score" selected=move || sort.get() == "score">"按事实标记"</option>
-                <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
-                <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
-            </select>
-            <label class="check"><input type="checkbox" prop:checked=move || only_stopped.get()
-                on:change=move |e| {
-                    only_stopped.set(event_target_checked(&e));
+            <div class="filters-row">
+                <input class="search" type="search" placeholder="搜索名称、部门或说明，空格分词…" aria-label="搜索数据集名称、部门或说明"
+                    prop:value=move || search.get()
+                    on:input=move |e| {
+                            search.set(event_target_value(&e));
+                            page.set(1);
+                            filters.write_to_hash(1);
+                        } />
+                <select aria-label="排序方式" on:change=move |e| {
+                    sort.set(crate::select::sort::coerce_mode(&event_target_value(&e)).to_string());
                     page.set(1);
                     filters.write_to_hash(1);
-                } />"只看停更"</label>
-            <label class="check"><input type="checkbox" prop:checked=move || only_empty.get()
-                on:change=move |e| {
-                    only_empty.set(event_target_checked(&e));
-                    page.set(1);
-                    filters.write_to_hash(1);
-                } />"空值 > 30%"</label>
-            <label class="check"><input type="checkbox" prop:checked=move || only_mismatch.get()
-                on:change=move |e| {
-                    only_mismatch.set(event_target_checked(&e));
-                    page.set(1);
-                    filters.write_to_hash(1);
-                } />"字段对不上"</label>
+                }>
+                    <option value="score" selected=move || sort.get() == "score">"按事实标记"</option>
+                    <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
+                    <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
+                </select>
+            </div>
+            {/* 分面（W031）：两个维度各自一组。同组多选取或、跨组取与，计数按
+                **其他**维度算——选了「停更」之后每个部门的数字仍是「这个部门有几条停更」，
+                而不是 0。口径全在 `select::facets`，这里只负责画。 */}
+            {move || {
+                let picked = sel.get();
+                // 候选项用**全量**、计数用**搜索后**的行。两个集合混成一个的话，
+                // 搜「统计局」之后部门分面里只剩命中行所属的那一个部门——读者想看
+                // 「这批结果里别的部门有没有」，却发现列表里根本没有别的部门。
+                let all = rows.get();
+                let searched = after_search(&all, &search.get());
+                let dept_opts = facets::dept_facets(&all, &searched, &picked)
+                    .into_iter()
+                    .map(|f| {
+                        let name = f.label.clone();
+                        facet_option(f, "勾上就是只看这个部门；同组多个部门取或", move || {
+                            let mut cur = sel.get_untracked();
+                            cur.toggle_dept(&name);
+                            sel.set(cur);
+                            page.set(1);
+                            filters.write_to_hash(1);
+                        })
+                    })
+                    .collect_view();
+                let problem_opts = facets::problem_facets(&searched, &picked)
+                    .into_iter()
+                    .map(|f| {
+                        let p = f.problem;
+                        facet_option(f, "", move || {
+                            if let Some(p) = p {
+                                let mut cur = sel.get_untracked();
+                                cur.toggle_problem(p);
+                                sel.set(cur);
+                                page.set(1);
+                                filters.write_to_hash(1);
+                            }
+                        })
+                    })
+                    .collect_view();
+                view! {
+                    <div class="facets">
+                        <fieldset class="facet facet-dept">
+                            <legend>
+                                "部门"
+                                <span class="facet-hint">"同组取或"</span>
+                            </legend>
+                            <div class="facet-opts">{dept_opts}</div>
+                        </fieldset>
+                        <fieldset class="facet facet-problem">
+                            <legend>
+                                "问题类型"
+                                <span class="facet-hint">"同组取或，与部门取且"</span>
+                            </legend>
+                            <div class="facet-opts">{problem_opts}</div>
+                        </fieldset>
+                    </div>
+                }
+            }}
         </section>
 
         {/* 任何筛选生效都报命中数：搜一个词只剩 5 条时，读者需要知道「是筛出来的，不是只有 5 条」。
@@ -574,7 +561,11 @@ pub(crate) fn list_view(
         {move || {
             filters.any_active().then(|| {
                 let q = search.get();
-                let dd = dept.get();
+                let picked_depts: Vec<String> = sel.get().depts().map(str::to_string).collect();
+                // 勾了问题类型之后，命中数那段只说「筛出 359 条」，没说筛的是什么。
+                // 带 `fpr=st,em` 从详情页回来时，读者只看见数字变了，看不出勾的是哪两类。
+                let picked_problems: Vec<&'static str> =
+                    sel.get().problems().map(|p| p.label()).collect();
                 let n = filtered().len();
                 let listed = rows.get().len();
                 let kw = if q.is_empty() {
@@ -582,16 +573,24 @@ pub(crate) fn list_view(
                 } else {
                     format!(" · 关键词「{q}」")
                 };
-                // 部门全量 vs 榜上条数：用「只按部门筛」的数算隐藏条数，不受搜索词干扰
-                let dept_detail = if dd.is_empty() {
-                    None
+                // 部门全量 vs 榜上条数：用「只按部门筛」的数算隐藏条数，不受搜索词干扰。
+                // 多选时不再逐部门展开——那句话会变成一串「其余 N 个」，反而看不清筛了什么。
+                let dept_detail = match picked_depts.as_slice() {
+                    [] => None,
+                    [dd] => {
+                        let total = by_dept.get(dd).map(|v| v.n).unwrap_or(0);
+                        let in_board = rows.get().iter().filter(|r| &r.dept == dd).count() as u64;
+                        let hidden = total.saturating_sub(in_board);
+                        Some(format!(
+                            " · 「{dd}」全量 {total} 个，其余 {hidden} 个不在前 {listed} 名内"
+                        ))
+                    }
+                    many => Some(format!(" · 已选 {} 个部门", many.len())),
+                };
+                let prob_detail = if picked_problems.is_empty() {
+                    String::new()
                 } else {
-                    let total = by_dept.get(&dd).map(|v| v.n).unwrap_or(0);
-                    let in_board = rows.get().iter().filter(|r| r.dept == dd).count() as u64;
-                    let hidden = total.saturating_sub(in_board);
-                    Some(format!(
-                        " · 「{dd}」全量 {total} 个，其余 {hidden} 个不在前 {listed} 名内"
-                    ))
+                    format!(" · 问题类型：{}", picked_problems.join(" / "))
                 };
                 view! {
                     <p class="filter-note">
@@ -603,18 +602,10 @@ pub(crate) fn list_view(
                             "筛出 " <b>{n.to_string()}</b> " 条（目录共 "{listed.to_string()}" 条）"
                             {kw}
                             {dept_detail}
+                            {prob_detail}
                         </span>
                         " "
-                        <button class="linkbtn" on:click=move |_| {
-                            search.set(String::new());
-                            dept.set(String::new());
-                            only_stopped.set(false);
-                            only_empty.set(false);
-                            only_mismatch.set(false);
-                            page.set(1);
-                            // 排序不算筛选，清筛选不动它——读者选的排法是他自己的偏好。
-                            filters.write_to_hash(1);
-                        }>"清除筛选"</button>
+                        <button class="linkbtn" on:click=move |_| filters.clear(page)>"清除筛选"</button>
                     </p>
                 }
             })
@@ -624,7 +615,24 @@ pub(crate) fn list_view(
             // 一次算出「这页的行」和「页码条」：同一个筛选+排序结果，
             // 分两处各算一遍等于把 500 行排两次，还容易两处对不上。
             let all = filtered();
+            // 高亮用的就是这一轮筛选的关键词。`filtered()` 已经读过 `search`，
+            // 这里再读一次是为了拿到值本身：翻页不重建行，打字则整块重算，
+            // 标出来的段就跟着关键词走。
+            let q = search.get();
             let total = all.len();
+            // 零结果（W036）：什么都没命中时，这一块原本是彻底空的——行没有，
+            // 分页条也不渲染（只有一页时 `pager_nav` 返回 `None`），读者面前是
+            // 一片空白，而唯一提到「0」的是上面那行小字。空状态要把这块地方
+            // 占住，并当场给一条退路。
+            if empty::should_show(total, filters.any_active()) {
+                let on_clear = Callback::new(move |()| filters.clear(page));
+                return view! {
+                    <section class="board" id="board">
+                        <empty::EmptyState total=rows.get().len() on_clear=on_clear />
+                    </section>
+                }
+                    .into_any();
+            }
             let cur = pager::clamp_page(page.get(), total);
             let (start, here) = pager::slice(&all, cur);
             // 序号是**全局名次**（start + i），不是页内序号：
@@ -633,14 +641,85 @@ pub(crate) fn list_view(
                 .iter()
                 .cloned()
                 .enumerate()
-                .map(|(i, r)| row_view(start + i, r, route))
+                .map(|(i, r)| row_view(start + i, r, route, q.trim()))
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows_view}</section>
                 {pager_nav(total, cur, page, "board", "目录分页", "p")}
             }
+                .into_any()
         }}
         {checks_view}
+    }
+}
+
+/// 关键词筛选（W028 的倒排索引）与相关度排序（W029）。
+///
+/// 结果列表与分面计数都从这一步出发：两边必须看到同一批行，否则会出现
+/// 「筛出 12 条，部门计数加起来 20」。
+fn after_search(all: &[Row], q: &str) -> Vec<Row> {
+    // 中文按二元组、英文按前缀、多个词取与。以前是「名称或部门里含这整串」，
+    // 于是「公安 宁波」一条都搜不到。
+    //
+    // 三段文本都进索引：名称、部门、说明（AI 解读正文）。说明里才有「停更」
+    // 「样例全为空」这类词——不建进表，搜它们就是零结果。
+    //
+    // 空关键词 = 不筛（浏览全部），与「搜了但没有结果」是两件事。
+    let hits = (!q.trim().is_empty()).then(|| {
+        let idx = crate::select::index::Index::build(all.iter().map(|r| {
+            (
+                r.name.as_str(),
+                r.dept.as_str(),
+                r.explain.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
+            )
+        }));
+        idx.search(q.trim())
+    });
+    // 命中的行按相关度重排：名称里写着 > 部门是它 > 说明里提过。这一步只决定
+    // 「先拿哪些行」，调用方再按用户选的排序键排一次；`sort_rows` 是稳定排序，
+    // 所以同分时保留的就是相关度顺序。
+    match &hits {
+        Some(h) => crate::select::rank::order(h)
+            .into_iter()
+            .map(|i| all[i].clone())
+            .collect(),
+        None => all.to_vec(),
+    }
+}
+
+/// 一个分面选项：复选框 + 名字 + 计数。
+///
+/// 计数为 0 时**仍然渲染**，只是 `disabled`：直接不显示，「这个条件下没有数据」
+/// 就变成「这个条件不存在」，读者会以为自己记错了筛选项。唯一例外是已选中的
+/// （`enabled` 的算法在 `select::facets` 里）——筛出 0 行之后必须还能点掉。
+fn facet_option(
+    f: facets::Facet,
+    fallback_hint: &'static str,
+    on_toggle: impl Fn() + 'static,
+) -> impl IntoView {
+    // 问题类型的提示语归 `Problem::hint()`：口径与判定函数写在同一处，视图再抄一份，
+    // 改了判定忘了改文案就得到一句名不副实的说明。
+    let hint = f.problem.map(|p| p.hint()).unwrap_or(fallback_hint);
+    let label = f.label;
+    let count = f.count;
+    let picked = f.picked;
+    let enabled = f.enabled;
+    // 选中与禁用都落成 class，而不是 CSS 的 `:has(input:checked)`：那个选择器
+    // 在旧一点的浏览器上整条失效——失效的是样式，不是行为，最难被发现的一种。
+    let class = if !enabled {
+        "facet-opt off"
+    } else if picked {
+        "facet-opt on"
+    } else {
+        "facet-opt"
+    };
+    view! {
+        <label class=class title=hint>
+            <input type="checkbox" prop:checked=picked disabled=!enabled
+                on:change=move |_| on_toggle() />
+            <span class="facet-name">{label}</span>
+            <span class="facet-count">{count.to_string()}</span>
+        </label>
     }
 }
 
@@ -799,17 +878,38 @@ mod tests {
             "q=%E5%85%AC%E5%AE%89&dept=%E5%AE%81%E6%B3%A2&sort=lag&st=1&em=1&mm=1",
         );
         assert_eq!(v.search, "公安");
-        assert_eq!(v.dept, "宁波");
+        assert_eq!(
+            v.sel.depts().collect::<Vec<_>>(),
+            ["宁波"],
+            "老单选键仍然算部门"
+        );
         assert_eq!(v.sort, "lag");
-        assert!(v.only_stopped && v.only_empty && v.only_mismatch);
+        assert_eq!(
+            v.sel.problems().collect::<Vec<_>>(),
+            [
+                facets::Problem::Stopped,
+                facets::Problem::EmptyHigh,
+                facets::Problem::SchemaMismatch
+            ]
+        );
 
         // 只有部分键时，其余必须是默认值而不是被上一份污染
         let v = FilterValues::parse("st=1");
         assert_eq!(v.search, "");
-        assert_eq!(v.dept, "");
+        assert_eq!(v.sel.depts().next(), None);
         assert_eq!(v.sort, "score");
-        assert!(v.only_stopped);
-        assert!(!v.only_empty);
+        assert_eq!(
+            v.sel.problems().collect::<Vec<_>>(),
+            [facets::Problem::Stopped]
+        );
+    }
+
+    /// 多值部门：新键 `fdp` 里逗号是分隔符，而部门名本身可能带逗号。
+    /// 写错一层的症状不是报错——筛选安安静静地少了一个部门。
+    #[test]
+    fn multi_dept_key_survives_a_name_with_a_comma() {
+        let v = FilterValues::parse("fdp=A%252CB%2C%E5%AE%81%E6%B3%A2");
+        assert_eq!(v.sel.depts().collect::<Vec<_>>(), ["A,B", "宁波"]);
     }
 
     /// `sort=xyz` 要回落到默认模式，不是原样保留。
@@ -822,7 +922,7 @@ mod tests {
         assert_eq!(FilterValues::parse("sort=xyz").sort, "score");
         assert_eq!(FilterValues::parse("sort=").sort, "score");
         assert_eq!(FilterValues::parse("").sort, "score");
-        for m in crate::sort::MODES {
+        for m in crate::select::sort::MODES {
             assert_eq!(FilterValues::parse(&format!("sort={m}")).sort, m);
         }
     }

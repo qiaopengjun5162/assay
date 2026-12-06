@@ -1,5 +1,141 @@
-/* toast.css：归 W065 Toast 所有，现在是空占位。
+/* 操作回执（Toast）：归 W065 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 一摞固定在右下角，最多三条（上限既在 Rust 的 `MAX_VISIBLE` 里，也在这里的
+ * 列宽上体现——三条以上会互相盖住，读者开始在它们之间跳）。
+ *
+ * 几条刻意的东西：
+ *   - 容器 `pointer-events: none`、卡片 `auto`：右下角那一块本来能点到下面的
+ *     内容，一摞回执浮上去就点不到了。空栈用 `:empty` 收起来，不留一条透明带。
+ *   - 语气靠**描边色 + 图标 + 读屏前缀**三重编码，不只靠颜色：色觉异常、灰度
+ *     打印、强光下屏幕发白，只靠颜色的那种回执会认不出来。
+ *   - 进场只动 `transform` / `opacity`（不触发布局，下面 40 行表格不掉帧），
+ *     时长与缓动全取 `--dur-*` / `--ease-*` 令牌。减弱动效由 motion.css 的
+ *     全局一刀切压平，这里不另写一份。
+ *   - 悬停/聚焦时倒计时由 JS 暂停（`next_timeout`），样式这边只把描边加深一点
+ *     作为「已按住」的确认——功能上的证据得看得见。
  */
+.toasts {
+  position: fixed;
+  right: var(--s-5);
+  bottom: var(--s-5);
+  /* 高于顶栏（30）与吸顶筛选条（10）：回执盖在所有东西上面，但不抢焦点。 */
+  z-index: 50;
+  display: flex;
+  /* 反着排：最新的贴着屏幕角，读者不会在旧消息里找刚点的那一下。 */
+  flex-direction: column-reverse;
+  gap: var(--s-2);
+  width: min(360px, calc(100vw - var(--s-6)));
+  /* 容器不吃点击，只有卡片吃。 */
+  pointer-events: none;
+}
+/* 空栈不占位：不然右下角永远压着一条 16px 的透明带。 */
+.toasts:empty {
+  display: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: var(--s-2) var(--s-3);
+  background: var(--panel);
+  color: var(--ink-2);
+  /* 左边那条粗描边说语气，其余三边只是把卡片从内容上「拿起来」。 */
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+  padding: var(--p-10) var(--p-12);
+  font-size: var(--fs-px-13);
+  line-height: var(--lh-snug);
+  animation: toast-in var(--dur-2) var(--ease-out) both;
+}
+/* 成功：绿描边、绿图标。字色仍是正文色——整段染绿会掉对比度。 */
+.toast.ok {
+  border-left-color: var(--ok);
+}
+.toast.ok .toast-glyph {
+  color: var(--ok);
+}
+/* 失败：红描边、红图标。和成功在缩略图里也一眼分得开。 */
+.toast.fail {
+  border-left-color: var(--bad);
+}
+.toast.fail .toast-glyph {
+  color: var(--bad);
+}
+/* 按住时加一道内描边：倒计时真的停了，得有看得见的确认。 */
+.toast:hover,
+.toast:focus-within {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-3);
+}
+
+.toast-glyph {
+  display: inline-flex;
+  align-items: center;
+  /* 与首行文字对齐：图标压在行高正中，不贴着卡片顶边。 */
+  height: calc(var(--fs-px-13) * var(--lh-snug));
+}
+.toast-glyph svg {
+  width: var(--p-16);
+  height: var(--p-16);
+}
+.toast-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 语气前缀给读屏，屏幕上由图标承担，不重复占位。 */
+.toast-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.toast-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--p-20);
+  height: var(--p-20);
+  padding: var(--p-0);
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.toast-x:hover {
+  color: var(--ink);
+  background: var(--bg-sunk);
+}
+.toast-x svg {
+  width: var(--p-12);
+  height: var(--p-12);
+}
+
+/* 从下方 8px 处淡入：回执是「刚发生」的东西，不滑进来就像一直在那儿。 */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 窄屏铺满左右：360px 在 390 宽的机器上会顶到左边，卡片被压成一条。 */
+@media (max-width: 600px) {
+  .toasts {
+    left: var(--s-3);
+    right: var(--s-3);
+    bottom: var(--s-3);
+    width: auto;
+  }
+}

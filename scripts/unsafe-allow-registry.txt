@@ -15,13 +15,22 @@
 # 登记理由请回答「为什么这里必须例外、拿掉会怎样」，而不是复述代码。
 # 确实说不清的先写「待评估：<具体疑点>」，并在 PR 里单独点名，不要编理由。
 #
-# 当前状态（2026-12-06 扫描）：0 条 unsafe、4 条 allow（均为 W077/W040/W070/W046
-# 的纯函数模块，接线前无运行时调用方，理由见各条）。
+# 当前状态（2026-12-06 扫描）：0 条 unsafe、11 条 allow。
+# 其中 6 条来自 W076 的数字/日期格式化纯函数（W037/W039 接视图时启用），
+# 另 5 条来自 W077/W065/W040/W070/W046 的待接线模块；理由见各条。
 #
-# 这些不是「懒得删」：四个模块都是任务图里先建好、由后续接线任务取用的
-# 判定层 API。塞进 #[cfg(test)] 也能让 clippy 闭嘴，但接线时还得回来改一遍
+# 这些不是「懒得删」：相关模块都是任务图里先建好、由后续接线任务取用的
+# 判定/格式化层 API。塞进 #[cfg(test)] 也能让 clippy 闭嘴，但接线时还得回来改一遍
 # 可见性，而那一步正好是最容易漏的。登记例外 + 写明理由，比藏起来更可核查。
+# 接线任务（W037/W039 等）合并时必须同步删掉对应的登记行：源码删了而登记表留着，门禁同样会红。
 crates/web/src/format/text.rs:#![allow(dead_code)]	W077 文本截断是给后续视图接线用的纯函数库；接线前无运行时调用方，塞进 cfg(test) 会让接线时还要改可见性
 crates/web/src/ui/verdict.rs:#![allow(dead_code)]	W040 结论措辞常量供 W039 接线取用；当前 detail.rs 归 W039 所有不能改，提前隐藏会漏接线
 crates/web/src/ui/scrollspy.rs:#![allow(dead_code)]	W070 章节判定核心待视图任务接线；删掉会失去可测的纯函数判定层，且接线时还要恢复
+crates/web/src/format/date.rs:#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。	NO_DATE 占位要由 W037/W039 的视图取用；删掉会丢失「没测就说没有」的统一口径，视图侧只能各自写破折号
+crates/web/src/format/date.rs:#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。	batch_date 原样透传批次日期给 W037/W039；删掉会让视图各自解析或补零，同一批数据出现两个日期
+crates/web/src/format/date.rs:#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。	relative_days 待 W037/W039 取用 core 已算好的滞后天数；删掉会失去「日期算法只在 core 一份」的收口点
+crates/web/src/format/num.rs:#[allow(dead_code)]	NO_DATA 是「没测」与「真实 0」的唯一占位；删掉会让视图各自决定缺失怎么印，可能把没测印成满分
+crates/web/src/format/num.rs:#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。	pct 把分母 0 与非有限输入收口为 None；删掉会让调用方各自算百分比，NaN 悄悄穿过阈值判定
+crates/web/src/format/num.rs:#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。	pct_or_dash 兼容 shell 现有口径，等 W037/W039 换调用；删掉会失去 NaN 也印破折号的统一格式化入口
 crates/web/src/views/proof_links.rs:#![allow(dead_code)]	W046 的 TheoremJumps 供 W039 接详情页证明区；detail.rs 归 W039 所有不能越界改，接线完成时同步删此条
+crates/web/src/ui/toast.rs:#![allow(dead_code)]	W065 提示卡的队列判定先行落地、组件待接线；删掉会在接线前把导出函数判成死代码

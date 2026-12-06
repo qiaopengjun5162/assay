@@ -1,5 +1,233 @@
-/* heatmap.css：归 W057 热力矩阵 所有，现在是空占位。
+/* heatmap.css：归 W057 部门与问题类型热力矩阵 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这一格一格的表格要回答两件事，而且必须同时成立：
+ *   1. 「谁在哪一类问题上集中」——所以每格**既印数字也带行/列名**，颜色只是
+ *      帮眼睛排序，不是唯一编码。去掉颜色，表格仍然读得通。
+ *   2. 「0 和没有数据不是一回事」——0 是「查过了，一个也没有」，缺失是
+ *      「这格根本没查到」。前者给实底 + 数字 0，后者给斜线底纹 + 破折号，
+ *      形状不同，不只靠颜色深浅区分。
+ *
+ * 色阶值只在下面两处定义（浅色 / 深色各一组），`charts::heatmap` 的单测会读回
+ * 这份文件，用 WCAG 公式逐档量「墨色 vs 底色」，任一档低于 4.5 就红。所以
+ * 改色值不能只改一处：每一档的 `--heat-N` 与 `--heat-N-ink` 是一对，要一起验。
+ *
+ * 五档用同一色相（强调色家族的蓝）只拉明度，不换色相：热力图横向比较的是
+ * 「谁更密」，换色相会让第 3 档看起来像另一种东西而不是「更密一点」。
  */
+
+:root {
+  --heat-0: #efeee9;
+  --heat-0-ink: #333840;
+  --heat-1: #e6ebfb;
+  --heat-1-ink: #111319;
+  --heat-2: #c6d1f7;
+  --heat-2-ink: #111319;
+  --heat-3: #93a6ef;
+  --heat-3-ink: #111319;
+  --heat-4: #5168d9;
+  --heat-4-ink: #ffffff;
+  --heat-5: #23339b;
+  --heat-5-ink: #ffffff;
+
+  /* 缺失格：斜线底纹的线色与文字色。线色只叠 32% 的黑，压不暗文字 */
+  --heat-missing-line: rgb(17 19 25 / 32%);
+  --heat-missing-ink: #333840;
+}
+
+/* 跟随系统偏好：与 tokens/theme-dark.css 的 auto 档同一触发条件 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --heat-0: #1b1e24;
+    --heat-0-ink: #b8bcc4;
+    --heat-1: #1a2233;
+    --heat-1-ink: #f2f3f5;
+    --heat-2: #26334f;
+    --heat-2-ink: #f2f3f5;
+    --heat-3: #37497c;
+    --heat-3-ink: #f2f3f5;
+    --heat-4: #4d67b0;
+    --heat-4-ink: #f2f3f5;
+    --heat-5: #7c98dd;
+    --heat-5-ink: #0b0c0e;
+
+    --heat-missing-line: rgb(242 243 245 / 28%);
+    --heat-missing-ink: #b8bcc4;
+  }
+}
+
+/* 手动切换优先于系统偏好：深底上五档整体提亮，且两端墨色对调——
+ * 浅色第 1 档配深墨、第 5 档配白字，照搬过来在深底上会整块发灰。 */
+html[data-theme="dark"] {
+  --heat-0: #1b1e24;
+  --heat-0-ink: #b8bcc4;
+  --heat-1: #1a2233;
+  --heat-1-ink: #f2f3f5;
+  --heat-2: #26334f;
+  --heat-2-ink: #f2f3f5;
+  --heat-3: #37497c;
+  --heat-3-ink: #f2f3f5;
+  --heat-4: #4d67b0;
+  --heat-4-ink: #f2f3f5;
+  --heat-5: #7c98dd;
+  --heat-5-ink: #0b0c0e;
+
+  --heat-missing-line: rgb(242 243 245 / 28%);
+  --heat-missing-ink: #b8bcc4;
+}
+
+.heatmap-scroll {
+  /* 列数一多就横向滚，而不是把每格压成一条缝：压到 2ch 宽时「12」会折成
+     两行，读者要靠数行高才对得上表头。 */
+  overflow-x: auto;
+  padding-bottom: var(--s-1);
+}
+
+.heatmap {
+  /* separate + 2px 的缝就是格子的分隔线：用 border-collapse: collapse 的话，
+     相邻两格的 1px 边会并成 2px，颜色不同的两格之间出现一道比格子本身还显眼的线。 */
+  border-collapse: separate;
+  border-spacing: var(--p-2);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.heatmap caption {
+  caption-side: top;
+  padding-bottom: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-px-11);
+  text-align: start;
+}
+
+.heatmap__corner {
+  /* 左上角空格留给「部门 ↓ / 问题 →」的轴向说明，读屏不念它 */
+  color: var(--muted-2);
+  font-size: var(--fs-px-11);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.heatmap__colhead,
+.heatmap__rowhead {
+  color: var(--ink-2);
+  font-weight: 400;
+  line-height: var(--lh-snug);
+}
+
+.heatmap__colhead {
+  /* 表头严格跟着数据列宽：换行而不是撑开列宽，否则长标题会把整张表推宽
+     到必须横向滚，只为读一个表头。 */
+  max-width: 8ch;
+  min-width: 4.5ch;
+  text-align: center;
+  vertical-align: bottom;
+}
+
+.heatmap__rowhead {
+  max-width: 18ch;
+  overflow: hidden;
+  padding-inline-end: var(--s-2);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heatmap__cell {
+  /* 1px 边框在每一格上都占位（透明色）：缺失格换成虚线时只改样式，
+     不新增 1px，行高不会因此抖一档。 */
+  background: var(--heat-0);
+  border: var(--p-1) solid transparent;
+  border-radius: var(--radius);
+  color: var(--heat-0-ink);
+  font-family: var(--mono);
+  min-width: 3.5ch;
+  padding: var(--p-2) var(--p-3);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* 0：查过了，一个也没有。实底 + 数字 0，和缺失格的底纹是两种形状。 */
+.heatmap__cell--zero {
+  border-color: var(--line);
+}
+
+.heatmap__cell--l1 {
+  background: var(--heat-1);
+  color: var(--heat-1-ink);
+}
+
+.heatmap__cell--l2 {
+  background: var(--heat-2);
+  color: var(--heat-2-ink);
+}
+
+.heatmap__cell--l3 {
+  background: var(--heat-3);
+  color: var(--heat-3-ink);
+}
+
+.heatmap__cell--l4 {
+  background: var(--heat-4);
+  color: var(--heat-4-ink);
+}
+
+.heatmap__cell--l5 {
+  background: var(--heat-5);
+  color: var(--heat-5-ink);
+}
+
+/* 缺失：没查到，不是 0。斜线底纹 + 虚线边 + 破折号，三重证据。
+   底纹一像素实线一像素透明，线色只叠 32% 的白/黑，压不暗文字。 */
+.heatmap__cell--missing {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--heat-missing-line) 0 var(--p-1),
+    transparent var(--p-1) 5px
+  );
+  border-color: var(--heat-missing-line);
+  border-style: dashed;
+  color: var(--heat-missing-ink);
+}
+
+.heatmap__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  margin-top: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-px-11);
+}
+
+.heatmap__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  white-space: nowrap;
+}
+
+.heatmap__swatch {
+  /* 图例色块与格子同色同形：只给颜色不给形状，读者分不清「少」和「没有」 */
+  border: var(--p-1) solid transparent;
+  border-radius: var(--radius);
+  block-size: 10px;
+  inline-size: 18px;
+}
+
+.heatmap__swatch--missing {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--heat-missing-line) 0 var(--p-1),
+    transparent var(--p-1) 5px
+  );
+  border-color: var(--heat-missing-line);
+  border-style: dashed;
+}
+
+.heatmap__swatch--zero {
+  border-color: var(--line);
+}

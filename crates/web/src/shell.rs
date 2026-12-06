@@ -16,8 +16,8 @@ use leptos::prelude::*;
 // 两份实现的后果不是报错，而是某天只改了一处，两个页面开始给出不同的数字。
 pub(crate) use crate::format::num::fmt_num;
 pub(crate) use crate::state::url::{
-    decode, hash_query_page, hash_query_string, query_flag, query_page, query_value,
-    set_page_in_hash, set_query_in_hash, urlencoding,
+    decode, hash_query_page, hash_query_string, query_page, query_value, set_page_in_hash,
+    set_query_in_hash, urlencoding,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +29,9 @@ pub(crate) enum Route {
     Depts,
     Proofs,
     Checks,
+    /// 认不出来的路径。**不再**落回 `List`：落回榜单会让读者以为地址是有效的，
+    /// 只是内容不对；之后他照那个形状再写一遍，还是错。视图在 `views/notfound.rs`。
+    NotFound,
 }
 
 pub(crate) fn parse_route(hash: &str) -> Route {
@@ -60,7 +63,13 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     if path == "proofs" {
         return Route::Proofs;
     }
-    Route::List
+    // 空路径是首页：`#`、`#/`、`#/?p=20` 都是它。
+    if path.is_empty() {
+        return Route::List;
+    }
+    // 剩下的都认不出来。落 `NotFound`，由 `views/notfound.rs` 明说「这条链接不存在」。
+    // 此前这里回 `Route::List`，链接打错和首页长得一模一样，读者只会觉得「页面内容不对」。
+    Route::NotFound
 }
 
 /// 等一帧再滚到某个锚点。路由是 hash、视图是现渲染的，浏览器不会等元素出现，
@@ -347,9 +356,21 @@ pub(crate) fn checks_section(
 /// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
 /// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
 /// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
-pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoView {
+///
+/// `query` 只用于高亮命中段。没有搜索上下文的列表（详情页相关条目、看板小榜）
+/// 传空串：空查询切出零个命中段，渲染出来的就是原文。
+pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) -> impl IntoView {
     let id = r.id.clone();
     let href = format!("#/detail/{}", urlencoding(&id));
+    // 名称与部门是行里唯一可见的两段可搜文本，命中就标在这两段上。
+    let name_runs = crate::select::highlight::segments(&r.name, query);
+    let dept_runs = crate::select::highlight::segments(&r.dept, query);
+    // 这一行能出现在名单里，只可能是某个词命中了它的名称、部门或 AI 解读。
+    // 前两段都没标出东西，那命中就只可能在后一段——不说话的话，读者看到的是一行
+    // 「筛出来了，但看不出为什么」的结果，而且会怀疑筛选是不是坏的。
+    let note_only = !query.trim().is_empty()
+        && !name_runs.iter().any(|s| s.hit)
+        && !dept_runs.iter().any(|s| s.hit);
     let flash = if r.score >= 8.0 {
         " bad"
     } else if r.score >= 5.0 {
@@ -395,8 +416,15 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
             <span class="num">{i + 1}</span>
             <div class="main">
                 <a class="rowlink" href=href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
-                    <div class="name">{r.name.clone()}</div>
-                    <div class="meta">{r.dept.clone()} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}</div>
+                    <div class="name">{marked(name_runs)}</div>
+                    <div class="meta">
+                        {marked(dept_runs)} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}
+                        {note_only.then(|| view! {
+                            <span class="hit-why" title="关键词只出现在 AI 解读正文里，行里只标出能标的两段">
+                                " · AI 解读里命中"
+                            </span>
+                        })}
+                    </div>
                 </a>
             </div>
             <div class="chips">
@@ -409,6 +437,21 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>) -> impl IntoVie
             </div>
         </div>
     }
+}
+
+/// 把切好的片段渲染成「原文 + `<mark>`」。
+///
+/// 不拼 HTML 字符串：数据集名里可能出现 `<`、`&`，那些字符作为文本节点交给 Leptos，
+/// 转义只做一次。没命中的片段也走文本节点——它们本来就是原文，多包一层 `<span>`
+/// 只会让 `text-overflow: ellipsis` 多几个盒子要算。
+fn marked(segs: Vec<crate::select::highlight::Segment<'_>>) -> AnyView {
+    segs.into_iter()
+        .map(|s| match s.hit {
+            true => view! { <mark>{s.text.to_string()}</mark> }.into_any(),
+            false => s.text.to_string().into_any(),
+        })
+        .collect_view()
+        .into_any()
 }
 
 /// 判定规则页底部的「边界声明」：把 SUBMISSION.md 的「不声称的部分」放到读者眼前。
@@ -666,8 +709,10 @@ mod tests {
 
     #[test]
     fn dept_without_slash_is_not_a_dept_page() {
-        assert_eq!(parse_route("#/dept"), Route::List);
+        // 缺斜杠认不出是哪一条，交给 404；空 hash 仍然是首页。
+        assert_eq!(parse_route("#/dept"), Route::NotFound);
         assert_eq!(parse_route(""), Route::List);
+        assert_eq!(parse_route("#/"), Route::List);
     }
 
     // 顶栏两个新入口必须能解析，否则点「部门」「证明」只会回到榜单。

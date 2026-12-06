@@ -11,6 +11,7 @@ use crate::ui::topbar::Topbar;
 use crate::views::board::{list_view, Filters};
 use crate::views::dashboard::{checks_page, dept_view, depts_index};
 use crate::views::detail::{detail_view, proof_view, proofs_index};
+use crate::views::notfound::notfound_view;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 
@@ -243,6 +244,17 @@ pub fn App() -> impl IntoView {
                 </div>
             })}
             {move || match (data.get(), route.get()) {
+                // 未知路由**先于**数据判：404 不需要数据，`data.json` 没载入时也该立刻
+                // 说「这条链接不存在」，而不是让读者对着骨架屏等一份跟这个地址无关的数据。
+                //
+                // 打错的地址要原样印出来：只印「404」读者没法对照出错在哪个字符上。
+                // hash 只有一个来源——此刻的地址栏。
+                (_, Route::NotFound) => {
+                    let bad_path = web_sys::window()
+                        .map(|w| w.location().hash().unwrap_or_default())
+                        .unwrap_or_default();
+                    notfound_view(route, bad_path).into_any()
+                }
                 (None, _) => {
                     // 取不到 data.json 时**必须**说清楚。原来的写法是
                     // `if let Ok(resp) = … { if let Ok(d) = … { … } }`：请求失败、
@@ -383,14 +395,15 @@ mod route_regression {
             Route::Depts => "depts",
             Route::Proofs => "proofs",
             Route::Checks => "checks",
+            Route::NotFound => "notfound",
         }
     }
 
     /// 全部视图种类。新增视图要在 `kind_name` 里加分支（否则编译失败），
     /// 也要在这里登记；下面的覆盖测试拿它和用例表比对，缺一个就点名。
     /// 它紧挨着 `kind_name` 放，改一处很难漏掉另一处。
-    const ALL_KINDS: [&str; 7] = [
-        "list", "detail", "proof", "dept", "depts", "proofs", "checks",
+    const ALL_KINDS: [&str; 8] = [
+        "list", "detail", "proof", "dept", "depts", "proofs", "checks", "notfound",
     ];
 
     struct Case {
@@ -436,6 +449,11 @@ mod route_regression {
                 hash: "#/checks",
                 want: Route::Checks,
                 note: "判定规则",
+            },
+            Case {
+                hash: "#/nope",
+                want: Route::NotFound,
+                note: "认不出来的路径落到 404，不再冒充榜单",
             },
         ]
     }
@@ -492,13 +510,20 @@ mod route_regression {
         }
     }
 
-    /// 未知路由必须有明确兜底：回榜单，而不是白屏或 panic。
+    /// 未知路由要明确落到 404，**只有空路径**才是首页。
+    ///
+    /// 早先的做法是「认不出来就回榜单」：链接打错和首页一模一样，读者只会觉得
+    /// 页面内容不对，然后照那串错地址再写一遍。这里把两边钉死——空 hash 走首页，
+    /// 其余一律 404。
     #[test]
-    fn unknown_routes_fall_back_to_the_board() {
+    fn only_empty_path_goes_home_unknown_paths_become_not_found() {
+        for hash in ["", "#", "#/", "#/?p=20", "#/?q=%E5%85%AC%E5%AE%89"] {
+            assert_eq!(parse_route(hash), Route::List, "{hash} 是首页");
+        }
         for hash in [
-            "#/nope", "#/dept", "#/detail", "#/proof", "#/depts/", "", "#/?",
+            "#/nope", "#/dept", "#/detail", "#/proof", "#/depts/", "#/404",
         ] {
-            assert_eq!(parse_route(hash), Route::List, "{hash} 应兜底回榜单");
+            assert_eq!(parse_route(hash), Route::NotFound, "{hash} 应进 404 视图");
         }
     }
 

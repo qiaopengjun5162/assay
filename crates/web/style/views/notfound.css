@@ -1,5 +1,84 @@
-/* notfound.css：归 W023 未知路由 所有，现在是空占位。
+/* notfound.css：归 W023 未知路由 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这一页只做三件事：说清「地址不存在」、把打错的地址原样摆出来、给两个出口。
+ * 因此样式也只服务这三件：
+ *
+ *   - `.nf-code` 是大号灰码，只作提示，不抢 h1 的位置（读屏里它是 aria-hidden）；
+ *   - `.nf-path` 用虚线框 + 等宽字：地址是**要逐字符看**的东西，用行内正文的
+ *     比例字排版，`l` 和 `1`、`O` 和 `0` 会混起来，读者找不到错在哪个字符；
+ *   - 正文栏宽压到 `--prose`：这一页句子少，横铺一整屏会让两行字离得太远。
+ *
+ * 颜色一律走令牌，间距一律走 `--s-*`，不写裸 hex 与裸数字。
  */
+
+.notfound {
+  max-width: var(--prose);
+  margin: var(--s-7) 0 var(--s-8);
+}
+
+/* 状态码是装饰，字号大但颜色压到最轻：它先于标题被眼睛看到，说明「这是一次走空」，
+ * 然后视线立刻落到 h1 上的那句话。 */
+.nf-code {
+  margin: 0 0 var(--s-2);
+  font-family: var(--mono);
+  font-size: var(--fs-display);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--line-strong);
+  letter-spacing: 0.04em;
+}
+
+.notfound h1 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--fs-26);
+}
+
+.nf-lede {
+  margin: 0 0 var(--s-4);
+  color: var(--ink-2);
+}
+
+/* 地址块：虚线，与正文的实线分隔区分开——它是一段被引用的原文，不是我们说的话。 */
+.nf-path {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-sunk);
+  font-size: var(--fs-13);
+}
+
+.nf-path-label {
+  display: block;
+  margin-bottom: var(--s-1);
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+
+/* `overflow-wrap` + `word-break` 必须有：手敲的地址经常是一长串没有空格的杂字符，
+ * 不折断就会撑出横向滚动条，整页看起来像坏了。用 `anywhere` 而不是 `break-all`——
+ * 前者优先在连字符和标点处断，断出来还像地址。 */
+.nf-path code {
+  display: block;
+  font-family: var(--mono);
+  color: var(--ink);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.nf-note {
+  margin: 0 0 var(--s-5);
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+
+/* 两个出口并排，主出口在前。窄屏自动换行，不压成两个半格的小按钮。 */
+.nf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  margin: 0;
+  padding: var(--p-0);
+  list-style: none;
+}

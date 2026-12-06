@@ -69,6 +69,9 @@ impl Nav {
             Route::Depts | Route::Dept(_) => Nav::Depts,
             Route::Proofs | Route::Proof(_) => Nav::Proofs,
             Route::Checks => Nav::Checks,
+            // 404 不属于任何栏目。归到目录而不是全灭：读者离开 404 最常去的就是目录，
+            // 而且 `exactly_one_item_is_current` 要求恰好一项亮着。
+            Route::NotFound => Nav::Catalog,
         }
     }
 
@@ -133,6 +136,8 @@ mod tests {
             Route::Proofs,
             Route::Proof("x".into()),
             Route::Checks,
+            // 404 也得恰好亮一项：全灭会让导航看着像坏了。
+            Route::NotFound,
         ];
         for r in routes {
             let lit: Vec<Nav> = Nav::ALL

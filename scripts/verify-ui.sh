@@ -171,6 +171,41 @@ f.onload = async () => {
     const narrowed = rows(doc).length;
     ck('搜索框筛出更少行并显示命中数', narrowed > 0 && narrowed < 25 && !!doc.querySelector('.filter-note'),
        '筛出 ' + narrowed + ' 行');
+
+    // 分面（W031）：格子上的数字必须是「这次命中里各有几条」，不是全量 500 里的数。
+    // 「统计局」只命中 1 行（停更、空值偏高、整列为空都有它，字段对不上没有），
+    // 所以四格是 1,1,1,0。
+    const probOpts = () => [...doc.querySelectorAll('.facet-problem .facet-opt')];
+    const probNums = () => probOpts().map(el => el.querySelector('.facet-count').textContent.trim());
+    ck('问题分面计数跟着搜索走', probNums().join(',') === '1,1,1,0', probNums().join(','));
+    ck('0 计数的问题类型仍显示但禁用',
+       probOpts().length === 4 && probOpts()[3].querySelector('input').disabled
+         && !probOpts()[0].querySelector('input').disabled,
+       probOpts().map(el => el.querySelector('.facet-count').textContent.trim()
+         + (el.querySelector('input').disabled ? '✕' : '✓')).join(' '));
+    // 搜索收窄的是数字，不是候选项。部门列表保持全量 148 个，只是只有一个格子有数——
+    // 若把「搜到的行」兼作候选集，这里会只剩「宁波市统计局」一项，
+    // 读者就没法在结果里换一个部门看了。
+    const deptCells = () => [...doc.querySelectorAll('.facet-dept .facet-opt')];
+    const cellNum = (el) => +(el.querySelector('.facet-count').textContent.replace(/,/g, '') || 0) || 0;
+    ck('搜索没把没命中的部门从分面里删掉',
+       deptCells().length > 1 && deptCells().reduce((n, el) => n + cellNum(el), 0) === 1,
+       deptCells().length + ' 项，合计 ' + deptCells().reduce((n, el) => n + cellNum(el), 0));
+    // 命中高亮：筛出来还不够，得标出「为什么这条在里面」。断言的是**每段 mark 的文字
+    // 都属于查询词**，而不是「有 mark」——标错了位置（比如整行包一层）看着也像工作，
+    // 但用户照样要自己再找一遍。
+    const marks = [...doc.querySelectorAll('.row mark')];
+    ck('搜到的词在行里被标出来',
+       marks.length > 0 && marks.every(m => '统计局'.includes(m.textContent)),
+       marks.length + ' 处：' + marks.map(m => m.textContent).join(' / '));
+    // `<mark>` 的浏览器默认字色是黑的，不覆盖的话在深色主题里就是黑字压深底——
+    // 命中还在，但看不清。断言字色跟着行内正文、底色确实有。
+    if (marks.length) {
+      const mc = w.getComputedStyle(marks[0]);
+      const pc = w.getComputedStyle(marks[0].closest('.name, .meta'));
+      ck('高亮没把字色改成默认黑', mc.color === pc.color, 'mark=' + mc.color + ' 行=' + pc.color);
+      ck('高亮有自己的底色', mc.backgroundColor !== 'rgba(0, 0, 0, 0)', mc.backgroundColor);
+    }
     // 筛选进地址栏：把「搜什么」写进去，发给同事对方打开才是同一份名单。
     // 断言解码后的原文，而不是 `%E7%BB%9F…`——编码是对的、但编错了字符时，
     // 只比编码串会看不出来。
@@ -178,6 +213,17 @@ f.onload = async () => {
        doc.querySelector('.filter-note [role="status"]') !== null,
        doc.querySelector('.filter-note')?.textContent || '无 filter-note');
     ck('搜索词写进了地址栏', decodeURIComponent(w.location.hash).includes('q=统计局'), w.location.hash);
+    // 只出现在 AI 解读里的词（「停更」在名称、部门里一条都没有）：行里一个底纹也
+    // 标不出来，所以必须给一句说明。不写这句，读者看到的是前 25 行全部「筛出来了
+    // 但哪里都没高亮」，会以为筛选坏了。
+    input.value = '停更';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(500);
+    ck('只在解读里命中的词给出说明',
+       rows(doc).length > 0
+         && doc.querySelectorAll('.row mark').length === 0
+         && doc.querySelectorAll('.row .hit-why').length === rows(doc).length,
+       rows(doc).length + ' 行，说明 ' + doc.querySelectorAll('.row .hit-why').length + ' 处');
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);
@@ -195,23 +241,58 @@ f.onload = async () => {
     await sleep(400);
     ck('默认排序不写进地址栏', !/[?&]sort=/.test(w.location.hash), w.location.hash);
 
-    // 勾选框 → 地址栏 → 全新导航回来，三个复选框的状态要跟着 URL 走。
-    // 少了 prop:checked 这一步，症状是「链接里明明写着 st=1，列表也筛了，
-    // 但勾选框是空的」——读者会以为自己点错了。
-    const cbs = [...doc.querySelectorAll('.check input[type="checkbox"]')];
-    cbs[0].click(); await sleep(400);
-    ck('勾只看停更写进地址栏', /[?&]st=1\b/.test(w.location.hash), w.location.hash);
-    ck('勾只看停更后列表被筛', !!doc.querySelector('.filter-note'), txt(doc));
-    w.location.hash = '#/?st=1&em=1'; await sleep(600);
-    const cbs2 = [...doc.querySelectorAll('.check input[type="checkbox"]')];
-    ck('带筛选的链接勾上了对应复选框',
-       cbs2[0].checked && cbs2[1].checked && !cbs2[2].checked,
-       cbs2.map(x => x.checked).join(',') + ' hash=' + w.location.hash);
-    // 注意断的是「总条数变少」，不是「首页行数变少」：筛完还剩 359 条时
+    // 分面（W031）：问题类型那组的复选框 → 地址栏 → 全新导航回来，状态要跟着 URL 走。
+    // 少了 prop:checked 这一步，症状是「链接里明明写着 fpr=st，列表也筛了，
+    // 但分面里一个都没勾」——读者会以为自己点错了。
+    const hitOf = (t) => {
+      const m = t.match(/筛出\s*([\d,]+)\s*条/);
+      return m ? parseInt(m[1].replace(/,/g, ''), 10) : -1;
+    };
+    // 命中数只在 `.filter-note` 里；`txt()` 取的是分页条，扫不到那句。
+    const noteHit = () => hitOf((doc.querySelector('.filter-note') || {}).textContent || '');
+    const probBoxes = () => [...doc.querySelectorAll('.facet-problem .facet-opt input[type="checkbox"]')];
+    probBoxes()[0].click(); await sleep(400);
+    ck('勾「停更」写进地址栏', /[?&]fpr=st\b/.test(w.location.hash), w.location.hash);
+    ck('勾「停更」后列表被筛', !!doc.querySelector('.filter-note'), txt(doc));
+    const stHit = noteHit();
+    w.location.hash = '#/?fpr=st,em'; await sleep(600);
+    const pb = probBoxes();
+    ck('带筛选的链接勾上了对应选项',
+       pb.length === 4 && pb[0].checked && pb[1].checked && !pb[2].checked && !pb[3].checked,
+       pb.map(x => x.checked).join(',') + ' hash=' + w.location.hash);
+    // 注意断的是「总条数变少」，不是「首页行数变少」：筛完还剩 359 条时，
     // 首页照样是 25 行，按行数断会红得莫名其妙。
     const note = (doc.querySelector('.filter-note') || {}).textContent || '';
     const hit = parseInt(((note.match(/筛出\s*([\d,]+)\s*条/) || [0, '0'])[1]).replace(/,/g, ''), 10);
     ck('带筛选的链接命中的总数变少', hit > 0 && hit < 500, hit + ' 条 | ' + note);
+    // 同组多选取或：再勾一类只是把候选集扩大，命中数不能让变小，也不该是两数相加。
+    ck('同组多选取或：加选一类问题不会让命中变少',
+       stHit > 0 && hit >= stHit, '停更 ' + stHit + ' → 停更或空值高 ' + hit);
+    // 计数与候选是两件事：部门列表仍是全量，但格子只数「问题维通过的那几条」。
+    const deptSum = deptCells().reduce((n, el) => n + cellNum(el), 0);
+    ck('部门分面的数字加起来等于命中数', deptCells().length > 1 && deptSum === hit,
+       deptCells().length + ' 项，合计 ' + deptSum + ' / 命中 ' + hit);
+    const zeroCells = deptCells().filter(el => cellNum(el) === 0);
+    ck('计数为 0 的部门仍显示但禁用',
+       zeroCells.length > 0 && zeroCells.every(el => el.querySelector('input').disabled
+         && el.getBoundingClientRect().height > 0),
+       zeroCells.length + ' 个 0 计数 / 共 ' + deptCells().length);
+    ck('有命中的部门可以点',
+       deptCells().some(el => cellNum(el) > 0 && !el.querySelector('input').disabled), '');
+
+    // 跨维度取且：再选一个部门，命中数就是那个格子上的数字，不是两维相加。
+    // 重渲染会换掉节点，取消时要按名字重新找，不能拿旧的元素引用再点一次。
+    const firstOk = deptCells().find(el => cellNum(el) > 0 && !el.querySelector('input').disabled);
+    const want = cellNum(firstOk);
+    const wantName = firstOk.querySelector('.facet-name').textContent;
+    firstOk.querySelector('input').click(); await sleep(500);
+    const afterDept = noteHit();
+    ck('部门与问题取且：命中数等于该部门格子的数',
+       afterDept === want && want <= hit,
+       '格子 ' + want + ' / 实际 ' + afterDept + ' | ' + (doc.querySelector('.filter-note') || {}).textContent);
+    const again = deptCells().find(el => el.querySelector('.facet-name').textContent === wantName);
+    again.querySelector('input').click(); await sleep(500);
+    ck('再点一次取消部门，回到只看问题类型', noteHit() === hit, noteHit() + ' / ' + hit);
 
     // 筛选状态下进详情再回来：列表和勾选框都得在，地址栏也要把筛选写回去。
     await openRow(doc, 0);
@@ -219,14 +300,43 @@ f.onload = async () => {
        doc.querySelector('h1')?.textContent || '?');
     w.location.hash = '#/'; await sleep(600);
     ck('详情返回后筛选还在', !!doc.querySelector('.filter-note'), txt(doc));
-    ck('详情返回后筛选写回地址栏',
-       /[?&]st=1\b/.test(w.location.hash) && /[?&]em=1\b/.test(w.location.hash), w.location.hash);
+    // 写回地址栏时逗号会被再编码一层（`fpr=st%2Cem`），两种写法都要认：
+    // 只断未编码的那个逗号，会在“筛选其实还看着”的情况下报红。
+    ck('详情返回后筛选写回地址栏', /[?&]fpr=st(,|%2C)em\b/.test(w.location.hash), w.location.hash);
 
     const clearBtn = [...doc.querySelectorAll('button.linkbtn')].find(x => x.textContent.includes('清除筛选'));
     clearBtn.click(); await sleep(400);
     ck('清除筛选把地址栏里的筛选键也清了',
-       !/[?&](q|dept|st|em|mm)=/.test(w.location.hash), w.location.hash);
+       !/[?&](q|dept|st|em|mm|fdp|fpr)=/.test(w.location.hash), w.location.hash);
     ck('清除筛选后恢复 25 行', rows(doc).length === 25, rows(doc).length + ' 行');
+
+    // 零结果空状态（W036）。筛到 0 条时这块原本是彻底空的：行没有、分页条也不渲染
+    // （只有一页时 `pager_nav` 返回 `None`），读者面前一片空白，唯一提到「0」的
+    // 是上面那行小字——很容易读成「网站坏了」。三段文案各答一题，逐字断言。
+    // 清筛选会写地址栏，触发一次重建——上面取的 `input` 已经是旧节点，
+    // 往旧节点上写 `value` 不会给到页面（症状就是这里一行都没筛）。用前重新查。
+    const box = doc.querySelector('input.search');
+    box.value = 'zzzz';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(500);
+    const emptyText = (sel) => (doc.querySelector(sel) || {}).textContent || '';
+    ck('筛出 0 条时列表区换成空状态，不是一片空白',
+       rows(doc).length === 0 && !!doc.querySelector('.board .empty'), rows(doc).length + ' 行');
+    ck('空状态第一段：为什么空',
+       emptyText('.empty-why') === '这组筛选在目录里没命中任何一条。', emptyText('.empty-why'));
+    // 第二段必须带目录总数：没有分母的「0」读起来就像「没有这条数据」。
+    ck('空状态第二段：数据还在，并给出目录总数',
+       /目录里\s*500\s*条还在/.test(emptyText('.empty-not-lost')), emptyText('.empty-not-lost'));
+    ck('空状态第三段：给一条退路，带按钮',
+       emptyText('.empty-way-out').includes('去掉一两个条件')
+         && !!doc.querySelector('.empty-way-out button.linkbtn'), emptyText('.empty-way-out'));
+    ck('零结果时不渲染分页条', !doc.querySelector('.pager'), txt(doc));
+    doc.querySelector('.empty-way-out button.linkbtn').click();
+    await sleep(500);
+    ck('空状态里的清除筛选回到 25 行、空状态消失',
+       rows(doc).length === 25 && !doc.querySelector('.empty'), rows(doc).length + ' 行');
+    ck('空状态里的清除筛选把地址栏也清了',
+       !/[?&](q|dept|st|em|mm|fdp|fpr)=/.test(w.location.hash), w.location.hash);
 
     await click(doc, '下一页');
     ck('榜单点下一页', txt(doc).includes('第 26-50 条') && nums(doc)[0] === '26',
@@ -247,17 +357,18 @@ f.onload = async () => {
     ck('带 p=8 的链接直接落到第 8 页', txt(doc).includes('第 176-200 条'),
        txt(doc) + ' hash=' + w.location.hash);
 
-    // 详情页的部门标签是 `#/?dept=…` 的唯一生产点。本轮把 dept 的读取路径从
-    // `hash_query("dept")` 换到了 `Filters`，这条路必须还能走通——它没有单测，
-    // 只靠这一条浏览器断言。
+    // 详情页的部门标签是 `#/?dept=…` 的唯一生产点。本轮把部门从单选下拉改成了
+    // 分面多选，读取路径变成 `Selection::parse`（仍然认老键，写回时换成 `fdp`），
+    // 这条路必须还能走通——它没有单测，只靠这一条浏览器断言。
     w.location.hash = '#/'; await sleep(500);
     await openRow(doc, 0);
     const deptChip = doc.querySelector('a.chip[title="回目录，只看这个部门"]');
     ck('详情页有部门标签', !!deptChip, deptChip ? deptChip.textContent : '无');
     if (deptChip) {
+      const chipDept = deptChip.textContent.trim();
       deptChip.click(); await sleep(600);
       ck('点部门标签跳回榜单并筛好',
-         /[?&]dept=/.test(w.location.hash) && !!doc.querySelector('.filter-note'), w.location.hash);
+         /[?&](dept|fdp)=/.test(w.location.hash) && !!doc.querySelector('.filter-note'), w.location.hash);
       // 换筛选必须回第 1 页。这条曾经挂着：在第 8 页点部门标签，地址栏留下一份
       // `?dept=X&p=8`，而那个部门可能一共才 3 条——页面被 clamp 到末页，
       // URL 却写着第 8 页，看着就是坏的。
@@ -267,11 +378,14 @@ f.onload = async () => {
          !/[?&]p=/.test(w.location.hash) &&
            (!doc.querySelector('.pager') || /第 1-[\d,]+ 条/.test(txt(doc))),
          txt(doc) + ' hash=' + w.location.hash);
-      const dsel = doc.querySelector('select[aria-label="按部门筛选"]');
-      ck('部门下拉跟着选中', !!dsel && dsel.value !== '', '选中=' + (dsel ? dsel.value : '无'));
+      const pickedChips = [...doc.querySelectorAll('.facet-dept .facet-opt.on .facet-name')]
+        .map(x => x.textContent.trim());
+      ck('部门分面跟着选中',
+         pickedChips.length === 1 && pickedChips[0] === chipDept,
+         '选中=' + pickedChips.join(' / ') + ' 标签=' + chipDept);
       const clear2 = [...doc.querySelectorAll('button.linkbtn')].find(x => x.textContent.includes('清除筛选'));
       clear2.click(); await sleep(400);
-      ck('部门筛选也能清掉', rows(doc).length === 25 && !/[?&]dept=/.test(w.location.hash),
+      ck('部门筛选也能清掉', rows(doc).length === 25 && !/[?&](dept|fdp)=/.test(w.location.hash),
          rows(doc).length + ' 行 hash=' + w.location.hash);
     }
 

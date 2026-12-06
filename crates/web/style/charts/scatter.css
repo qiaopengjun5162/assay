@@ -1,5 +1,208 @@
-/* scatter.css：归 W059 散点图 所有，现在是空占位。
+/* scatter.css：归 W059 空值率与滞后散点图 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这张图只有一个位置编码：右＝空值多，上＝很久没更新。所以「点在哪儿」必须
+ * 一眼可读，别的东西都往回让：
+ *
+ *  - 图心只有一个色（--chart-1），不同深浅不代表数值，只代表**浓度**——
+ *    重叠的点不抖动，靠 fill-opacity 逐档加深。用同一色相拉透明度，读者才不会
+ *    把「深」读成「值大」。
+ *  - 缺一维的点在图外：右侧轨道＝空值率未知，下方轨道＝天数未知，右下角＝都缺。
+ *    它们一律空心 + 虚线，形状与图心的实心点不同——只换颜色的话，色弱读者
+ *    分不出「这个点没有坐标」和「这个点很小」。
+ *  - 轨道本身是一条 --line 虚线，外加一行 --muted 的说明；没有这两样，
+ *    图外那几个点会被当成「图没画完」。
+ *
+ * 颜色与间距全部走 token：这一份样式里没有任何色值字面量（单测逐个字符扫）。
+ * 深浅两套主题由 tokens/color.css 与 tokens/theme-dark.css 切换，这里不写一套二份。
  */
+
+.chart-scatter {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* 轨道画在绘图区外，viewBox 之外的部分靠它留出来，别让 svg 裁掉 */
+  overflow: visible;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 绘图区边框：一条实线，把「有坐标」和「图外」分开。 */
+.chart-scatter__frame {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+/* 网格是背景，不是数据：虚线，压在点下面。 */
+.chart-scatter__grid {
+  stroke: var(--line);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-1) var(--p-2);
+}
+
+/* 0 处的两条基线比网格重一点：那是坐标的原点，不是又一条格子。 */
+.chart-scatter__axis {
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+.chart-scatter__tick {
+  fill: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-10);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 轴标题印在轨道外侧，短一点：完整说法在图注里。 */
+.chart-scatter__axis-label {
+  fill: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-px-11);
+  font-weight: 600;
+}
+
+/* 轨道与绘图区之间的隔断：虚线，和网格同一族但更靠外，表示「不在这根轴上」。 */
+.chart-scatter__rail {
+  stroke: var(--line);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-2) var(--p-2);
+}
+
+.chart-scatter__rail-label {
+  fill: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-px-10);
+}
+
+/* 图心的点：实心。描一圈底色，两个点叠住时仍看得出边界。 */
+.chart-scatter__pt {
+  fill: var(--chart-1);
+  stroke: var(--panel);
+  stroke-width: var(--p-1);
+  r: var(--p-2);
+  /* 悬停放大不改坐标，只改 r：位置永远是数据说了算 */
+  transition: r var(--dur-1) var(--ease-out);
+}
+
+/* 浓度四档。透明度只叠加在同一个色相上：深浅的语义只有一个——这里叠了几个点。 */
+.chart-scatter__pt--d1 {
+  fill-opacity: 0.24;
+}
+
+.chart-scatter__pt--d2 {
+  fill-opacity: 0.45;
+}
+
+.chart-scatter__pt--d3 {
+  fill-opacity: 0.68;
+}
+
+.chart-scatter__pt--d4 {
+  fill-opacity: 0.92;
+}
+
+/* 轨道点：空心 + 虚线，形状先说「这个点没有坐标」。
+ * 三种缺失用三种虚线节奏区分：已知一维的那一侧仍然可以对回轴上。
+ * 三条规则各自写全，不合并成组选择器——单测要能单条读回「这条真的换了形状」。 */
+.chart-scatter__pt--no-rate {
+  fill: none;
+  stroke: var(--chart-2);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-2) var(--p-2);
+}
+
+.chart-scatter__pt--no-lag {
+  fill: none;
+  stroke: var(--chart-2);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-1) var(--p-2);
+}
+
+/* 两维都缺：点映到左下角的原点会误读成「0/0」，所以右下角这一格里再画密一档，
+ * 并用 --bg-sunk 压一层底，和「真的 0 天 + 0%」的点长得完全不一样。 */
+.chart-scatter__pt--no-both {
+  fill: var(--bg-sunk);
+  stroke: var(--chart-2);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-1) var(--p-1);
+  stroke-linecap: round;
+}
+
+/* 键盘走查：焦点落在点上，整圈描一遍强调色，比只描边宽一倍。 */
+.chart-scatter__pt:focus-visible {
+  outline: var(--p-2) solid var(--accent);
+  outline-offset: var(--p-1);
+  r: var(--p-5);
+}
+
+/* 等价读数：悬停或聚焦时把「条目名 · 空值率 · 滞后」摊开。
+ * 图注与 aria 已经有完整说法，这里只是给看得见的人一条捷径。 */
+.chart-scatter__caption {
+  fill: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-10);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  /* 压在点上先描一圈底色，字不糊 */
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: var(--p-2);
+  stroke-linejoin: round;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.chart-scatter__slot:hover .chart-scatter__caption,
+.chart-scatter__slot:focus-visible .chart-scatter__caption {
+  opacity: 1;
+}
+
+/* 图注与截断说明是图的脚注，不是正文：灰一档、小一号。 */
+.chart-scatter__note {
+  margin-top: var(--s-2);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-11);
+  line-height: var(--lh-snug);
+}
+
+.chart-scatter__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  margin-top: var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-px-11);
+}
+
+.chart-scatter__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  white-space: nowrap;
+}
+
+/* 图例色块与点同形：轨道项必须是空心的，否则图例教读者认一个图上没有的形状。 */
+.chart-scatter__swatch {
+  background: var(--chart-1);
+  border-radius: var(--radius-pill);
+  block-size: var(--p-6);
+  inline-size: var(--p-6);
+}
+
+.chart-scatter__swatch--no-rate,
+.chart-scatter__swatch--no-lag,
+.chart-scatter__swatch--no-both {
+  background: transparent;
+  border: var(--p-1) dashed var(--chart-2);
+}
+
+.chart-scatter__swatch--no-lag {
+  border-style: dotted;
+}
+
+.chart-scatter__swatch--no-both {
+  background: var(--bg-sunk);
+  border-style: dotted;
+}

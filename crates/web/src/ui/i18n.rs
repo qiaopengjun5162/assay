@@ -26,6 +26,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("crumb.checks", "判定规则"),
     ("crumb.depts", "全部部门"),
     ("crumb.dept", "部门"),
+    ("crumb.notfound", "页面不存在"),
     // ---------- 状态 ----------
     // 「加载中」是选定的那一种说法：另一写法「正在加载」不进表，视图里再出现就是漏词。
     ("state.loading", "加载中"),

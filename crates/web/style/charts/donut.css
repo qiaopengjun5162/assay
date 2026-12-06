@@ -1,10 +1,18 @@
-/* 环形图与图例。
+/* 环形图与图例。归 W054 问题构成环形图 所有。
+ *
+ * 这里只管「怎么读」：扇区不抢戏、图例可点、关掉的段看得出来关掉了。
+ * 角度与百分比由 charts/donut.rs 算，颜色由类名 `.s1..s6` 映射到 `--chart-*` 令牌——
+ * CSS 不复制一套几何规则，也不写死任何色值（深色模式要能整体换掉）。
  *
  * 中心数字的字号不是随便定的：它必须整套落在环的内半径里，否则会压到扇区上，
  * 对比度掉到 3 以下。改字号之前先看 dashboard.rs 的 DONUT_R_IN 注释。
  *
  * 宽度可以从 120 放大到 132：SVG 是 viewBox 缩放，内半径与字号同步放大，
  * 两者比例不变；但**不要**单独改 .donut-num 的字号——那条约束是绝对的。
+ *
+ * 交互状态只有一种表达：图例按钮的 `aria-pressed`。true = 这一段在图上，
+ * false = 已关掉（扇区不画、色块中空、名字划掉）。状态与画面对不上时，
+ * 读屏和肉眼看到的是两件事。
  */
 .donut-row {
   display: flex;
@@ -15,6 +23,7 @@
   width: 132px;
   height: 132px;
   flex: 0 0 132px;
+  overflow: visible;
 }
 /* 中心数字的字号与环形内半径是一对约束：墨迹必须整套落在洞里（见 dashboard.rs 的
  * DONUT_R_IN）。18px 时墨迹最远到圆心 35.56，会压到扇区上，对比度只剩 2.71–3.43。
@@ -28,6 +37,29 @@
   fill: var(--muted);
 }
 
+/* 空环：一段都没有时画一圈虚线底，而不是画满一圈实心扇区——
+ * 满圈会被读成「有一类占满了」。半径与扇区一致（外 52 / 内 36 的环中线 44、
+ * 环宽 16），换半径时同步这里。 */
+.donut__placeholder {
+  fill: none;
+  stroke: var(--bg-sunk);
+  stroke-width: 16;
+  stroke-dasharray: 1 5;
+  stroke-linecap: round;
+}
+
+/* 扇区：悬停只提亮，不放大。放大会让相邻段互相盖住，接缝处出现一道假缺口。 */
+.slice {
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.slice:hover {
+  opacity: 0.85;
+}
+/* 关掉的段整个不占位：display 而不是 opacity，避免透明扇区还挡着读屏和指针。 */
+.slice.is-off {
+  display: none;
+}
+
 /* 图例：色块用小方点而不是圆点——方点和条形图、chip 的形状一致，
    整页的「数据记号」只有一种形状。 */
 .legend {
@@ -37,14 +69,14 @@
   font-size: var(--fs-12);
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--p-1);
 }
 .legend li {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  margin: 5px 0;
-  color: var(--ink-2);
-  line-height: 1.4;
+  min-width: 0;
 }
 .legend .sw {
   width: 8px;
@@ -53,9 +85,64 @@
   flex: 0 0 8px;
 }
 
+/* 整行是一个按钮：点击面积从 8px 的色块扩到整行，图例才真的能点。 */
+.legend__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--p-1) var(--p-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.legend__toggle:hover {
+  background: var(--bg-sunk);
+}
+.legend__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.legend__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legend__pct {
+  margin-left: auto;
+  padding-left: var(--s-2);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 关掉的一段：字变弱、划掉，色块只留一圈描边（中空 = 不占比例）。
+ * 选择器叠了 `.legend` 前缀，是为了压过下面 `.sw.s1..s6` 的背景色。 */
+.legend__toggle[aria-pressed="false"] .legend__name {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+.legend__toggle[aria-pressed="false"] .legend__pct {
+  opacity: 0.7;
+}
+.legend__toggle[aria-pressed="false"] .sw.sw--off {
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--p-1) var(--line-strong);
+}
+
 /* 六个分类色。扇区与图例共用一套 s1..s6：颜色写在 CSS 里而不是 Rust 常量里，
  * 深色模式才能整体换掉（写死 hex 的图在深底上会亮得刺眼，而样式表里看不出
- * 有人在用它）。分类色不承载语义，但也不能是彩虹——它们要安静到让形状说话。 */
+ * 有人在用它）。分类色不承载语义，但也不能是彩虹——它们要安静到让形状说话。
+ * 槽位跟原始下标绑死（donut.rs 的 slot_of），隐藏中间一段时后面的颜色不挪位。 */
 .slice.s1,
 .sw.s1 {
   fill: var(--chart-1);

@@ -22,6 +22,49 @@
 - `.githooks/commit-msg` + `scripts/install-git-hooks.sh`：Conventional Commits 检查
 - `_typos.toml`：拼写检查豁免
 - `docs/ENGINEERING_LESSONS_ZH.md`：工程经验库
+- `docs/bugfix/`：回归事故记录（一条事故一份，含根因与防复发，索引在 `README.md`）
+
+## 仓库地图
+
+先看这张表再 `rg`。放着不看就全仓搜，会搜进 `vendor/` 里二十多个并行 checkout。
+
+| 路径 | 是什么 | 改它的风险 |
+|---|---|---|
+| `crates/core/` | 判定链：取数、哈希、`scoring`、`checks`、证据 | 口径唯一实现，改动要配额对与 D 条目 |
+| `crates/cli/` | 参数解析与编排 | 只解析与调用，业务落 core |
+| `crates/api/` | 只读查询后端 | 依赖 core，反向不成立 |
+| `crates/web/src/charts`、`select`、`format`、`util` 类 | 前端纯函数层 | 必须 native 可单测，不碰 DOM |
+| `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只 GET 静态文件；字段同步 `export.rs`/`model.rs` |
+| `crates/web/style/` | 按所有权拆开的样式表 | 只用自己的文件；颜色与间距一律 token |
+| `web/`、`web/evidence/`、`web/reports/`、`out-full/` | 冻结产物 | 刷新即换结论，不是「顺便跑一下」 |
+| `lean/` | 定理与规则规格 | 证明坏了等于产品坏了 |
+| `vendor/`、`.worktrees/` | 并行 checkout，**不是仓库内容** | 别在里面提交；`target/` 可随时删 |
+| `docs/` | 决策、经验、交接、事故 | 改口径先读 `DECISIONS.md` |
+
+## 合并纪律
+
+- 合之前跑 `just pr-ready <PR号>`（`scripts/merge-guard.sh`）。`gh pr merge` 只看
+  有没有冲突，**不看 checks**：2026-12-06 的 #281 就是这样带着红合进主干的
+  （见 `docs/bugfix/001`）。
+- 明知红要合，`--force "理由"`，理由写进 PR 评论；否则下一笔 PR 会替它还债。
+- 主干上的红要么当时修，要么在 PR 里写明为什么允许红。「除此之外全绿」会把所有绿一起贬值。
+
+## 被否掉的实验不留树
+
+改写法的候选方案（尤其性能类）被否掉后，**用最后的判定在当前工作树上撤掉**，
+把实测数字与否掉的理由写进 `docs/`（性能类进 `docs/PERF_BASELINE.md` 或事故记录），
+不要留一半代码、也不要留一条「以后再接」的注释。
+
+判据：`git status` 里没有和当前假设无关的改动；下一个 agent 不必猜「这段是活的还是死的」。
+
+## 跑批与环境
+
+- 长跑 / 全量门禁之前先看磁盘：`df -h /System/Volumes/Data`，可用低于 10G 先清。
+  `target/` 一律可重建；`web/`、`web/evidence/`、`out-full/` 不可重建
+  （见 `docs/bugfix/002`）。
+- 合并完的 worktree 立刻 `git worktree remove`，不留闲置 checkout 和它的 `target/`。
+- 判「门禁红了」之前先看错误行：`No space left on device`、`Connection refused`、
+  `deny` 无输出停住，都是环境不是判据。
 
 ## 沟通
 
@@ -142,3 +185,14 @@ CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试�
 - **接口 id** 含 `+ / =`，逐字符编码；落盘文件名走 `util::safe_id`。
 
 完整清单见 `docs/ENGINEERING_LESSONS_ZH.md`。
+
+## 被刻意关掉的东西
+
+关掉不等于不存在：每一条都要写清重开条件，否则下一个 agent 会把「没跑」当「不用跑」。
+
+| 关掉的 | 为什么 | 什么时候重开 |
+|---|---|---|
+| `just mutants` 不进 `just check` | 比其余门禁慢两个数量级，塞进闸门只会让人整条绕过 | 永远不进；CI 里是独立必跑 job，本地改了判定逻辑或补测试后手动跑一次 |
+| 产品不刷新冻结产物（不跑 `just all`） | 时点冻结，重跑等于换结论 | 任务明确要求换时点时；跑完要同步 README 与 `check-doc-facts` |
+| 前端几何 / 走查类门禁不进 `just check` | 需要浏览器与已部署产物 | CI 有独立 job；改布局后本地手动跑一次 |
+| 平台脏行（非法时间戳等）跳过而不修数据 | 数据是别人的，改了就不可复核 | 平台自己修好；我方只跟着改校验的空洞条件 |

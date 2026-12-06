@@ -160,16 +160,20 @@
   padding: var(--p-9) var(--p-12);
   border-bottom: 1px solid var(--line-strong);
   background: var(--bg-sunk);
-  /* 列头本身不许折行：折了行高就变了，粘住的那条会跟着变高 */
+  /* 列头要求的两件事在 200% 字号下是矛盾的：字数不变、格子宽度写死，不折行就必然骑到
+     隔壁列的字上（「样本量」压在「阈值」上）。折行会让粘住的表头变高，但那是「变高」，
+     不是「两块字叠在一起」——变高看得懂，叠字看不懂。 */
   line-height: var(--lh-tight);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .dtable thead th.c-num {
   text-align: right;
 }
-/* 可排序的列头是一整块按钮：点击面积覆盖整格，不用瞄准那几个字 */
+/* 可排序的列头是一整块按钮：点击面积覆盖整格，不用瞄准那几个字。
+   `flex-wrap`：字折行时箭头跟着换行，而不是被溢出的字压在下面。 */
 .dtable-sort {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s-1);
   width: 100%;

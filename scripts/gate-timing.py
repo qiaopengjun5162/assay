@@ -72,6 +72,7 @@ BUDGET_S: dict[str, int] = {
     "check-cli-json": 10,
     "check-cli-json-selftest": 10,
     "wasm-offline-selftest": 15,
+    "ui-zoom": 50,
     "verify-package-selftest": 20,
     "check-readme": 20,
     "check-readme-selftest": 30,

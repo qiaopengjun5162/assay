@@ -1835,7 +1835,7 @@
       "area": "quality",
       "kind": "a11y",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "文字放大 200% 不重叠",
       "why": "只用组合框测试的人很多，系统字号放大到 200% 后卡片标题会盖住数字。",
       "files": [

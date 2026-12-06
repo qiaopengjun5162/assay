@@ -228,7 +228,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -417,6 +417,14 @@ wasm-offline-selftest:
 # --selftest 是门禁负向自测：造一个 2000px 宽的页面，证明它真的会红。
 ui-shots *ARGS:
     bash scripts/ui-shots.sh {{ARGS}}
+
+# 200% 文字：七视图 × 两模式（字号 ×2 / 视口折半 + 2 倍像素比），判重叠、横向溢出、
+# 文字被截。前两道视觉门都假定字号是 15px，字放大一倍后容器写死的高度、并排挤着的
+# 标题与数字、ellipsis 兜着的长串才是出事的地方。跑前先 `just web`；
+# --selftest 给三条判据各造一个假例（固定高度截断 / 负外边距重叠 / 不换行溢出），
+# 外加一个省略号截断的警告例和一个干净页做正向对照——「永远红」的门禁也一样没用。
+ui-zoom *ARGS:
+    bash scripts/ui-zoom.sh {{ARGS}}
 
 # 桌面布局几何回归：1280px 视口把七个视图关键元素的盒模型量成数字，与基线逐项比。
 # 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。

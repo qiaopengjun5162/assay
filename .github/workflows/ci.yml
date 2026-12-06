@@ -570,6 +570,14 @@ jobs:
       - name: 桌面布局几何（七个视图，与基线比对）
         run: bash scripts/ui-geom.sh
 
+      # 200% 文字：前两道视觉门都假定字号是 15px。系统字号放大到 200% 之后，写死的
+      # 容器高度开始切字、并排的标题与数字开始互相压住、ellipsis 之外的长串直接溢出。
+      # 先跑 --selftest 证明四条判据都有约束力，再信它对七个视图说出的绿。
+      - name: 200% 文字不重叠不截断（含负向自测）
+        run: |
+          bash scripts/ui-zoom.sh --selftest
+          bash scripts/ui-zoom.sh
+
   lean:
     name: lean · 证明内核校验
     runs-on: ubuntu-latest

@@ -1078,7 +1078,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "刻度与坐标轴基础",
       "why": "五张图各写一套坐标换算，同一个量在不同图上刻度不一致。刻度与轴先抽成纯函数，图才有共同语言。",
       "files": [

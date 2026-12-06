@@ -712,3 +712,42 @@ pub mod footer {
     pub const NOTE: &str = "这是一个纯静态页面：没有账号、没有埋点、不向服务器发任何写请求。";
     pub const NOTE_CPU: &str = "「在浏览器里重算」用的是你自己这台机器上的 CPU。";
 }
+
+/// 样例表：缺失说明、整列标记、计数行与范围声明。
+///
+/// 这一块的「空」有很多种（没给样例、没给列头、只给列头），四种要分开说，
+/// 合成一句「没有数据」就把「平台没给」说成了「数据为空」。
+pub mod preview_table {
+    pub const ABSENT: &str = "平台没有给样例：本次连表头都没有，没有可看的内容。";
+    pub const NO_HEADER: &str = "样例没有列头：第一行是空的，下面按列位置编号。";
+    pub const HEADER_ONLY: &str = "平台只给了列头，没有数据行：这一列没有任何数据可看。";
+    /// 空单元格的可见占位。与别处的缺值占位同一个字符，全站只有一种「没有」的写法。
+    pub const EMPTY_CELL_LABEL: &str = "空单元格";
+    pub const EMPTY_COLUMN: &str = "整列为空";
+    /// 整列标记的 `title`：把「整列」说清楚，免得读成「这一格空」。
+    pub const EMPTY_COLUMN_TITLE: &str = "这一列所有样例行都是空";
+    pub const UNNAMED_COLUMN_TITLE: &str = "平台没有给这一列的列名";
+
+    /// 列头缺名时的后缀。`index` 从 0 起，印出去要 +1。
+    pub const UNNAMED_COLUMN: &str = "（未命名）";
+    pub fn unnamed_header(index: usize) -> String {
+        format!("第 {index} 列{UNNAMED_COLUMN}")
+    }
+
+    /// 范围声明：这是样本、不是全量，以及占位符是什么。
+    pub const SCOPE: &str = "样例是样本，不是全量；空单元格用 — 占位。";
+    /// 横向滚动区的无障碍名称。
+    pub const SCROLL_LABEL: &str = "样例表，可左右滚动";
+
+    /// 表头上方的计数：列数、上屏行数、总行数。三样都印，缺一样都会被读成「没截」。
+    pub fn count_without_rows(columns: usize) -> String {
+        format!("{columns} 列 · 没有数据行")
+    }
+    pub fn count(columns: usize, shown: usize, total: usize) -> String {
+        format!("{columns} 列 · 显示 {shown} 行（样例共 {total} 行）")
+    }
+    /// 被截掉的行数说明。
+    pub fn hidden_note(hidden: usize, shown: usize) -> String {
+        format!("其余 {hidden} 行未显示，样例只保留前 {shown} 行")
+    }
+}

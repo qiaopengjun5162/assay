@@ -1018,6 +1018,9 @@ pub mod segmented {
 pub mod table {
     pub const COL_NO: &str = "序号";
     pub const COL_NAME: &str = "数据集";
+    /// 样本量：样例给了几行。空值率的分母就是它，两列挨着放才读得通
+    /// （「5 行里空了 0.7 行」比光看一个 13.4% 具体）。
+    pub const COL_SAMPLE: &str = "样本量";
     pub const COL_EMPTY: &str = "空值率";
     pub const COL_LAG: &str = "停更天数";
     pub const COL_TAGS: &str = "标记";

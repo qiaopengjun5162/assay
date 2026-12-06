@@ -7,6 +7,8 @@
 
 use crate::model::{CheckRow, Row};
 use crate::pager;
+use crate::ui::copy::table as text;
+use crate::ui::dataset_row;
 use leptos::prelude::*;
 
 // W004：URL 编解码与数字格式化已经搬走，这里只留转发。
@@ -470,11 +472,17 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) ->
         name,
         meta,
         chips,
+        flash,
         ..
     } = p;
+    let dot = (!flash.is_empty())
+        .then(|| view! { <span class=format!("row-dot {flash}") aria-hidden="true"></span> });
     view! {
         <div class=class>
-            <span class="num">{i + 1}</span>
+            <span class="no-cell">
+                {dot}
+                <span class="num">{i + 1}</span>
+            </span>
             <div class="main">
                 <a class="rowlink" href=href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
                     <div class="name">{name}</div>
@@ -488,8 +496,12 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) ->
 
 /// 同一行的表格格：`(状态类名, 各列格子)`。
 ///
-/// 格子顺序**必须**与 `ui::table::BOARD_COLUMNS` 一致（名称 / 空值率 / 停更天数 / 标签）；
-/// 序号列不给格子——那一列由表格按全局序号自己填，`fit` 会补洞也会截多。
+/// 格子顺序**必须**与 `ui::table::BOARD_COLUMNS` 一致
+/// （名称 / 样本量 / 空值率 / 停更天数 / 标签）；序号列不给格子——那一列由表格
+/// 按全局序号自己填，`fit` 会补洞也会截多。
+///
+/// 三个读数走 `ui::dataset_row` 的格子函数，不在这里就地拼：小数位、缺值与
+/// 「0 不是缺值」那几条口径在那边一次钉死并单测，视图只负责把类名挂上去。
 pub(crate) fn row_cells(
     r: &Row,
     route: RwSignal<Route>,
@@ -497,23 +509,31 @@ pub(crate) fn row_cells(
 ) -> (&'static str, Vec<AnyView>) {
     let p = row_parts(r, query);
     let id = p.id.clone();
-    let empty = if r.empty_rate > 0.0 {
-        format!("{:.1}%", r.empty_pct())
-    } else {
-        "—".to_string()
-    };
-    let lag = r
-        .lag_days
-        .map_or_else(|| "—".to_string(), |d| d.to_string());
     let name = view! {
         <a class="rowlink" href=p.href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
             <div class="name">{p.name}</div>
             <div class="meta">{p.meta}</div>
         </a>
     };
+    // 读数列的 `<td>` 类名由列定义给（`c-num` 负责右对齐），这里只再挂文案类。
+    let num = |cell: dataset_row::Cell| {
+        let class = cell.class();
+        let text = cell.text().to_string();
+        let gap = cell.is_gap();
+        view! {
+            <span class=class aria-label=gap.then_some(text::CELL_GAP_LABEL)>{text}</span>
+        }
+        .into_any()
+    };
     (
         p.flash,
-        vec![name.into_any(), empty.into_any(), lag.into_any(), p.chips],
+        vec![
+            name.into_any(),
+            num(dataset_row::sample_cell(r.sample_rows)),
+            num(dataset_row::rate_cell(r.empty_rate, r.has_preview == 1)),
+            num(dataset_row::lag_cell(r.lag_days)),
+            p.chips,
+        ],
     )
 }
 

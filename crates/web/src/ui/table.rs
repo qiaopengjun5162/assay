@@ -46,9 +46,16 @@ pub const GLYPH_DESC: &str = "↓";
 pub const GLYPH_IDLE: &str = "↕";
 
 // 列宽（px）。定死的理由见文件头；数值只在这里出现一次。
+//
+// 三个读数列（样本量 / 空值率 / 停更天数）各占一档固定宽：宽度随内容走的话，
+// 换一页就是一列一列地挪，「12.3%」和「9.0%」的小数点永远对不上。
+// 这几档之和 + 标签列就是 `views/board-row.css` 里 `.board .dtable` 的 min-width，
+// 窄屏靠它触发横滚，而不是把最右一列压扁截掉。
 const W_NO: u16 = 48;
+const W_SAMPLE: u16 = 72;
 const W_RATE: u16 = 96;
 const W_LAG: u16 = 84;
+const W_TAGS: u16 = 300;
 
 /// 列宽。`Fill` 是唯一的弹性列（名称），其余一律定宽。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,12 +158,16 @@ impl Column {
 
 // 目录页的列定义。排序键就是地址栏 `sort=` 认的那三个（`select::sort::MODES`）：
 // 列头与下拉指向同一套值，点列头不会排出下拉里没有的顺序。
+//
+// 样本量不给排序键：它只有 0..5 几个值，按它排等于把 500 行切成五堆，
+// 堆里还得再找一趟。它挨着空值率是为了让「几行里空了多少」当场读得出来。
 pub const BOARD_COLUMNS: &[Column] = &[
     Column::no(),
     Column::text("name", text::COL_NAME, Some("score")),
+    Column::number("sample", text::COL_SAMPLE, W_SAMPLE, None),
     Column::number("empty", text::COL_EMPTY, W_RATE, Some("empty")),
     Column::number("lag", text::COL_LAG, W_LAG, Some("lag")),
-    Column::tags("chips", text::COL_TAGS, 300),
+    Column::tags("chips", text::COL_TAGS, W_TAGS),
 ];
 
 /// 排序方向。
@@ -307,6 +318,19 @@ impl TableRow {
             "row".to_string()
         } else {
             format!("row {}", self.class)
+        }
+    }
+
+    /// 行内状态点用哪一档：只有 `bad` / `warn` 两级，没有状态就是 `None`。
+    ///
+    /// 点画在序号格里、不画成一个「新的一列」：状态是这一行的属性，不是一条读数。
+    /// 用点而不是整行变色——25 行整片染色时读者看到的是一块地毯，蓝的黄的紫的，
+    /// 却分不出「哪几行值得看」（见 `views/board-row.css` 文件头）。
+    pub fn status(&self) -> Option<&'static str> {
+        match self.class {
+            "bad" => Some("bad"),
+            "warn" => Some("warn"),
+            _ => None,
         }
     }
 }
@@ -462,8 +486,13 @@ fn head_cell(column: &'static Column, sort: Sort, on_sort: Callback<&'static str
 }
 
 /// 一行：按列定义摊开格子，缺的补占位。
+///
+/// 序号格里还带一个状态点（`.row-dot.bad` / `.row-dot.warn`）：点本身没有文字，
+/// 序号格的 `textContent` 仍是纯数字——翻页断言按 `.num` 读数字，点一进来
+/// 就会把「485」读成「•485」。
 fn body_row(columns: &'static [Column], row: TableRow) -> AnyView {
     let class = row.class_name();
+    let dot = row.status();
     let TableRow { no, cells, .. } = row;
     let tds = fit(columns, cells)
         .into_iter()
@@ -473,7 +502,10 @@ fn body_row(columns: &'static [Column], row: TableRow) -> AnyView {
             // 序号列由表格自己填：调用方给的格子对不上时也要有个「—」占住，
             // 空 `<td>` 和「这一格没渲染出来」在页面上长得一样。
             None if column.is_no() => view! {
-                <td class="c-num c-no num">{no.to_string()}</td>
+                <td class="c-num c-no num">
+                    {dot.map(|d| view! { <span class=format!("row-dot {d}") aria-hidden="true"></span> })}
+                    {no.to_string()}
+                </td>
             }
             .into_any(),
             None => view! { <td class="c-num c-gap" aria-label=text::CELL_GAP_LABEL>"—"</td> }
@@ -580,6 +612,7 @@ const _: () = {
     let _ = empty_row_note;
     let _ = PagerSpec::new;
     let _ = TableRow::class_name;
+    let _ = TableRow::status;
     let _ = empty_state_notice;
     let _ = load_failed_notice;
     let _ = page_count;
@@ -632,7 +665,10 @@ mod tests {
     }
 
     fn full_row(no: usize) -> TableRow {
-        row(no, vec![cell("名称"), cell("1.0%"), cell("3"), cell("标")])
+        row(
+            no,
+            vec![cell("名称"), cell("5"), cell("1.0%"), cell("3"), cell("标")],
+        )
     }
 
     /// 验收点：列定义 → 单元格数量的映射是定死的。
@@ -676,13 +712,17 @@ mod tests {
 
     #[test]
     fn fit_pads_with_none_and_keeps_column_order() {
-        let fitted = fit(BOARD_COLUMNS, vec![10, 20, 30, 40]);
+        let fitted = fit(BOARD_COLUMNS, vec![10, 20, 30, 40, 50]);
         assert_eq!(fitted.len(), BOARD_COLUMNS.len());
         assert_eq!(fitted[0], None, "序号列留给表格自己填");
-        assert_eq!(fitted[1..], [Some(10), Some(20), Some(30), Some(40)]);
+        assert_eq!(
+            fitted[1..],
+            [Some(10), Some(20), Some(30), Some(40), Some(50)]
+        );
         let short = fit(BOARD_COLUMNS, vec![10]);
         assert_eq!(short.iter().filter(|c| c.is_some()).count(), 1);
-        assert_eq!(short[2..], [None, None, None]);
+        assert_eq!(short[2..].len(), BOARD_COLUMNS.len() - 2);
+        assert!(short[2..].iter().all(Option::is_none), "缺的格子要补洞");
     }
 
     /// 验收点：可排序的列头带 `aria-sort`，不可排序的不带。
@@ -736,6 +776,48 @@ mod tests {
         assert_eq!(row_no(500, 1, 0), 1);
         assert_eq!(row_no(500, 2, 0), 26);
         assert_eq!(row_no(500, 20, 24), 500);
+    }
+
+    /// 状态用点标在序号格里，且不许把点混进序号文本——翻页断言按 `.num`
+    /// 读数字，点一进来就会把「485」读成「•485」。
+    #[test]
+    fn status_dot_sits_in_the_number_cell_without_touching_the_number() {
+        let bad = html_of(vec![TableRow::new(7, "bad", vec![cell("名")])], 1, 1);
+        assert!(bad.contains("row-dot bad"), "坏行要有红点：{bad}");
+        let cell_html = bad
+            .split("<td class=\"c-num c-no num\">")
+            .nth(1)
+            .and_then(|s| s.split("</td>").next())
+            .expect("序号格");
+        // 点的 `<span>` 里一个字都没有：标签剥掉后只剩序号本身。
+        let digits: String = cell_html.chars().filter(char::is_ascii_digit).collect();
+        assert_eq!(digits, "7", "序号文本不许被点污染：{cell_html}");
+        // 没有状态的行不给点：空点比没有点更像出了故障。
+        let plain = html_of(vec![row(8, vec![cell("名")])], 1, 1);
+        assert!(!plain.contains("row-dot"), "{plain}");
+    }
+
+    /// 三个读数列各有一条固定宽，且都右对齐；宽度不能是 `Fill`。
+    #[test]
+    fn the_three_readings_are_fixed_width_and_right_aligned() {
+        let nums: Vec<&Column> = BOARD_COLUMNS
+            .iter()
+            .filter(|c| matches!(c.id, "sample" | "empty" | "lag"))
+            .collect();
+        assert_eq!(nums.len(), 3, "样本量 / 空值率 / 停更天数三列都要在");
+        for c in nums {
+            assert_ne!(c.width, ColWidth::Fill, "{} 列会随内容抽动", c.id);
+            assert_eq!(c.align, Align::End, "{} 列要右对齐", c.id);
+        }
+        // 定宽加起来超过手机宽度，窄屏必须横滚而不是把最右一列压没。
+        let fixed: u16 = BOARD_COLUMNS
+            .iter()
+            .filter_map(|c| match c.width {
+                ColWidth::Fixed(px) => Some(px),
+                ColWidth::Fill => None,
+            })
+            .sum();
+        assert!(fixed >= 560, "定宽合计 {fixed}px 太窄，标签列会被挤掉");
     }
 
     /// 空页不搭空表：表体里要有一行说明，且分页条还在。

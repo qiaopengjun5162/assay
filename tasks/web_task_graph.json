@@ -775,7 +775,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "榜单行：三个数字对齐",
       "why": "空值率、滞后天数、得分现在是三个各自为政的文本。等宽数字加小数点对齐，扫一眼才能比较。",
       "files": [

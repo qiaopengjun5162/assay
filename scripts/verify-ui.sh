@@ -504,6 +504,59 @@ f.onload = async () => {
   ck('榜单行是表格行且内含 a.rowlink',
      !!firstRow && firstRow.tagName === 'TR' && !!firstRow.querySelector('a.rowlink'),
      firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
+
+  // W035：三个读数（样本量 / 空值率 / 停更天数）要等宽、右对齐、列宽一致，
+  // 缺值印破折号占位。断言一律按类名 `.cell-num` 写，不按 td 序号——
+  // 列的增删只该红在这里的「三格」，不该让整段按 `td:nth-child(4)` 逐个失配。
+  if (firstRow) {
+    const reading = sel => [...doc.querySelectorAll('.row ' + sel)];
+    const cells = [...firstRow.querySelectorAll('.cell-num')];
+    const aligned = cells.every(c => w.getComputedStyle(c.closest('td')).textAlign === 'right');
+    const mono = cells.every(c => /mono|Menlo|Consolas/i.test(w.getComputedStyle(c).fontFamily));
+    const tab = cells.every(c => /tabular-nums/.test(w.getComputedStyle(c).fontVariantNumeric || ''));
+    ck('三个读数是等宽数字且右对齐', cells.length === 3 && aligned && mono && tab,
+       cells.length + ' 格 / 右对齐=' + aligned + ' 等宽=' + mono + ' tabular=' + tab);
+
+    // 列宽固定：同一列跨行宽度一致，换内容不抽动。格子序号=列序（序号列占 0）。
+    const COLS = { sample: 2, empty: 3, lag: 4 };
+    const widths = Object.entries(COLS).map(([k, i]) => {
+      const ws = rows(doc).slice(0, 5).map(r => {
+        const td = r.querySelectorAll('td')[i];
+        return td ? +td.getBoundingClientRect().width.toFixed(1) : 0;
+      });
+      return [k, Math.max(...ws) - Math.min(...ws)];
+    });
+    ck('读数三列跨行等宽', widths.every(([, d]) => d < 0.6),
+       widths.map(([k, d]) => k + ' Δ=' + d.toFixed(1)).join(' '));
+
+    // 缺值必须占位：这一批没有缺值，但「格子里是空串」与「印了破折号」要分得开。
+    const blanks = cells.concat(reading('.cell-num')).filter(c => !c.textContent.trim());
+    ck('读数格没有空串格', blanks.length === 0, blanks.length + ' 格为空');
+
+    // 状态只用点和左侧描边，不整行变色：25 行整片染色时读者分不出哪行值得看。
+    const flagged = doc.querySelectorAll('.row.bad, .row.warn').length;
+    ck('行内状态是色块点',
+       doc.querySelectorAll('.row .row-dot').length === flagged
+         && doc.querySelectorAll('.row.bad .row-dot.bad').length > 0,
+       '带点 ' + doc.querySelectorAll('.row .row-dot').length + ' / 有状态 ' + flagged);
+    const bg = w.getComputedStyle(firstRow).backgroundColor;
+    ck('整行不靠背景色表状态', bg === 'rgba(0, 0, 0, 0)', bg);
+
+    // 窄屏：390px 下最右一列不许被压扁截断。表自己横滚（`.tablewrap`），
+    // 页面不许跟着左右晃（后者归 ui-shots，这里只钉住「列还在、能滚到」）。
+    f.style.width = '390px'; await sleep(500);
+    const wrap = doc.querySelector('.board .tablewrap');
+    const lastTd = rows(doc)[0]?.querySelectorAll('td');
+    const lastW = lastTd ? +lastTd[lastTd.length - 1].getBoundingClientRect().width.toFixed(1) : 0;
+    const pageW = doc.documentElement.scrollWidth;
+    ck('390px 下最右一列不被截',
+       lastW >= 280 && !!wrap && wrap.scrollWidth > wrap.clientWidth + 1,
+       '末列=' + lastW + ' 表内滚=' + (wrap ? wrap.scrollWidth + '/' + wrap.clientWidth : '无容器'));
+    ck('390px 下页面不横向溢出', pageW <= 391, 'scrollWidth=' + pageW);
+    f.style.width = '1300px'; await sleep(300);
+  } else {
+    ck('三个读数是等宽数字且右对齐', false, '没有首行');
+  }
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }

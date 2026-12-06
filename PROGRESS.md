@@ -4,7 +4,8 @@
 
 已上线并冻结快照（体检 2026-11-14，证据复核 2026-11-18；两批动作，不是同一个日期，见 D26 / D61）。
 站点是静态 WASM，无后端。
-`just check`、`just clippy-wasm`、`just smoke` 全绿；CI 九关与 Pages 两阶段部署可用。
+`just check`、`just clippy-wasm`、`just smoke` 全绿；CI 与 Pages 两阶段部署可用
+（门禁条数与 job 名以 `.github/workflows/ci.yml` 为准，不在正文里手抄——抄一次就会过期一次）。
 `AGENTS.md` 的不变量逐条挂在门禁上（`just check-invariants` 逐条核对登记、凭据与 `just check`
 的依赖；自动 / 人工各几条以命令输出为准，人工条目写清为什么自动化不了）。
 
@@ -23,7 +24,7 @@
 | 前端 | `██████████` 100% | 七视图（榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引）+ 部门榜可点进部门页 + 检查项清单 + 跑批曲线 + 浏览器内重算 SHA-256 + 复核命令与单条链接一键复制 + 分享卡片与 favicon；390px 窄视口无横向溢出；七视图 axe（WCAG 2.1 AA + best-practice）`violations=0`，地标 / 标题层级 / 控件名 / 键盘焦点 / 跳转链接齐备，门禁 `just a11y`；axe 的 4 项 `incomplete` 已逐项量化（D54），其中环形图中心数字曾是真违规（墨迹 35.56 > 内半径 32，对比度 2.71–3.43），已修并由 `verify-ui` 的「墨迹不越内半径」断言守住 |
 | 历史曲线 | `████░░░░░░` 40% | 日志（`history/summary.json`，git 内追加）+ 站点曲线已上线；**只有 11-14 一个点**，两点以上才画线，靠周报攒 |
 | 第二平台 | `██░░░░░░░░` 20% | 深圳：目录 2,791 条匿名可枚举、停更可算（163 条已过期）；**样例要 appKey**，需提交 web 应用并逐个订阅。上海/江苏仍挡在动态防护 |
-| CI / 工程 | `██████████` 100% | 九关全绿：fmt(Rust+TOML)、clippy、nextest、cargo-deny、变异测试、wasm clippy、lean、密钥扫描、文档 lint + 拼写 |
+| CI / 工程 | `██████████` 100% | 门禁全绿，清单以 `ci.yml` 为准：fmt(Rust+TOML)、clippy、nextest、cargo-deny、变异测试分片 + 判定、wasm 构建（含无头 Chrome 走查与 axe 扫描）、lean、规则规格对账、覆盖率地板、msrv、密钥扫描、文档 lint + 拼写 |
 | 文档 | `██████████` 100% | README / ARCHITECTURE / DECISIONS / HANDOFF / ROADMAP / 经验库 |
 
 ## 已验证证据（可复核）

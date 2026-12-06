@@ -25,7 +25,7 @@ cd "$ROOT"
 ALLOW=(
   fmt-check typos check-thresholds check-evidence-marker check-safe-id
   check-doc-facts check-decisions-selftest check-decisions check-invariants
-  check-arch check-unsafe test check-doctest-selftest check-doctest
+  check-arch check-web-layers check-unsafe test check-doctest-selftest check-doctest
   verify-evidence verify-reports verify-bundle
   task-graph check-links check-style-selftest check-style
   check-help-docs-selftest check-help-docs clean-out-selftest

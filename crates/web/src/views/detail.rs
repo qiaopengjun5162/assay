@@ -4,6 +4,7 @@ use crate::model::{Data, Row};
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
 use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
+use crate::ui::copy::{dashboard, detail as text, detail_schema, verdict};
 use crate::ui::table;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use crate::views::detail_evidence;
@@ -29,15 +30,15 @@ pub(crate) fn proofs_index(
     let count = proven.len();
     view! {
         <Breadcrumb route=route />
-        <h1 class="detail-title">"机器证明索引"</h1>
+        <h1 class="detail-title">{text::PROOFS_TITLE}</h1>
         <p class="lede">
-            "榜上有 "{fmt_num(count as u64)}" 条数据集的数值结论由 Lean 4 内核复核过。"
-            "点开任意一条，进详情后点「查看证明详情」看定理与快照哈希。"
+            {text::PROOFS_LEDE_PRE}{fmt_num(count as u64)}{text::PROOFS_LEDE_MID}
+            {text::PROOFS_LEDE_NEXT}
         </p>
         <p class="hint">
-            "这里只列能证的条目。其余数据集要么排在证明覆盖之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。"
+            {text::PROOFS_NOTE}
         </p>
-        <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
+        <p class="verify"><a class="btn" href="#/">{dashboard::BACK_CATALOG}</a></p>
         {move || {
             let cur = table::clamp_page(page.get(), count);
             let (_, here) = table::slice(&proven, cur);
@@ -47,7 +48,7 @@ pub(crate) fn proofs_index(
                 .collect_view();
             view! {
                 <section class="board" id="board">{rows}</section>
-                {pager_nav(count, cur, page, "board", "证明索引分页", "pp")}
+                {pager_nav(count, cur, page, "board", text::PROOFS_PAGER, "pp")}
             }
         }}
     }
@@ -61,9 +62,9 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         return view! {
             <Breadcrumb route=route />
             <section class="panel">
-                <h2>"找不到这个数据集"</h2>
-                <p class="hint">"链接可能来自另一份 data.json。"</p>
-                <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
+                <h2>{text::NOT_FOUND}</h2>
+                <p class="hint">{text::NOT_FOUND_HINT}</p>
+                <p class="verify"><a class="btn" href="#/">{dashboard::BACK_CATALOG}</a></p>
             </section>
         }
         .into_any();
@@ -79,11 +80,11 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     // 这是整页最容易被引用的一句话，而它一分证据都没有。
     let unmeasured = r.declared_cols == 0 && r.sample_rows == 0;
     let verdict = if bad {
-        "问题较多"
+        text::VERDICT_MANY
     } else if unmeasured {
-        "无法判断"
+        text::VERDICT_UNKNOWN
     } else {
-        "基本可用"
+        text::VERDICT_OKISH
     };
     let verdict_class = if bad {
         "verdict bad"
@@ -95,65 +96,59 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     // 判定「问题较多」的依据要写在脸上：只给结论不给理由，读者只能猜。
     let mut reasons: Vec<String> = Vec::new();
     if r.declared_cols != r.sample_cols {
-        reasons.push(format!(
-            "声明 {} 列、实际 {} 列",
-            r.declared_cols, r.sample_cols
-        ));
+        reasons.push(text::reason_cols(r.declared_cols, r.sample_cols));
     }
     if r.all_empty_cols > 0 {
-        reasons.push(format!("{} 列整列全空", r.all_empty_cols));
+        reasons.push(text::reason_all_empty(r.all_empty_cols as u64));
     }
     if r.stopped {
         reasons.push(stopped_reason(r.lag_days));
     }
     if !bad && unmeasured {
-        reasons.push("平台既没给字段清单，也没给样例行——没有可下结论的东西".to_string());
+        reasons.push(text::REASON_NO_BASIS.to_string());
     }
     let why = reasons.join("；");
     let dims = vec![
         (
-            "规范性",
+            text::DIM_NORMATIVE,
             "GB/T 36344 0101",
             if r.desc_len >= crate::constants::DESC_MIN {
-                "有说明"
+                text::DIM_DESC_OK
             } else {
-                "说明过短"
+                text::DIM_DESC_SHORT
             }
             .to_string(),
-            format!("字段说明 {} 字", r.desc_len),
+            text::dim_desc_len(r.desc_len),
         ),
         (
-            "完整性",
+            text::DIM_COMPLETE,
             "GB/T 36344 02",
             completeness_text(r.sample_rows, r.fill_pct()),
-            format!(
-                "非空比例 · 样例 {} 行 × {} 列",
-                r.sample_rows, r.sample_cols
-            ),
+            text::dim_non_empty(r.sample_rows, r.sample_cols),
         ),
         (
-            "一致性",
+            text::DIM_CONSISTENT,
             "GB/T 36344 04",
             r.schema_kind.clone(),
-            format!("声明 {} 列 / 样例 {} 列", r.declared_cols, r.sample_cols),
+            text::dim_col_pair(r.declared_cols, r.sample_cols),
         ),
         (
-            "时效性",
+            text::DIM_TIMELY,
             "GB/T 36344 05",
             r.cycle_label(),
             lag_text(r.lag_days),
         ),
         (
-            "可访问性",
+            text::DIM_REACHABLE,
             "GB/T 36344 06",
             access_text(r.has_preview, r.sample_rows),
             access_note(r.has_preview, r.sample_rows),
         ),
         (
-            "准确性",
+            text::DIM_ACCURATE,
             "GB/T 36344 03",
-            "不评价".to_string(),
-            "没有权威源可比对".to_string(),
+            text::DIM_NOT_GRADED.to_string(),
+            text::DIM_NO_AUTHORITY.to_string(),
         ),
     ];
     let explain = r.explain.clone();
@@ -183,40 +178,40 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         <h1 class="detail-title">{r.name.clone()}</h1>
         <div class="meta-chips">
             <a class="chip" href=format!("#/?dept={}", urlencoding(&r.dept))
-               title="回目录，只看这个部门">{r.dept.clone()}</a>
+               title=text::DEPT_LINK_TITLE>{r.dept.clone()}</a>
             <span class="chip">{r.open_type.clone().unwrap_or_default()}</span>
-            <span class="chip" title="事实标记只用于把事实排先后，不是评分，也不代表数据真假">"事实标记 " {format!("{:.1}", r.score)}</span>
-            {r.update_time.clone().map(|t| view! { <span class="chip">"最近更新 " {t}</span> })}
-            {r.overdue.then(|| view! { <span class="chip bad">"超过声明更新周期"</span> })}
-            {r.proof.is_some().then(|| view! { <span class="chip ok">"已生成证明"</span> })}
-            {report.then(|| view! { <span class="chip ok">"有书面报告"</span> })}
+            <span class="chip" title=text::CHIP_SCORE_TITLE>{text::CHIP_SCORE} {format!("{:.1}", r.score)}</span>
+            {r.update_time.clone().map(|t| view! { <span class="chip">{text::CHIP_UPDATED_PRE} {t}</span> })}
+            {r.overdue.then(|| view! { <span class="chip bad">{text::CHIP_OVERDUE}</span> })}
+            {r.proof.is_some().then(|| view! { <span class="chip ok">{text::CHIP_PROVEN}</span> })}
+            {report.then(|| view! { <span class="chip ok">{text::CHIP_REPORT}</span> })}
         </div>
         <div class={verdict_class}>
             <b>{verdict}</b>
             {(!why.is_empty()).then(|| view! { <span>"：" {why.clone()}</span> })}
-            " · 事实标记只用于排序，不是评分。准确性不在评价范围内。"
+            {verdict::SCOPE_NOTE_JOINED}
             <p class="verify">
-                <button class="btn btn-primary" on:click=move |_| scroll_to_evidence()>"↓ 跳到证据，当场重算"</button>
+                <button class="btn btn-primary" on:click=move |_| scroll_to_evidence()>{verdict::EVIDENCE_ACTION}</button>
                 <ShareLinkButton />
                 {report.then(|| view! {
-                    <a class="btn" href=report_href.clone() target="_blank" rel="noopener">"新标签看报告（.md）"</a>
-                    <a class="btn" href=report_href.clone() download>"下载报告（.md 纯文本）"</a>
+                    <a class="btn" href=report_href.clone() target="_blank" rel="noopener">{text::CHIP_REPORT_OPEN}</a>
+                    <a class="btn" href=report_href.clone() download>{text::CHIP_REPORT_DL}</a>
                 })}
             </p>
         </div>
 
         <h2 class="section" id=Section::Dims.id()>
-            "GB/T 36344 六维体检（准确性不评价）"
+            {text::DIMS_TITLE}
             <a class="sec-link" href=link_dims
-               aria-label=format!("{}这一段的直链", Section::Dims.label())
-               title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+               aria-label=detail_schema::section_link_label(Section::Dims.label())
+               title=detail_schema::SECTION_LINK_TITLE>"#"</a>
         </h2>
         <section class="dims">
             {dims.into_iter().map(|(n, std, v, note)| view! {
-                <div class=format!("dim{}", if n == "准确性" { " na" } else { "" })>
+                <div class=format!("dim{}", if n == text::DIM_ACCURATE { " na" } else { "" })>
                     // 国标条款号收进悬停：普通读者看「规范性/完整性」就够，
                     // 要对着国标核查的人把鼠标放上去就能拿到编号。
-                    <h3 title=format!("GB/T 36344 对应条款：{std}")>{n}</h3>
+                    <h3 title=text::dim_title(std)>{n}</h3>
                     <p class="verdict-inline">{v}</p>
                     <p class="hint">{note}</p>
                 </div>
@@ -233,18 +228,18 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         {(!r.missing_fields.is_empty() || !r.extra_fields.is_empty()).then(|| view! {
             <section class="panel mismatch" id=Section::Mismatch.id()>
                 <h2>
-                    "字段对不上的地方"
+                    {text::MISMATCH_TITLE}
                     <a class="sec-link" href=link_mismatch
-                       aria-label=format!("{}这一段的直链", Section::Mismatch.label())
-                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                       aria-label=detail_schema::section_link_label(Section::Mismatch.label())
+                       title=detail_schema::SECTION_LINK_TITLE>"#"</a>
                 </h2>
                 {(!r.missing_fields.is_empty()).then(|| view! {
-                    <p>"声明里有、样例里没有：" <b>{r.missing_fields.join("、")}</b></p>
+                    <p>{text::MISMATCH_MISSING} <b>{r.missing_fields.join("、")}</b></p>
                 })}
                 {(!r.extra_fields.is_empty()).then(|| view! {
-                    <p>"样例里有、声明里没有：" <b>{r.extra_fields.join("、")}</b></p>
+                    <p>{text::MISMATCH_EXTRA} <b>{r.extra_fields.join("、")}</b></p>
                 })}
-                <p class="hint">"列数相同但只是加了部门前缀的，不算字段缺失，已在分类里单列。"</p>
+                <p class="hint">{text::MISMATCH_PREFIX_ONLY}</p>
             </section>
         })}
 
@@ -252,11 +247,11 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             <h2>
                 {detail_explain::SECTION_TITLE}
                 <a class="sec-link" href=link_explain
-                   aria-label=format!("{}这一段的直链", Section::Explain.label())
-                   title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                   aria-label=detail_schema::section_link_label(Section::Explain.label())
+                   title=detail_schema::SECTION_LINK_TITLE>"#"</a>
                 {explain.as_ref().map(|e| view! {
                     <span class=format!("chip {}", if e.status == "pass" { "ok" } else { "warn" })>
-                        {if e.status == "pass" { "数字已核对" } else { "未通过核对" }}
+                        {if e.status == "pass" { text::EXPLAIN_CHECKED } else { text::EXPLAIN_FAILED }}
                     </span>
                 })}
             </h2>
@@ -271,16 +266,16 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         {evidence.map(|e| view! {
             <section class="panel" id=Section::Evidence.id()>
                 <h2>
-                    "证据包"
+                    {text::EVIDENCE_TITLE}
                     <a class="sec-link" href=link_evidence
-                       aria-label=format!("{}这一段的直链", Section::Evidence.label())
-                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                       aria-label=detail_schema::section_link_label(Section::Evidence.label())
+                       title=detail_schema::SECTION_LINK_TITLE>"#"</a>
                 </h2>
-                <p class="hint">"接口原始响应逐字节落盘，全程确定性抓取，不经过任何模型。"</p>
+                <p class="hint">{text::EVIDENCE_HINT}</p>
                 <detail_evidence::EvidenceTimeline evidence=e.clone() sample_rows=sample_rows update_time=update_time.clone() />
-                <h3>"自己验一遍"</h3>
+                <h3>{text::VERIFY_TITLE}</h3>
                 <p class="hint">
-                    "不用装我们的东西。先在本页点按钮，浏览器会把两个原始文件取回来，在本地重算哈希并跟上表里的 SHA-256 逐字符比对；也可以把原始文件下到同一个目录，跑下面这条命令，输出必须与上面那一环的哈希相同。对不上，就是这份证据被动过。"
+                    {text::VERIFY_BODY}
                 </p>
                 <VerifyButton sha256=e.sha256.clone() files=e.files.clone() seal_algo=e.seal_algo.clone() />
                 {{
@@ -295,9 +290,9 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                         .unwrap_or_default();
                     let cmd = verify_command(&base, &e.files);
                     (!cmd.is_empty()).then(|| view! {
-                        <pre class="mono-block" tabindex="0" role="region" aria-label="复核命令">{cmd.clone()}</pre>
+                        <pre class="mono-block" tabindex="0" role="region" aria-label=text::VERIFY_CMD_LABEL>{cmd.clone()}</pre>
                         <p class="verify"><CopyButton text=cmd /></p>
-                        <p class="hint">"Linux 把 shasum -a 256 换成 sha256sum 即可，输出格式一致。命令里已是完整网址，复制到任意电脑的终端都能跑。"</p>
+                        <p class="hint">{text::VERIFY_SHASUM}</p>
                     })
                 }}
             </section>
@@ -306,16 +301,16 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         {proof.map(|p| view! {
             <section class="panel" id=Section::Proof.id()>
                 <h2>
-                    "证明"
+                    {text::PROOF_TITLE}
                     <a class="sec-link" href=link_proof
-                       aria-label=format!("{}这一段的直链", Section::Proof.label())
-                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                       aria-label=detail_schema::section_link_label(Section::Proof.label())
+                       title=detail_schema::SECTION_LINK_TITLE>"#"</a>
                     <span class="chip ok">"PASS"</span>
                 </h2>
-                <p>"这份报告的数值结论已由 Lean 4 内核复核：样例 " {format!("{} 行 × {} 列，{} 条定理", p.rows, p.cols, p.cols)} "。"</p>
-                <p class="hint">"快照 SHA-256 " {p.sha256.clone()}</p>
+                <p>{text::proof_body(p.rows, p.cols)}</p>
+                <p class="hint">{text::PROOF_SHA_PRE}{p.sha256.clone()}</p>
                 <a class="btn" href=format!("#/proof/{}", urlencoding(&id_for_proof))
-                   on:click=move |_| route.set(Route::Proof(id_for_proof.clone()))>"查看证明详情 →"</a>
+                   on:click=move |_| route.set(Route::Proof(id_for_proof.clone()))>{text::PROOF_LINK}</a>
             </section>
         })}
     }.into_any()
@@ -355,8 +350,8 @@ fn VerifyButton(sha256: String, files: Vec<String>, seal_algo: Option<String>) -
                 {move || if state.get() == State::Running { BTN_RUNNING } else { BTN_IDLE }}
             </button>
             {move || match state.get() {
-                State::Idle => view! { <span class="hint">"只读本页静态文件，不发任何写请求。"</span> }.into_any(),
-                State::Running => view! { <span class="hint">"取原始字节中…"</span> }.into_any(),
+                State::Idle => view! { <span class="hint">{text::VERIFY_IDLE}</span> }.into_any(),
+                State::Running => view! { <span class="hint">{text::VERIFY_RUNNING}</span> }.into_any(),
                 State::Ok(d) => view! {
                     <span class="chip ok">{BADGE_MATCH}</span>
                     <span class="mono-sm">{d}</span>
@@ -383,7 +378,7 @@ fn ShareLinkButton() -> impl IntoView {
             .and_then(|w| w.location().href().ok())
             .unwrap_or_default();
         if url.is_empty() {
-            err.set("拿不到当前地址".to_string());
+            err.set(text::ERR_NO_HASH.to_string());
             return;
         }
         leptos::task::spawn_local(async move {
@@ -402,11 +397,11 @@ fn ShareLinkButton() -> impl IntoView {
 
     view! {
         <button class="btn" on:click=copy>
-            {move || if done.get() { "已复制，可直接粘贴" } else { "复制本条链接" }}
+            {move || if done.get() { text::LINK_COPIED } else { text::LINK_COPY }}
         </button>
         {move || {
             let e = err.get();
-            (!e.is_empty()).then(|| view! { <span class="chip warn">{format!("复制失败：{e}")}</span> })
+            (!e.is_empty()).then(|| view! { <span class="chip warn">{text::copy_failed(&e)}</span> })
         }}
     }
 }
@@ -432,14 +427,14 @@ fn CopyButton(text: String) -> impl IntoView {
     };
 
     view! {
-        <button class="btn" on:click=copy>"复制命令"</button>
+        <button class="btn" on:click=copy>{text::CMD_COPY}</button>
         {move || if copied.get() {
-            view! { <span class="chip ok">"已复制，粘到终端回车即可"</span> }.into_any()
+            view! { <span class="chip ok">{text::CMD_COPIED}</span> }.into_any()
         } else if !failed.get().is_empty() {
             let msg = failed.get();
-            view! { <span class="chip warn">{format!("复制失败：{msg}；请手动选中上面的命令")}</span> }.into_any()
+            view! { <span class="chip warn">{text::cmd_copy_failed(&msg)}</span> }.into_any()
         } else {
-            view! { <span class="hint">"复制到任意电脑的终端即可运行。"</span> }.into_any()
+            view! { <span class="hint">{text::CMD_HINT}</span> }.into_any()
         }}
     }
 }
@@ -448,11 +443,11 @@ fn CopyButton(text: String) -> impl IntoView {
 async fn copy_to_clipboard(text: &str) -> Result<(), String> {
     let clipboard = web_sys::window()
         .map(|w| w.navigator().clipboard())
-        .ok_or_else(|| "浏览器未开放剪贴板（需要 HTTPS 或 localhost）".to_string())?;
+        .ok_or_else(|| text::ERR_NO_CLIPBOARD.to_string())?;
     let promise = clipboard.write_text(text);
     wasm_bindgen_futures::JsFuture::from(promise)
         .await
-        .map_err(|_| "剪贴板写入未完成".to_string())?;
+        .map_err(|_| text::ERR_CLIPBOARD_FAILED.to_string())?;
     Ok(())
 }
 
@@ -477,24 +472,22 @@ enum State {
 fn seal_algo_error(algo: Option<&str>) -> Option<String> {
     match algo {
         None | Some("v1") => None,
-        Some(other) => Some(format!(
-            "封条算法版本 {other}，页面只实现了 v1：请用 `assay verify-evidence` 复核"
-        )),
+        Some(other) => Some(text::seal_unknown(other)),
     }
 }
 
 async fn recompute(files: &[String]) -> Result<String, String> {
     let [detail_url, preview_url] = files else {
-        return Err(format!("证据条目只给了 {} 个文件", files.len()));
+        return Err(text::err_file_count(files.len()));
     };
     let mut buf: Vec<u8> = Vec::new();
     for (i, url) in [detail_url, preview_url].iter().enumerate() {
         let resp = gloo_net::http::Request::get(url)
             .send()
             .await
-            .map_err(|e| format!("取不到 {}：{e}", url.rsplit('/').next().unwrap_or(url)))?;
+            .map_err(|e| text::err_fetch(url.rsplit('/').next().unwrap_or(url), &e.to_string()))?;
         if !resp.ok() {
-            return Err(format!("{} 返回 HTTP {}", url, resp.status()));
+            return Err(text::err_status(url, resp.status()));
         }
         if i == 1 {
             buf.extend_from_slice(b"\n--split--\n");
@@ -503,7 +496,7 @@ async fn recompute(files: &[String]) -> Result<String, String> {
             &resp
                 .binary()
                 .await
-                .map_err(|e| format!("读不出 {url}：{e}"))?,
+                .map_err(|e| text::err_body(url, &e.to_string()))?,
         );
     }
     Ok(hex(&sha2::Sha256::digest(&buf)))
@@ -535,7 +528,7 @@ fn hex(bytes: &[u8]) -> String {
 /// 翻译成了「完美」。
 fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
     if sample_rows == 0 {
-        "—（没有样例行，不评）".to_string()
+        text::LAG_UNGRADED.to_string()
     } else {
         format!("{fill_pct:.1}%")
     }
@@ -550,9 +543,9 @@ fn completeness_text(sample_rows: usize, fill_pct: f64) -> String {
 /// 必须这么写出来，而不是抹成 0。
 fn lag_phrase(lag: i64) -> String {
     if lag >= 0 {
-        format!("距上次更新 {lag} 天")
+        text::lag_days(lag)
     } else {
-        format!("更新时间晚于本批基准日（差 {} 天），滞后天数算不出来", -lag)
+        text::lag_future(-lag)
     }
 }
 
@@ -565,7 +558,7 @@ fn lag_phrase(lag: i64) -> String {
 fn lag_text(lag: Option<i64>) -> String {
     match lag {
         Some(d) => lag_phrase(d),
-        None => "距上次更新：—（没有可用更新时间）".to_string(),
+        None => text::LAG_MISSING.to_string(),
     }
 }
 
@@ -576,8 +569,8 @@ fn lag_text(lag: Option<i64>) -> String {
 /// 要么以为「停更」判错了，两种结论都不对。
 fn stopped_reason(lag: Option<i64>) -> String {
     match lag {
-        Some(d) => format!("平台标了停更，{}", lag_phrase(d)),
-        None => "平台标了停更（没有可用更新时间，说不出停了多久）".to_string(),
+        Some(d) => text::stopped_with_lag(&lag_phrase(d)),
+        None => text::STOPPED_NO_LAG.to_string(),
     }
 }
 
@@ -587,18 +580,18 @@ fn stopped_reason(lag: Option<i64>) -> String {
 /// 两者不一致时以实际为准：接口给了、里面是空的，读者拿到的就是一张表头。
 fn access_text(has_preview: i64, sample_rows: usize) -> String {
     match (has_preview == 1, sample_rows) {
-        (true, 0) => "仅表头".to_string(),
-        (true, _) => "可预览".to_string(),
-        (false, _) => "无样例".to_string(),
+        (true, 0) => text::PREVIEW_HEADER_ONLY.to_string(),
+        (true, _) => text::PREVIEW_OK.to_string(),
+        (false, _) => text::PREVIEW_NONE.to_string(),
     }
 }
 
 /// 可访问性的注解：跟着结论走，别让「表头与样例可直接读取」贴在只有表头的行上。
 fn access_note(has_preview: i64, sample_rows: usize) -> String {
     match (has_preview == 1, sample_rows) {
-        (true, 0) => "平台给了预览接口，但里面没有数据行".to_string(),
-        (true, _) => "表头与样例可直接读取".to_string(),
-        (false, _) => "平台没有提供样例接口".to_string(),
+        (true, 0) => text::PREVIEW_HEADER_ONLY_NOTE.to_string(),
+        (true, _) => text::PREVIEW_OK_NOTE.to_string(),
+        (false, _) => text::PREVIEW_NONE_NOTE.to_string(),
     }
 }
 
@@ -628,24 +621,23 @@ pub(crate) fn source_badge(declared_source: Option<&str>) -> Option<SourceBadge>
     let src = declared_source?;
     Some(match src {
         "catalog-csv" => SourceBadge {
-            label: "声明来源：外部目录 CSV".to_string(),
-            note: "对照成立：声明来自平台导出的字段清单，实际来自样例表头，两者不同源。",
+            label: text::SRC_EXTERNAL.to_string(),
+            note: text::SRC_EXTERNAL_NOTE,
             independent: true,
         },
         "detail" => SourceBadge {
-            label: "声明来源：详情接口".to_string(),
-            note: "对照成立：声明来自详情接口的字段定义，实际来自样例表头。",
+            label: text::SRC_DETAIL_API.to_string(),
+            note: text::SRC_DETAIL_API_NOTE,
             independent: true,
         },
         "sample-header" => SourceBadge {
-            label: "声明来源：样例表头（同源）".to_string(),
-            note: "对照是重言式：声明与实际取自同一份表头，「字段一致」不代表字段真的对——\
-                   这三条 schema 规则的 0 命中不算结论。",
+            label: text::SRC_SAME.to_string(),
+            note: text::SRC_SAME_NOTE,
             independent: false,
         },
         other => SourceBadge {
-            label: format!("声明来源：{other}（页面不认识这个值）"),
-            note: "产物出现了页面没定义的来源取值，别据此判断对照是否成立；先对齐取值。",
+            label: text::src_unknown(other),
+            note: text::SRC_UNKNOWN_NOTE,
             independent: false,
         },
     })

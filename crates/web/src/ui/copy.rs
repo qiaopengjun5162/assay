@@ -267,6 +267,171 @@ pub mod detail {
     /// 区块标题固定写「AI 解读」，不随状态变化。
     pub const AI_TITLE: &str = "AI 解读";
 
+    /// 详情页其余各段：结论、六维、证据、证明、复核按钮。
+    /// 「这一段的直链」那两句与 `detail_schema` 共用一份，不再各拼一遍。
+    pub const NOT_FOUND: &str = "找不到这个数据集";
+    pub const NOT_FOUND_HINT: &str = "链接可能来自另一份 data.json。";
+
+    /// 结论词。三段都由字段推出，不评价准确性。
+    pub const VERDICT_MANY: &str = "问题较多";
+    pub const VERDICT_UNKNOWN: &str = "无法判断";
+    pub const VERDICT_OKISH: &str = "基本可用";
+
+    /// 结论后面的理由，逐条一句。`{}` 是数字。
+    pub fn reason_cols(declared: usize, sample: usize) -> String {
+        format!("声明 {declared} 列、实际 {sample} 列")
+    }
+    pub fn reason_all_empty(n: u64) -> String {
+        format!("{n} 列整列全空")
+    }
+    pub const REASON_NO_BASIS: &str = "平台既没给字段清单，也没给样例行——没有可下结论的东西";
+
+    /// 六维名与各自的读数。准确性一维恒为「不评价」——没有权威源可比（不变量 6）。
+    pub const DIM_NORMATIVE: &str = "规范性";
+    pub const DIM_COMPLETE: &str = "完整性";
+    pub const DIM_CONSISTENT: &str = "一致性";
+    pub const DIM_TIMELY: &str = "时效性";
+    pub const DIM_REACHABLE: &str = "可访问性";
+    pub const DIM_ACCURATE: &str = "准确性";
+    pub const DIM_DESC_OK: &str = "有说明";
+    pub const DIM_DESC_SHORT: &str = "说明过短";
+    pub fn dim_desc_len(n: usize) -> String {
+        format!("字段说明 {n} 字")
+    }
+    pub fn dim_non_empty(rows: usize, cols: usize) -> String {
+        format!("非空比例 · 样例 {rows} 行 × {cols} 列")
+    }
+    pub fn dim_col_pair(declared: usize, sample: usize) -> String {
+        format!("声明 {declared} 列 / 样例 {sample} 列")
+    }
+    pub const DIM_NOT_GRADED: &str = "不评价";
+    pub const DIM_NO_AUTHORITY: &str = "没有权威源可比对";
+
+    /// 抬头下的信息条。
+    pub const DEPT_LINK_TITLE: &str = "回目录，只看这个部门";
+    pub const CHIP_SCORE: &str = "事实标记 ";
+    pub const CHIP_SCORE_TITLE: &str = "事实标记只用于把事实排先后，不是评分，也不代表数据真假";
+    pub const CHIP_UPDATED_PRE: &str = "最近更新 ";
+    pub const CHIP_OVERDUE: &str = "超过声明更新周期";
+    pub const CHIP_PROVEN: &str = "已生成证明";
+    pub const CHIP_REPORT: &str = "有书面报告";
+    pub const CHIP_REPORT_OPEN: &str = "新标签看报告（.md）";
+    pub const CHIP_REPORT_DL: &str = "下载报告（.md 纯文本）";
+    pub fn seal_unknown(other: &str) -> String {
+        format!("封条算法版本 {other}，页面只实现了 v1：请用 `assay verify-evidence` 复核")
+    }
+
+    /// 六维段与各段的标题。
+    pub const DIMS_TITLE: &str = "GB/T 36344 六维体检（准确性不评价）";
+    pub fn dim_title(std: &str) -> String {
+        format!("GB/T 36344 对应条款：{std}")
+    }
+    pub const MISMATCH_TITLE: &str = "字段对不上的地方";
+    pub const MISMATCH_MISSING: &str = "声明里有、样例里没有：";
+    pub const MISMATCH_EXTRA: &str = "样例里有、声明里没有：";
+    pub const MISMATCH_PREFIX_ONLY: &str =
+        "列数相同但只是加了部门前缀的，不算字段缺失，已在分类里单列。";
+
+    /// 解读状态的两句。
+    pub const EXPLAIN_CHECKED: &str = "数字已核对";
+    pub const EXPLAIN_FAILED: &str = "未通过核对";
+
+    /// 证据段。
+    pub const EVIDENCE_TITLE: &str = "证据包";
+    pub const EVIDENCE_HINT: &str = "接口原始响应逐字节落盘，全程确定性抓取，不经过任何模型。";
+    pub const VERIFY_TITLE: &str = "自己验一遍";
+    pub const VERIFY_BODY: &str = "不用装我们的东西。先在本页点按钮，浏览器会把两个原始文件取回来，在本地重算哈希并跟上表里的 SHA-256 逐字符比对；也可以把原始文件下到同一个目录，跑下面这条命令，输出必须与上面那一环的哈希相同。对不上，就是这份证据被动过。";
+    pub const VERIFY_CMD_LABEL: &str = "复核命令";
+    pub const VERIFY_SHASUM: &str = "Linux 把 shasum -a 256 换成 sha256sum 即可，输出格式一致。命令里已是完整网址，复制到任意电脑的终端都能跑。";
+
+    /// 证明段。
+    pub const PROOF_TITLE: &str = "证明";
+    pub fn proof_body(rows: usize, cols: usize) -> String {
+        format!(
+            "这份报告的数值结论已由 Lean 4 内核复核：样例 {rows} 行 × {cols} 列，{cols} 条定理。"
+        )
+    }
+    pub const PROOF_SHA_PRE: &str = "快照 SHA-256 ";
+    pub const PROOF_LINK: &str = "查看证明详情 →";
+
+    /// 页内复核按钮的四态。
+    pub const VERIFY_IDLE: &str = "只读本页静态文件，不发任何写请求。";
+    pub const VERIFY_RUNNING: &str = "取原始字节中…";
+    pub const ERR_NO_HASH: &str = "拿不到当前地址";
+    pub const LINK_COPIED: &str = "已复制，可直接粘贴";
+    pub const LINK_COPY: &str = "复制本条链接";
+    pub fn copy_failed(e: &str) -> String {
+        format!("复制失败：{e}")
+    }
+    pub const CMD_COPY: &str = "复制命令";
+    pub const CMD_COPIED: &str = "已复制，粘到终端回车即可";
+    pub fn cmd_copy_failed(e: &str) -> String {
+        format!("复制失败：{e}；请手动选中上面的命令")
+    }
+    pub const CMD_HINT: &str = "复制到任意电脑的终端即可运行。";
+    pub const ERR_NO_CLIPBOARD: &str = "浏览器未开放剪贴板（需要 HTTPS 或 localhost）";
+    pub const ERR_CLIPBOARD_FAILED: &str = "剪贴板写入未完成";
+
+    /// 取原始字节时的错误。原文照登，别改写成「加载失败」。
+    pub fn err_file_count(n: usize) -> String {
+        format!("证据条目只给了 {n} 个文件")
+    }
+    pub fn err_fetch(url: &str, e: &str) -> String {
+        format!("取不到 {url}：{e}")
+    }
+    pub fn err_status(url: &str, code: u16) -> String {
+        format!("{url} 返回 HTTP {code}")
+    }
+    pub fn err_body(url: &str, e: &str) -> String {
+        format!("读不出 {url}：{e}")
+    }
+
+    /// 滞后与停更的短语。
+    pub const LAG_UNGRADED: &str = "—（没有样例行，不评）";
+    pub fn lag_days(n: i64) -> String {
+        format!("距上次更新 {n} 天")
+    }
+    /// 更新时间晚于基准日：差多少天写出来，别印成负数。
+    pub fn lag_future(n: i64) -> String {
+        format!("更新时间晚于本批基准日（差 {n} 天），滞后天数算不出来")
+    }
+    pub const LAG_MISSING: &str = "距上次更新：—（没有可用更新时间）";
+    pub fn stopped_with_lag(phrase: &str) -> String {
+        format!("平台标了停更，{phrase}")
+    }
+    pub const STOPPED_NO_LAG: &str = "平台标了停更（没有可用更新时间，说不出停了多久）";
+
+    /// 预览一栏的三个词与三句注。
+    pub const PREVIEW_HEADER_ONLY: &str = "仅表头";
+    pub const PREVIEW_OK: &str = "可预览";
+    pub const PREVIEW_NONE: &str = "无样例";
+    pub const PREVIEW_HEADER_ONLY_NOTE: &str = "平台给了预览接口，但里面没有数据行";
+    pub const PREVIEW_OK_NOTE: &str = "表头与样例可直接读取";
+    pub const PREVIEW_NONE_NOTE: &str = "平台没有提供样例接口";
+
+    /// 声明来源的四档。最后一档是「页面不认识这个值」，别据此判对照成立。
+    pub const SRC_EXTERNAL: &str = "声明来源：外部目录 CSV";
+    pub const SRC_EXTERNAL_NOTE: &str =
+        "对照成立：声明来自平台导出的字段清单，实际来自样例表头，两者不同源。";
+    pub const SRC_DETAIL_API: &str = "声明来源：详情接口";
+    pub const SRC_DETAIL_API_NOTE: &str =
+        "对照成立：声明来自详情接口的字段定义，实际来自样例表头。";
+    pub const SRC_SAME: &str = "声明来源：样例表头（同源）";
+    pub const SRC_SAME_NOTE: &str = "对照是重言式：声明与实际取自同一份表头，「字段一致」不代表字段真的对——这三条 schema 规则的 0 命中不算结论。";
+    pub fn src_unknown(other: &str) -> String {
+        format!("声明来源：{other}（页面不认识这个值）")
+    }
+    pub const SRC_UNKNOWN_NOTE: &str =
+        "产物出现了页面没定义的来源取值，别据此判断对照是否成立；先对齐取值。";
+
+    /// 证明索引页。
+    pub const PROOFS_TITLE: &str = "机器证明索引";
+    pub const PROOFS_LEDE_PRE: &str = "榜上有 ";
+    pub const PROOFS_LEDE_MID: &str = " 条数据集的数值结论由 Lean 4 内核复核过。";
+    pub const PROOFS_LEDE_NEXT: &str = "点开任意一条，进详情后点「查看证明详情」看定理与快照哈希。";
+    pub const PROOFS_NOTE: &str = "这里只列能证的条目。其余数据集要么排在证明覆盖之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。";
+    pub const PROOFS_PAGER: &str = "证明索引分页";
+
     /// 剪贴板写不进去的两句：`file://` 打开时没有接口，浏览器也可能拒绝。
     /// 两句都以「手动选中哈希复制」收尾——失败必须给出能照做的下一步。
     pub const CLIPBOARD_UNAVAILABLE: &str = "拿不到剪贴板接口：手动选中哈希复制";
@@ -643,6 +808,9 @@ pub mod verdict {
     pub const SCOPE_NOTE: &str = "事实标记只用于排序，不是评分。准确性不在评价范围内。";
     /// 证据入口：结论必须带一条能当场复核的链接，不能只给一句话。
     pub const EVIDENCE_ACTION: &str = "↓ 跳到证据，当场重算";
+    /// 紧跟在结论后面、带前导分隔符的范围声明：与 `SCOPE_NOTE` 同一句话，
+    /// 只是视图里接在理由之后，需要那个「 · 」。
+    pub const SCOPE_NOTE_JOINED: &str = " · 事实标记只用于排序，不是评分。准确性不在评价范围内。";
 }
 
 /// 零结果空状态的三段：为什么空、空是不是数据没了、接下来做什么。

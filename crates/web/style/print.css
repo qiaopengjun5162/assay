@@ -47,7 +47,7 @@
   /* 外链把地址印在文字后面；站内 hash 链接不印，印了也没人能输 */
   a[href]:not([href^="#"])::after {
     content: "（" attr(href) "）";
-    font-size: 11px; color: #444; word-break: break-all;
+    font-size: var(--fs-px-11); color: #444; word-break: break-all;
   }
   /* 按钮类链接在屏幕上是 nowrap（一排小胶囊），印上地址就会顶出边框：
      纸面上允许换行，宁可丑也不能让地址跑到框外面去。 */

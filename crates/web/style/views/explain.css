@@ -2,4 +2,4 @@
  *
  * W047 会在这一块上方固定标注「模型生成，不是结论」——那行标注的样式也归这里。
  */
-.explain { font-size: 15px; line-height: 1.7; color: var(--ink-2); margin: 0; }
+.explain { font-size: var(--fs-px-15); line-height: 1.7; color: var(--ink-2); margin: 0; }

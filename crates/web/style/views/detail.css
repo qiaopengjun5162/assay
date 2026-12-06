@@ -5,9 +5,10 @@
  * 它们只在详情相关的页面上出现；等 W039 重排信息架构时再决定要不要提到组件层。
  */
 .detail-title {
-  font-size: 26px;
+  font-size: var(--fs-px-26);
   margin: 6px 0 12px;
   line-height: 1.3;
+  text-wrap: balance;
 }
 .meta-chips {
   display: flex;
@@ -30,7 +31,7 @@
 }
 .dim h3 {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: var(--fs-px-15);
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -43,7 +44,7 @@
 }
 .dim .verdict-inline {
   font-family: var(--mono);
-  font-size: 16px;
+  font-size: var(--fs-px-16);
   font-weight: 700;
   margin: 0 0 4px;
 }
@@ -64,11 +65,12 @@
 }
 .panel h2 {
   margin: 0 0 10px;
-  font-size: 16px;
+  font-size: var(--fs-px-16);
+  text-wrap: balance;
 }
 .panel h3 {
   margin: 16px 0 6px;
-  font-size: 14px;
+  font-size: var(--fs-px-14);
 }
 .panel p {
   margin: 8px 0;
@@ -96,7 +98,7 @@ h2.section[id] {
 .sec-link {
   margin-left: 6px;
   font-weight: 400;
-  font-size: 13px;
+  font-size: var(--fs-px-13);
   color: var(--muted);
   text-decoration: none;
   opacity: 0.55;
@@ -126,7 +128,7 @@ h2.section[id] {
   color: var(--ink);
 }
 .onboarding p {
-  font-size: 14px;
+  font-size: var(--fs-px-14);
   color: var(--ink-2);
 }
 
@@ -143,12 +145,12 @@ h2.section[id] {
 }
 .boundary-item dt {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-px-14);
   color: var(--ink);
 }
 .boundary-item dd {
   margin: 3px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-px-13);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }

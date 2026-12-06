@@ -26,6 +26,8 @@ web-sys = { version = "0.3", features = [
   "ServiceWorker",
   "MessageEvent",
   "Node",
+  # 虚拟滚动（W034）要一次读出视窗内的行节点：`query_selector_all` 返回 NodeList。
+  "NodeList",
   "Navigator",
   "Clipboard",
   "Document",

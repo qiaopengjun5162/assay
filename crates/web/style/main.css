@@ -44,6 +44,7 @@
 @import "./components/drawer.css";
 @import "./components/modal.css";
 @import "./components/verdict.css";
+@import "./components/virtual.css";
 @import "./charts/axis.css";
 @import "./charts/palette.css";
 @import "./charts/line.css";

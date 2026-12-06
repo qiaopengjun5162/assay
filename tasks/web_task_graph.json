@@ -757,7 +757,7 @@
       "area": "board",
       "kind": "perf",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "虚拟滚动",
       "why": "分页把 500 行切成 20 页，跨页比较就得来回点。虚拟滚动让一整批数据在同一屏里滚动可读，同时不牺牲首屏速度。",
       "files": [

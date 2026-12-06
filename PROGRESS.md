@@ -41,6 +41,13 @@
   负向用例造不出样本时也直接红，不再退化成「门禁不拦」。
 - 变异门禁：`diff.rs` 的报告正文原先几乎没有断言（删字段、挪截断边界、换掉 `short()` 都全绿），
   实跑后补齐用例，51 个变异体 49 caught / 2 unviable / 0 missed。
+- 变异门禁（第二批，`drift.rs`）：`Summary::has_metric` 是一张手写的 11 条 match 臂，
+  而测试基准场景 `base()` 只填了其中 10 个指标，`emptyRateOver30` 那条永远走不到——
+  删掉它，那个指标就从 `to_baseline_text` 盖出来的 `fields` 里悄悄消失，读侧闭包
+  两边一起少、照样自洽。补 `every_metric_key_with_a_value_is_reported_by_name`
+  （11 个指标全有值时必须逐个点名，空 summary 一个都不报）之后，该文件
+  103 个变异体：97 caught / 2 missed（均在白名单：等价变异 + 待补的 0.005 边界）/
+  4 unviable / **0 未登记**。
 - 第二平台目录：`crates/core/src/shenzhen_source.rs` 匿名枚举深圳目录，2026-12-05 实抓
   2,781 条 / 2 页，与平台自报市级 1,743 + 区级 1,038 一致（`--run-ignored` 可复跑）；
   逐条体检**刻意未开**：目录只给字段数量、不给字段名与说明字数，硬跑会把 2,781 条全判成

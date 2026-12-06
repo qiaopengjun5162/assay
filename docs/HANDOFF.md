@@ -148,8 +148,10 @@
 4. **合完有三件事必须重算，不跑就一定红**：`task-graph.py --sync`（两张生成页）、
    `decisions-index.py --write`（索引表）、`taplo fmt .cargo/mutants.toml`
    （新增条目会让整列注释重新对齐，不重排就停在 `fmt-check`）。
-   另外 `check-claims` 要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，
-   新工作树里 `ln -s` 一下即可——那不是合并的问题，是环境缺件。
+   另外 `check-claims` 原先要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，
+   新工作树里得 `ln -s` 一下——那不是合并的问题，是环境缺件。
+   （2026-12-06 已改：这两处引用搬进入库的 `web/` 与 `docs/ARTIFACT_FACTS.json`，
+   干净检出直接跑绿，`ln -s` 那一步不再需要；见下方「数字自带出处」的补注。）
 5. **解完冲突别用 grep 自查**：BSD grep 的 `\|` 交替会静默失效，
    `grep '<<<<<<<\|>>>>>>>'` 没有输出**不等于**没有标记。今天我就这样把一个还带
    `>>>>>>>` 的 `mutants.toml` 提交了，是 `taplo fmt --check` 抓出来的。
@@ -171,10 +173,15 @@
 已完成（2026-12-05 · 可核对性建设：每个数字有出处、每条边界写清、空批次不装绿）：
 
 - **数字自带出处**：`docs/SUBMISSION.md` 里 29 个数字加了机器可核标注，
-  形如 `<!--claim: out-full/proofs.json#theorems-->`。`scripts/check-claims.py` 每次
+  形如 `<!--claim: web/data.json#summary.audited-->`。`scripts/check-claims.py` 每次
   `just check` 重算一遍，正文写 24,321 而来源是 24,322 就红。三种标注分工：
   机核 / 一次性实测（`claim-manual`）/ 不是我方的结果（`claim-skip`）。
-  引用语法只认四种：`path#字段`、`a#k / b#k %`、`count:glob`、`dircount:glob`。
+  引用语法六种：`path#字段`、`a#k / b#k %`、`count:glob`、`dircount:glob`、
+  `theorems:<.lean 文件>`、`where:<文件>#<数组>.<字段>=<值>`。
+  （2026-12-06 改：原先 15 处引用指向 `out-full/`、`out-hzdata-20261204/`，那是
+  `.gitignore` 的跑批目录——干净检出上必然缺，门禁恒红，且报出来的是一句
+  「15 处不一致」，读的人只会以为文档在撒谎。现在全部落在入库产物上，且
+  「产物没生成」与「数字写错」分成退出码 2 / 1 两条路。）
 - **边界页** `docs/BOUNDARIES_ZH.md`：按 GB/T 36344 一维一节，每节固定三栏
   「算什么 / 不算什么 / 为什么这么切」。准确性那一维**空着**，并写明它缺的是
   「对照物」——不是「留白」（留白是机器判不了请你判断，两件事不能混）。

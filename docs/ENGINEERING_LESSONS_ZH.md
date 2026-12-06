@@ -787,6 +787,22 @@ API 直查 `/git/ref/heads/<b>` 或 `/pulls/<n>` 才准。
 `gh pr view 163` 显示 `refactor/raw-table -> main` 为 OPEN。修复前该场景被判 RUN，
 纯文档 PR（#186）修复后判 SKIP、整轮 4 分钟内绿。
 
+**2026-12-06 补记（D99）：上面的基线只对「一次推一个提交」成立。** 修法 ②取的是
+`target^1`，即 PR 头提交的父提交。一次推多个提交时（本机攒了 4 个再推），只有
+最后那个被算进 diff：`d536a42..c214f5f` 这一推里有「补 drift 的变异断言」和
+「check-claims 排版」两个代码提交，末条 `c214f5f` 只改 `PROGRESS.md`，于是 `changes`
+判 `mutants=false`，那两个代码提交在同一推里一起被跳过。而变异门禁跑的是整棵树，
+被跳过的那一轮本来会覆盖它们——「省机」变成了「漏判」。
+
+改判整个 PR 的差异（`github.event.pull_request.base.sha`），纯文档 PR 照旧跳过；
+push 到 `main` 仍用 `event.before`（本仓库的 `on.push` 只监听 `main`，所以
+feature 分支上的推送根本不会产生 `push` 事件）。
+
+还有一句比基线更要紧：**skipped 不等于通过，但 GitHub 把 skipped 的必需检查算作通过**。
+状态栏只有一个灰对勾，照常能让分支保护放行；「跳过不等于通过」只写在 job 日志与
+step summary 里，而没人会去点开一个灰色的对勾读它。所以这类门禁的判定结果必须是
+「真的跑了」，不能是「没东西可跑」。
+
 ### 门禁验的对象不在仓库里，它就只在你那台机器上存在
 
 **现象：** `just check` 停在 `[37/40] 0.2s / 预算 10s fail check-claims`，报 15 处

@@ -350,16 +350,23 @@ pub(crate) fn checks_section(
     }
 }
 
-/// 榜单一行。
+/// 一行里可以复用的几段：名称、副行、标签。表格排布与 `<div>` 排布各取所需。
 ///
-/// 行不再是整块 `<a>`：小标签要各自跳到规则表，而 `<a>` 里套 `<a>` 是非法嵌套，
-/// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
-/// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
-/// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
-///
-/// `query` 只用于高亮命中段。没有搜索上下文的列表（详情页相关条目、看板小榜）
-/// 传空串：空查询切出零个命中段，渲染出来的就是原文。
-pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) -> impl IntoView {
+/// 两套排布（`row_view` 的 div 栅格、`row_cells` 的表格格）如果各拼一遍标签，
+/// 文案会先分叉、再由某次「顺手改一处」彻底走岔。所以分的是**壳**，不是内容：
+/// 这里产出的三块视图两种排布共用，谁也不再自己拼一遍 chip。
+pub(crate) struct RowParts {
+    /// 状态类名（`bad` / `warn` / 空串）。左描边用，不是内容是状态。
+    pub flash: &'static str,
+    pub href: String,
+    pub id: String,
+    pub name: AnyView,
+    pub meta: AnyView,
+    pub chips: AnyView,
+}
+
+/// 把一行拆成可复用的几段。`query` 只用于高亮命中段；没有搜索上下文的列表传空串。
+pub(crate) fn row_parts(r: &Row, query: &str) -> RowParts {
     let id = r.id.clone();
     let href = format!("#/detail/{}", urlencoding(&id));
     // 名称与部门是行里唯一可见的两段可搜文本，命中就标在这两段上。
@@ -372,9 +379,9 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) ->
         && !name_runs.iter().any(|s| s.hit)
         && !dept_runs.iter().any(|s| s.hit);
     let flash = if r.score >= 8.0 {
-        " bad"
+        "bad"
     } else if r.score >= 5.0 {
-        " warn"
+        "warn"
     } else {
         ""
     };
@@ -411,32 +418,103 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) ->
     if r.proof.is_some() {
         chips.push(("chip ok", "已证".into(), None));
     }
+    let cycle = r.cycle_label();
+    let score = format!("{:.1}", r.score);
+    let meta = view! {
+        {marked(dept_runs)} " · " {cycle} " · 事实标记 " {score}
+        {note_only.then(|| view! {
+            <span class="hit-why" title="关键词只出现在 AI 解读正文里，行里只标出能标的两段">
+                " · AI 解读里命中"
+            </span>
+        })}
+    };
+    let chips = view! {
+        <div class="chips">
+            {chips.into_iter().map(|(c, t, rule)| match rule {
+                Some(rule) => view! {
+                    <a class=c href=rule_href(rule) title="这条标签出自哪条判定规则">{t}</a>
+                }.into_any(),
+                None => view! { <span class=c>{t}</span> }.into_any(),
+            }).collect_view()}
+        </div>
+    };
+    RowParts {
+        flash,
+        href,
+        id,
+        name: marked(name_runs),
+        meta: meta.into_any(),
+        chips: chips.into_any(),
+    }
+}
+
+/// 榜单一行。
+///
+/// 行不再是整块 `<a>`：小标签要各自跳到规则表，而 `<a>` 里套 `<a>` 是非法嵌套，
+/// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
+/// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
+/// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
+///
+/// `query` 只用于高亮命中段。没有搜索上下文的列表（详情页相关条目、看板小榜）
+/// 传空串：空查询切出零个命中段，渲染出来的就是原文。
+pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) -> impl IntoView {
+    let p = row_parts(&r, query);
+    let id = p.id.clone();
+    let class = if p.flash.is_empty() {
+        "row".to_string()
+    } else {
+        format!("row {}", p.flash)
+    };
+    let RowParts {
+        href,
+        name,
+        meta,
+        chips,
+        ..
+    } = p;
     view! {
-        <div class=format!("row{flash}")>
+        <div class=class>
             <span class="num">{i + 1}</span>
             <div class="main">
                 <a class="rowlink" href=href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
-                    <div class="name">{marked(name_runs)}</div>
-                    <div class="meta">
-                        {marked(dept_runs)} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}
-                        {note_only.then(|| view! {
-                            <span class="hit-why" title="关键词只出现在 AI 解读正文里，行里只标出能标的两段">
-                                " · AI 解读里命中"
-                            </span>
-                        })}
-                    </div>
+                    <div class="name">{name}</div>
+                    <div class="meta">{meta}</div>
                 </a>
             </div>
-            <div class="chips">
-                {chips.into_iter().map(|(c, t, rule)| match rule {
-                    Some(rule) => view! {
-                        <a class=c href=rule_href(rule) title="这条标签出自哪条判定规则">{t}</a>
-                    }.into_any(),
-                    None => view! { <span class=c>{t}</span> }.into_any(),
-                }).collect_view()}
-            </div>
+            {chips}
         </div>
     }
+}
+
+/// 同一行的表格格：`(状态类名, 各列格子)`。
+///
+/// 格子顺序**必须**与 `ui::table::BOARD_COLUMNS` 一致（名称 / 空值率 / 停更天数 / 标签）；
+/// 序号列不给格子——那一列由表格按全局序号自己填，`fit` 会补洞也会截多。
+pub(crate) fn row_cells(
+    r: &Row,
+    route: RwSignal<Route>,
+    query: &str,
+) -> (&'static str, Vec<AnyView>) {
+    let p = row_parts(r, query);
+    let id = p.id.clone();
+    let empty = if r.empty_rate > 0.0 {
+        format!("{:.1}%", r.empty_pct())
+    } else {
+        "—".to_string()
+    };
+    let lag = r
+        .lag_days
+        .map_or_else(|| "—".to_string(), |d| d.to_string());
+    let name = view! {
+        <a class="rowlink" href=p.href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
+            <div class="name">{p.name}</div>
+            <div class="meta">{p.meta}</div>
+        </a>
+    };
+    (
+        p.flash,
+        vec![name.into_any(), empty.into_any(), lag.into_any(), p.chips],
+    )
 }
 
 /// 把切好的片段渲染成「原文 + `<mark>`」。

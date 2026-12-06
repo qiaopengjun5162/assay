@@ -4,10 +4,10 @@
 //! 只做组合根：持有全局信号、分派视图。视图实现分别落在 board / dashboard / detail / shell。
 
 use crate::model::Data;
-use crate::pager;
 use crate::shell::{fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::footer::SiteFooter;
 use crate::ui::skeleton::skeleton_view;
+use crate::ui::table;
 use crate::ui::topbar::Topbar;
 use crate::views::board::{list_view, Filters};
 use crate::views::dashboard::{checks_page, dept_view, depts_index};
@@ -269,7 +269,7 @@ pub fn App() -> impl IntoView {
                     } else {
                         // 先算好句子，再让它进视图：`{err}` 会在视图里被移动，
                         // 之后再借 `err` 就编译不过了。
-                        let fail_notice = pager::load_failed_notice(&err);
+                        let fail_notice = table::load_failed_notice(&err);
                         view! {
                             <section class="panel" role="alert">
                                 <h2>"展板数据没能载入"</h2>
@@ -295,7 +295,7 @@ pub fn App() -> impl IntoView {
                     let no_rows = d.datasets.is_empty();
                     view! {
                         {no_rows.then(|| {
-                            let (title, body) = pager::empty_state_notice();
+                            let (title, body) = table::empty_state_notice();
                             view! {
                                 <div class="load-notice" role="status">
                                     <strong>{title}"："</strong>{body}
@@ -315,7 +315,7 @@ pub fn App() -> impl IntoView {
                     let dept_total = d.summary.by_dept.len();
                     let page_sig = depts_page;
                     view! {
-                        {move || pager::out_of_range_notice(page_sig.get(), dept_total)
+                        {move || table::out_of_range_notice(page_sig.get(), dept_total)
                             .map(|msg| view! {
                                 <p class="load-notice" role="status">{msg}</p>
                             })}

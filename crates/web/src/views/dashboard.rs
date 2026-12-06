@@ -2,13 +2,13 @@
 
 use crate::charts::{self, Bar};
 use crate::model::{Data, Row};
-use crate::pager;
 use crate::shell::{
     boundary_notice, checks_section, fmt_num, pager_nav, row_view, urlencoding, Route,
 };
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::copy::dashboard as text;
 use crate::ui::kpi::{self, KpiBar, KpiRow, KpiValue, Tier};
+use crate::ui::table;
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，
@@ -269,8 +269,8 @@ pub(crate) fn depts_index(
         </p>
         <p class="verify"><a class="btn" href="#/">{text::BACK_CATALOG}</a></p>
         {move || {
-            let cur = pager::clamp_page(page.get(), count);
-            let (_, here) = pager::slice(&names, cur);
+            let cur = table::clamp_page(page.get(), count);
+            let (_, here) = table::slice(&names, cur);
             let cards = here
                 .iter()
                 .map(|name| {
@@ -424,8 +424,8 @@ pub(crate) fn dept_view(
                 // 一个部门最多能占几十条榜上行（慈溪市 43 条），整段铺开在手机上
                 // 要滑很久才见到页脚；和榜单、部门索引共用同一套分页。
                 {move || {
-                    let cur = pager::clamp_page(page.get(), shown);
-                    let (_, here) = pager::slice(&listed, cur);
+                    let cur = table::clamp_page(page.get(), shown);
+                    let (_, here) = table::slice(&listed, cur);
                     let rows_view = here
                         .iter()
                         .map(|(i, r)| row_view(*i, r.clone(), route, ""))

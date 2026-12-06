@@ -1,10 +1,10 @@
 //! 详情页、证明索引与证明页，含浏览器内复核按钮。
 
 use crate::model::{Data, Row};
-use crate::pager;
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
 use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
+use crate::ui::table;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use crate::views::detail_evidence;
 use crate::views::detail_explain;
@@ -39,8 +39,8 @@ pub(crate) fn proofs_index(
         </p>
         <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
         {move || {
-            let cur = pager::clamp_page(page.get(), count);
-            let (_, here) = pager::slice(&proven, cur);
+            let cur = table::clamp_page(page.get(), count);
+            let (_, here) = table::slice(&proven, cur);
             let rows = here
                 .iter()
                 .map(|(i, r)| row_view(*i, r.clone(), route, ""))

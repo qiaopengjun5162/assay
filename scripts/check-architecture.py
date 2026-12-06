@@ -97,7 +97,12 @@ FACTS_PATTERNS = (
     (re.compile(r"\bFacts\s*\{"), "写了 `Facts { ... }` 字面量"),
 )
 
-EXCLUDED_DIR_PARTS = {"target", "dist", "vendor", ".workbuddy", ".git", "node_modules"}
+# `.worktrees` 是并行开发时挂在主仓库里的独立 checkout：它有自己的 git 状态，
+# 里面的代码归那个分支管，不算本仓库的边界。漏掉它会在主工作区跑门禁时把
+# 别人分支的越界代码算到自己头上——CI 全新 checkout 不受影响，只有本地会红。
+EXCLUDED_DIR_PARTS = {
+    "target", "dist", "vendor", ".workbuddy", ".git", "node_modules", ".worktrees",
+}
 
 Violation = tuple[str, str]  # (位置, 人话说明)
 
@@ -616,6 +621,15 @@ def selftest() -> int:
             "#[cfg(test)]\nmod tests {\n"
             "    fn t(d: &D) { let _ = crate::checks::Facts::of(d); }\n"
             "}\n",
+        ),
+        False,
+        "",
+    )
+    case(
+        "嵌套 worktree 里的越界代码不算边界破坏",
+        lambda r: _write(
+            r / ".worktrees/w085/crates/core/src/aggregate.rs",
+            "pub fn f(d: &D) { let _ = crate::checks::Facts::of(d); }\n",
         ),
         False,
         "",

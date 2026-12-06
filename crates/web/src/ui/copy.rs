@@ -667,3 +667,48 @@ pub mod topbar {
     pub const NAV_PROOFS: &str = "证明";
     pub const NAV_CHECKS: &str = "判定规则";
 }
+
+/// 页脚：批次时间、两条口径、复现命令与出口。
+///
+/// 这一块把站点的可信度押在「你能自己验」上，所以时间必须说清是数据那批的、
+/// 命令必须真能跑；两条口径不在这里抄，从 `shell::boundary_notice()` 取。
+pub mod footer {
+    /// 页脚连接各项用的间隔符。
+    pub const DOT: &str = " · ";
+    /// 页脚挑的那两条口径，按 `boundary_notice()` 的标题逐字匹配。
+    pub const SCOPE_HEAD_1: &str = "不评价准确性";
+    pub const SCOPE_HEAD_2: &str = "样例级";
+    pub const SCOPE_LABEL: &str = "本站的口径";
+    /// 标题与说明之间的破折号。
+    pub const SCOPE_DASH: &str = " —— ";
+
+    pub const GENERATED_PRE: &str = "体检于 ";
+    pub const GENERATED_TITLE: &str =
+        "取自 data.json 的 generatedAt：这是数据那批的时间，不是你打开页面的时间";
+    pub const COUNT_MID: &str = " · 共 ";
+    pub const COUNT_SUF: &str = " 个数据集，展示前 ";
+    pub const COUNT_TAIL: &str = " 个 · ";
+
+    /// 数据来源。`{}` 由调用方填，缺字段时说「未标注」而不猜一个平台。
+    pub fn source(s: &str) -> String {
+        format!("数据来源 {s}")
+    }
+    pub const SOURCE_MISSING: &str = "数据来源未标注（产物里没有 source 字段）";
+
+    /// 复现命令的固定前缀与原文。
+    pub const VERIFY_PRE: &str = "自己验一遍（在产物目录下执行，点一下即全选）：";
+    pub const VERIFY_CMD: &str =
+        "assay verify-bundle --root web && assay verify-evidence web/data.json web/evidence";
+    pub const VERIFY_TITLE: &str = "复制后到仓库根目录或解压好的发布包里执行";
+
+    /// 页脚的五个出口。
+    pub const LINK_CHECKS: &str = "判定规则（10 条检查项）";
+    pub const LINK_SOURCE: &str = "源码";
+    pub const LINK_DOWNLOAD: &str = "下载校验器（离线复核）";
+    pub const LINK_DECISIONS: &str = "方法与决策记录";
+    pub const LINK_ISSUE: &str = "发现算错了？开 issue";
+
+    /// 尾注：纯静态、不埋点，重算用的是读者自己的 CPU。
+    pub const NOTE: &str = "这是一个纯静态页面：没有账号、没有埋点、不向服务器发任何写请求。";
+    pub const NOTE_CPU: &str = "「在浏览器里重算」用的是你自己这台机器上的 CPU。";
+}

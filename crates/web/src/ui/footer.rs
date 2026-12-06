@@ -13,6 +13,7 @@
 //! 代价是改一条忘一条时，页脚会和判定规则页各说各的——没有任何测试会红。
 
 use crate::shell::{boundary_notice, fmt_num};
+use crate::ui::copy::footer as text;
 use leptos::prelude::*;
 
 /// 页脚只放这两条口径（`boundary_notice()` 里的标题，逐字）。
@@ -20,7 +21,7 @@ use leptos::prelude::*;
 /// 取两条而不是四条：页脚是每页都印的，四条全铺开就变成了背景噪音；
 /// 「不评准确性」与「样例级」恰好是读者最容易误读的两条，其余两条留给
 /// 判定规则页与读者自己去点。
-const FOOTER_SCOPE: [&str; 2] = ["不评价准确性", "样例级"];
+const FOOTER_SCOPE: [&str; 2] = [text::SCOPE_HEAD_1, text::SCOPE_HEAD_2];
 
 /// 页脚那两条口径，按 `FOOTER_SCOPE` 的顺序取。
 ///
@@ -46,8 +47,7 @@ pub(crate) fn scope_lines() -> Vec<(&'static str, &'static str)> {
 ///
 /// 路径写的是 `web/`：那是仓库与下载包里的产物目录。读者把自己的 `data.json`
 /// 放进别的目录时，这两处路径跟着换——页脚不能假装知道他会放哪。
-pub(crate) const VERIFY_CMD: &str =
-    "assay verify-bundle --root web && assay verify-evidence web/data.json web/evidence";
+pub(crate) const VERIFY_CMD: &str = text::VERIFY_CMD;
 
 /// 页脚那句「数据来源」。
 ///
@@ -59,8 +59,8 @@ pub(crate) const VERIFY_CMD: &str =
 /// 第 5 条要求页脚写「实际调用的接口」，而猜一个出来正好违反它。
 pub(crate) fn source_line(source: Option<String>) -> String {
     match source.map(|s| s.trim().to_string()) {
-        Some(s) if !s.is_empty() => format!("数据来源 {s}"),
-        _ => "数据来源未标注（产物里没有 source 字段）".to_string(),
+        Some(s) if !s.is_empty() => text::source(&s),
+        _ => text::SOURCE_MISSING.to_string(),
     }
 }
 
@@ -76,21 +76,21 @@ pub(crate) fn SiteFooter(
     view! {
         <footer class="site">
             <p>
-                "体检于 "
-                <span class="nw" title="取自 data.json 的 generatedAt：这是数据那批的时间，不是你打开页面的时间">
+                {text::GENERATED_PRE}
+                <span class="nw" title=text::GENERATED_TITLE>
                     {generated_at}
                 </span>
-                " · 共 " {fmt_num(total)}
-                " 个数据集，展示前 " {shown.to_string()} " 个 · " {source_line(source)}
+                {text::COUNT_MID} {fmt_num(total)}
+                {text::COUNT_SUF} {shown.to_string()} {text::COUNT_TAIL} {source_line(source)}
             </p>
-            <ul class="foot-scope" aria-label="本站的口径">
+            <ul class="foot-scope" aria-label=text::SCOPE_LABEL>
                 {scope_lines()
                     .into_iter()
                     .map(|(title, detail)| {
                         view! {
                             <li>
                                 <strong>{title}</strong>
-                                " —— "
+                                {text::SCOPE_DASH}
                                 {detail}
                             </li>
                         }
@@ -98,35 +98,35 @@ pub(crate) fn SiteFooter(
                     .collect_view()}
             </ul>
             <p class="foot-verify">
-                "自己验一遍（在产物目录下执行，点一下即全选）："
-                <code class="cmd" title="复制后到仓库根目录或解压好的发布包里执行">{VERIFY_CMD}</code>
+                {text::VERIFY_PRE}
+                <code class="cmd" title=text::VERIFY_TITLE>{VERIFY_CMD}</code>
             </p>
             <p class="foot-links">
-                <a href="#/checks">"判定规则（10 条检查项）"</a>
-                " · "
+                <a href="#/checks">{text::LINK_CHECKS}</a>
+                {text::DOT}
                 <a href="https://github.com/qiaopengjun5162/assay" target="_blank" rel="noopener">
-                    "源码"
+                    {text::LINK_SOURCE}
                 </a>
-                " · "
+                {text::DOT}
                 <a href="https://github.com/qiaopengjun5162/assay/releases/latest"
                     target="_blank"
                     rel="noopener">
-                    "下载校验器（离线复核）"
+                    {text::LINK_DOWNLOAD}
                 </a>
-                " · "
+                {text::DOT}
                 <a href="https://github.com/qiaopengjun5162/assay/blob/main/docs/DECISIONS.md"
                     target="_blank"
                     rel="noopener">
-                    "方法与决策记录"
+                    {text::LINK_DECISIONS}
                 </a>
-                " · "
+                {text::DOT}
                 <a href="https://github.com/qiaopengjun5162/assay/issues" target="_blank" rel="noopener">
-                    "发现算错了？开 issue"
+                    {text::LINK_ISSUE}
                 </a>
             </p>
             <p class="hint">
-                "这是一个纯静态页面：没有账号、没有埋点、不向服务器发任何写请求。"
-                "「在浏览器里重算」用的是你自己这台机器上的 CPU。"
+                {text::NOTE}
+                {text::NOTE_CPU}
             </p>
         </footer>
     }
@@ -161,8 +161,8 @@ mod tests {
     fn scope_lines_are_taken_from_the_boundary_notice() {
         let lines = scope_lines();
         assert_eq!(lines.len(), 2, "页脚该有两条口径，实际 {lines:?}");
-        assert_eq!(lines[0].0, "不评价准确性");
-        assert_eq!(lines[1].0, "样例级");
+        assert_eq!(lines[0].0, text::SCOPE_HEAD_1);
+        assert_eq!(lines[1].0, text::SCOPE_HEAD_2);
         for got in &lines {
             assert!(
                 boundary_notice().contains(got),

@@ -655,7 +655,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "纯 Rust 搜索索引",
       "why": "现在搜索是每次输入全表 contains，中文还只能整串命中。索引把中文按二元组切、英文按词切，输入即命中，且全程不碰 JS。",
       "files": [

@@ -141,9 +141,13 @@ pub fn App() -> impl IntoView {
             match JsFuture::from(file.text()).await {
                 Ok(js) => {
                     let text = js.as_string().unwrap_or_default();
-                    match crate::model::parse_uploaded_data(&text) {
-                        Ok(d) => {
-                            data.set(Some(d));
+                    // `apply` 只在解析成功时才把新数据写进 `loaded`：失败时旧数据
+                    // 一个字节都不动（见 `domain::validate` 的同名测试）。
+                    let mut loaded = None;
+                    let parsed = crate::model::parse_uploaded_data(&text);
+                    match crate::domain::validate::apply(&mut loaded, parsed) {
+                        Ok(()) => {
+                            data.set(loaded);
                             source_label.set(format!("你载入的 {name}"));
                             load_error.set(String::new());
                         }
@@ -171,7 +175,32 @@ pub fn App() -> impl IntoView {
                     let _ = el.dyn_ref::<web_sys::HtmlElement>().map(|h| h.focus());
                 }
             }>"跳到主要内容"</a>
-            {/* 顶栏之上的一条仪表行：状态灯 + 本批规模 + 存证/证明条数 + 批次日期。
+            // 顶栏（品牌、数据来源、四个导航入口）在 `ui/topbar.rs`。
+            // 「当前在哪一项」由 `Nav::of` 从路由反推，四个链接与高亮
+            // 是同一张表的两面，不在这里各写一遍。
+            <Topbar route=route source=source_label>
+                <div class="load-own">
+                    <label class="load-btn" title="选一个自己用 assay export 导出的 data.json，网页立刻改成你的数据">
+                        "载入我的 data.json"
+                        <input type="file" accept=".json,application/json" on:change=move |ev| {
+                            if let Some(input) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                on_upload(input);
+                            }
+                        } />
+                    </label>
+                    {move || (source_label.get() != "本站展板数据").then(|| view! {
+                        <button type="button" class="load-reset" on:click=move |_| on_reset()>"恢复展板"</button>
+                    })}
+                </div>
+            </Topbar>
+            {/* 顶栏之下的仪表状态行：状态灯 + 本批规模 + 存证/证明条数 + 批次日期。
+
+                位置在顶栏**之后**，不在之前。顶栏在宽屏下用一层 `position: fixed`
+                的 `::before` 铺满视口顶部 56px 做吸顶背景（topbar.css 里那套出血方案），
+                放在它前面的东西会被这层背景盖住——实测第一版就是这么消失的。
+
+                滚动时它会随内容一起滚走，顶栏留在顶部：这是对的，状态行是页面的
+                抬头，不是常驻控件。
 
                 `aria-hidden` 是刻意的：这四个数在下面的 KPI 区和正文里各有一份，
                 读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
@@ -195,24 +224,6 @@ pub fn App() -> impl IntoView {
                 })}
                 <span class="inst-tail"><span class="inst-caret"></span></span>
             </div>
-            // 顶栏（品牌、数据来源、四个导航入口）在 `ui/topbar.rs`。
-            // 「当前在哪一项」由 `Nav::of` 从路由反推，四个链接与高亮
-            // 是同一张表的两面，不在这里各写一遍。
-            <Topbar route=route source=source_label>
-                <div class="load-own">
-                    <label class="load-btn" title="选一个自己用 assay export 导出的 data.json，网页立刻改成你的数据">
-                        "载入我的 data.json"
-                        <input type="file" accept=".json,application/json" on:change=move |ev| {
-                            if let Some(input) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
-                                on_upload(input);
-                            }
-                        } />
-                    </label>
-                    {move || (source_label.get() != "本站展板数据").then(|| view! {
-                        <button type="button" class="load-reset" on:click=move |_| on_reset()>"恢复展板"</button>
-                    })}
-                </div>
-            </Topbar>
             <main id="main" tabindex="-1">
             {move || {
                 let err = load_error.get();

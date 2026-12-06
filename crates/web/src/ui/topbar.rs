@@ -13,6 +13,7 @@
 
 use crate::shell::Route;
 use crate::ui::copy::topbar as text;
+use crate::ui::theme::ThemeSwitch;
 use leptos::prelude::*;
 
 /// 顶栏上的一个入口。
@@ -129,6 +130,9 @@ pub(crate) fn Topbar(
                     })
                     .collect_view()}
             </nav>
+            // 配色三态（W013）：跟在导航后面、上传区之前。顶栏是它唯一的位置——
+            // 配色是全局观感，不属于任何一页，收进某个视图就会出现「换个页面就没得调」。
+            <ThemeSwitch />
             {children()}
         </header>
     }

@@ -392,7 +392,7 @@
       "area": "design",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "深色模式与三态切换",
       "why": "只有浅色等于把一半使用场景（夜间、投屏、开发终端）排除在外。三态 auto/light/dark 且跟随系统变化，是配得上「工具」而不是「网页」的最低要求。",
       "files": [

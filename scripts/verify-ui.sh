@@ -114,7 +114,7 @@ async function route(w, doc, hash, ready, label) {
 }
 
 f.onload = async () => {
-  const w = f.contentWindow, doc = f.contentDocument;
+  let w = f.contentWindow, doc = f.contentDocument;
   try {
     // ① 榜单：搜索 → 清除 → 翻页 → 跳末页 → 进去详情 → 回来页码还在
     if (!await until(() => rows(doc).length === 25, '榜单首屏')) { done(); return; }
@@ -131,6 +131,55 @@ f.onload = async () => {
     // 视觉上毫无变化——只有用读屏的人会发现，所以至少把它钉住。
     ck('分页计数是 live region',
        doc.querySelector('.pager-count[role="status"]') !== null, 'pager-count');
+
+    // 配色三态（W013）：跟随系统 / 亮 / 暗。
+    //
+    // 断言的是「按下态、DOM 结论、本地存储三者同源」，不是「颜色变了」——只量颜色的话，
+    // 按钮按下去什么都不记住也是绿的。三格必须恰好一格按下：两格同时亮着，读者
+    // 分不出当前是哪一档。
+    const ts = () => [...doc.querySelectorAll('.tswitch .tswitch-btn')];
+    const pressedMode = () => ts().filter(b => b.getAttribute('aria-pressed') === 'true')
+      .map(b => b.dataset.mode);
+    const rootTheme = () => doc.documentElement.getAttribute('data-theme');
+    const stored = () => { try { return w.localStorage.getItem('assay.theme'); } catch { return null; } };
+    const byMode = m => ts().find(b => b.dataset.mode === m);
+    const state = () => 'theme=' + rootTheme() + ' pressed=' + pressedMode().join(',') +
+      ' stored=' + stored();
+    ck('顶栏有三格配色，恰好一格按下', ts().length === 3 && pressedMode().length === 1,
+       ts().map(b => b.dataset.mode + (b.getAttribute('aria-pressed') === 'true' ? '✓' : ''))
+         .join(' '));
+    byMode('dark').click();
+    await sleep(200);
+    ck('点「暗」：结论与按下态一起落到 dark 并记住',
+       rootTheme() === 'dark' && pressedMode()[0] === 'dark' && stored() === 'dark', state());
+    byMode('light').click();
+    await sleep(200);
+    ck('点「亮」：即使系统是深色也压成 light',
+       rootTheme() === 'light' && pressedMode()[0] === 'light' && stored() === 'light', state());
+    // 刷新：偏好必须还在。只在内存里生效的开关，读者第二天打开就没了。
+    //
+    // 三个坑：reload 之后 `contentDocument` 会换成**另一个**文档，旧文档还能查到
+    // 25 行（但它已经不在渲染里，量出来的全是 0，点击也不生效）；`onload` 挂着的话
+    // 会把这一整套走查再跑一遍；换文档之后 `contentWindow` 也要重新取。
+    const before = f.contentDocument;
+    f.onload = null;
+    w.location.reload();
+    if (!await until(() => f.contentDocument && f.contentDocument !== before
+                      && f.contentDocument.readyState === 'complete', '刷新出新文档')) {
+      done(); return;
+    }
+    doc = f.contentDocument;
+    w = f.contentWindow;
+    if (!await until(() => rows(doc).length === 25, '刷新后回到首页')) { done(); return; }
+    ck('刷新后仍是「亮」', rootTheme() === 'light' && pressedMode()[0] === 'light', state());
+    byMode('auto').click();
+    await sleep(200);
+    const sysDark = w.matchMedia('(prefers-color-scheme: dark)').matches;
+    ck('「自动」跟系统走而不是跟上次的选择', pressedMode()[0] === 'auto'
+       && rootTheme() === (sysDark ? 'dark' : 'light'), state() + ' system=' + (sysDark ? 'dark' : 'light'));
+    // 断言回深色：这一套走查的其余部分（高亮、扇区墨色）是按深色写的。
+    byMode('dark').click();
+    await sleep(200);
 
     // 环形图中心那行数字必须整套落在环的洞里。
     // axe 只把它报成 incomplete（环是 <path>，它算不出数字底下是什么颜色），所以这条

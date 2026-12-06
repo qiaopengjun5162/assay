@@ -1,7 +1,9 @@
 <!doctype html>
-<!-- data-theme 决定用哪套颜色令牌（tokens/theme-dark.css）。
-     默认深色：这是产品的默认外观，不是观感选项——浅色那套仍在，只是没有入口。 -->
-<html lang="zh-CN" data-theme="dark">
+<!-- 配色三态（W013）：data-theme 只写解析后的 light / dark，「跟随系统」在下面那段
+     内联脚本里解析成其中一档——样式表里所有深色规则都认这个字面量，所以 DOM 上
+     没有第三种值。偏好存在 localStorage 的 assay.theme 里（前缀与键见
+     platform/storage.rs 与 state/prefs.rs，改名要三处一起改）。 -->
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -59,7 +61,38 @@
     />
 
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-    <meta name="theme-color" content="#05070d" />
+    <!-- 状态栏 / 地址栏颜色：静态值取亮色画布，首帧脚本按解析结果改它 -->
+    <meta name="theme-color" content="#f7f6f3" />
+
+    <!--
+      首帧配色（W013）：必须在任何样式表之前跑完，否则深色系统上会先白一屏再被改回来，
+      而「白一屏」正是这个功能最容易被判成没做的那个瞬间。wasm 起来之后
+      `ui/theme.rs` 会再套一次同一个值（幂等），并负责之后的切换与系统变化。
+      解析口径与 theme::resolve 一致：认得的只有 light / dark，其余跟系统走。
+      `<html>` 上刻意不写死 data-theme，写死了这里就只能覆盖、不能接管。
+    -->
+    <script>
+      (() => {
+        let mode = "";
+        try {
+          mode = localStorage.getItem("assay.theme") || "";
+        } catch {
+          // 无痕窗口或「阻止所有 Cookie」：当作没存过
+        }
+        if (mode !== "light" && mode !== "dark") {
+          let dark = false;
+          try {
+            dark = matchMedia("(prefers-color-scheme: dark)").matches;
+          } catch {
+            // 老浏览器没有 matchMedia：亮色是更旧的默认
+          }
+          mode = dark ? "dark" : "light";
+        }
+        document.documentElement.setAttribute("data-theme", mode);
+        const bar = document.querySelector('meta[name="theme-color"]');
+        if (bar) bar.setAttribute("content", mode === "dark" ? "#010102" : "#f7f6f3");
+      })();
+    </script>
 
     <!--
       样式拆在 style/ 下，main.css 只做 @import。这里必须用 copy-dir 而不是 rel="css"：

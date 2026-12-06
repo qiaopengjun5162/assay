@@ -14,6 +14,9 @@ gloo-net = { version = "0.6", features = ["http"] }
 console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
+# Blob 的构造函数收一个 JsValue 序列（W038 的导出）：`js_sys::Array` 是拼那个
+# 序列唯一不需要自己在 JS 侧 eval 的办法。
+js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Window",
   "Location",
@@ -35,7 +38,13 @@ web-sys = { version = "0.3", features = [
   # 提示框（W061）要把层钳在视窗里：`get_bounding_client_rect` 的返回类型。
   "DomRect",
   "HtmlElement",
+  # 导出当前筛选（W038）：`Blob` 装正文，`BlobPropertyBag` 给它 MIME，
+  # `Url::create_object_url_with_blob` 造一次性地址，`HtmlAnchorElement` 的
+  # `download` 属性把这次点击交给下载器而不是导航走。
   "Blob",
+  "BlobPropertyBag",
+  "Url",
+  "HtmlAnchorElement",
   "File",
   "FileList",
   "HtmlInputElement",
@@ -48,9 +57,13 @@ web-sys = { version = "0.3", features = [
   # 需要 `FocusOptions` 才能传 `preventScroll`——不传的话聚焦会自己再滚一次，
   # 把滚动动画打断。
   "FocusOptions",
+  # 模态对话框（W067）：`showModal()` 把背景变 inert 并放进顶层，判定与关闭都要这个类型。
+  "HtmlDialogElement",
   # 平台层的失败出口（W005）：`platform::error` 把被吞掉的浏览器错误报进控制台。
   # 这一条是 web-sys 里少见的全小写特性名（其余都是类型名）。
   "console",
+  # 偏好存储（W0xx）：`local_storage()` 的返回类型，键值对读写都要它。
+  "Storage",
 ] }
 
 [dev-dependencies]

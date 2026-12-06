@@ -193,7 +193,9 @@ mod tests {
 
     fn system_dark_colors(css: &str) -> Vec<([u8; 3], u8)> {
         let media = block(css, "@media (prefers-color-scheme: dark)");
-        parse_series(&block(&media, ":root"))
+        // 兜底分支的落点选择器：加了 `:not([data-theme="light"])`，硬选亮色的人
+        // 才不会被深色系统顶掉（见 theme-dark.css 第 1 段）。
+        parse_series(&block(&media, "html:not([data-theme=\"light\"])"))
             .into_iter()
             .map(|(n, rgb)| (rgb, n))
             .collect()

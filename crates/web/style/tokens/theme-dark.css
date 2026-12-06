@@ -19,10 +19,18 @@
  *      它们在浅色主题下是对的，深色下会在深底上留白块，必须逐条压住。
  */
 
-/* ---------- 1. 跟随系统（W013 的 auto 档接上时生效） ---------------------- */
-
+/* ---------- 1. 跟随系统（JS 没跑起来时的兜底） -----------------------------
+ *
+ * 三态里的「自动」由 `ui/theme.rs` 解析成 `data-theme="light" | "dark"` 再写上去，
+ * 所以这两段在正常路径上**不生效**——留着只为一件事：内联启动脚本被拦、读者关了
+ * JS 时，页面仍按系统配色出来，而不是永远白一屏。
+ *
+ * 选择器必须是 `html:not([data-theme="light"])` 而不是裸 `:root`：`data-theme`
+ * 一旦写成 `light`（读者硬选亮色），深色系统上这段若还匹配 `:root` 就会把亮色顶掉，
+ * 而这个时候页面上没有任何东西会报错。抄这段规则时别把 `:not()` 丢了。
+ */
 @media (prefers-color-scheme: dark) {
-  :root {
+  html:not([data-theme="light"]) {
     --bg: #101216;
     --bg-sunk: #0b0d10;
     --panel: #171a1f;
@@ -371,4 +379,92 @@ html[data-theme="dark"] .pgbtn.on {
   background: var(--accent);
   border-color: var(--accent);
   color: #04121a;
+}
+
+/* ---------- 8. 配色三态开关（顶栏右端） ---------------------------------
+ *
+ * 三格一体，靠一条描边围成一组——分散成三个独立小按钮时，读者会以为它们各管
+ * 一件事。按下态不只靠底色：还有字重与一圈内描边，打印稿与色盲读者看到的
+ * 也是「这一格被按住」，而不只是一块略亮的色。
+ *
+ * 这里只写配色三态**共用**的那一层（令牌在两种主题下都成立），深色不需要额外
+ * 覆盖——它引用的全是会跟着主题走的变量。悬停与按下的差别刻意很小：这一组
+ * 只占顶栏一角，动得太大就把注意力从导航上拽走。
+ *
+ * 文案本身是「自动 / 亮 / 暗」，完整意思在 title 与组标签里；窄屏顶栏会换行，
+ * 见 responsive.css 的容器断点。
+ */
+.tswitch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--p-1);
+  padding: var(--p-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-sunk);
+}
+/* 窄屏换行后这一组自己占一行时，别被上传区挤到边上去 */
+@container page (max-width: 820px) {
+  .tswitch {
+    order: 3;
+  }
+}
+.tswitch-btn {
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: var(--p-2) var(--s-2);
+  min-height: var(--s-5);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-11);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.tswitch-btn:hover {
+  color: var(--ink);
+}
+/* 按下：底色抬到面板色 + 字重 + 一圈内描边。三者任一被删都还剩两条，不会只靠颜色。 */
+.tswitch-btn[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-weight: 700;
+}
+@media (forced-colors: active) {
+  .tswitch-btn[aria-pressed="true"] {
+    outline: 2px solid;
+  }
+}
+
+/* ---------- 9. 永远落在深底上的那一类表面 ---------------------------------
+ *
+ * `pre` 与 Lean 原文块在**两种主题下都是深底**（proof.css 写死 #0f1216，配浅墨）：
+ * 它们模拟的是终端，不是「页面上的一块面板」。所以里面的文字不能拿跟着主题走的
+ * --muted / --ink —— 浅色主题下那就是深灰压深底，实测 2.82:1，读不清也看不出来
+ * （深色主题下同一处是对的，光看深色永远发现不了）。
+ *
+ * 换成一对照着深底定的墨色（--band-ink / --band-ink-2，两套主题都会给）。
+ * 只压这两类表面，不把 --muted 全局换掉：页面其余地方的灰仍然跟着主题走。
+ */
+pre,
+.lean-lines {
+  /* 容器本身也写死深底，里面的墨色跟着它走 */
+  color: var(--band-ink);
+}
+pre .back-to-data,
+pre .proof-jump,
+.lean-lines .back-to-data,
+.lean-lines .proof-jump {
+  color: var(--band-ink-2);
+}
+pre .back-to-data:hover,
+pre .back-to-data:focus-visible,
+pre .proof-jump:hover,
+pre .proof-jump:focus-visible,
+.lean-lines .back-to-data:hover,
+.lean-lines .back-to-data:focus-visible,
+.lean-lines .proof-jump:hover,
+.lean-lines .proof-jump:focus-visible {
+  color: var(--band-ink);
 }

@@ -139,6 +139,7 @@ dependencies = [
  "console_error_panic_hook",
  "flate2",
  "gloo-net",
+ "js-sys",
  "leptos",
  "serde",
  "serde_json",

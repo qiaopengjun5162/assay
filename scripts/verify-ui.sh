@@ -574,6 +574,22 @@ f.onload = async () => {
      !!firstRow && firstRow.tagName === 'TR' && !!firstRow.querySelector('a.rowlink'),
      firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
 
+  // 导出当前筛选（W038）：按钮必须挂在表格上方的导出条里，说明里的条数必须等于
+  // **筛出来的条数**（不是整批）。这里不点按钮——无头 Chrome 要另配下载目录才落盘，
+  // 文件内容由 `export_csv` 的 native 单测盯（转义、BOM、行数）。
+  // 这一条要防的仍是那次「导出全量」：两个数字对不上，说明按钮读的不是这一屏。
+  const deptBox = doc.querySelector('.facet-dept .facet-opt input[type="checkbox"]');
+  if (deptBox) { deptBox.click(); await sleep(400); }
+  const hitN = (doc.querySelector('.filter-note [role="status"] b')?.textContent || '').trim();
+  const expMatch = (doc.querySelector('.board-tools .coverage')?.textContent || '').match(/这 ([\d,]+) 条/);
+  const expN = expMatch ? expMatch[1].replace(/,/g, '') : '';
+  const expBtns = [...doc.querySelectorAll('.board-tools button')];
+  ck('导出条在表格上方，条数等于筛出数',
+     !!doc.querySelector('.board-tools') && !!hitN && !!expN && expN === hitN &&
+       expBtns.length === 2 && expBtns.every(b => !b.disabled),
+     '筛出=' + (hitN || '?') + ' / 说明=' + (expN || '无') + ' / 按钮=' + expBtns.length);
+  if (deptBox) { deptBox.click(); await sleep(400); }
+
   // W035：三个读数（样本量 / 空值率 / 停更天数）要等宽、右对齐、列宽一致，
   // 缺值印破折号占位。断言一律按类名 `.cell-num` 写，不按 td 序号——
   // 列的增删只该红在这里的「三格」，不该让整段按 `td:nth-child(4)` 逐个失配。

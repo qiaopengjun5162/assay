@@ -1,6 +1,6 @@
 //! 前端数据模型：与 `web/data.json` 一一对应。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -182,7 +182,7 @@ pub struct DeptRow {
     pub mismatch: u64,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub id: String,
@@ -248,7 +248,7 @@ pub struct Row {
     pub report: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Proof {
     #[serde(default)]
@@ -263,7 +263,7 @@ pub struct Proof {
     pub source: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Evidence {
     #[serde(default)]
@@ -283,7 +283,7 @@ pub struct Evidence {
     pub seal_algo: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Explain {
     #[serde(default)]

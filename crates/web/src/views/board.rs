@@ -1,6 +1,8 @@
 //! 榜单主页 `#/`：筛选、排序、概览图、分页与首屏导语。
 
+use crate::domain::export_csv::{self, FilterSummary};
 use crate::model::{Data, Row};
+use crate::platform::download;
 use crate::select::facets::{self, Selection};
 use crate::shell::checks_section;
 use crate::shell::{
@@ -207,6 +209,10 @@ pub(crate) fn list_view(
     // 部门全量条数：筛完只显示榜上那几条，得能说清「其余不在前 500 名里」
     let by_dept = data.summary.by_dept.clone();
     let rows = RwSignal::new(data.datasets.clone());
+    // 导出的文件名要批次日期（`generatedAt`），不是今天：同一批今天导和下周导
+    // 必须同名，否则一堆文件里分不清哪两个是同一批。先克隆出来——`data` 随后
+    // 会被下面那个 `move ||` 闭包拿走。
+    let batch_date = data.generated_at.clone();
 
     // 首屏「最离谱的一条」：声明了列、但实际给的列数远多于声明。
     // 声明 0 列的（字段清单根本没填）是另一种毛病，这里排掉，免得被说成挑刺。
@@ -654,6 +660,49 @@ pub(crate) fn list_view(
             // 标出来的段就跟着关键词走。
             let q = search.get();
             let total = all.len();
+            // 导出（W038）：交给 `export_csv` 的就是这块表格用的同一份 `all`。
+            // 不在按钮里重算一遍筛选——重算就是第二份口径，「导出全量」那次错
+            // 正是这么来的，而且两边都不报错。
+            let picked = sel.get_untracked();
+            let export_filter = FilterSummary {
+                search: q.clone(),
+                depts: picked.depts().map(str::to_string).collect(),
+                problems: picked.problems().map(|p| p.label().to_string()).collect(),
+            };
+            // 按钮上挂的说明里带条数：读者点之前就知道会存下几条，
+            // 事后对不上才成为问题。
+            let csv_rows = all.clone();
+            let json_rows = all.clone();
+            let csv_filter = export_filter.clone();
+            let json_filter = export_filter.clone();
+            let csv_date = batch_date.clone();
+            let json_date = batch_date.clone();
+            let on_csv = move |_| {
+                let name = export_csv::file_name(export_csv::Kind::Csv, &csv_date, &csv_filter);
+                let body = export_csv::to_csv(&csv_rows);
+                if let Err(e) = download::save_text(&name, &body, export_csv::Kind::Csv.mime()) {
+                    // 没有回执位可写（toast 还没挂载），先报进控制台。
+                    crate::platform::error::report("export_csv", &e);
+                }
+            };
+            let on_json = move |_| {
+                let name = export_csv::file_name(export_csv::Kind::Json, &json_date, &json_filter);
+                let meta = export_csv::Meta {
+                    generated_at: &json_date,
+                    kind_of_batch_total: rows.get_untracked().len(),
+                    filter: &json_filter,
+                };
+                match export_csv::to_json(&json_rows, &meta) {
+                    Ok(body) => {
+                        if let Err(e) =
+                            download::save_text(&name, &body, export_csv::Kind::Json.mime())
+                        {
+                            crate::platform::error::report("export_json", &e);
+                        }
+                    }
+                    Err(e) => crate::platform::error::report("export_json", &e),
+                }
+            };
             // 零结果（W036）：什么都没命中时，这一块原本是彻底空的——行没有，
             // 分页条也不渲染（只有一页时 `pager_nav` 返回 `None`），读者面前是
             // 一片空白，而唯一提到「0」的是上面那行小字。空状态要把这块地方
@@ -694,6 +743,23 @@ pub(crate) fn list_view(
             });
             view! {
                 <section class="board board-table" id="board">
+                    <div class="board-tools">
+                        <p class="coverage">
+                            <b>{text::EXPORT_LABEL}</b>{text::JOIN}{text::export_hint(total)}
+                        </p>
+                        <button
+                            class="linkbtn"
+                            type="button"
+                            title=text::EXPORT_CSV_HINT
+                            disabled=total == 0
+                            on:click=on_csv>{text::EXPORT_CSV}</button>
+                        <button
+                            class="linkbtn"
+                            type="button"
+                            title=text::EXPORT_JSON_HINT
+                            disabled=total == 0
+                            on:click=on_json>{text::EXPORT_JSON}</button>
+                    </div>
                     <DataTable
                         columns=BOARD_COLUMNS
                         rows=body
@@ -852,6 +918,69 @@ fn onboarding_copy() -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 导出的是**筛选后的行**，不是整批。
+    ///
+    /// 这里走的就是视图那条路：`after_search` → `admits`。导出条数 = 这条路给出的
+    /// 条数 + 1 行表头。三种筛法各一遍，最后一条专门钉住「没有筛选时才是全量」——
+    /// 早先的错误正是把「没筛」当成了唯一情形，于是在筛过的屏幕上导出了整批。
+    #[test]
+    fn export_carries_exactly_the_rows_the_table_shows() {
+        let all = vec![
+            Row {
+                id: "a".into(),
+                name: "公安人口".into(),
+                dept: "宁波市公安局".into(),
+                ..Row::default()
+            },
+            Row {
+                id: "b".into(),
+                name: "预算表".into(),
+                dept: "宁波市财政局".into(),
+                stopped: true,
+                ..Row::default()
+            },
+            Row {
+                id: "c".into(),
+                name: "统计年鉴".into(),
+                dept: "统计局".into(),
+                ..Row::default()
+            },
+        ];
+        let mut sel = Selection::default();
+        sel.toggle_dept("宁波市公安局");
+        let kept: Vec<Row> = after_search(&all, "公安")
+            .into_iter()
+            .filter(|r| sel.admits(r))
+            .collect();
+        assert_eq!(kept.len(), 1, "关键词与部门同时生效时只该剩一条");
+        let lines = crate::domain::export_csv::to_csv(&kept)
+            .trim_start_matches(crate::domain::export_csv::BOM)
+            .split("\r\n")
+            .filter(|l| !l.is_empty())
+            .count();
+        assert_eq!(
+            lines,
+            kept.len() + 1,
+            "导出行数必须等于筛出来的条数（外加表头）"
+        );
+
+        // 只筛部门：两条都不该丢成一条，也不该带回整批。
+        let mut only_dept = Selection::default();
+        only_dept.toggle_dept("宁波市公安局");
+        let kept = after_search(&all, "")
+            .into_iter()
+            .filter(|r| only_dept.admits(r))
+            .count();
+        assert_eq!(kept, 1);
+
+        // 完全没有条件才是全量——这是「全量」唯一成立的情形。
+        let kept = after_search(&all, "")
+            .into_iter()
+            .filter(|r| Selection::default().admits(r))
+            .count();
+        assert_eq!(kept, all.len());
+    }
 
     /// 覆盖率那句话：分母是榜上行数，不是「有证据的条数」。
     ///

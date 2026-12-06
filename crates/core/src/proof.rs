@@ -647,6 +647,43 @@ mod tests {
         crate::testtmp::TmpDir::new(&format!("proof-{tag}"))
     }
 
+    /// 没有落盘快照、只能实时取数的客户端。
+    ///
+    /// 它存在的唯一理由是让「没有存证就不算快照」这条能红：
+    /// 只有「有快照」的用例时，`evidence_exists` 恒真也没人发现。
+    struct LiveSource;
+
+    impl CatalogSource for LiveSource {
+        fn platform(&self) -> &str {
+            "测试平台（实时）"
+        }
+        fn catalog_page(&self, _: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Err(Error::Other("测试用不到目录".into()))
+        }
+        fn catalog_all(&self, _: usize) -> Result<Vec<CatalogRecord>> {
+            Err(Error::Other("测试用不到目录".into()))
+        }
+        fn meta(&self, _: &str) -> Result<DatasetMeta> {
+            Err(Error::Other("测试用不到元信息".into()))
+        }
+        fn rows(&self, _: &str, _: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![
+                vec!["字段A".into(), "字段B".into()],
+                vec![String::new(), "2".into()],
+                vec!["v".into(), String::new()],
+            ])
+        }
+        fn rows_from_raw(&self, _: &[u8]) -> Result<Vec<Vec<String>>> {
+            Err(Error::Other("测试里没有快照".into()))
+        }
+        fn detail_raw(&self, _: &str) -> Result<Vec<u8>> {
+            Err(Error::Other("测试用不到原始详情".into()))
+        }
+        fn preview_raw(&self, _: &str, _: usize) -> Result<Vec<u8>> {
+            Err(Error::Other("测试用不到原始预览".into()))
+        }
+    }
+
     fn dataset(id: &str, has_preview: i64) -> Dataset {
         Dataset {
             id: id.into(),
@@ -706,17 +743,23 @@ mod tests {
         assert_eq!(proofs[0]["rows"], 2);
         assert_eq!(proofs[0]["sha256"].as_str().unwrap().len(), 64);
 
+        let merged = fs::read_to_string(dir.join("TopProofs.lean")).unwrap();
+        assert!(merged.contains("theorem"), "合并入口里必须有定理：{merged}");
         assert!(
-            String::from_utf8_lossy(&fs::read(dir.join("TopProofs.lean")).unwrap())
-                .contains("theorem")
+            merged.contains("空值率 25.0%"),
+            "数据集注释里的空值率要与数据一致（0.25 → 25.0%）：{merged}"
         );
         assert_eq!(
             fs::read_to_string(dir.join("verify.txt")).unwrap(),
             "PASS\n"
         );
-        assert!(fs::read_to_string(dir.join("proofs.md"))
-            .unwrap()
-            .contains("PASS"));
+        let md = fs::read_to_string(dir.join("proofs.md")).unwrap();
+        assert!(
+            !md.contains("| 跳过原因 |"),
+            "一条都没按原因跳过，就不该印一张空表：{md}"
+        );
+        assert!(!md.contains("账不平"), "账是平的，不该警告读者账不平：{md}");
+        assert!(md.contains("PASS"), "md 要交代内核结果：{md}");
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1005,6 +1048,73 @@ mod tests {
         assert!(!t.balanced(0, 1));
     }
 
+    /// 「纳入」= 「可证」+ 「按原因跳过」。三个数互相对得上，账才能平。
+    #[test]
+    fn selected_adds_the_skipped_back_in() {
+        let mut t = SkipTally::default();
+        assert_eq!(t.selected(5), 5, "一条没跳过时，纳入数就是可证数");
+        t.empty_table = 2;
+        t.empty_sample = 1;
+        assert_eq!(t.skipped(), 3);
+        assert_eq!(t.selected(5), 8, "纳入 = 可证 + 按原因跳过");
+    }
+
+    /// 四个跳过理由的人读文案要能互相区分：它直接印在 `proofs.md` 的表格里。
+    #[test]
+    fn every_skip_reason_has_its_own_label() {
+        let all = [
+            SkipReason::EmptyTable,
+            SkipReason::EmptySample,
+            SkipReason::UnreadableSnapshot,
+            SkipReason::FetchFailed,
+        ];
+        let labels: Vec<&str> = all.iter().map(|w| w.label()).collect();
+        for (w, l) in all.iter().zip(&labels) {
+            assert!(!l.is_empty(), "{} 的 label 不能是空串", w.key());
+            assert!(*l != "xyzzy", "{} 的 label 不能是占位符", w.key());
+        }
+        let unique: std::collections::BTreeSet<&&str> = labels.iter().collect();
+        assert_eq!(
+            unique.len(),
+            all.len(),
+            "四个理由的文案必须互不相同：{labels:?}"
+        );
+        assert!(labels[0].contains("0 行或 0 列"), "{}", labels[0]);
+        assert!(labels[1].contains("只有表头"), "{}", labels[1]);
+        assert!(labels[2].contains("证据包"), "{}", labels[2]);
+        assert!(labels[3].contains("没有可用快照"), "{}", labels[3]);
+    }
+
+    /// 清旧分片：目录不在不算错（第一次跑），但其它读盘错误必须报出来。
+    /// 清不掉就会出现「这批 30 个，目录里却躺着上一批 500 份」的假绿。
+    #[test]
+    fn stale_shard_cleanup_tolerates_only_a_missing_dir() {
+        let dir = tmpdir("shards-clean");
+        let shards = dir.join("shards");
+
+        // ① 目录不存在：第一次跑，不是错误。
+        clear_stale_shards(&shards).expect("分片目录还不存在不算错");
+
+        // ② 存在时只清 `*.lean`，别的文件不是我们的东西。
+        fs::create_dir_all(&shards).unwrap();
+        fs::write(shards.join("old.lean"), "theorem old : True := trivial").unwrap();
+        fs::write(shards.join("keep.txt"), "别动我").unwrap();
+        clear_stale_shards(&shards).unwrap();
+        assert!(!shards.join("old.lean").exists(), "上一批的分片必须清掉");
+        assert!(
+            shards.join("keep.txt").exists(),
+            "只动 .lean，不碰别人的文件"
+        );
+
+        // ③ 路径存在但不是目录：这不是「还没有目录」，必须报错而不能当成清完了。
+        let not_a_dir = dir.join("not-a-dir");
+        fs::write(&not_a_dir, "x").unwrap();
+        let err = clear_stale_shards(&not_a_dir).expect_err("读不了目录就必须报错");
+        assert!(err.to_string().contains("not-a-dir"), "{err}");
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Lean 失败时要把内核输出原样落盘，而不是只写 FAIL 让人猜。
     #[test]
     fn prove_top_keeps_lean_output_on_failure() {
@@ -1039,6 +1149,34 @@ mod tests {
         let proofs: Vec<serde_json::Value> =
             serde_json::from_slice(&fs::read(dir.join("proofs.json")).unwrap()).unwrap();
         assert!(proofs.is_empty());
+        // 跳过了就得在 md 里交代，而且要说清是哪一类跳过。
+        let md = fs::read_to_string(dir.join("proofs.md")).unwrap();
+        assert!(md.contains("| 跳过原因 |"), "跳过表不能略：{md}");
+        assert!(md.contains("`empty-sample`"), "要写清跳过原因：{md}");
+        assert!(md.contains("只有表头"), "人读的那句话也要在：{md}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 没有落盘快照、只能实时取数时，`proofs.json` 必须如实写 `live`。
+    ///
+    /// 反过来（永远当作有快照）会把「现场抓的」标成「快照」，
+    /// 正好是不变量 2 要禁的事：证的对象必须已经存证。
+    #[test]
+    fn live_rows_are_labelled_live_not_snapshot() {
+        let dir = tmpdir("live");
+        let d = dataset("abc", 1); // 故意不写 preview.json
+
+        let out = prove_top_with(&[d], 10, dir.to_str().unwrap(), &LiveSource, |_| {
+            (true, "ok".into())
+        })
+        .unwrap();
+        assert_eq!(out.entries, 1, "实时取数也要能出证明");
+        let proofs: Vec<serde_json::Value> =
+            serde_json::from_slice(&fs::read(dir.join("proofs.json")).unwrap()).unwrap();
+        assert_eq!(
+            proofs[0]["source"], "live",
+            "没有落盘快照就不能标成 snapshot"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

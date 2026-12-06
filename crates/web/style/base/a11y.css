@@ -5,7 +5,9 @@
  */
 /* 键盘焦点：整站只认这一套描边。以前只有下拉框和部门卡有，链接/按钮靠浏览器
  * 默认环——在深色代码块和红色卡片上几乎看不见。 */
-a:focus-visible, button:focus-visible, [tabindex="0"]:focus-visible {
+a:focus-visible,
+button:focus-visible,
+[tabindex="0"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 3px;
@@ -14,11 +16,23 @@ a:focus-visible, button:focus-visible, [tabindex="0"]:focus-visible {
 /* 跳过导航：平时藏起来，键盘按到才出现。榜单分页后一页 25 行，
  * 连上筛选条和页码条也有 60 来个焦点，一行行 Tab 过去没人受得了。 */
 .skip {
-  position: absolute; left: 12px; top: -48px; z-index: 10;
-  background: var(--ink); color: #fff; padding: 10px 14px;
-  border-radius: 0 0 8px 8px; font-size: 14px; font-weight: 600;
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 10;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 10px 14px;
+  border-radius: 0 0 8px 8px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.skip:focus { top: 0; text-decoration: none; }
+.skip:focus {
+  top: 0;
+  text-decoration: none;
+}
 
 /* main 被程序化聚焦时不要画描边——跳过来是为了读内容，不是为了看框 */
-main:focus { outline: none; }
+main:focus {
+  outline: none;
+}

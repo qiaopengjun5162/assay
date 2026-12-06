@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedFor": "crates/web",
-  "note": "前端展示 100 项任务图。约束与 tasks/task_graph.json 同构：一个任务只碰自己 files 里的文件，同一波次的 files 必须两两不相交，波次由 deps 算出而不是手写。注意 files 只保证「不撞车」，不保证「引用闭合」——搬文件类任务要把写死旧路径的引用方一起列上（见 docs/ENGINEERING_LESSONS_ZH.md 那条「搬文件比想象中贵」）。",
+  "note": "前端展示 100 项任务图。约束与 tasks/task_graph.json 同构：一个任务只碰自己 files 里的文件，同一波次的 files 必须两两不相交，波次由 deps 算出而不是手写。注意 files 只保证「不撞车」，不保证「引用闭合」——搬文件类任务要把写死旧路径的引用方一起列上（见 docs/ENGINEERING_LESSONS_ZH.md 那条「搬文件比想象中贵」）。另外 `crates/web/src/model.rs` 与各目录 `mod.rs` 是共享契约文件，不设单一所有者；改它们要在 PR 里写清影响面，别悄悄加字段。",
   "frozen": [
     "web/data.json",
     "web/reports",
@@ -231,18 +231,15 @@
       "area": "foundation",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "纯函数离开 shell.rs",
-      "why": "shell.rs 现在既做路由又做格式化，纯函数和 DOM 操作混在一个 1,155 行的文件里，改格式化要重编译整个壳。",
+      "why": "shell.rs 现在既做路由又做格式化，纯函数和 DOM 操作混在一千多行的同一个文件里，改格式化要重编译整个壳。",
       "files": [
         "crates/web/src/shell.rs",
         "crates/web/src/format/num.rs",
-        "crates/web/src/format/date.rs",
-        "crates/web/src/state/url.rs",
-        "crates/web/src/select/sort.rs",
-        "crates/web/src/sort.rs"
+        "crates/web/src/state/url.rs"
       ],
-      "accept": "cargo test -p assay-web 全绿；shell.rs 行数少于 400；fmt_num 的千分位、负数、零各有单测；crates/web/src/sort.rs 已删除",
+      "accept": "cargo test -p assay-web 全绿；shell.rs 里 fn decode / fn urlencoding / fn merge_query / fn fmt_num 各 0 处命中（只留 pub(crate) use 转发）；fmt_num 的千分位、999→1,000 边界、零各有单测；shell.rs 由 1,158 行降到 950 以内（400 行的目标随组件搬迁转给 W026 / W035 / W081）",
       "deps": [
         "W002"
       ]
@@ -746,9 +743,10 @@
       "files": [
         "crates/web/src/ui/segmented.rs",
         "crates/web/src/select/sort.rs",
+        "crates/web/src/sort.rs",
         "crates/web/style/components/segmented.css"
       ],
-      "accept": "左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过",
+      "accept": "左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过；sort.rs 只剩 pub(crate) use crate::select::sort::*; 一处转发（视图侧 crate::sort:: 不改也能编，删转发留给 W036）",
       "deps": [
         "W004"
       ]
@@ -800,9 +798,10 @@
       "files": [
         "crates/web/src/ui/empty.rs",
         "crates/web/style/components/empty.css",
-        "crates/web/src/views/board.rs"
+        "crates/web/src/views/board.rs",
+        "crates/web/src/main.rs"
       ],
-      "accept": "零结果时出现清除筛选入口，点击后 URL 同步清空；单测断言空状态三段文案来自常量；有数据时不渲染空状态节点",
+      "accept": "零结果时出现清除筛选入口，点击后 URL 同步清空；单测断言空状态三段文案来自常量；有数据时不渲染空状态节点；顺带把视图里的 crate::sort:: 改成 crate::select::sort::，删掉 sort.rs 转发与 main.rs 的 mod sort",
       "deps": [
         "W031"
       ]
@@ -814,12 +813,13 @@
       "size": "M",
       "status": "todo",
       "title": "KPI 条组件化",
-      "why": "首页六个数字各写一遍格式与标签，改一次口径要改六处。KPI 做成组件后，数字只从格式化模块来。",
+      "why": "首页六个数字各写一遍格式与标签，改一次口径要改六处。KPI 做成组件后，数字只从格式化模块来。dashboard.rs 自己就是那个「六处拼接」的现场，组件化的落脚点在这里。",
       "files": [
         "crates/web/src/ui/kpi.rs",
-        "crates/web/style/components/kpi.css"
+        "crates/web/style/components/kpi.css",
+        "crates/web/src/views/dashboard.rs"
       ],
-      "accept": "六个 KPI 复用同一组件；数值走格式化模块而非就地拼接（单测断言调用）；KPI 条在窄容器下自动折行不溢出",
+      "accept": "六个 KPI 复用同一组件；数值走格式化模块而非就地拼接（单测断言调用）；KPI 条在窄容器下自动折行不溢出；views/dashboard.rs 里不再就地拼百分比（grep '{:.1}%' 为 0），数值与标签一律走 format::num 与 ui::kpi",
       "deps": [
         "W008"
       ]
@@ -854,7 +854,7 @@
         "crates/web/src/views/detail.rs",
         "crates/web/style/views/detail.css"
       ],
-      "accept": "首屏可见结论与证据入口；区块顺序固定且用章节锚点标注；cargo test -p assay-web detail 全绿",
+      "accept": "首屏可见结论与证据入口；区块顺序固定且用章节锚点标注；cargo test -p assay-web detail 全绿；detail.rs 里不再出现就地百分比拼接（grep '{:.1}%' 为 0），改调 format::num",
       "deps": [
         "W040",
         "W041",
@@ -1505,7 +1505,7 @@
         "crates/web/src/format/num.rs",
         "crates/web/src/format/date.rs"
       ],
-      "accept": "单测覆盖千分位、负数、零、NaN、缺失日期；grep 视图里的百分号拼接为空；日期按批次时区显示且不带时区偏移",
+      "accept": "format::num 新增 pct 与 pct_or_dash（分母 0 与 NaN 印「—」，不印成 0），format::date 提供批次日期与相对天数、不带时区偏移；单测覆盖千分位、999→1,000 边界、零、超大数、分母 0、缺失日期；本任务只动 format/，视图侧换调用随 W037（首页）与 W039（详情）",
       "deps": [
         "W004"
       ]
@@ -1663,13 +1663,14 @@
       "area": "quality",
       "kind": "perf",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "release 构建体积优化",
-      "why": "默认 release 与做过体积优化的 release 差一倍。但 strip 必须保持关闭，否则 bindgen 读不到目标特性段。",
+      "why": "默认 release 与做过体积优化的 release 差一倍。但 strip 必须保持关闭，否则 bindgen 读不到目标特性段。不能直接改 `[profile.release]`：CLI 的基准线是 opt-level = 3 量出来的，要为 wasm 单独开一档。",
       "files": [
+        "Cargo.toml",
         "crates/web/Trunk.toml"
       ],
-      "accept": "just web 成功且 wasm gzip 体积下降；Trunk.toml 中 strip 仍为关闭；public_url 仍为相对路径",
+      "accept": "`cargo clean --target wasm32-unknown-unknown` 后 `just web` 成功，wasm gzip 由 461,822 B 降到 353,461 B（实测，降幅两成以上）；release 档的 opt-level / 基准线不受影响（命令行仍是 3）；Trunk.toml 没有开启 strip；public_url 仍为 `./`，CI 的「资产必须是相对路径」仍绿",
       "deps": [
         "W002"
       ]

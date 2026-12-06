@@ -53,6 +53,12 @@ ALLOWED_PREFIXES = (
     "README.md",
 )
 
+# 整个仓库只有这一个文件必须写在 crates/ 之外：Cargo 只认**根 manifest** 里的
+# `[profile]`，写进 `crates/web/Cargo.toml` 会被静默忽略（连警告都不一定看得见）。
+# W086 的 wasm 体积档就落在这里；放行它是为了不让「所有权边界」把唯一正确的写法排除在外。
+# 只放行精确文件名，不开放根目录前缀——否则任何根文件都能被任意任务认领。
+ROOT_FILES = ("Cargo.toml",)
+
 # 方向的中文名与展示顺序（JSON 里只存英文 key，避免两处写死顺序）
 AREAS = [
     ("foundation", "地基与拆分"),
@@ -139,7 +145,7 @@ def validate(g: dict) -> list[dict]:
             errors.append(f"{tid} 必须声明 files（一个任务只碰自己那块）")
             continue
         for f in files:
-            if not any(f == p or f.startswith(p) for p in ALLOWED_PREFIXES):
+            if f not in ROOT_FILES and not any(f == p or f.startswith(p) for p in ALLOWED_PREFIXES):
                 errors.append(f"{tid} 的路径越界：{f}")
             for fr in frozen:
                 if f == fr or f.startswith(fr.rstrip("/") + "/"):

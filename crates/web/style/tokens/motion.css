@@ -1,5 +1,29 @@
-/* motion.css：归 W011 动效令牌 所有，现在是空占位。
+/* 动效令牌：时长与缓动曲线的唯一定义。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 规矩（借 Emil Kowalski 的那套）：只动 transform / opacity，不动
+ * width / height / top——后者会触发布局，40 行表格会掉帧。
+ *
+ * 120–240ms 是有理由的区间：低于 100ms 像没发生，高于 250ms 像卡了。
+ * 缓动统一用同一条出曲线（.16,1,.3,1）：入口要快、收尾要慢，才像有质量。
+ *
+ * prefers-reduced-motion 在这里一刀关掉全站动效。前庭功能敏感的用户不该
+ * 因为「你的过渡好看」而被强制看一遍。
  */
+:root {
+  --dur-1: 120ms;
+  --dur-2: 180ms;
+  --dur-3: 240ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

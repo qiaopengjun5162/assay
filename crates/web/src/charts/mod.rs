@@ -165,12 +165,16 @@ pub fn histogram(values: &[Option<i64>], width: i64, buckets: usize) -> Vec<Bar>
     out
 }
 
-/// 条形图的像素高度：最大值映射到 `max_h`，0 映射到 0。全是 0 时全 0。
-pub fn bar_height(value: u64, max_value: u64, max_h: f64) -> f64 {
+/// 条形占轨道的百分比：最大值映射到 100，0 映射到 0。整批全是 0 时全 0。
+///
+/// 只给百分比，不给像素：轨道多宽由 CSS 决定，先换算成像素再去量轨道，
+/// 等于把布局知识搬进视图层。目前三张条形图（不一致分类 / 部门停更 / 滞后分布）
+/// 全部横向，写进 `width: {pct}%` 即可。
+pub fn bar_pct(value: u64, max_value: u64) -> f64 {
     if max_value == 0 {
         0.0
     } else {
-        (value as f64 / max_value as f64) * max_h
+        value as f64 / max_value as f64 * 100.0
     }
 }
 
@@ -299,9 +303,11 @@ mod tests {
     }
 
     #[test]
-    fn bar_height_handles_all_zero() {
-        assert_eq!(bar_height(5, 0, 100.0), 0.0);
-        assert_eq!(bar_height(5, 10, 100.0), 50.0);
+    fn bar_pct_is_max_scaled_and_all_zero_stays_flat() {
+        assert_eq!(bar_pct(5, 0), 0.0, "整批为 0 时不画长度，而不是画满");
+        assert_eq!(bar_pct(10, 10), 100.0);
+        assert_eq!(bar_pct(0, 10), 0.0);
+        assert_eq!(bar_pct(5, 10), 50.0);
     }
 
     fn point(date: &str, audited: u64, lag: u64, mismatch: u64, all_empty: u64) -> HistoryPoint {

@@ -1,89 +1,204 @@
 /* 表格：检查项清单、键值表、分页条。
  *
- * 分页条放在这里而不是自己一个文件，是因为 W026 之后它就是表格组件的一部分：
- * 表格知道一页几行，也只有它知道该显示第几页。
+ * 分页条放在这里而不是自己一个文件，是因为它和表格是一件事：表格知道一页几行，
+ * 也只有它知道该显示第几页。
  *
  * 宽表格用外层 .tablewrap 承担横向滚动：宁可让这张表自己滚，也不让整页左右晃。
  */
 /* ---------- 键值表 ---------- */
-.kv { width: 100%; border-collapse: collapse; font-size: 14px; }
-.kv th {
-  text-align: left; color: var(--muted); font-weight: 500;
-  width: 150px; padding: 7px 0; vertical-align: top;
+.kv {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
 }
-.kv td { padding: 7px 0; font-family: var(--mono); word-break: break-all; }
+.kv th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  width: 150px;
+  padding: 7px 0;
+  vertical-align: top;
+}
+.kv td {
+  padding: 7px 0;
+  font-family: var(--mono);
+  word-break: break-all;
+}
 
 /* ---------- 检查项表格 ---------- */
 .checktable {
-  width: 100%; border-collapse: collapse; font-size: 14px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 /* 表格四列在 390px 下最小宽度超出视口，会顶破整页。
  * 外层给横向滚动，宁可让这张表自己滚，也不让整页左右晃。 */
 .tablewrap {
   overflow-x: auto;
-  border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel); -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  -webkit-overflow-scrolling: touch;
 }
-.tablewrap .checktable { border: 0; background: transparent; }
+.tablewrap .checktable {
+  border: 0;
+  background: transparent;
+}
 .checktable thead th {
-  text-align: left; font-size: 12px; font-weight: 600; letter-spacing: .04em;
-  color: var(--muted); text-transform: uppercase;
-  padding: 9px 14px; border-bottom: 1px solid var(--line);
-  background: #fafafa;
+  text-align: left;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: var(--tracking-kicker);
+  color: var(--muted);
+  text-transform: uppercase;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sunk);
 }
 .checktable td {
-  padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
 }
-.checktable tr:last-child td { border-bottom: none; }
+.checktable tr:last-child td {
+  border-bottom: none;
+}
 .checktable .c-dim {
-  width: 84px; color: var(--ink-2); white-space: nowrap;
+  width: 84px;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
 }
-.checktable .c-title { color: var(--ink); }
+.checktable .c-title {
+  color: var(--ink);
+}
+/* 规则 id 是给「想自己去源码里找那一条」的读者的，字号比正文小一档，
+   但保持等宽——它是标识符，不是词。 */
 .checktable .c-id {
-  display: inline-block; margin-left: 8px; font-family: var(--mono);
-  font-size: 11.5px; color: var(--muted);
+  display: inline-block;
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-11);
+  color: var(--muted);
 }
 .checktable .c-note {
-  display: block; margin-top: 3px; font-size: 12.5px; color: var(--muted);
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  line-height: 1.55;
 }
 .checktable .c-hit {
-  width: 132px; text-align: right; font-family: var(--mono);
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+  width: 132px;
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.checktable .c-share { margin-left: 6px; font-size: 12px; color: var(--muted); }
+.checktable .c-share {
+  margin-left: 6px;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
 .checktable .c-w {
-  width: 72px; text-align: right; font-family: var(--mono);
-  font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap;
+  width: 72px;
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 /* 从榜单标签点进规则表，落在哪一行要看得出来 */
-.checktable tr.hit { background: var(--warn-bg); }
-.checktable tr { scroll-margin-top: 96px; }
+.checktable tr.hit {
+  background: var(--warn-bg);
+}
+.checktable tr {
+  scroll-margin-top: 96px;
+}
 
 /* ---------- 分页 ---------- */
 /* 榜单每页 25 行，分页条紧贴榜下：读者读到末行，翻页按钮就在眼前。
  * 滚回榜单顶部时由 .board 的 scroll-margin-top 让开 sticky 的筛选条。 */
 .pager {
-  display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
-  justify-content: space-between; margin: 14px 0 8px;
+  display: flex;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--s-4) 0 var(--s-2);
 }
-.pager-count { margin: 0; font-size: 13px; color: var(--ink-2); }
-.pager-count b { font-variant-numeric: tabular-nums; color: var(--ink); }
-.pager-btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.pgbtn {
-  font: inherit; font-size: 14px; min-height: 40px; min-width: 40px;
-  padding: 6px 10px; border-radius: 8px; cursor: pointer;
-  background: var(--panel); border: 1px solid var(--line-strong); color: var(--ink);
+.pager-count {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--ink-2);
+}
+.pager-count b {
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
 }
-.pgbtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pager-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pgbtn {
+  font: inherit;
+  font-size: var(--fs-12);
+  min-height: 34px;
+  min-width: 34px;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.pgbtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 当前页用墨底反白。文字色必须写 `var(--bg)` 而不是 #fff：
+ * 深色模式下 --ink 会变浅，写死白色就成了白底白字。 */
 .pgbtn.on {
-  background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
   cursor: default;
 }
-.pgbtn:disabled { color: var(--muted); opacity: .55; cursor: not-allowed; }
-.pggap { color: var(--muted); padding: 0 2px; }
+.pgbtn:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pggap {
+  color: var(--muted);
+  padding: 0 2px;
+}
 /* 页码条收成窗口后，中间的页只能从这里直达 */
-.pgjump { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink-2); }
-.pgjump select { padding: 6px 8px; }
+.pgjump {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-12);
+  color: var(--ink-2);
+}
+.pgjump select {
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-12);
+}

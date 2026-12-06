@@ -257,8 +257,7 @@ mod tests {
 
     #[test]
     fn agrees_when_fields_match_ignoring_order() {
-        let dir = std::env::temp_dir().join("field-baseline-agree");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-agree");
         let p = csv(&dir);
         let rows = vec![(
             "A1".to_string(),
@@ -273,8 +272,7 @@ mod tests {
 
     #[test]
     fn detects_missing_and_extra_fields() {
-        let dir = std::env::temp_dir().join("field-baseline-diff");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-diff");
         let p = csv(&dir);
         let rows = vec![(
             "A1".to_string(),
@@ -289,8 +287,7 @@ mod tests {
 
     #[test]
     fn missing_csv_entry_is_not_a_false_hit() {
-        let dir = std::env::temp_dir().join("field-baseline-missing");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-missing");
         let p = csv(&dir);
         let rows = vec![("ZZZ".to_string(), "未知".to_string(), vec!["列".into()])];
         let report = compare(&p, &rows).unwrap();
@@ -312,8 +309,7 @@ mod tests {
 
     #[test]
     fn report_from_items_skips_no_sample_and_reports_unknown() {
-        let dir = std::env::temp_dir().join("field-baseline-items");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-items");
         let p = csv(&dir);
         let items = vec![
             // CSV 有、样例有、字段对不上 → 参与对照
@@ -332,8 +328,7 @@ mod tests {
 
     #[test]
     fn report_carries_its_own_boundary_note() {
-        let dir = std::env::temp_dir().join("field-baseline-note");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-note");
         let p = csv(&dir);
         let r = report_from_items(&p, &[]).unwrap();
         assert!(r.note.contains("不构成合规"), "产物离开仓库后要能自证边界");
@@ -367,8 +362,7 @@ mod csv_tests {
 
     #[test]
     fn load_reads_only_rows_with_fields() {
-        let dir = std::env::temp_dir().join("field-baseline-load");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-load");
         let p = dir.join("baseline.csv");
         fs::write(
             &p,
@@ -393,8 +387,7 @@ mod csv_tests {
 
     #[test]
     fn compare_counts_agreeing_as_compared_minus_disagreeing() {
-        let dir = std::env::temp_dir().join("field-baseline-count");
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testtmp::TmpDir::new("field-baseline-count");
         let p = dir.join("baseline.csv");
         fs::write(
             &p,

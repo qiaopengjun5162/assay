@@ -20,7 +20,7 @@
 
 已经验证过的事（不要重复怀疑，除非你有新证据）：
 
-- `just check` **40 项全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
+- `just check` **全绿**：fmt / clippy core+cli / typos / 单测 + doctest / cargo-deny /
   证据·报告·证明·产物清单四道复核 / **每道门禁的负向自测** / 不变量对齐 / 架构边界 /
   文档口径六类（links · style · help-docs · readme · cli-json · terms · claims）。
   具体条数与配方名以 Justfile 的 `gates` 变量为准（`check` 只是把它交给计时脚本），**别抄进文档**。
@@ -484,7 +484,7 @@ CLI 侧 `--source sz:` 已接，`appKey` 只从 `SZ_APPKEY` 读），
 ## 3. 必跑命令
 
 ```bash
-just check        # 40 项（Justfile 的 `gates` 变量数一遍就是 40），逐项打印耗时与预算
+just check        # 门禁清单只看 Justfile 的 `gates` 变量，逐项打印耗时与预算
                   # + cargo-deny + typos + 证据/报告/证明/产物清单复核 + 每道门禁的负向自测
                   # + 不变量对齐 + 架构边界 + 文档口径（链接/风格/帮助文档/README/CLI JSON/术语/数字出处），必须全绿
 just check-invariants # AGENTS.md 的不变量 ↔ invariants.toml ↔ `just check` 的依赖，逐条对齐
@@ -734,7 +734,7 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 
 ## 8. 交付前检查清单
 
-- [ ] `just check` 40 项全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
+- [ ] `just check` 全绿（含 `cargo deny check`、`just check-claims`、`just check-doctest`）
 - [ ] `just lint-docs` 全绿（**不在** `just check` 里，CI 的 `docs` job 单独跑它）
 - [ ] 新加的门禁已在 `scripts/gate-negative.sh` 的登记表里写了「怎么证明它会红」——
       少登一道或多登一道，`just gate-negative` 都会红

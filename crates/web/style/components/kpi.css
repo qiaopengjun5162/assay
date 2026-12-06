@@ -1,21 +1,74 @@
-/* 指标卡：首页那八张数字卡与口径行。
+/* 指标条：首页那八张数字卡与口径行。
  *
- * 数字用 tabular-nums 对齐：不同位数的数在列里跳动，读者会以为看错行。
- * W037 会把它做成组件并接上格式化模块。
+ * 不是八张卡，是一块面板切成八格——这是这次视觉改造最大的一个决定。
+ * 八个各自带边框、圆角、阴影的白盒子，在屏幕上读起来是「八个同等重要的
+ * 东西」，而它们的实际关系是「同一批数据的一列读数」。用发丝线分隔之后，
+ * 一眼看到的是一个数表，数字之间可以横向比较。
+ *
+ * 红色只给 `声明列数与实际不符`：这一页要回答的问题就是「哪里不一致」，
+ * 其余七个数字只是背景。全都标红等于都没有标红。
+ *
+ * 数字用 tabular-nums：不同位数的数在列里跳动，读者会以为看错行。
  */
-/* ---------- 指标卡 ---------- */
 .stats {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
-  margin: 22px 0 14px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+  margin: var(--s-6) 0 var(--s-3);
 }
-.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+
+.stat {
+  padding: var(--s-4) var(--s-5);
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+/* 每行第一格不要左线，否则面板内侧多出一条「挑出来的」竖线 */
+.stat:nth-child(4n + 1) {
+  border-left: 0;
+}
+/* 第二行起加横线；第一行与第二行之间的那条线就是分隔本身 */
+.stat:nth-child(n + 5) {
+  border-top: 1px solid var(--line);
+}
+
 .stat .num {
-  font-family: var(--mono); font-size: 24px; font-weight: 700;
-  letter-spacing: -.5px; font-variant-numeric: tabular-nums;
+  font-family: var(--mono);
+  font-size: var(--fs-26);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
-.stat .lbl { color: var(--ink-2); font-size: 13px; margin-top: 4px; }
-.stat.bad .num { color: var(--bad); }
-.stat.warn .num { color: var(--warn); }
-.coverage { color: var(--ink-2); font-size: 13px; margin: 0 0 8px; line-height: 1.9; }
-.coverage b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.coverage .hint { display: block; margin-top: 2px; }
+.stat .lbl {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  margin-top: var(--s-1);
+  line-height: 1.45;
+}
+
+/* 唯一的那一种红。数字和标签一起变色：只有数字红、标签灰，
+   读者会以为标签是别的东西。 */
+.stat.warn .num,
+.stat.warn .lbl {
+  color: var(--bad);
+}
+
+.coverage {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  margin: 0 0 var(--s-2);
+  line-height: 1.85;
+}
+.coverage b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.coverage .hint {
+  display: block;
+  margin-top: 2px;
+}

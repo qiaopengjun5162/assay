@@ -52,6 +52,7 @@ GATES=(
   "check-invariants|selftest|门禁自带 --selftest"
   "check-arch|selftest|门禁自带 --selftest"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
+  "check-pr-target|selftest|门禁自带 --selftest：7 组输入里 4 组非法必须红（本地无 base 时实跑跳过）"
   "test|tool|nextest：一条测试失败即红"
   "deny|tool|依赖许可 / 安全公告 / 重复 crate"
   "verify-evidence|local|证据改一个字节、整份消失"

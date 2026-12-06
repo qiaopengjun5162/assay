@@ -1,5 +1,50 @@
-/* theme-dark.css：归 W013 深色模式 所有，现在是空占位。
+/* 深色主题：跟随系统，不在这里做开关。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 深色不是把浅色反过来：纯黑底 + 纯白字在暗处会「发光」，看十分钟就累。
+ * 所以底色是带一点蓝的深灰（#101216），正文压到 #e9ebef——对比度仍在
+ * AA 之上，但不像 #fff 那样刺眼。
+ *
+ * 强调色必须换：浅色主题的 #1b3fd8 在深底上对比度只有 2.4，链接会「沉」
+ * 进去。换成 #8aa4ff 之后是 8.1:1。
+ *
+ * 三态切换（跟随 / 强制浅 / 强制深）归 W013，那时这里会多一份
+ * [data-theme="dark"] 的选择器，值不重复写。
  */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101216;
+    --bg-sunk: #0b0d10;
+    --panel: #171a1f;
+    --ink: #e9ebef;
+    --ink-2: #c3c8d1;
+    --muted: #9ba3b0;
+
+    --line: #262b33;
+    --line-strong: #3b424c;
+
+    --accent: #8aa4ff;
+
+    --bad: #ff8f84;
+    --bad-bg: #2a1a19;
+    --bad-line: #5a2b26;
+
+    --warn: #f0c273;
+    --warn-bg: #2a2214;
+    --ok: #7fd6a5;
+    --ok-bg: #12271b;
+
+    /* 深色主题下这块墨要比纸略亮，否则首屏成了一块黑洞 */
+    --band: #191c22;
+    --band-ink: #f4f5f7;
+    --band-ink-2: #c3c8d2;
+    --band-line: rgb(255 255 255 / 16%);
+
+    --chart-1: #8aa4ff;
+    --chart-2: #ff8f84;
+    --chart-3: #8b929e;
+    --chart-4: #7fd6a5;
+    --chart-5: #f0c273;
+
+    color-scheme: dark;
+  }
+}

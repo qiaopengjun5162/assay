@@ -999,6 +999,41 @@ mod tests {
         assert_eq!(s.metric_names_present(), vec!["audited", "withPreview"]);
     }
 
+    /// 十一个指标键，每一个都得有一个会说话的分支。
+    ///
+    /// `has_metric` 是一张手写的 match 表，`METRIC_KEYS` 是另一张手写的常量表；
+    /// 两张表对不上时，缺的那一条不会报错——它只是让那个指标从 `fields` 里消失，
+    /// 于是 `to_baseline_text` 盖出来的清单悄悄少一项。而读侧的闭包校验只比对
+    /// 「文件里有的 vs 清单列了的」，少一项两边一起少，照样自洽。
+    /// 删掉任何一条 match 臂，这条断言当场红。
+    #[test]
+    fn every_metric_key_with_a_value_is_reported_by_name() {
+        let all = Summary {
+            audited: Some(1),
+            with_preview: Some(1),
+            schema_mismatch: Some(0),
+            stopped_update: Some(0),
+            claimed_cycle_overdue: Some(0),
+            all_empty_column_datasets: Some(0),
+            no_column_list: Some(0),
+            empty_rate_over30: Some(0),
+            empty_rate_median: Some(0.0),
+            empty_rate_p90: Some(0.0),
+            lag_median_days: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(
+            all.metric_names_present(),
+            METRIC_KEYS,
+            "有值的指标必须逐个点名，少一个就是从基线上抹掉一个指标"
+        );
+        // 反向也要成立：一个都没有时不许凭空报出名字，否则「不知道」被说成「全有」。
+        assert!(
+            Summary::default().metric_names_present().is_empty(),
+            "空 summary 不该报出任何指标"
+        );
+    }
+
     /// 写基线时自动盖章：版本号 + 字段清单，且盖完之后自己读得回来。
     #[test]
     fn baseline_text_stamps_version_and_fields_then_round_trips() {

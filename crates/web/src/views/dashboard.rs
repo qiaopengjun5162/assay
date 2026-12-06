@@ -1,12 +1,13 @@
-//! 概览图与判定规则，以及部门页。
+//! 概览图与判定规则，以及部门索引。
+//!
+//! 部门页（`#/dept/<名>`）归 W048，实现落在 `views::dept`；部门索引（`#/depts`）归 W049。
 
 use crate::charts::{self, Bar};
 use crate::model::Data;
-use crate::shell::{boundary_notice, checks_section, fmt_num, pager_nav, urlencoding, Route};
+use crate::shell::{boundary_notice, checks_section, fmt_num, Route};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::copy::dashboard as text;
 use crate::ui::kpi;
-use crate::ui::table;
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，

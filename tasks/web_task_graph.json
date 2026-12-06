@@ -1008,7 +1008,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "部门页",
       "why": "部门维度现在是首页一小块卡片，点进去只有名单。部门页要给出这个部门的问题构成与最严重的几条。",
       "files": [

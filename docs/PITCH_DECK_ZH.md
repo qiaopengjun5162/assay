@@ -116,7 +116,7 @@ npx --yes @marp-team/marp-cli docs/PITCH_DECK_ZH.md --pdf --allow-local-files
 
 # 演示前 30 分钟必做
 just serve            # 本机起静态站，防止现场断网
-just check            # 40 项全绿再上场
+just check            # 全绿再上场
 ```
 
 **五句绝对不能说**（完整版见 `docs/PITCH.md` 附五）：不猜数、不说「全量」、不说「准确」、

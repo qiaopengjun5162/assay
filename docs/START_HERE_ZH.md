@@ -89,7 +89,8 @@ git rev-list --count origin/refactor/raw-table..origin/main # 部署线独有的
 
 这两条线**都没有分支保护**，谁都能直接推。已经因此出过事：有一次改动绕开主干直接合进
 `main`，同一条口径于是在两条线上各存一份，最后要专门做一次合并去收拢。
-**除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`。**
+**除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`**——
+这条由 `just check-pr-target` 守着：base 选错 CI 当场红，不用人记得。
 
 ## 3. 第二步：当前进度（别手抄，跑命令）
 
@@ -173,7 +174,7 @@ git switch -c fix/verify-badge-single-source
 # ④ 先写会红的测试，再写实现（红 → 绿 → 重构）
 cargo nextest run -p assay-web <测试名>
 
-# ⑤ 跑门禁：40 项，必须全绿；只跑了一半不算跑过
+# ⑤ 跑门禁：全绿才算过；只跑了一半不算跑过
 just check
 just clippy-wasm          # 动了前端必须跑
 
@@ -233,7 +234,7 @@ python3 scripts/task-graph.py --check
 进度：python3 scripts/task-graph.py --status（本文件上方那段就是它的结果）
 可开工：`python3 scripts/task-graph.py --md` 的「此刻就能开工」一节；用 --packet 取交货单
 受阻：`--md` 的「卡在外部条件」一节，不许标 ✅
-门禁：just check（40 项全绿才算过）+ 动前端加 just clippy-wasm
+门禁：just check（全绿才算过，清单见 Justfile 的 gates）+ 动前端加 just clippy-wasm
 交活：贴验收命令原始输出 + just check 最后一行
 禁区：不跑 just all、不改断言、不碰 web/ 与 out-full/、受阻不许标 ✅
 ```

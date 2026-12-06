@@ -171,30 +171,6 @@ pub fn App() -> impl IntoView {
                     let _ = el.dyn_ref::<web_sys::HtmlElement>().map(|h| h.focus());
                 }
             }>"跳到主要内容"</a>
-            {/* 顶栏之上的一条仪表行：状态灯 + 本批规模 + 存证/证明条数 + 批次日期。
-
-                `aria-hidden` 是刻意的：这四个数在下面的 KPI 区和正文里各有一份，
-                读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
-                而是让页面看起来**在运行**——一条持续存在的状态行，比任何一处
-                大字号都更能说明「这是一台仪器，不是一份 PDF」。 */}
-            <div class="instrument" aria-hidden="true">
-                <span class="inst-led"></span>
-                <span class="inst-pair"><b>"SYSTEM"</b>"ONLINE"</span>
-                <span class="inst-sep"></span>
-                {move || data.get().map(|d| {
-                    let s = &d.summary;
-                    view! {
-                        <span class="inst-pair"><b>"RECORDS"</b>{fmt_num(s.audited)}</span>
-                        <span class="inst-sep"></span>
-                        <span class="inst-pair"><b>"EVIDENCE"</b>{fmt_num(s.evidence_count as u64)}</span>
-                        <span class="inst-sep"></span>
-                        <span class="inst-pair"><b>"PROOF"</b>{fmt_num(s.proof_count as u64)}</span>
-                        <span class="inst-sep"></span>
-                        <span class="inst-pair"><b>"BATCH"</b>{d.generated_at.clone()}</span>
-                    }
-                })}
-                <span class="inst-tail"><span class="inst-caret"></span></span>
-            </div>
             <header class="topbar">
                 <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
                 <div class="top-meta">{move || source_label.get()}</div>
@@ -230,6 +206,37 @@ pub fn App() -> impl IntoView {
                     })}
                 </div>
             </header>
+            {/* 顶栏之下的仪表状态行：状态灯 + 本批规模 + 存证/证明条数 + 批次日期。
+
+                位置在顶栏**之后**，不在之前。顶栏在宽屏下用一层 `position: fixed`
+                的 `::before` 铺满视口顶部 56px 做吸顶背景（topbar.css 里那套出血方案），
+                放在它前面的东西会被这层背景盖住——实测第一版就是这么消失的。
+
+                滚动时它会随内容一起滚走，顶栏留在顶部：这是对的，状态行是页面的
+                抬头，不是常驻控件。
+
+                `aria-hidden` 是刻意的：这四个数在下面的 KPI 区和正文里各有一份，
+                读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
+                而是让页面看起来**在运行**——一条持续存在的状态行，比任何一处
+                大字号都更能说明「这是一台仪器，不是一份 PDF」。 */}
+            <div class="instrument" aria-hidden="true">
+                <span class="inst-led"></span>
+                <span class="inst-pair"><b>"SYSTEM"</b>"ONLINE"</span>
+                <span class="inst-sep"></span>
+                {move || data.get().map(|d| {
+                    let s = &d.summary;
+                    view! {
+                        <span class="inst-pair"><b>"RECORDS"</b>{fmt_num(s.audited)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"EVIDENCE"</b>{fmt_num(s.evidence_count as u64)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"PROOF"</b>{fmt_num(s.proof_count as u64)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"BATCH"</b>{d.generated_at.clone()}</span>
+                    }
+                })}
+                <span class="inst-tail"><span class="inst-caret"></span></span>
+            </div>
             <main id="main" tabindex="-1">
             {move || {
                 let err = load_error.get();

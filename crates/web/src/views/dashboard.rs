@@ -380,12 +380,13 @@ pub(crate) fn dept_view(
             <span class="nw">{data.generated_at.clone()}</span>
         </p>
 
+        {/* 与首页同一套语义：红只给「声明与实际不符」，停更降为琥珀。 */}
         <section class="stats">
-            <div class="stat bad">
+            <div class="stat warn">
                 <div class="num">{fmt_num(d.stopped)}</div>
                 <div class="lbl">{format!("标了停更（占部门内 {}）", pct(d.stopped))}</div>
             </div>
-            <div class="stat warn">
+            <div class="stat bad">
                 <div class="num">{fmt_num(d.mismatch)}</div>
                 <div class="lbl">{format!("声明列数与实际不符（占 {}）", pct(d.mismatch))}</div>
             </div>

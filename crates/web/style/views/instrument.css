@@ -1,33 +1,40 @@
-/* 仪表层：状态行、扫描线、同心环、取景框。
+/* instrument.css：仪表层的**静态**装饰。
  *
- * 这一层只回答一个观感问题：这页读起来像**后台报表**还是**一台在工作的仪器**。
- * 差别的来源不是配色，是三样东西——
+ * 这个文件只回答一个问题：怎么让页面看起来「在运行」，而不是「印好的」。
  *
- *   1. **持续的状态**：有一条东西一直在动，说明这台机器不是刚打印完就断电了；
- *   2. **参照系**：数字周围有刻度、有环、有括注，说明它是被量出来的；
- *   3. **取景框**：数据块被四角括住，说明这块有边界、外部是背景。
+ * 三条硬约束，往里加任何东西之前先读：
  *
- * 报表三者都没有：它是静止的、等重的、无边界的。
+ *   1. **没有无限循环的动效。** 唯一例外是状态灯（2.4s 呼吸）——它表达的是
+ *      「进程在跑」这个真实状态，不是装饰。
  *
- * 改之前先读这四条约束：
- *   - 只动 `transform` / `opacity`。不动布局属性，也不动 `filter` 做持续动画
- *     （每个被 filter 的元素都建一个合成层，整页滚动会掉帧）。
- *   - 全部落在伪元素或 `aria-hidden` 容器上：不动无障碍树，也不参与 axe 的
- *     对比度判定。装饰不承担信息。
- *   - 不产生任何可滚动溢出。`box-shadow` 的墨迹不产生溢出，`100vw` 会
- *     （经典滚动条宽度），详见 views/board.css 首屏那段。
- *   - `prefers-reduced-motion` 由 tokens/motion.css 末尾那一刀统一切掉，
- *     这里不重复写一份媒体查询——两份迟早在某一次改动里分叉。
+ *      扫描带（9s）、旋转环（26s）、数字流动（8s）、光标闪烁（1.15s）、
+ *      环形图呼吸（5s）在这个文件的第一版里都有，全部移除了。理由是
+ *      tokens/motion.css 文件头第 12 行自己写的那条：无限循环在第一分钟好看、
+ *      第三分钟碍事，而且截图与录屏会截到一半的状态。交付物是 PPT 和视频，
+ *      靠循环动画才好看的设计在那里全是破绽。
+ *
+ *   2. **全部落在伪元素或 aria-hidden 容器里。** 不改变任何真实文本的布局，
+ *      也不给读屏用户增加需要多听一遍的东西。
+ *
+ *   3. **不产生可滚动溢出。** 负定位的装饰必须被父级的 overflow: hidden 裁住
+ *      ——`clip-path` 只影响绘制，不改 scrollWidth（390px 下实测溢出过）。
+ *
+ * 所以气质的来源改成「结构」：取景框、刻度、同心环、状态行。它们都是静态的，
+ * 截图里、PPT 里、暂停的视频里全都成立。
  */
 
-/* ---------- 1. 状态行 ----------
- *
- * 位置在顶栏**之上**，随页面滚走（不吸顶）。吸顶会有两条 56px 的带子叠在
- * 顶部，首屏被吃掉一截；而这条的作用是「进门时看一眼」，不是常驻读数。
- *
- * 它刻意不做出血背景：`.wrap` 是 1180 居中，一条同宽的细线读起来像文档的
- * 「页眉横线」——那是报告的语言。只保留两端各一小段竖线，读起来像取景框。
- */
+/* ==========================================================================
+   1. 顶部状态行
+   ==========================================================================
+   顶栏之上的一条 26px 高状态行：状态灯 + 分类 + 数值。
+   等宽 11px、大写、0.09em 字距 —— 仪器面板上印丝印的写法。
+
+   `aria-hidden` 是刻意的：这四个数在下面 KPI 区和正文里各有一份，
+   读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
+   是让页面看起来**在运行** —— 一条持续存在的状态行，比任何一处大字号
+   都更能说明「这是一台仪器」。
+   ========================================================================== */
+
 .instrument {
   display: flex;
   align-items: center;
@@ -44,16 +51,16 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* 状态灯：绿点外扩一圈淡绿，2.4s 一次。用 box-shadow 而不是第二个元素——
-   扩散是墨迹，不参与布局，也不新增一个需要 aria 忽略的节点。 */
 .inst-led {
   flex: 0 0 6px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ok);
+  /* 全站唯一的无限循环。它表达的是真实状态（进程在跑），不是装饰。 */
   animation: inst-pulse 2.4s var(--ease-out) infinite;
 }
+
 @keyframes inst-pulse {
   0% {
     box-shadow: 0 0 0 0 rgb(61 220 151 / 45%);
@@ -64,21 +71,22 @@
   }
 }
 
+/* 键比比值弱一档，但**不能弱在 opacity 上**。
+ *
+ * `opacity` 是把已经算好的颜色再乘一次，axe 量到的就是乘完之后的那个值——
+ * 上一版 `--muted` 再乘 0.72 掉到 3.9:1，七个视图全红。
+ * `aria-hidden="true"` 挡不住 axe 的 color-contrast：装饰性文字仍按 4.5:1 度量。
+ * 要弱就换一个不透明度为 1 的、更暗的色。 */
 .inst-pair {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
+  font-variant-numeric: tabular-nums;
 }
-/* 键比值弱一档，但不能弱在 opacity 上：`opacity` 是把「已算好的颜色」再乘一次，
-   axe 量到的就是乘完之后的值——`--muted` 再乘 0.72 就掉到 3.9:1，两轮都红在这里。
-   要弱就换一个不透明度为 1 的色。 */
+
 .inst-pair b {
   font-weight: 500;
   color: var(--muted);
-}
-.inst-pair span,
-.inst-pair {
-  font-variant-numeric: tabular-nums;
 }
 
 .inst-sep {
@@ -86,213 +94,106 @@
   width: 1px;
   height: 9px;
   background: var(--line-strong);
-  opacity: 0.7;
 }
 
-/* 光标推到最右：它标的是「这条流还在继续」，位置必须在末位，跟着内容走就
-   变成了又一项读数。`margin-left: auto` 在 flex 里就够。 */
 .inst-tail {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
 }
+
+/* 原本这里是一个 1.15s 闪烁的光标。删掉了：闪烁的方块是终端模拟器的装饰，
+ * 不是仪器的。仪器上常亮的是指示灯，不闪的是铭牌。
+ * 留一个静态暗色小方块，让这条状态行的右端有个「收口」。
+ * 用 --line-strong 而不是 --accent-dim：后者在纯黑上太跳，会把视线从左边
+ * 的真实读数拉到一个没有含义的方块上。 */
 .inst-caret {
   width: 6px;
   height: 11px;
-  background: var(--accent);
-  animation: inst-blink 1.15s steps(1, end) infinite;
-}
-@keyframes inst-blink {
-  0%,
-  49% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0;
-  }
+  background: var(--line-strong);
 }
 
-/* 窄屏整条隐藏。它不是信息，省掉比压缩更好——10.5px 的等宽字压到 390px 上
-   会挤成一条读不出来的灰线，而它并没有承担任何必须读到的内容。 */
+/* 窄屏整条隐藏：26px 的高度换不来什么，而它里面的四项在 390px 下会挤成一条
+ * 截断的乱码。 */
 @media (max-width: 820px) {
   .instrument {
     display: none;
   }
 }
 
-/* ---------- 2. 全页扫描线 ----------
- *
- * 一条 180px 高的极淡青色渐变，9s 从视口上方滑到下方。`z-index: 2` 压在内
- * 容层（`.wrap` 是 1）之上、顶栏（30）之下——所以它扫过文字，但不扫过导航。
- *
- * 不透明度按 0.07 定：再高一档就能在正文上读出「有一道亮带经过」，
- * 读者会以为页面在刷新。它要的效果是「你觉得它在动，但说不清哪里在动」。
- */
-html[data-theme="dark"] body::after {
-  content: "";
-  position: fixed;
-  inset: 0 0 auto;
-  height: 180px;
-  z-index: 2;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgb(62 224 240 / 0%) 0%,
-    rgb(62 224 240 / 9%) 58%,
-    rgb(62 224 240 / 0%) 100%
-  );
-  animation: inst-sweep 9s linear infinite;
-}
-@keyframes inst-sweep {
-  from {
-    transform: translateY(-190px);
-  }
-  to {
-    transform: translateY(100vh);
-  }
-}
+/* ==========================================================================
+   2. 首屏：同心环
+   ==========================================================================
+   雷达/声呐的同心圆。它是「仪器」这个意象最强的符号，而且完全静态。
 
-/* ---------- 3. 首屏同心环 + 扫描锥 ----------
- *
- * 环画在首屏右上方，一半落在出血区外（`.hero` 的 `clip-path` 会把它裁回元
- * 素盒子，所以不会撑出横向滚动条）。同心圆的间距 78px、从中心向外渐隐：
- * 这是个「雷达/示波器」的形状，不是装饰花边。
- *
- * 锥体用 `conic-gradient` 做两束（青一束、紫一束，180° 对位），26s 转一圈。
- * 转得慢是刻意的：快转在录屏里会变成闪烁噪点，而慢转是一台在扫的机器。
- */
-/* `overflow: hidden` 是必需的，不是顺手加的。环的盒子是 920px、`right: -320px`，
-   也就是说它真实地超出了首屏右边缘 320px。首屏那条 `clip-path: inset(0 -100vmax)`
-   只影响**绘制**，不改变 `scrollWidth`——`ui-shots.sh` 在 390px 下量到 SW=487，
-   正是这里溢出。
+   `overflow: hidden` **不能加**。第一版加过，结果是首屏那条深色带不再全宽：
+   `board.css` 里的 `box-shadow: 0 0 0 100vmax` 靠外溢铺满视口，而 `overflow`
+   建立的裁剪区与 `clip-path` 取交集，静默地把 100vmax 又收了回来。（“overflow
+   只裁后代、不裁自身 box-shadow”这句话是错的。）
 
-   加在 `.hero` 上不会裁掉它自己的 `box-shadow` 出血：`overflow` 只裁后代，
-   而 `box-shadow` 是元素自身的装饰。 */
-.hero {
-  overflow: hidden;
-}
-
-.hero::before,
-.hero::after {
-  content: "";
-  position: absolute;
-  top: -330px;
-  right: -250px;
-  width: 880px;
-  height: 880px;
-  border-radius: 50%;
-  pointer-events: none;
-}
+   溢出改从环自己身上解决：宽度用 `min(880px, 100%)` 卡在容器内，右定位归 0。
+   纵向超出（top 为负）由 `.hero` 已有的 `clip-path: inset(0 -100vmax)` 裁掉
+   ——那条的横向是 -100vmax（放行）、纵向是 0（裁到自身边界），正好是需要的。
+   ========================================================================== */
 
 .hero::before {
+  content: "";
+  position: absolute;
+  top: -300px;
+  right: 0;
+  width: min(880px, 100%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
   background: repeating-radial-gradient(
     circle at center,
-    rgb(62 224 240 / 13%) 0 1px,
+    rgb(255 255 255 / 7%) 0 1px,
     transparent 1px 92px
   );
+  /* 圆环只在中段可见：中心让给标题，外缘渐隐避免出现一条硬边 */
   -webkit-mask-image: radial-gradient(
     circle at center,
     #000 18%,
     transparent 68%
   );
   mask-image: radial-gradient(circle at center, #000 18%, transparent 68%);
-  opacity: 0.85;
 }
 
-.hero::after {
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg 16deg,
-    rgb(62 224 240 / 20%) 27deg,
-    transparent 48deg 176deg,
-    rgb(167 139 250 / 15%) 197deg,
-    transparent 220deg
-  );
-  -webkit-mask-image: radial-gradient(
-    circle at center,
-    transparent 6%,
-    #000 15%,
-    #000 62%,
-    transparent 68%
-  );
-  mask-image: radial-gradient(
-    circle at center,
-    transparent 6%,
-    #000 15%,
-    #000 62%,
-    transparent 68%
-  );
-  animation: inst-orbit 26s linear infinite;
-}
-@keyframes inst-orbit {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* 首屏内容提到装饰层之上。`position: relative` 只建层级不改布局——
-   不加这一条，`::after` 会画在标题和正文**之上**（伪元素天然排在内容后面）。 */
+/* 首屏所有真实内容压在环之上。缺了这条，环会盖在标题上。 */
 .hero > * {
   position: relative;
   z-index: 1;
 }
 
-/* 窄屏把环缩到 420：880px 的环在 390px 屏幕上裁完只剩右上角一小段弧，
-   看着像渲染残缺。缩到 420 之后至少能看出「这是个圆」。 */
 @media (max-width: 820px) {
-  .hero::before,
-  .hero::after {
-    width: 420px;
-    height: 420px;
-    top: -170px;
-    right: -150px;
+  /* 窄屏直接不画：`min(880px, 100%)` 在 390px 下只剩 334px，而 top 是负的，
+   * 能看见的不到 40px，换不来任何东西，却是一处溢出风险。 */
+  .hero::before {
+    display: none;
   }
 }
 
-/* ---------- 4. 取景框：KPI 面板四角 ----------
- *
- * 八层 `linear-gradient` 拼四个 L 角：每角一条横、一条竖，各 14×1 / 1×14。
- * 不用 `border-image`（它不能只画角）；不用四个真实元素（那是四个要 aria
- * 忽略的节点换一个纯视觉的框）。
- *
- * `inset: 9px` 落在面板**内侧**：`.stats` 有 `overflow: hidden` 兜住圆角，
- * 伪元素放到 -9px 会被自己裁掉。内缩之后读起来是「取景框套在里面」，
- * 而不是「外面又加了一个框」。
- */
-html[data-theme="dark"] .stats {
+/* ==========================================================================
+   3. 取景框：KPI 面板与榜单
+   ==========================================================================
+   四角 L 形括注。它说明「这一块是一个被取样/被框定的读数区」，
+   是这一页唯一允许的装饰性边框。
+
+   八条 linear-gradient 拼出来：每条是一段 14×1 或 1×14 的实线，
+   用 `background-position` 钉在四个角。比四个伪元素少三次层叠，
+   也不会因为圆角而错位。
+   ========================================================================== */
+
+html[data-theme="dark"] .stats,
+html[data-theme="dark"] .board {
   position: relative;
-  /* 数据流：一条 1px 青光从左流到右，4.5s 一趟。它不表达任何进度——
-     进度条要跟真实进度挂钩，瞎填就是骗人。这条只表达「这批数在流」。 */
 }
-html[data-theme="dark"] .stats::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 42%;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgb(62 224 240 / 85%) 50%,
-    transparent 100%
-  );
-  animation: inst-stream 4.5s ease-in-out infinite;
-}
-@keyframes inst-stream {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(340%);
-  }
-}
+
 html[data-theme="dark"] .stats::after {
-  --corner: rgb(62 224 240 / 55%);
+  --corner: rgb(255 255 255 / 30%);
   content: "";
   position: absolute;
+  /* 必须在内侧：`.stats` 有 overflow: hidden，inset: 0 的话线会被裁掉一半 */
   inset: 9px;
   pointer-events: none;
   background:
@@ -306,101 +207,39 @@ html[data-theme="dark"] .stats::after {
     linear-gradient(var(--corner) 0 0) right bottom / 1px 14px no-repeat;
 }
 
-/* ---------- 5. 环形图的呼吸 ----------
- *
- * 1.5% 的缩放，5s 一个来回。幅度必须小于人眼能注意到的「变大」阈值——它只
- * 负责让这块图看起来在读数，不负责让人盯着它看。
- *
- * 只缩放不动内半径：中心数字与扇区的相对位置不变（DONUT_R_IN 那条约束管
- * 的是墨迹压不压扇区，整体缩放不改变这个关系），所以 scripts/verify-ui.sh
- * 的环形图断言照旧成立。
- */
-html[data-theme="dark"] .donut {
-  animation: inst-breathe 5s ease-in-out infinite;
-}
-@keyframes inst-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.015);
-  }
+html[data-theme="dark"] .board::after {
+  --corner: rgb(255 255 255 / 22%);
+  content: "";
+  position: absolute;
+  inset: 7px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--corner) 0 0) left top / 18px 1px no-repeat,
+    linear-gradient(var(--corner) 0 0) left top / 1px 18px no-repeat,
+    linear-gradient(var(--corner) 0 0) right top / 18px 1px no-repeat,
+    linear-gradient(var(--corner) 0 0) right top / 1px 18px no-repeat,
+    linear-gradient(var(--corner) 0 0) left bottom / 18px 1px no-repeat,
+    linear-gradient(var(--corner) 0 0) left bottom / 1px 18px no-repeat,
+    linear-gradient(var(--corner) 0 0) right bottom / 18px 1px no-repeat,
+    linear-gradient(var(--corner) 0 0) right bottom / 1px 18px no-repeat;
 }
 
-/* ---------- 6. 数字：辉光 + 缓慢流动的渐变墨 ----------
- *
- * `background-clip: text` 的数字不吃 `text-shadow`（阴影画在透明文字后面，
- * 会被裁掉）。要光晕只能 `drop-shadow`，它作用在**已绘制的像素**上——
- * 也就是那层渐变墨本身。
- *
- * 渐变的色标范围被拉到 300%，然后 8s 来回平移。效果是那层青→白→紫的墨
- * 在数字里缓慢流动——任何一帧都是完整可读的数字（不是淡入淡出），所以截图、
- * 录屏、axe 对比度度量全都不受影响。
- *
- * 色标值从 tokens/motion.css 那一份拄过来而不是重新调：两处定义同一段渐变，
- * 调色时如果只改一处，页面会在“数字是青的还是白的”上自相矛盾。
- *
- * `.stat:not(.warn)` 的排除是必须的：`--bad` 那一种红只给「声明与实际不一
- * 致」，它是全页唯一的强信号。红数字一旦被 `background-clip: text` 接管，
- * `color: var(--bad)` 就失效了——`-webkit-text-fill-color` 优先级高于 `color`，
- * 于是那几个最该刺眼的数字反而变成了青白渐变，而页面上没有任何东西会报错。
- */
-html[data-theme="dark"] .stat:not(.warn) .num,
-html[data-theme="dark"] .vs-num,
-html[data-theme="dark"] .spark-num {
-  background-image: linear-gradient(
-    104deg,
-    #2fd6ea 0%,
-    #8ef0ff 26%,
-    #ffffff 56%,
-    #b79cff 100%
-  );
-  background-size: 300% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: inst-shimmer 8s ease-in-out infinite;
-}
-@keyframes inst-shimmer {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
+/* ==========================================================================
+   4. 图表卡左边缘刻度
+   ==========================================================================
+   一条 9px 周期的细刻度，两头用 mask 渐隐。它给每张图表卡一个「纵轴」的暗示，
+   让卡片读起来像仪表读数区而不是内容卡片。
+
+   位置要避开卡片的 padding（16px 24px 24px）：top: 30px 从标题下开始，
+   bottom: 26px 停在底边留白上方。
+   ========================================================================== */
+
+html[data-theme="dark"] .dcard,
+html[data-theme="dark"] .dim,
+html[data-theme="dark"] .spark {
+  position: relative;
 }
 
-html[data-theme="dark"] .stat .num {
-  filter: drop-shadow(0 0 10px rgb(62 224 240 / 22%));
-}
-
-/* 红的那几格显式把渐变墨摘回去。
- *
- * 光靠上面那条 `:not(.warn)` 不够：tokens/motion.css 里还有一条
- * `html[data-theme="dark"] .stat .num`（特异性 0,3,1，高于 kpi.css 的
- * `.stat.warn .num` 的 0,3,0）。那条不排除 warn，于是红色会被
- * `-webkit-text-fill-color: transparent` 接管——这是本次改动之前就存在的
- * 一条隐患，只是原先没人盯到。这里把它撑住。 */
-html[data-theme="dark"] .stat.warn .num {
-  background-image: none;
-  background-clip: border-box;
-  -webkit-background-clip: border-box;
-  -webkit-text-fill-color: currentcolor;
-  animation: none;
-  color: var(--bad);
-  filter: drop-shadow(0 0 10px rgb(255 107 129 / 20%));
-}
-
-/* ---------- 7. 数据卡的左边缘刻度 ----------
- *
- * 每张图表卡左边一排 1px 短横线，9px 一个，上下两端渐隐。读数表、示波器、
- * 录音机都有这个—一排刻度说明「这里的数是被量出来的」。
- *
- * 放在 `left: 0` 而不压文字：`.dcard` 的左内边距是 24px、`.dim` 是 16px、
- * `.spark` 是 14px，4px 的刻度落在留白里。
- */
 html[data-theme="dark"] .dcard::after,
 html[data-theme="dark"] .dim::after,
 html[data-theme="dark"] .spark::after {
@@ -413,7 +252,7 @@ html[data-theme="dark"] .spark::after {
   pointer-events: none;
   background: repeating-linear-gradient(
     180deg,
-    rgb(62 224 240 / 26%) 0 1px,
+    rgb(255 255 255 / 14%) 0 1px,
     transparent 1px 9px
   );
   -webkit-mask-image: linear-gradient(
@@ -430,29 +269,4 @@ html[data-theme="dark"] .spark::after {
     #000 78%,
     transparent 100%
   );
-}
-
-/* ---------- 8. 榜单取景框 ----------
- *
- * 与 KPI 面板同一套四角括注，尺寸更大（18px）。`.board` 有 `overflow: hidden`，
- * 括注必须落在内侧，不能挂到外面。
- */
-html[data-theme="dark"] .board {
-  position: relative;
-}
-html[data-theme="dark"] .board::after {
-  --corner: rgb(62 224 240 / 38%);
-  content: "";
-  position: absolute;
-  inset: 7px;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--corner) 0 0) left top / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) left top / 1px 18px no-repeat,
-    linear-gradient(var(--corner) 0 0) right top / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) right top / 1px 18px no-repeat,
-    linear-gradient(var(--corner) 0 0) left bottom / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) left bottom / 1px 18px no-repeat,
-    linear-gradient(var(--corner) 0 0) right bottom / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) right bottom / 1px 18px no-repeat;
 }

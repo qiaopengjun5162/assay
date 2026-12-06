@@ -65,64 +65,93 @@
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  /* 底色三级：页面 / 卡片 / 卡片内再抬一层 */
-  --bg: #05070d;
-  --bg-sunk: #03050a;
-  --panel: rgba(255, 255, 255, 0.026);
-  --panel-2: rgba(255, 255, 255, 0.062);
-  --panel-solid: #0a0f1c;
+  /* 四级**实体**表面：画布 / 一级面板 / 抬起 / 浮层。
+   *
+   * 以前这里是 rgba(255,255,255,.026) 这类半透明白——它和背后的画布混色，
+   * 于是「同一个面板」在页面的不同位置是不同颜色，对比度变成「取决于背后
+   * 是什么」。实体色把这个变量钉死，a11y 门禁量到什么就是用户看到什么。
+   *
+   * 每级亮度差 3–5%：相邻能分辨，隔一级明显。不要加第五级。 */
+  --bg: #010102;
+  --bg-sunk: #000000;
+  --panel: #0b0c0e;
+  --panel-2: #121316;
+  --panel-solid: #191a1d;
 
-  --ink: #e9efff;
-  --ink-2: #a3b1cc;
+  --ink: #f2f3f5;
+  --ink-2: #b8bcc4;
   /* --muted 提到 #8b98b6：这一色的下限不是算在纯背景上的，而是算在
    * **卡片吸了光晕之后**的背景上。卡片有 backdrop-filter，会把身后那层
    * 青紫光晕模糊着吸上来，最亮处背景约 #112329，4.5:1 对应的亮度上限很紧。
    * 本地 --disable-gpu 截图里 backdrop-filter 不生效，看上去很暗——所以
    * 本地绿不等于 CI 绿：CI 的 axe 扫描报过 .stat .lbl / .row .meta。
    * 别再往回调暗，也别把下面的光晕强度调高。 */
-  --muted: #8b98b6;
+  --muted: #8b9099;
+  /* 第四级文字，**只给装饰**（分隔符、刻度、占位）。3.6:1，不得用于需要阅读的文字。 */
+  --muted-2: #6b7078;
 
-  --line: rgba(118, 168, 255, 0.15);
-  --line-strong: rgba(118, 168, 255, 0.32);
+  /* 两条发丝线，都是中性灰——青蓝色的线会让整页偏色，也抢读数的注意力 */
+  --line: #1e2024;
+  --line-strong: #2e3136;
 
-  /* 主色是青，副色是紫；两点之间做渐变，是全站「不是报表」的那一半 */
-  --accent: #3ee0f0;
-  --accent-2: #a78bfa;
+  /* 唯一强调色：冰蓝。只给链接、焦点环、主按钮、悬停描边。
+   *
+   * 以前这里是青 ↔ 紫两个彩色做对撞渐变。那是 2023 年「AI 产品」的通用
+   * 模板：两个高饱和色互相抵消注意力，而且让红色失去「唯一信号」的地位。
+   * 仪器是灰的，读数才有颜色——所以强调色只有一个，而且不稀缺就不叫强调。 */
+  --accent: #7aa2ff;
+  /* 未激活版本：只给进度轨道、未选中 tab 的内部填充 */
+  --accent-dim: #4a6ea8;
 
+  /* 三个语义色，各只有一个职责。红只能用于「声明与实际不一致」；
+   * 它一旦出现在别处（悬停、装饰、图标），这一页的信号就没了。 */
   --bad: #ff6b81;
   --bad-bg: rgba(255, 107, 129, 0.12);
-  --bad-line: rgba(255, 107, 129, 0.38);
+  --bad-line: rgba(255, 107, 129, 0.34);
   --warn: #ffc247;
   --warn-bg: rgba(255, 194, 71, 0.12);
-  --warn-line: rgba(255, 194, 71, 0.38);
+  --warn-line: rgba(255, 194, 71, 0.34);
   --ok: #3ddc97;
   --ok-bg: rgba(61, 220, 151, 0.12);
-  --ok-line: rgba(61, 220, 151, 0.38);
+  --ok-line: rgba(61, 220, 151, 0.34);
 
   /* 首屏带：浅色主题下它是一块深墨，深色主题下必须比页面亮一档，
      否则「这一块是结论」的分区就消失了 */
-  --band: #0b1220;
-  --band-ink: #f2f7ff;
-  --band-ink-2: #a9bcd8;
-  --band-line: rgba(118, 168, 255, 0.22);
+  --band: #0b0c0e;
+  --band-ink: #f2f3f5;
+  --band-ink-2: #b8bcc4;
+  --band-line: #1e2024;
 
-  /* 图表五色：色相拉开，深底上亮度也拉开，条纹/环形图分得清 */
-  --chart-1: #3ee0f0;
+  /* 图表五色：色相 + 亮度双通道拉开（色盲安全）。
+   * chart-1 比 --accent 更亮更青，是为了让「图表」和「可点」能分开。 */
+  --chart-1: #6fb8ff;
   --chart-2: #ff6b81;
-  --chart-3: #8b97ad;
+  --chart-3: #8b9199;
   --chart-4: #3ddc97;
   --chart-5: #ffc247;
 
-  /* 两档辉光：卡片静止时的边光、悬停时抬起的投影 */
-  --glow-soft:
-    0 0 0 1px rgba(62, 224, 240, 0.07),
-    0 10px 44px -18px rgba(62, 224, 240, 0.3);
+  /* 两档层级阴影。名字还是 glow-*（motion.css 与几处组件在引用），
+   * 但含义变了：**不是彩色的光**，是中性的投影。仪器的边缘是硬的，
+   * 彩色外发光是「氛围」，不是「层级」。 */
+  --glow-soft: 0 1px 2px rgb(0 0 0 / 60%);
   --glow-lift:
-    0 0 0 1px rgba(62, 224, 240, 0.2),
-    0 18px 56px -20px rgba(167, 139, 250, 0.38);
+    0 0 0 1px rgb(255 255 255 / 8%), 0 12px 32px -18px rgb(0 0 0 / 90%);
+
+  /* elevation.css 的 --shadow-1/--shadow-2 是按浅色背景算的（4% 黑），
+   * 在近黑画布上等于不存在。深色里「抬起」只能靠投影，因为背景已经最暗。 */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 60%);
+  --shadow-2: 0 16px 40px -20px rgb(0 0 0 / 90%);
 }
 
-/* ---------- 3. 页面氛围：网格 + 两团光晕 ----------
+/* ---------- 3. 页面氛围：一层中性网格，没有光晕 ----------
+ *
+ * 以前这里是「两团青紫 radial-gradient + 青蓝网格」。那两团光是整页「AI 味」
+ * 最主要的来源：它们让画布的实际底色随位置浮动，于是同一个 --muted 在左上角
+ * 和在右下角的对比度不一样——a11y 门禁只能按最坏处留余量把灰调亮，
+ * 而灰一调亮，「近黑」就变成了「深蓝」。删掉两团光之后，画布才真的是 #010102。
+ *
+ * 网格留着，改成中性白 2.8%。它是唯一还能说明「这是一个坐标系」的东西，
+ * 而且颜色是常数——不会让任何一处背景的对比度变化。
  *
  * 这一层是 position: fixed 且 pointer-events: none，只在视觉上存在。
  * 不做成 body 的 background 是因为 background-attachment: fixed 在移动端
@@ -135,21 +164,9 @@ html[data-theme="dark"] body::before {
   z-index: 0;
   pointer-events: none;
   background-image:
-    radial-gradient(
-      920px 520px at 12% -8%,
-      rgba(62, 224, 240, 0.1),
-      transparent 62%
-    ),
-    radial-gradient(
-      820px 480px at 92% -4%,
-      rgba(167, 139, 250, 0.09),
-      transparent 64%
-    ),
-    linear-gradient(rgba(118, 168, 255, 0.085) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(118, 168, 255, 0.085) 1px, transparent 1px);
+    linear-gradient(rgb(255 255 255 / 2.8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 2.8%) 1px, transparent 1px);
   background-size:
-    100% 100%,
-    100% 100%,
     48px 48px,
     48px 48px;
   /* 网格只在上半屏可见，往下渐隐——整页满格会像设计稿的辅助线 */
@@ -171,9 +188,18 @@ html[data-theme="dark"] .wrap {
   z-index: 1;
 }
 
-/* ---------- 4. 卡片：玻璃底 + 边光 ---------- */
-
-html[data-theme="dark"] .stat,
+/* ---------- 4. 卡片：实体底 + 发丝边 ----------
+ *
+ * 三处删除，每一处都是「廉价感」的具体来源：
+ *
+ *   1. `backdrop-filter: blur(10px)`——玻璃拟态。它让卡片的实际底色取决于
+ *      背后是什么，于是 --muted 的对比度不再是常数；而且无 GPU 渲染下不生效，
+ *      本地截图比 CI 暗，门禁结论不可信。
+ *   2. `--glow-soft` 曾经是青色外发光。仪器的边缘是硬的，一堆彩色发光的卡片
+ *      堆在一起读起来像营销页。现在是中性投影，只说明层级。
+ *   3. 顶边那道 青→紫 的 1px 渐变光。它的意思是「每张卡都在发信号」，
+ *      而这一页真正的信号只有红色那几格。
+ */
 html[data-theme="dark"] .dcard,
 html[data-theme="dark"] .dim,
 html[data-theme="dark"] .panel,
@@ -186,52 +212,12 @@ html[data-theme="dark"] .board,
 html[data-theme="dark"] .tablewrap {
   background: var(--panel);
   border-color: var(--line);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: var(--glow-soft);
+  box-shadow: var(--shadow-1);
 }
 
-/* 卡片顶边一道 1px 渐变光。报表与「仪表盘」的视觉差别，很大一部分就在这：
- * 报表的每个块被一圈等重的灰线框住，像表格的延伸；顶边一道光则说明这个块有
- * 自己的边界，光是从它内部出来的。只给四类数据卡加，标题块、说明块不加。 */
-html[data-theme="dark"] .stat,
-html[data-theme="dark"] .dcard,
-html[data-theme="dark"] .dim,
-html[data-theme="dark"] .deptcard,
-html[data-theme="dark"] .spark,
-html[data-theme="dark"] .board {
-  position: relative;
-}
-html[data-theme="dark"] .stat::before,
-html[data-theme="dark"] .dcard::before,
-html[data-theme="dark"] .dim::before,
-html[data-theme="dark"] .deptcard::before,
-html[data-theme="dark"] .spark::before,
-html[data-theme="dark"] .board::before {
-  content: "";
-  position: absolute;
-  top: -1px;
-  left: 10px;
-  right: 10px;
-  height: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(62, 224, 240, 0.5) 20%,
-    rgba(167, 139, 250, 0.5) 60%,
-    transparent 100%
-  );
-  opacity: 0.75;
-  transition: opacity var(--dur-2) var(--ease-out);
-}
-html[data-theme="dark"] .stat:hover::before,
-html[data-theme="dark"] .dcard:hover::before,
-html[data-theme="dark"] .dim:hover::before,
-html[data-theme="dark"] .deptcard:hover::before,
-html[data-theme="dark"] .spark:hover::before {
-  opacity: 1;
-}
+/* `.stat` 刻意**不在**上面那张表里：它不是一个独立卡片，是一块面板切出来的
+ * 一格（见 kpi.css 文件头）。给它自己的底和阴影，八个盒子就又开始各自为政，
+ * 「横向比较八个读数」这个唯一的设计意图就没了。 */
 
 /* ---------- 5. 例外：浅色硬编码逐条压住 ---------- */
 
@@ -240,8 +226,8 @@ html[data-theme="dark"] .checktable thead th {
   color: var(--muted);
 }
 html[data-theme="dark"] .row:hover {
-  background: rgba(62, 224, 240, 0.05);
-  /* 行左侧一条青线：眼睛跟着走，不必整行反白——反白在深底上等于闪一下，
+  background: rgb(122 162 255 / 5%);
+  /* 行左侧一条冰蓝细线：眼睛跟着走，不必整行反白——反白在深底上等于闪一下，
    * 滚动时特别刺眼。inset 阴影不影响布局，行宽不会因此抖动。 */
   box-shadow: inset 2px 0 0 var(--accent);
 }
@@ -296,7 +282,7 @@ html[data-theme="dark"] .checks code {
   color: var(--accent);
 }
 html[data-theme="dark"] a.deptcard:hover {
-  background: rgba(62, 224, 240, 0.06);
+  background: rgb(122 162 255 / 6%);
   border-color: var(--accent);
 }
 /* 条形图的轨道不能用 --bg：深色下那是页面底色，条与轨道会糊成一片 */
@@ -339,19 +325,24 @@ html[data-theme="dark"] .btn {
   border-color: var(--line-strong);
 }
 html[data-theme="dark"] .btn:hover {
-  background: rgba(62, 224, 240, 0.1);
+  background: rgb(122 162 255 / 10%);
   border-color: var(--accent);
   color: var(--accent);
 }
+/* 主按钮：**纯色，不做渐变**。
+ *
+ * 它已经是页面上唯一一块高饱和实底，再加一层青→青绿的渐变就是喧哗：
+ * 读者会先看见「这个按钮好炫」，而不是「这是主操作」。
+ * 亮底必须配深墨字——白字在这个亮度上只有 1.5:1，实测整块按钮像空的。 */
 html[data-theme="dark"] .btn-primary {
-  background: linear-gradient(100deg, var(--accent) 0%, #7ce7ff 100%);
+  background: var(--accent);
   color: #04121a;
   border-color: transparent;
-  box-shadow: 0 10px 28px -12px rgba(62, 224, 240, 0.85);
+  box-shadow: 0 8px 24px -14px rgb(122 162 255 / 70%);
 }
 html[data-theme="dark"] .btn-primary:hover {
-  background: linear-gradient(100deg, #62e9fa 0%, var(--accent-2) 100%);
-  color: #0d0820;
+  background: #93b4ff;
+  color: #04121a;
 }
 html[data-theme="dark"] .btn-primary:focus-visible {
   outline-color: var(--accent);
@@ -368,7 +359,7 @@ html[data-theme="dark"] .load-btn {
   border-color: var(--line-strong);
 }
 html[data-theme="dark"] .load-btn:hover {
-  background: rgba(62, 224, 240, 0.1);
+  background: rgb(122 162 255 / 10%);
   border-color: var(--accent);
 }
 /* 分页按钮的「当前页」是 --ink 实底：深色下会变成一块亮牌，换成主色 */

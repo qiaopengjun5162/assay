@@ -420,13 +420,16 @@ pub(crate) fn list_view(
         </section>
         {exhibit_view}
 
+        {/* 红色只给第五格。前三个是「数据本身差」——竞品的常规指标，琥珀就够；
+            第五格是「平台说的和给的不是一回事」——这是这一页真正的主张，也是
+            别的工具不做的，所以它拿全站唯一的红。 */}
         <section class="stats">
             <div class="stat"><div class="num">{fmt_num(s.audited)}</div><div class="lbl">"纳入体检的数据集"</div></div>
-            <div class="stat bad"><div class="num">{format!("{:.1}%", if s.audited > 0 { s.lag_over90_days as f64 / s.audited as f64 * 100.0 } else { 0.0 })}</div>
+            <div class="stat warn"><div class="num">{format!("{:.1}%", if s.audited > 0 { s.lag_over90_days as f64 / s.audited as f64 * 100.0 } else { 0.0 })}</div>
                 <div class="lbl">{format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))}</div></div>
-            <div class="stat bad"><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
-            <div class="stat bad"><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
-            <div class="stat warn"><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
+            <div class="stat warn"><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
+            <div class="stat warn"><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
+            <div class="stat bad"><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
             <div class="stat"><div class="num">{fmt_num(s.stopped_update)}</div><div class="lbl">"标注停更"</div></div>
             <div class="stat"><div class="num">{empty_pct}</div><div class="lbl">{empty_pct_label}</div></div>
             <div class="stat"><div class="num">{lag_median}</div><div class="lbl">{lag_median_label}</div></div>

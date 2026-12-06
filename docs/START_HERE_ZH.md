@@ -65,6 +65,32 @@
 ⚠ **产物是冻结的**。站点、证据、证明对应一次已完成的跑批；`just all` 会用当天数据重跑、
 数字全部漂移。**除非任务明确要求刷新时点，不要跑全量。** 路演和引用前跑一次，等于把已发布的结论换掉。
 
+### 这个仓库有两条线，别认错
+
+GitHub 默认分支是 `refactor/raw-table`，但仓库里还留着 `main`。两条线的分工是固定的：
+
+| 分支 | 角色 | 谁能推进它 |
+|---|---|---|
+| `refactor/raw-table` | **开发主干**。所有 PR 往这里合；也是默认分支，clone 下来看到的就是它 | 任何 PR，合完由 CI 验 |
+| `main` | **部署边界**。线上站点从它发布；`refactor/raw-table` 只 build 不 deploy | 只接受 `refactor/raw-table → main` 的同步 PR |
+
+所以本项目说的「主干」指的就是 `refactor/raw-table`，不是 `main`。开工前先确认自己在哪条线上：
+
+```bash
+# 默认分支（GitHub 上的设置，权威值）
+gh api repos/qiaopengjun5162/assay --jq .default_branch    # → refactor/raw-table
+# 两条线差多少（本地即可查）
+git rev-list --count origin/main..origin/refactor/raw-table # 开发线领先部署线多少
+git rev-list --count origin/refactor/raw-table..origin/main # 部署线独有的（应当只有同步 PR 那个 merge）
+```
+
+⚠ 别拿 `git symbolic-ref refs/remotes/origin/HEAD` 当判据：那是本机缓存，默认分支改过
+之后它不会自己更新——2026-12-06 实测它还停在 `origin/main`。
+
+这两条线**都没有分支保护**，谁都能直接推。已经因此出过事：有一次改动绕开主干直接合进
+`main`，同一条口径于是在两条线上各存一份，最后要专门做一次合并去收拢。
+**除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`。**
+
 ## 3. 第二步：当前进度（别手抄，跑命令）
 
 ```bash
@@ -132,7 +158,10 @@ python3 scripts/task-graph.py --packet T003,T075,T093
 
 ```bash
 # ① 同步，并确认起点（别在过期的主干上开工）
-git pull && git log --oneline -3
+#    用 fetch 不用 pull：二十多个 worktree 共享同一个 .git，pull 会把别的 worktree
+#    正在做的分支合进你当前分支；而且本仓库有两条线，pull 默认跟踪的未必是开发主干。
+git fetch origin
+git log --oneline -3 origin/refactor/raw-table
 python3 scripts/task-graph.py --status
 
 # ② 领活：取交货单，只认它写的 files 与验收

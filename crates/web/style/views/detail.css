@@ -78,6 +78,45 @@
   border-left: 4px solid var(--warn);
 }
 
+/* 章节锚点（W022）：`?s=evidence` 滚到这里时，让 sticky 顶栏与它的发丝线
+ * 不要盖住标题。76px 与 .board / .deptgrid 的取值一致——那是顶栏高度，
+ * 不是随手写的数；改顶栏高度时这两处要一起看。 */
+.panel[id],
+h2.section[id] {
+  scroll-margin-top: 76px;
+}
+
+/* 段落直链：`#` 安静地贴在标题右边，悬停 / 键盘聚焦时才明显。
+ *
+ * 不用 `display:none` 或 `visibility:hidden`：那样键盘用户永远聚焦不到它，
+ * 而「把这一段单独发给别人」正是他们同样需要的能力。用透明度降噪，
+ * 元素仍在流里、仍可 Tab 到、读屏仍能按 `aria-label` 念出它是哪一段。
+ *
+ * 也不另做复制按钮：点一下地址栏就是这一段的链接，剪贴板的统一反馈是 W071 的事。 */
+.sec-link {
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+  opacity: 0.55;
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+.sec-link:hover,
+.sec-link:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+  text-decoration: none;
+}
+/* 打印没有地址栏可复制，`#` 只会成为标题边上一条没用的符号。 */
+@media print {
+  .sec-link {
+    display: none;
+  }
+}
+
 /* 新用户引导：站点是样品间、工具才是体检仪。左侧描边与 warn 卡区分开，
  * 用强调色表示「这里是给你的下一步动作」，不是问题项。 */
 .onboarding {

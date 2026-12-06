@@ -3,6 +3,7 @@
 use crate::model::{Data, Row};
 use crate::pager;
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
+use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use leptos::prelude::*;
@@ -161,6 +162,18 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 
     let report_href = r.report_path();
 
+    // `?s=<段落>`：从别处发来的链接直接落到证据 / AI 解读那一段。
+    // 放在找到这一条之后：找不到的那条没有段落可滚。
+    anchors::jump_from_address_bar();
+
+    // 五个章节直链。先算成拥有所有权的 `String` 再进 `view!`：`id` 是借来的
+    // 参数，而视图里的闭包要 `'static`。
+    let link_dims = Section::Dims.href(id);
+    let link_mismatch = Section::Mismatch.href(id);
+    let link_explain = Section::Explain.href(id);
+    let link_evidence = Section::Evidence.href(id);
+    let link_proof = Section::Proof.href(id);
+
     view! {
         <Breadcrumb route=route />
         <h1 class="detail-title">{r.name.clone()}</h1>
@@ -188,7 +201,12 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             </p>
         </div>
 
-        <h2 class="section">"GB/T 36344 六维体检（准确性不评价）"</h2>
+        <h2 class="section" id=Section::Dims.id()>
+            "GB/T 36344 六维体检（准确性不评价）"
+            <a class="sec-link" href=link_dims
+               aria-label=format!("{}这一段的直链", Section::Dims.label())
+               title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+        </h2>
         <section class="dims">
             {dims.into_iter().map(|(n, std, v, note)| view! {
                 <div class=format!("dim{}", if n == "准确性" { " na" } else { "" })>
@@ -209,8 +227,13 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         })}
 
         {(!r.missing_fields.is_empty() || !r.extra_fields.is_empty()).then(|| view! {
-            <section class="panel mismatch">
-                <h2>"字段对不上的地方"</h2>
+            <section class="panel mismatch" id=Section::Mismatch.id()>
+                <h2>
+                    "字段对不上的地方"
+                    <a class="sec-link" href=link_mismatch
+                       aria-label=format!("{}这一段的直链", Section::Mismatch.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                </h2>
                 {(!r.missing_fields.is_empty()).then(|| view! {
                     <p>"声明里有、样例里没有：" <b>{r.missing_fields.join("、")}</b></p>
                 })}
@@ -222,17 +245,29 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         })}
 
         {explain.map(|e| view! {
-            <section class="panel">
-                <h2>"AI 解读" <span class=format!("chip {}", if e.status == "pass" { "ok" } else { "warn" })>
-                    {if e.status == "pass" { "数字已核对" } else { "未通过核对" }}</span></h2>
+            <section class="panel" id=Section::Explain.id()>
+                <h2>
+                    "AI 解读"
+                    <a class="sec-link" href=link_explain
+                       aria-label=format!("{}这一段的直链", Section::Explain.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                    <span class=format!("chip {}", if e.status == "pass" { "ok" } else { "warn" })>
+                        {if e.status == "pass" { "数字已核对" } else { "未通过核对" }}
+                    </span>
+                </h2>
                 <p class="explain">{e.text}</p>
                 <p class="hint">"这段文字由模型生成，只允许使用报告里的数字；对不上就重写，仍不合格不展示。"</p>
             </section>
         })}
 
         {evidence.map(|e| view! {
-            <section class="panel" id="evidence">
-                <h2>"证据包"</h2>
+            <section class="panel" id=Section::Evidence.id()>
+                <h2>
+                    "证据包"
+                    <a class="sec-link" href=link_evidence
+                       aria-label=format!("{}这一段的直链", Section::Evidence.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                </h2>
                 <p class="hint">"接口原始响应逐字节落盘，全程确定性抓取，不经过任何模型。"</p>
                 <table class="kv">
                     <tr><th>"抓取时间"</th><td>{e.fetched_at.clone()}</td></tr>
@@ -271,8 +306,14 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         })}
 
         {proof.map(|p| view! {
-            <section class="panel">
-                <h2>"证明" <span class="chip ok">"PASS"</span></h2>
+            <section class="panel" id=Section::Proof.id()>
+                <h2>
+                    "证明"
+                    <a class="sec-link" href=link_proof
+                       aria-label=format!("{}这一段的直链", Section::Proof.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                    <span class="chip ok">"PASS"</span>
+                </h2>
                 <p>"这份报告的数值结论已由 Lean 4 内核复核：样例 " {format!("{} 行 × {} 列，{} 条定理", p.rows, p.cols, p.cols)} "。"</p>
                 <p class="hint">"快照 SHA-256 " {p.sha256.clone()}</p>
                 <a class="btn" href=format!("#/proof/{}", urlencoding(&id_for_proof))

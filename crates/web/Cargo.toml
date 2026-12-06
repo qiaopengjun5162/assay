@@ -15,20 +15,24 @@ console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
-  "Window",
-  "Location",
-  "Event",
-  "EventTarget",
-  "Navigator",
-  "Clipboard",
-  "Document",
-  "Element",
-  "HtmlElement",
-  "Blob",
-  "File",
-  "FileList",
-  "HtmlInputElement",
-  "History",
+    "Window",
+    "Location",
+    "Event",
+    "EventTarget",
+    "Navigator",
+    "Clipboard",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "Blob",
+    "File",
+    "FileList",
+    "HtmlInputElement",
+    "History",
+    # 章节锚点（W022）要读系统是否要求减弱动效：开了就不做平滑滚动。
+    # `matches()` 只有这一个用途，`MediaQueryListEvent` 不需要——我们不订阅变化，
+    # 每次跳转前现读一次：读者可能在打开页面之后才把开关拨过去。
+    "MediaQueryList",
 ] }
 
 [dev-dependencies]

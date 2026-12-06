@@ -68,7 +68,7 @@ pub(crate) fn parse_route(hash: &str) -> Route {
 ///
 /// 偏移由 CSS 的 `scroll-margin-top` 负责——顶栏与筛选条是 sticky 的，
 /// 直接 `scrollIntoView` 会让它们盖住目标的前 76px。
-fn scroll_to_id_after_render(id: impl Into<String>) {
+pub(crate) fn scroll_to_id_after_render(id: impl Into<String>) {
     scroll_to_id(id, true);
 }
 

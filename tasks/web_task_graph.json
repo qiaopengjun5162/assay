@@ -552,7 +552,7 @@
       "area": "shell",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "通用深链接锚点",
       "why": "现在只有规则行能被 ?hl= 定位，证据、字段对照、AI 解读都分享不了位置。锚点要泛化成一个通用机制。",
       "files": [

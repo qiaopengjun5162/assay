@@ -24,3 +24,64 @@
   border-radius: 8px; padding: 12px 14px; overflow-x: auto; white-space: pre;
 }
 pre.code { line-height: 1.55; }
+
+/* ---------- 证明页 · Lean 原文 ----------
+ *
+ * 摆的是 `TopProofs.lean` 里属于这一条的那一段（逐字），所以这里的排版只做一件事：
+ * 让「行号 / 定理名 / 命题」三样分得开。行号用 `data-ln` 画，不占源码列宽，
+ * 选中复制时也带不走——复制的永远是文件里的原文。
+ */
+.lean-lines {
+  margin: 10px 0 14px;
+  padding: 12px 0;
+  background: #0f1216;
+  color: #e8edf3;
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.6;
+  list-style: none;
+  overflow-x: auto;
+}
+.lean-lines .ln {
+  display: flex;
+  gap: 12px;
+  padding: 0 14px 0 10px;
+  white-space: pre;
+  /* 深链接落到某一条定理时，别让 sticky 顶栏盖住它。 */
+  scroll-margin-top: 96px;
+}
+.lean-lines .ln::before {
+  content: attr(data-ln);
+  flex: none;
+  width: 4ch;
+  text-align: right;
+  color: #6b7480;
+  /* 行号是坐标，不是内容：复制这一段时不该跟着走。 */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lean-lines code { font: inherit; }
+.lean-lines .kw { color: #c79bf5; }
+/* 定理名是这一页唯一能点的地方：下划线留着，色盲与灰度屏上都分得清「这是链接」。 */
+.lean-lines .theorem {
+  color: #9cc4ff;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.lean-lines .is-target {
+  background: rgb(156 196 255 / 12%);
+  box-shadow: inset 3px 0 0 #9cc4ff;
+}
+/* 段标题（文件里那行注释）比正文低一档：它是索引，不是结论。 */
+.lean-title { font-family: var(--mono); }
+/* 段与段之间的省略提示：不是代码，所以不占行号列、不着代码色。
+   它存在的唯一理由是把「行号为什么突然跳到三千五」解释清楚。 */
+.lean-lines .gap {
+  padding: 2px 14px 2px 10px;
+  color: #8b939e;
+  font-size: 12px;
+  font-style: italic;
+  white-space: pre;
+}

@@ -380,12 +380,16 @@ pub(crate) fn dept_view(
             <span class="nw">{data.generated_at.clone()}</span>
         </p>
 
+        {/* 与首页同一套语义：红只给「声明与实际不符」，停更降为琥珀。
+
+            两格都挂条件：值为 0 时是「这条没问题」，保持中性不染色。部门页
+            尤其明显——宁波这类部门不符数就是 0，写死 class 只会把 0 染成红。 */}
         <section class="stats">
-            <div class="stat bad">
+            <div class={if d.stopped > 0 { "stat warn" } else { "stat" }}>
                 <div class="num">{fmt_num(d.stopped)}</div>
                 <div class="lbl">{format!("标了停更（占部门内 {}）", pct(d.stopped))}</div>
             </div>
-            <div class="stat warn">
+            <div class={if d.mismatch > 0 { "stat bad" } else { "stat" }}>
                 <div class="num">{fmt_num(d.mismatch)}</div>
                 <div class="lbl">{format!("声明列数与实际不符（占 {}）", pct(d.mismatch))}</div>
             </div>

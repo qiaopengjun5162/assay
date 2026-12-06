@@ -1,10 +1,75 @@
 /* 页脚：口径、生成时间、复现命令的最后一块地盘。
  *
- * W018 会把这三样真正填进去；现在只保留原样式，避免拆分这一步顺手改了内容。
+ * 三段的层级刻意不同：批次时间是一行摘要，口径与命令是「你可以不信我」的凭据，
+ * 链接与「纯静态」提示是收尾。字号都一样（13px），靠留白与前后顺序分层，
+ * 不靠再加一档更小的字——11px 的中文在手机上已经读不清了。
  */
 footer.site {
-  border-top: 1px solid var(--line); margin-top: 34px; padding-top: 16px;
-  color: var(--muted); font-size: 13px;
+  border-top: 1px solid var(--line);
+  margin-top: 34px;
+  padding-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
 }
-footer.site p { margin: 4px 0; }
-footer.site .foot-links a { font-weight: 600; }
+footer.site p {
+  margin: 4px 0;
+}
+
+/* 时间不许断行：「2026-12-06T04:41:12Z」被折断成两行时，读者会怀疑中间少了字符。 */
+footer.site .nw {
+  white-space: nowrap;
+}
+
+/* 口径：两条，竖排。用 li 而不是一句话接一句——读屏会播报「列表，两项」，
+   而两个要点挤在一行里只能靠破折号分隔，念出来是全糊的。 */
+footer.site .foot-scope {
+  margin: 10px 0 4px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+footer.site .foot-scope li {
+  line-height: var(--lh-body);
+}
+footer.site .foot-scope strong {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+/* 复现命令：一条能复制的东西，不是装饰。
+ *
+ * `user-select: all` 让点一下选中整段：页脚不引入复制按钮（统一反馈是 W071 的事），
+ * 但也不该逼读者用鼠标慢慢拖过一个带空格的命令行——拖漏一个空格就是另一条命令。
+ * 命令本身会换行（屏幕窄时），所以用 inline-block + pre-wrap 而不是 nowrap：
+ * 一条撑破 320px 宽屏的命令会让整页出现横向滚动条。 */
+footer.site .foot-verify {
+  margin-top: 10px;
+}
+footer.site .foot-verify .cmd {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 6px 9px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  user-select: all;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* 长命令只在空格处断行；`anywhere` 是兜底，防止某个超长路径把格子撑开。 */
+}
+
+footer.site .foot-links a {
+  font-weight: 600;
+}
+
+/* 窄屏：命令块占满一行，读者不用把拇指横着找。 */
+@media (max-width: 560px) {
+  footer.site .foot-verify .cmd {
+    display: block;
+  }
+}

@@ -173,6 +173,40 @@ if ! justfile_path >/dev/null; then
   exit 2
 fi
 
+# ── 互斥锁 ─────────────────────────────────────────────────────────────────
+#
+# 这道门禁靠「改了再还原」造坏样本，改的是**工作树里真实的文件**。同一棵树上并发跑两份
+# （并行 agent 各跑一次 `just check`），A 的备份会拍到 B 改过的内容，B 的还原又会盖掉
+# A 正在用的探针，于是出现几条「破坏没反应」的假失败——2026-12-06 就这么红过两次，
+# 所有门禁看着都坏，唯独没有一条是真的。
+#
+# `mkdir` 是原子的，用它当锁。锁里记 PID：持有者死了（kill -0 不通）就当陈旧锁收走；
+# 正常等待上限 `ASSAY_GATE_LOCK_TIMEOUT`（默认 600 秒），等不到就退 2 ——那是环境问题，
+# 不是门禁失败，别让人照着假红去改代码。
+LOCK="$ROOT/.git/assay-gate-negative.lock"
+LOCK_TIMEOUT="${ASSAY_GATE_LOCK_TIMEOUT:-600}"
+acquire_lock() {
+  local waited=0 holder
+  while ! mkdir "$LOCK" 2>/dev/null; do
+    holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
+    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$LOCK"
+      continue
+    fi
+    if (( waited == 0 )); then
+      echo "等待另一份 gate-negative 让出工作树（pid ${holder:-?}）…"
+    fi
+    if (( waited >= LOCK_TIMEOUT )); then
+      echo "等锁超过 ${LOCK_TIMEOUT}s，放弃：并发跑的那一份可能卡住了" >&2
+      exit 2
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  echo "$$" >"$LOCK/pid"
+}
+acquire_lock
+
 TMP="$(mktemp -d)"
 BACKUPS="$TMP/backup"
 mkdir -p "$BACKUPS"
@@ -186,7 +220,7 @@ restore_all() {
     cp "$BACKUPS/${rel//\//__}" "$ROOT/$rel" 2>/dev/null || true
   done
 }
-trap 'restore_all; rm -rf "$TMP"' EXIT
+trap 'restore_all; rm -rf "$TMP"; rm -rf "$LOCK"' EXIT
 
 # protect <relpath>：先把文件存一份，之后无论怎么改都能还原。
 protect() {

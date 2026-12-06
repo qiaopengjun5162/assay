@@ -401,3 +401,71 @@ pub mod proof {
         format!("拿到了内容但没能当文本读：{e}")
     }
 }
+
+/// 详情页：声明字段与实际列逐列对照。
+///
+/// 这一块最容易把「对不上」读成「字段消失」或「全对」两句话，所以每一条说明
+/// 都只守一个误读：缺/多各自的意思、只按列名比、清单空不等于全对。
+pub mod detail_schema {
+    /// 两侧的单字标记。单字是为了让九十几行的表还能扫得动。
+    pub const MARK_MISSING: &str = "缺";
+    pub const MARK_EXTRA: &str = "多";
+    /// 单字离开图例就没有含义，悬停与读屏用这一对整句。
+    pub const LABEL_MISSING: &str = "声明里有、样例里没有";
+    pub const LABEL_EXTRA: &str = "样例里有、声明里没有";
+
+    pub const CONFLICT_NOTE: &str =
+        "产物的列数与字段清单对不上：下面按清单逐列列出，缺 / 多的个数以清单为准，总数只作参考。";
+    pub const NAME_ONLY_NOTE: &str =
+        "对上只按列名相等来数，不含类型与含义；名字一样不代表这两列装的是同一种东西。";
+    pub const NO_BASIS_NOTE: &str = "平台没给字段清单，这一条没有声明可对照——不是全对，是没得比。";
+    pub const SAME_NOTE: &str = "两边逐列同名，没有缺也没有多。";
+    /// 清单空着但两边列数不等：逐列清单没记全，这时「一列都不差」是假象。
+    pub const COUNTS_ONLY_NOTE: &str =
+        "清单里一列对不上的都没记，可上行的两个列数并不相等——逐列清单没记全，只能看计数。";
+    pub const LEGEND: &str = "缺 = 声明里有、样例表头里没有；多 = 样例表头里有、声明里没有。";
+
+    /// 计数行：五个数一个都不许省，只报「缺」不报「多」会被读成另一侧是 0。
+    /// `matched` 由调用方决定带不带「约」（冲突时这个数是减出来的，不是数出来的）。
+    pub fn counts_line(
+        declared: &str,
+        sample: &str,
+        matched: &str,
+        missing: &str,
+        extra: &str,
+    ) -> String {
+        format!(
+            "声明 {declared} 列 · 样例 {sample} 列 · 对上 {matched} · 缺 {missing} · 多 {extra}"
+        )
+    }
+
+    /// 冲突时同名数前的「约」。
+    pub fn about(n: &str) -> String {
+        format!("约 {n}")
+    }
+
+    /// 段落标题旁的直链按钮。
+    pub fn section_link_label(title: &str) -> String {
+        format!("{title}这一段的直链")
+    }
+    pub const SECTION_LINK_TITLE: &str = "这一段的直链：复制地址栏就能把它单独发给别人";
+
+    /// 没有声明列、却有样例列：那些列仍是他要面对的实际列，不能吞掉。
+    pub fn sample_only_head(sample: &str) -> String {
+        format!("样例表头给了 {sample} 列，全是声明里没有的：")
+    }
+    pub const NOTHING_AT_ALL: &str = "样例也没给表头，两样都没有。";
+
+    /// 表标题：两侧各多少列、缺多少、多多少，一个都不省。
+    pub fn caption(declared: &str, sample: &str, missing: &str, extra: &str) -> String {
+        format!("逐列对照：{declared} 列声明 / {sample} 列样例，缺 {missing} 列、多 {extra} 列")
+    }
+    /// 长表的折叠开关：`n` 是行数。
+    pub fn expand(n: &str) -> String {
+        format!("展开逐列对照（{n} 行）")
+    }
+
+    /// 表头。
+    pub const TH_NAME: &str = "列名";
+    pub const TH_MARK: &str = "标记";
+}

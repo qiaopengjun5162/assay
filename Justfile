@@ -259,6 +259,12 @@ check-claims-selftest:
 task-graph:
     python3 scripts/task-graph.py --check
 
+# 前端 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
+# 与 task-graph 分开：这张图管 crates/web 的展示改造，校验的是计划不是代码，
+# 所以**故意不进 `just check`**——把它塞进每次提交的门禁只会让人绕过整条闸门。
+task-graph-web:
+    python3 scripts/web-task-graph.py --check
+
 # 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与三份对外文档里。
 # 定位就一句话——对照，不是判断；出现这几个词，后面写多少「不评好坏」都救不回来。
 # 只扫读得到的东西：注释、mod tests、历史文档不算；分句内带否定词（「不做排名」）放过。

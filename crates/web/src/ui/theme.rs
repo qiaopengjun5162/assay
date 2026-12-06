@@ -26,11 +26,10 @@
 //! 判定全部是纯函数（[`resolve`] / [`Mode::next`] / [`Mode::pressed`]），渲染只调
 //! 它们：三态的循环与非法值回退是最容易在 native 下测不到的那一半。
 
-use crate::platform::dom::{self, Event};
+use crate::platform::dom;
+use crate::platform::media;
 use crate::state::prefs;
 use leptos::prelude::*;
-use wasm_bindgen::closure::Closure;
-use wasm_bindgen::JsCast;
 
 /// 系统偏好的媒体查询。字面量只在这里出现一次：启动脚本里那句是同一串，
 /// 由 `boot_script_uses_the_same_key_and_query` 对齐。
@@ -153,11 +152,11 @@ pub fn resolve(mode: Mode, system_dark: bool) -> Resolved {
 
 /// 系统是否偏好深色。取不到（native、老浏览器）按「不深」处理：亮色是更旧的默认，
 /// 猜错时最多是白一屏，而不是让整页在无 JS 环境里突然变黑。
+///
+/// 读法走 `platform::media`（W079）：这里不再自己 `matchMedia`，视图层也就不需要认识
+/// `MediaQueryList`。
 pub fn system_prefers_dark() -> bool {
-    dom::window()
-        .and_then(|w| w.match_media(SYSTEM_QUERY).ok())
-        .flatten()
-        .is_some_and(|m| m.matches())
+    media::matches(SYSTEM_QUERY)
 }
 
 /// 把一档偏好套到文档上：写 `data-theme`、写 `data-theme-mode`、换地址栏颜色。
@@ -187,24 +186,14 @@ pub fn apply(mode: Mode) {
 ///
 /// 监听常驻（页面生命周期内）：三档之间来回点时不必反复挂 / 摘，判据放在回调里。
 /// 拿不到 `matchMedia` 就算了——那是老浏览器，`Auto` 退化成「启动那一刻的样子」。
-fn watch_system(mode: RwSignal<Mode>) {
-    let Some(mq) = dom::window()
-        .and_then(|w| w.match_media(SYSTEM_QUERY).ok())
-        .flatten()
-    else {
-        return;
-    };
-    let cb = Closure::<dyn FnMut(Event)>::new(move |_| {
+/// 订阅与摘除都在 `platform::media`（W079）：那边同一条查询只挂一条监听、`Watch`
+/// 走 `on_cleanup` 注销，所以每次挂载不会再叠一层回调。
+fn watch_system(mode: RwSignal<Mode>) -> media::Watch {
+    media::watch_query(SYSTEM_QUERY, move |_| {
         if mode.get_untracked().is_auto() {
             apply(Mode::Auto);
         }
-    });
-    let cb_ref: &_ = cb.as_ref().unchecked_ref();
-    if let Err(e) = mq.add_event_listener_with_callback("change", cb_ref) {
-        crate::platform::error::report("match_media(change)", &e);
-    }
-    // 常驻：组件不会重建，摘监听也就没有时机。忘了它反而会在 drop 后炸。
-    cb.forget();
+    })
 }
 
 /// 偏好落盘 + 立刻套用。落盘失败只是刷新后不记得，当次照样生效。
@@ -225,7 +214,9 @@ pub fn ThemeSwitch() -> impl IntoView {
     // 初值来自存储。首帧脚本已经按同一个值写过 `data-theme`，这里不套就会分叉。
     let mode = RwSignal::new(prefs::theme());
     apply(mode.get_untracked());
-    watch_system(mode);
+    // 订阅句柄活到组件卸载：`Watch` 是句柄，就地 `drop` 等于挂上立刻摘。
+    let system = watch_system(mode);
+    on_cleanup(move || drop(system));
 
     view! {
         <div class="tswitch" role="group" aria-label="配色（跟随系统 / 亮 / 暗）">

@@ -39,9 +39,13 @@ use crate::platform::focus;
 use crate::ui::copy::drawer as text;
 use crate::ui::icon::Icon;
 
-/// 窄到要把筛选收起来的视口宽度上限，单位 px。**与 `drawer.css` 的媒体查询同数**，
-/// 改一处必须改另一处——两处不一致时，CSS 已经把控件藏进抽屉，逻辑却还当它是摊开的。
-pub const NARROW_MAX: f64 = 720.0;
+/// 窄到要把筛选收起来的视口宽度上限，单位 px。
+///
+/// 值本身只有一处：`platform::media::COMPACT_MAX`（W079），再往回是
+/// `style/components/facets.css` 的 `@media (max-width: 720px)`。原来这里自己写一个
+/// `720.0`，于是「抽屉的门槛」「CSS 的媒体查询」「媒体查询封装」三处各有一个数——
+/// 改一处不会编译报错，CSS 已经把控件藏进抽屉、逻辑却还当它是摊开的。
+pub const NARROW_MAX: f64 = crate::platform::media::COMPACT_MAX;
 
 /// 面板高度低到这个值以下时不再按它算比例（视口极矮，或者首帧还没排版完）。
 /// 不兜住的话，`span == 0` 时 40% 也是 0，任何一点拖拽都会被判关闭。

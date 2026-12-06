@@ -581,6 +581,8 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 前端样式 / 响应式断点 | `crates/web/style/`（入口 `main.css`，拆成 64 个层文件） |
 | 分享卡片 / favicon | `web/og.png`、`web/favicon.svg`（`index.html` 里 copy-file） |
 | 无障碍门禁 | `scripts/a11y.sh`（`just a11y`） |
+| 390px 窄屏溢出回归 | `scripts/ui-shots.sh`（`just ui-shots`） |
+| 桌面布局几何回归 | `scripts/ui-geom.sh`（`just ui-geom`，基线 `crates/web/geometry-baseline.json`） |
 | 真实入口走查（点击 / 翻页 / 上传） | `scripts/verify-ui.sh`（`just verify-ui`，`--live` / `--selftest`） |
 | 发版 PR / 二进制资产 | `.github/workflows/release-please.yml`、`release.yml`、`.release-please-{config,manifest}.json`、`docs/RELEASE_CHECKLIST.md` |
 

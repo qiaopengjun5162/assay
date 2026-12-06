@@ -272,7 +272,7 @@
       "area": "foundation",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "布局几何快照门禁",
       "why": "视觉回归不能靠人眼。把每个视图关键元素的盒模型量成数字存基线，改坏一处 padding 也能当场判红，且不需要图像解码依赖。",
       "files": [
@@ -467,7 +467,7 @@
       "area": "shell",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "顶栏与当前路由高亮",
       "why": "七个视图之间没有任何「你在哪」的信号，靠 URL 猜。粘性顶栏 + aria-current 是导航的基本礼貌。",
       "files": [
@@ -484,7 +484,7 @@
       "area": "shell",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "页脚：口径、时间与复现命令",
       "why": "这份站点的可信度全在「你能自己验」上。页脚是放批次时间、数据来源、复现命令最自然的位置。",
       "files": [
@@ -552,7 +552,7 @@
       "area": "shell",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "通用深链接锚点",
       "why": "现在只有规则行能被 ?hl= 定位，证据、字段对照、AI 解读都分享不了位置。锚点要泛化成一个通用机制。",
       "files": [
@@ -956,7 +956,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "证明页排版",
       "why": "Lean 源码现在是一整块等宽文本，定理与前提混在一起。证明页要能一眼看出证的是哪条命题。",
       "files": [

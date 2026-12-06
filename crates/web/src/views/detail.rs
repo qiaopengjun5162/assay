@@ -3,6 +3,7 @@
 use crate::model::{Data, Row};
 use crate::pager;
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
+use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
 use leptos::prelude::*;
@@ -161,6 +162,18 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 
     let report_href = r.report_path();
 
+    // `?s=<段落>`：从别处发来的链接直接落到证据 / AI 解读那一段。
+    // 放在找到这一条之后：找不到的那条没有段落可滚。
+    anchors::jump_from_address_bar();
+
+    // 五个章节直链。先算成拥有所有权的 `String` 再进 `view!`：`id` 是借来的
+    // 参数，而视图里的闭包要 `'static`。
+    let link_dims = Section::Dims.href(id);
+    let link_mismatch = Section::Mismatch.href(id);
+    let link_explain = Section::Explain.href(id);
+    let link_evidence = Section::Evidence.href(id);
+    let link_proof = Section::Proof.href(id);
+
     view! {
         <Breadcrumb route=route />
         <h1 class="detail-title">{r.name.clone()}</h1>
@@ -188,7 +201,12 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             </p>
         </div>
 
-        <h2 class="section">"GB/T 36344 六维体检（准确性不评价）"</h2>
+        <h2 class="section" id=Section::Dims.id()>
+            "GB/T 36344 六维体检（准确性不评价）"
+            <a class="sec-link" href=link_dims
+               aria-label=format!("{}这一段的直链", Section::Dims.label())
+               title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+        </h2>
         <section class="dims">
             {dims.into_iter().map(|(n, std, v, note)| view! {
                 <div class=format!("dim{}", if n == "准确性" { " na" } else { "" })>
@@ -209,8 +227,13 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         })}
 
         {(!r.missing_fields.is_empty() || !r.extra_fields.is_empty()).then(|| view! {
-            <section class="panel mismatch">
-                <h2>"字段对不上的地方"</h2>
+            <section class="panel mismatch" id=Section::Mismatch.id()>
+                <h2>
+                    "字段对不上的地方"
+                    <a class="sec-link" href=link_mismatch
+                       aria-label=format!("{}这一段的直链", Section::Mismatch.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                </h2>
                 {(!r.missing_fields.is_empty()).then(|| view! {
                     <p>"声明里有、样例里没有：" <b>{r.missing_fields.join("、")}</b></p>
                 })}
@@ -222,17 +245,29 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         })}
 
         {explain.map(|e| view! {
-            <section class="panel">
-                <h2>"AI 解读" <span class=format!("chip {}", if e.status == "pass" { "ok" } else { "warn" })>
-                    {if e.status == "pass" { "数字已核对" } else { "未通过核对" }}</span></h2>
+            <section class="panel" id=Section::Explain.id()>
+                <h2>
+                    "AI 解读"
+                    <a class="sec-link" href=link_explain
+                       aria-label=format!("{}这一段的直链", Section::Explain.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                    <span class=format!("chip {}", if e.status == "pass" { "ok" } else { "warn" })>
+                        {if e.status == "pass" { "数字已核对" } else { "未通过核对" }}
+                    </span>
+                </h2>
                 <p class="explain">{e.text}</p>
                 <p class="hint">"这段文字由模型生成，只允许使用报告里的数字；对不上就重写，仍不合格不展示。"</p>
             </section>
         })}
 
         {evidence.map(|e| view! {
-            <section class="panel" id="evidence">
-                <h2>"证据包"</h2>
+            <section class="panel" id=Section::Evidence.id()>
+                <h2>
+                    "证据包"
+                    <a class="sec-link" href=link_evidence
+                       aria-label=format!("{}这一段的直链", Section::Evidence.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                </h2>
                 <p class="hint">"接口原始响应逐字节落盘，全程确定性抓取，不经过任何模型。"</p>
                 <table class="kv">
                     <tr><th>"抓取时间"</th><td>{e.fetched_at.clone()}</td></tr>
@@ -271,8 +306,14 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
         })}
 
         {proof.map(|p| view! {
-            <section class="panel">
-                <h2>"证明" <span class="chip ok">"PASS"</span></h2>
+            <section class="panel" id=Section::Proof.id()>
+                <h2>
+                    "证明"
+                    <a class="sec-link" href=link_proof
+                       aria-label=format!("{}这一段的直链", Section::Proof.label())
+                       title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                    <span class="chip ok">"PASS"</span>
+                </h2>
                 <p>"这份报告的数值结论已由 Lean 4 内核复核：样例 " {format!("{} 行 × {} 列，{} 条定理", p.rows, p.cols, p.cols)} "。"</p>
                 <p class="hint">"快照 SHA-256 " {p.sha256.clone()}</p>
                 <a class="btn" href=format!("#/proof/{}", urlencoding(&id_for_proof))
@@ -563,67 +604,9 @@ fn access_note(has_preview: i64, sample_rows: usize) -> String {
     }
 }
 
-pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> impl IntoView {
-    let Some(r) = data.datasets.iter().find(|r| r.id == id).cloned() else {
-        return view! { <section class="panel"><h2>"找不到这份证明"</h2></section> }.into_any();
-    };
-    let Some(p) = r.proof.clone() else {
-        // 数字不写死：证明覆盖面是随跑批变的，写死一个「前 100」就是下一条要分叉的口径。
-        let done = data.summary.proof_count;
-        return view! {
-            <section class="panel"><h2>"这条没有证明"</h2>
-            <p class="hint">{format!(
-                "证明覆盖榜上能证的 {done} 条：这条要么排在覆盖范围之外，要么平台只给了表头、没有数据行——没有可证的命题。"
-            )}</p></section>
-        }
-        .into_any();
-    };
-    // 这里只放格式示意，不放可执行代码：页面拿不到真实定理片段，
-    // 编一条 `= 0` 出来反而会让懂行的人怀疑整份证明是假的。
-    // 真实定理在 TopProofs.lean 里，下载入口就在下面。
-    let theorem = format!(
-        "-- 每条定理长这样（本数据集共 {} 条，真实内容见下方 TopProofs.lean）：\n\
-         --\n\
-         --   theorem empty_col_37 : countEmpty rows 37 = 2 := by decide\n\
-         --\n\
-         -- rows 是这份数据的样例矩阵，1 表示空值；\n\
-         -- 等号右边是内核要验的结论，改一位数字就报错。",
-        p.cols
-    );
-    // 证明页的读者多半是从报告或群里直接点进来的，必须能一步回到判定现场。
-    let xref_id = r.id.clone();
-    let report_href = r.report_path();
-    view! {
-        <Breadcrumb route=route />
-        <h1 class="detail-title">{r.name.clone()}</h1>
-        <div class="pass-card">
-            <div class="stamp">"PASS"</div>
-            <div><b>"Lean 4 内核已复核"</b><p class="hint">"报告的每个计数都由定理证明器独立校验：改一个数字，内核立即报错。"</p></div>
-        </div>
-        <nav class="xrefs" aria-label="相关材料">
-            <a class="btn" href=format!("#/detail/{}", urlencoding(&xref_id))
-               on:click=move |_| route.set(Route::Detail(xref_id.clone()))>"← 返回详情"</a>
-            {r.report.then(|| view! {
-                <a class="btn" href=report_href.clone() target="_blank" rel="noopener">"新标签看报告（.md）"</a>
-                <a class="btn" href=report_href.clone() download>"下载报告（.md 纯文本）"</a>
-            })}
-        </nav>
-        <section class="panel">
-            <h2>"内核复核明细"</h2>
-            <table class="kv">
-                <tr><th>"目录序号"</th><td>{format!("第 {} 条", p.index + 1)}</td></tr>
-                <tr><th>"样例规模"</th><td>{format!("{} 行 × {} 列", p.rows, p.cols)}</td></tr>
-                <tr><th>"定理数量"</th><td>{format!("{} 条", p.cols)}</td></tr>
-                <tr><th>"快照 SHA-256"</th><td>{p.sha256.clone()}</td></tr>
-                <tr><th>"数据来源"</th><td>{p.source.clone().unwrap_or_else(|| "live".into())}</td></tr>
-                <tr><th>"校验命令"</th><td>"lean TopProofs.lean"</td></tr>
-            </table>
-            <p><a class="btn" href="TopProofs.lean" download>"下载 TopProofs.lean"</a></p>
-            <pre class="code" tabindex="0" role="region" aria-label="定理示例">{theorem}</pre>
-            <p class="hint">"每一行是一条真实样例记录，1 表示空值；定理断言「第 N 列恰好有 K 条空值」，由 by decide 交给内核穷举。"</p>
-        </section>
-    }.into_any()
-}
+// W045：证明页搬到 `views/proof.rs` 了。这里只留转发，调用方（`app.rs`）不用改——
+// 和 W004 把纯函数搬出 `shell.rs` 的做法一致：搬家只改定义所在的地方，不改引用点。
+pub(crate) use crate::views::proof::proof_view;
 
 /// 「声明从哪来」的徽标内容。
 pub(crate) struct SourceBadge {

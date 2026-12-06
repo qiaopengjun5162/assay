@@ -19,7 +19,7 @@ wasm / lean / secret-scan / commit-lint / docs）与 Pages 两段式部署都跑
 `latest` 已发布（10 资产全自动；当前是哪个版本用 `gh release view --json tagName` 查，
 本文不写死——写死的数字过一次发版就会变成假话）。
 
-当前源码版本：0.2.19 <!-- x-release-please-version -->
+当前源码版本：0.2.20 <!-- x-release-please-version -->
 
 ## 已完成
 

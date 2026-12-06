@@ -255,6 +255,14 @@ jobs:
           chmod +x scripts/coverage.sh
           ./scripts/coverage.sh
 
+      # 前端纯函数目录（charts / format / select）单独一条地板：它们不碰 DOM，
+      # 是前端唯一能在 native 上真测的部分。与上一步分开跑，红的时候一眼看得出
+      # 是「纯函数烂了」还是「整个 crate 掉了」。
+      - name: 前端纯函数目录覆盖率地板
+        run: |
+          chmod +x scripts/web-coverage.sh
+          ./scripts/web-coverage.sh
+
   # 「这次改动会不会影响变异结果」——只有纯文档/纯任务图改动才跳过 mutants。
   #
   # 为什么需要这一关：mutants 在 CI 的 4 核上要 25~40 分钟，而 D89 的

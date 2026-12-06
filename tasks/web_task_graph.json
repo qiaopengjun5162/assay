@@ -1216,7 +1216,7 @@
       "area": "viz",
       "kind": "a11y",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "每张图都有等价表格",
       "why": "SVG 对读屏基本等于一张图。图表可访问性的正解不是加 aria-label，而是提供能读的等价数据表。",
       "files": [
@@ -1364,7 +1364,7 @@
       "area": "interaction",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "交互三态一致",
       "why": "链接、按钮、卡片各自实现 hover，focus 环又各不一样。三态统一是「看起来是一个产品」的最低成本。",
       "files": [
@@ -1614,7 +1614,7 @@
       "area": "rustify",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "纯函数目录覆盖率门禁",
       "why": "format、select、charts 三块是纯函数，也是唯一能在 native 上便宜测完的部分。没有地板就全凭自觉。",
       "files": [

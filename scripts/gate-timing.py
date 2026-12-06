@@ -93,6 +93,9 @@ BUDGET_S: dict[str, int] = {
     "clippy": 300,
     "clippy-wasm": 300,
     "test": 300,
+    # 前端纯函数目录覆盖率：要整轮重编 assay-web（含 llvm 插桩）再跑 568 条测试，
+    # 本机热缓存约 30s、冷缓存到两分钟。它是 `test` 的同量级，不是亚秒门禁。
+    "web-coverage": 240,
 }
 # 没登记的项按这个算：宁可宽一点，别让新门禁第一天就天天报警。
 DEFAULT_BUDGET = 120

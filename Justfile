@@ -130,6 +130,17 @@ coverage:
 coverage-html:
     ./scripts/coverage.sh --html
 
+# 前端纯函数目录（charts / format / select）的行覆盖率地板：低于 95% 即红。
+# 为什么只盯这三个目录：它们不碰 DOM、不碰 Leptos，是前端唯一能在 native 上便宜测完
+# 的部分，也是「前端到底有没有被自动验证过」唯一可测的窗口；视图层另有浏览器走查兜底，
+# 纯函数层没有借口。地板值与依据写在脚本头部，只许往上抬。
+# 自带 --selftest：跌破地板 / 整目录消失 / 零可计行 / 空表都必须红，边界不许误杀。
+web-coverage:
+    ./scripts/web-coverage.sh
+
+web-coverage-selftest:
+    ./scripts/web-coverage.sh --selftest
+
 # 证明门禁：拒绝 sorry，内核必须 PASS
 proofs file="fixtures/expected.lean":
     cargo run --release -q -p assay -- check-proofs {{file}}
@@ -217,7 +228,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。

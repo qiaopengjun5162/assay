@@ -32,6 +32,7 @@ ALLOW=(
   check-readme-selftest check-readme
   check-cli-json-selftest check-cli-json check-terms-selftest check-terms
   check-claims-selftest check-claims
+  merge-guard-selftest check-pr-target
 )
 
 # 不进的，以及为什么。理由必须能当场验证，不写「以后再说」。
@@ -44,6 +45,7 @@ declare -A SKIP=(
   [verify-package-selftest]="同上要 tar；打包/解包在 macOS 与 Linux 上文件数就不一样"
   [offline-selftest]="靠 unshare/网络命名空间断网，macOS 没有，三平台行为不可比"
   [wasm-offline-selftest]="要 wasm32-unknown-unknown target 与模型缓存，新环境得先装一轮"
+  [web-coverage]="要 cargo-llvm-cov 并整轮重编 assay-web（llvm 插桩），子集里跑会把它变成分钟级；CI 的 coverage job 跑同一条命令"
 )
 
 # 从 Justfile 读门禁清单。与 gate-negative / check-invariants 同一份来源。

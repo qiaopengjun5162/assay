@@ -489,6 +489,8 @@ pub mod detail {
     /// 页内复核按钮的四态。
     pub const VERIFY_IDLE: &str = "只读本页静态文件，不发任何写请求。";
     pub const VERIFY_RUNNING: &str = "取原始字节中…";
+    /// 失败面板里的重试。幂等：不发写请求，可以一直点。
+    pub const VERIFY_RETRY: &str = "重试重算";
     pub const ERR_NO_HASH: &str = "拿不到当前地址";
     pub const LINK_COPIED: &str = "已复制，可直接粘贴";
     pub const LINK_COPY: &str = "复制本条链接";
@@ -501,22 +503,6 @@ pub mod detail {
         format!("复制失败：{e}；请手动选中上面的命令")
     }
     pub const CMD_HINT: &str = "复制到任意电脑的终端即可运行。";
-    pub const ERR_NO_CLIPBOARD: &str = "浏览器未开放剪贴板（需要 HTTPS 或 localhost）";
-    pub const ERR_CLIPBOARD_FAILED: &str = "剪贴板写入未完成";
-
-    /// 取原始字节时的错误。原文照登，别改写成「加载失败」。
-    pub fn err_file_count(n: usize) -> String {
-        format!("证据条目只给了 {n} 个文件")
-    }
-    pub fn err_fetch(url: &str, e: &str) -> String {
-        format!("取不到 {url}：{e}")
-    }
-    pub fn err_status(url: &str, code: u16) -> String {
-        format!("{url} 返回 HTTP {code}")
-    }
-    pub fn err_body(url: &str, e: &str) -> String {
-        format!("读不出 {url}：{e}")
-    }
 
     /// 滞后与停更的短语。
     pub const LAG_UNGRADED: &str = "—（没有样例行，不评）";
@@ -884,6 +870,9 @@ pub mod board {
 
     /// 筛选行。
     pub const FILTERS_LABEL: &str = "筛选与排序";
+    /// 抽屉标题（窄屏）。比 `FILTERS_LABEL` 短：抽屉顶上就这一行，而且按钮文案与它
+    /// 同词，读者按下「筛选」、升起的标题也是「筛选」，对得上。
+    pub const FILTERS_DRAWER_TITLE: &str = "筛选";
     pub const SEARCH_PLACEHOLDER: &str = "搜索名称、部门或说明，空格分词…";
     pub const SEARCH_LABEL: &str = "搜索数据集名称、部门或说明";
     pub const SORT_LABEL: &str = "排序方式";
@@ -1207,4 +1196,22 @@ pub mod modal {
         "按 Esc、点右上角的叉，或者点框外的灰底都能关掉。关掉之后焦点回到刚才那个按钮——不用重新找位置。";
     pub const DEMO_SECOND: &str = "留在这里";
     pub const DEMO_DISMISS: &str = "知道了";
+}
+
+/// 筛选抽屉（W066）：窄屏下把筛选条收进底部抽屉。
+///
+/// 文案只说「筛选」，不叫「筛选面板」——标题与触发按钮是同一个词，读者按下什么、
+/// 打开什么才会对得上。
+pub mod drawer {
+    /// 关闭按钮的 `aria-label`。叉只是一根图形，读屏念不出意思。
+    pub const CLOSE: &str = "关闭筛选";
+    /// 抽屉顶部的说明：把手怎么用、还有哪些出口。拖拽是唯一没有视觉线索的操作，
+    /// 不写一句的话，读者只知道往下滑页面。
+    pub const HINT: &str = "往下拖把手或按 Esc 收起。";
+    /// 底部按钮：一次选完的直接出口，比再去找 X 省一程。
+    pub const DONE: &str = "看结果";
+    /// 触发按钮上「已选 N 项」的读法。收起之后角标只剩数字，读屏与眼睛都需要一个单位。
+    pub fn active(title: &str, n: usize) -> String {
+        format!("{title}（已选 {n} 项）")
+    }
 }

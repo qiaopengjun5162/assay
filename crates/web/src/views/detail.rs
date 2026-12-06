@@ -2,13 +2,16 @@
 
 use crate::format::num::{pct, pct_or_dash};
 use crate::model::{Data, Row};
+use crate::platform::clipboard::CopyError;
 use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding, Route};
 use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::copy::{dashboard, detail as text, detail_schema};
 use crate::ui::table;
 use crate::ui::verdict;
-use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
+use crate::verify::{
+    verify_command, Step, VerifyFailure, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING,
+};
 use crate::views::detail_evidence;
 use crate::views::detail_explain;
 use crate::views::detail_schema::SchemaCompare;
@@ -359,7 +362,6 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                 <p class="hint">
                     {text::VERIFY_BODY}
                 </p>
-                <VerifyButton sha256=e.sha256.clone() files=e.files.clone() seal_algo=e.seal_algo.clone() />
                 {{
                     // 页头地址 = origin + pathname。命令要复制到评委自己的电脑上跑，
                     // 相对路径 `evidence/...` 会 curl 报 Could not resolve host，
@@ -371,11 +373,18 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                         .map(|(o, p)| format!("{o}{p}"))
                         .unwrap_or_default();
                     let cmd = verify_command(&base, &e.files);
-                    (!cmd.is_empty()).then(|| view! {
-                        <pre class="mono-block" tabindex="0" role="region" aria-label=text::VERIFY_CMD_LABEL>{cmd.clone()}</pre>
-                        <p class="verify"><CopyButton text=cmd /></p>
-                        <p class="hint">{text::VERIFY_SHASUM}</p>
-                    })
+                    // 命令同时交给按钮：重算失败时面板里的「复制命令」与下面的
+                    // `CopyButton` 是同一串字符，不能各拼一份。
+                    let for_button = cmd.clone();
+                    view! {
+                        <VerifyButton sha256=e.sha256.clone() files=e.files.clone()
+                                      seal_algo=e.seal_algo.clone() cmd=for_button />
+                        {(!cmd.is_empty()).then(|| view! {
+                            <pre class="mono-block" tabindex="0" role="region" aria-label=text::VERIFY_CMD_LABEL>{cmd.clone()}</pre>
+                            <p class="verify"><CopyButton text=cmd.clone() /></p>
+                            <p class="hint">{text::VERIFY_SHASUM}</p>
+                        })}
+                    }
                 }}
             </section>
         })}
@@ -441,33 +450,71 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 ///
 /// 等于把 `assay verify-evidence` 跑在页面里——评委不用装 Rust、不用开终端，
 /// 只用看页面自己的结果。取值必须走原始字节（`binary()`），转成文本再算会漂。
+///
+/// 失败不显示一句「失败」：`VerifyFailure` 分成找不到文件 / 读不到字节 / 哈希不同 /
+/// 剪贴板不可用四类，各带步骤名、文件名与一条能当场照做的下一步。
+/// 面板同时给**两条路**——幂等重试（可重复点，不发写请求）与手动复制命令；
+/// 复制走 `platform::clipboard`，本组件不摸 `navigator`。
 #[component]
-fn VerifyButton(sha256: String, files: Vec<String>, seal_algo: Option<String>) -> impl IntoView {
+fn VerifyButton(
+    sha256: String,
+    files: Vec<String>,
+    seal_algo: Option<String>,
+    cmd: String,
+) -> impl IntoView {
     let state = RwSignal::new(State::Idle);
+    let copy_failed = RwSignal::new(None::<VerifyFailure>);
+    let copied = RwSignal::new(false);
     let expected = sha256.clone();
+    let files = std::sync::Arc::new(files);
 
-    let run = move |_| {
+    // `Callback` 而不是闭包：主按钮与面板里的「重试」要挂同一份逻辑，
+    // 闭包在渲染闭包里被 move 一次就没了。
+    let run: Callback<()> = Callback::new(move |_| {
         let files = files.clone();
         let expected = expected.clone();
         // 页面只实现了 v1 的字节序。别的版本不猜：猜错会让一份新产物显示「一致」，
         // 而它其实是用另一版输入顺序算的。
         if let Some(msg) = seal_algo_error(seal_algo.as_deref()) {
-            state.set(State::Failed(msg));
+            state.set(State::Failed(VerifyFailure::unreadable(
+                Step::Detail,
+                Step::Detail.file_name(),
+                msg,
+            )));
             return;
         }
         state.set(State::Running);
         leptos::task::spawn_local(async move {
             state.set(match recompute(&files).await {
                 Ok(d) if d == expected => State::Ok(d),
-                Ok(d) => State::Mismatch(d),
+                Ok(d) => State::Failed(VerifyFailure::mismatch(&expected, &d)),
                 Err(e) => State::Failed(e),
             });
         });
+    });
+
+    let copy_cmd: Callback<()> = {
+        let cmd = cmd.clone();
+        Callback::new(move |_| {
+            let cmd = cmd.clone();
+            leptos::task::spawn_local(async move {
+                match crate::platform::clipboard::write_text(&cmd).await {
+                    Ok(()) => {
+                        copied.set(true);
+                        copy_failed.set(None);
+                    }
+                    Err(e) => {
+                        copied.set(false);
+                        copy_failed.set(Some(VerifyFailure::clipboard(e)));
+                    }
+                }
+            });
+        })
     };
 
     view! {
         <p class="verify">
-            <button class="btn" on:click=run disabled=move || state.get() == State::Running>
+            <button class="btn" on:click=move |_| run.run(()) disabled=move || state.get() == State::Running>
                 {move || if state.get() == State::Running { BTN_RUNNING } else { BTN_IDLE }}
             </button>
             {move || match state.get() {
@@ -477,14 +524,65 @@ fn VerifyButton(sha256: String, files: Vec<String>, seal_algo: Option<String>) -
                     <span class="chip ok">{BADGE_MATCH}</span>
                     <span class="mono-sm">{d}</span>
                 }.into_any(),
-                State::Mismatch(d) => view! {
-                    <span class="chip bad">{BADGE_MISMATCH}</span>
-                    <span class="mono-sm">{d}</span>
-                }.into_any(),
-                State::Failed(e) => view! { <span class="chip warn">{e}</span> }.into_any(),
+                // 失败面板挂在 `<p>` 外面（`<p>` 装不了 `<div>`），这里只留位置。
+                State::Failed(_) => ().into_any(),
             }}
         </p>
+        {move || match state.get() {
+            State::Failed(f) => Some(failure_panel(f, run, copy_cmd, copied, copy_failed)),
+            _ => None,
+        }}
     }
+}
+
+/// 失败面板。标题行是「徽标 + 第几步 + 哪个文件」，正文两句：出了什么事、下一步做什么。
+///
+/// 红只给「哈希不同」（声明与实际不一致）；文件不在与读不到字节都是警告色——
+/// 它们还没到「这份证据被动过」那一步。
+fn failure_panel(
+    f: VerifyFailure,
+    run: Callback<()>,
+    copy_cmd: Callback<()>,
+    copied: RwSignal<bool>,
+    copy_failed: RwSignal<Option<VerifyFailure>>,
+) -> AnyView {
+    let badge = if matches!(f, VerifyFailure::Mismatch { .. }) {
+        BADGE_MISMATCH
+    } else {
+        f.chip()
+    };
+    let chip = format!("chip {}", f.tone());
+    let panel = format!("verify-fail {}", f.tone());
+    let retry = f.retryable();
+    view! {
+        // 播报区只包「哪里不对 + 下一步」，按钮放在外面：带可点控件的 live region
+        // 会把按钮文案也念一遍。
+        <div class=panel>
+            <div class="verify-fail-detail" role="status" aria-live="polite">
+                <p class="verify-fail-head">
+                    <span class=chip>{badge}</span>
+                    <span class="verify-fail-step">{f.step_label()}</span>
+                    <span class="verify-fail-file mono-sm">{f.file_label()}</span>
+                </p>
+                <p class="verify-fail-why">{f.headline()}</p>
+                <p class="verify-fail-next">{f.next_action()}</p>
+            </div>
+            <p class="verify-fail-actions">
+                {retry.then(|| view! {
+                    <button class="btn" on:click=move |_| run.run(())>{text::VERIFY_RETRY}</button>
+                })}
+                <button class="btn" on:click=move |_| copy_cmd.run(())>{text::CMD_COPY}</button>
+                {move || copied.get().then(|| view! { <span class="hint">{text::CMD_COPIED}</span> })}
+            </p>
+            // 复制失败单独一行，不顶掉上面的重算失败：读者可能只想知道下一步，
+            // 也可能正是要那条命令。
+            {move || copy_failed.get().map(|c| view! {
+                <p class="verify-fail-copy">
+                    <span class="chip warn">{c.chip()}</span> " " {c.headline()} " " {c.next_action()}
+                </p>
+            })}
+        </div>
+    }.into_any()
 }
 
 /// 复制当前页地址。详情页的地址本身就能直达（hash 路由），
@@ -588,18 +686,14 @@ fn ProofTheorems(dataset: String, index: usize) -> impl IntoView {
     }
 }
 
-/// 写剪贴板。web-sys 的 `write_text` 返回 Promise，用已有的 futures crate 等它。
+/// 写剪贴板。写入本身在 `platform::clipboard`（W005）；这里只把 [`CopyError`] 翻成人话。
 ///
-/// 写入本身在 `platform::clipboard`（W005）；这里只负责把失败翻成详情页自己的文案。
+/// 文案只有 `CopyError` 的 `Display` 一份：重算面板、链接复制、命令复制三处都念它，
+/// 免得「没有剪贴板」在这三处各写一个版本。`CopyError` 导入只为类型标注。
 async fn copy_to_clipboard(text: &str) -> Result<(), String> {
     match crate::platform::clipboard::write_text(text).await {
         Ok(()) => Ok(()),
-        Err(crate::platform::clipboard::CopyError::Unavailable) => {
-            Err(text::ERR_NO_CLIPBOARD.to_string())
-        }
-        Err(crate::platform::clipboard::CopyError::Refused) => {
-            Err(text::ERR_CLIPBOARD_FAILED.to_string())
-        }
+        Err(e @ (CopyError::Unavailable | CopyError::Refused)) => Err(e.to_string()),
     }
 }
 
@@ -608,8 +702,7 @@ enum State {
     Idle,
     Running,
     Ok(String),
-    Mismatch(String),
-    Failed(String),
+    Failed(VerifyFailure),
 }
 
 /// 与 core 的 `evidence::EVIDENCE_SPLIT` 同一字节序：detail ‖ 分隔符 ‖ preview。
@@ -628,18 +721,20 @@ fn seal_algo_error(algo: Option<&str>) -> Option<String> {
     }
 }
 
-async fn recompute(files: &[String]) -> Result<String, String> {
+async fn recompute(files: &[String]) -> Result<String, VerifyFailure> {
     let [detail_url, preview_url] = files else {
-        return Err(text::err_file_count(files.len()));
+        return Err(VerifyFailure::from_file_count(files.len(), files));
     };
     let mut buf: Vec<u8> = Vec::new();
     for (i, url) in [detail_url, preview_url].iter().enumerate() {
+        // 步骤跟着循环走：失败必须能说出停在哪一步、卡在哪个文件上。
+        let step = if i == 0 { Step::Detail } else { Step::Preview };
         let resp = gloo_net::http::Request::get(url)
             .send()
             .await
-            .map_err(|e| text::err_fetch(url.rsplit('/').next().unwrap_or(url), &e.to_string()))?;
+            .map_err(|e| VerifyFailure::unreadable(step, url, e.to_string()))?;
         if !resp.ok() {
-            return Err(text::err_status(url, resp.status()));
+            return Err(VerifyFailure::from_status(step, url, resp.status()));
         }
         if i == 1 {
             buf.extend_from_slice(b"\n--split--\n");
@@ -648,7 +743,7 @@ async fn recompute(files: &[String]) -> Result<String, String> {
             &resp
                 .binary()
                 .await
-                .map_err(|e| text::err_body(url, &e.to_string()))?,
+                .map_err(|e| VerifyFailure::unreadable(step, url, format!("读完字节失败：{e}")))?,
         );
     }
     Ok(hex(&sha2::Sha256::digest(&buf)))

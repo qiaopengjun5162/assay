@@ -939,7 +939,7 @@
       "area": "detail",
       "kind": "harden",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "浏览器重算失败的定位",
       "why": "重算失败只显示「不一致」，用户无法判断是文件被改还是命令拼错。失败要说清第几步、哪个文件。",
       "files": [

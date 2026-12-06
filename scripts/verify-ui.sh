@@ -418,6 +418,29 @@ f.onload = async () => {
       ck('原始响应段列出两个落盘文件', !!raw && raw.querySelectorAll('a.raw-file').length === 2,
          raw ? raw.textContent.slice(0, 80) : '缺段');
     }
+
+    // 浏览器内重算（W044）：点下去必须真的取回两份原始字节、算完、明说「哈希一致」。
+    // 失败面板只在失败时出现；成功后按钮要回到可点状态——重试是幂等的，能再跑一遍。
+    {
+      const vb = doc.querySelector('#d-evidence .verify button.btn');
+      ck('证据段有重算按钮', !!vb && vb.textContent.includes('重算'), vb ? vb.textContent : '无');
+      if (vb) {
+        vb.click();
+        const ok = await until(() => !!doc.querySelector('#d-evidence .verify .chip.ok'), '重算结果', 140);
+        const badge = doc.querySelector('#d-evidence .verify .chip.ok');
+        ck('重算结果明说哈希一致并印出 64 位哈希',
+           ok && badge.textContent.includes('哈希')
+             && /^[0-9a-f]{64}$/.test((doc.querySelector('#d-evidence .verify .mono-sm') || {}).textContent || ''),
+           (doc.querySelector('#d-evidence .verify') || {}).textContent || '没出结果');
+        ck('重算成功后不出现失败面板', !doc.querySelector('#d-evidence .verify-fail'), '');
+        ck('重算完按钮回到可点，能再跑一遍',
+           !vb.disabled && vb.textContent.includes('重算'),
+           'disabled=' + vb.disabled + ' 文案=' + vb.textContent);
+        ck('证据段有带「复制」的按钮（走 platform 剪贴板）',
+           [...doc.querySelectorAll('#d-evidence button.btn')].some(b => b.textContent.includes('复制')),
+           [...doc.querySelectorAll('#d-evidence button.btn')].map(b => b.textContent).join(' / '));
+      }
+    }
     w.location.hash = '#/'; await sleep(500);
     ck('详情返回保留页码', txt(doc).includes('第 476-500 条'), txt(doc));
     ck('返回后页码也写回了地址栏', /[?&]p=20\b/.test(w.location.hash), w.location.hash);

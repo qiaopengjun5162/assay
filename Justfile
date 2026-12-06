@@ -460,10 +460,12 @@ prove top="100":
     cargo run --release -p assay -- --out {{out}} prove --top {{top}}
 
 # 6) 单数据集报告（前 N 名 → Markdown，随站点发布）
-reports top="100" dest="web/reports":
-    # 证据必须取入库的 web/evidence：out-full/evidence 只有 11-14 的 100 份，
-    # 用它重生成会让 500 份报告全丢哈希段。verify-reports 会在门禁里拦住。
-    cargo run --release -p assay -- --out {{out}} reports --top {{top}} --dest {{dest}} --evidence-dir web/evidence --no-explain
+# evidence_dir 默认 web/evidence：重生成入库的那 500 份报告必须用入库证据，
+# out-full/evidence 只有 11-14 的 100 份，拿它生成会让报告全丢哈希段，verify-reports 会红。
+# 但 smoke 这类「本批自洽」的流程必须显式传本批的 <out>/evidence——
+# 否则报告哈希指向冻结批次，verify-reports 同样会红（0/5 实测，2026-12-06）。
+reports top="100" dest="web/reports" evidence_dir="web/evidence":
+    cargo run --release -p assay -- --out {{out}} reports --top {{top}} --dest {{dest}} --evidence-dir {{evidence_dir}} --no-explain
 
 # 7) 导出静态站数据（history 会被嵌进 data.json，前端据此画曲线）
 export limit="500" dest="web/data.json" history="history/summary.json":
@@ -506,15 +508,21 @@ all: audit report history explain evidence prove reports export bundle web
     echo "完成：just serve 预览"
 
 # 小样本端到端自检（不覆盖正式产物）
-smoke:
-    just out=out-smoke audit 8 200
-    just out=out-smoke report
-    just out=out-smoke explain 3 2
-    just out=out-smoke evidence 5 2
-    just out=out-smoke prove 5
-    just out=out-smoke reports 5 out-smoke/reports
-    just out=out-smoke export 50 out-smoke/data.json
-    echo "smoke 通过：out-smoke/ 下有榜单、解读、证据、证明、报告、前端数据"
+# out 是位置参数，换目录重复跑用 `just smoke out-smoke-2`——别写 `just smoke out=xxx`：
+# 本 Justfile 已有全局 out 变量，那样会展开成 `out=xxx` 双层前缀（2026-12-06 实测）。
+# audit 拒绝在已有 done.txt 的目录上续跑，防的是拿旧 items 算新结论。
+# reports 必须传本批的 {{out}}/evidence（默认那个 web/evidence 是冻结批次，哈希会对不上）。
+smoke out="out-smoke":
+    just out={{out}} audit 8 200
+    just out={{out}} report
+    just out={{out}} explain 3 2
+    just out={{out}} evidence 5 2
+    just out={{out}} prove 5
+    just out={{out}} reports 5 {{out}}/reports {{out}}/evidence
+    just out={{out}} export 50 {{out}}/data.json
+    # 闭环：报告里印的哈希必须等于本批证据；这一步漏掉，前面 0/5 也不会被发现
+    cargo run --release -q -p assay -- verify-reports {{out}}/data.json {{out}}/reports {{out}}/evidence
+    echo "smoke 通过：{{out}}/ 下有榜单、解读、证据、证明、报告、前端数据，报告哈希逐份自洽"
 
 # 篡改演示：改一位数字，让内核当场拒绝
 tamper:

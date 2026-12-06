@@ -62,6 +62,31 @@ MAX_SURVIVORS = 26
 #: cargo-mutants 结果目录（相对仓库根）。
 OUT_DIR = "target/mutants"
 
+#: 每个变异体的测试超时下限（秒）——**唯一出处**。
+#:
+#: 两个入口（CI 的单片、本地整轮）都从这一个常量取值，再传成 CLI 参数
+#: `--minimum-test-timeout`。曾经只有 CI 入口传了它，本地入口漏掉，于是本地按
+#: 「乘数 × 基线」自己算出 83 秒（另一片 73 秒）——同一个门禁在两个入口上量的
+#: 是两把尺子，本地复跑也因此不能用来裁定 CI 的真假超时。见 D103。
+#:
+#: 这个数被调过四次，每次都有证据：
+#:   20 秒 → 8 路并行下被基线放大成 38 秒/次，8 个「循环不前进」的变异体
+#:           吃掉 5 分钟墙钟
+#:   5 秒  → 假超时：drift 的算术变异明明「被杀死的」，只因测试跑了 6 秒
+#:   15 秒 → 本地够、CI 不够：run 47,611,178,350 的 shard 4 独有 9 条超时，
+#:           而 field_baseline 的 `delete !` 本地 1.67 秒就红了 7 条
+#:   90 秒 → 见下
+#
+#: cargo-mutants 默认按「基线测试时间 × 5」自动定阈值，当前基线 8 秒
+#: → 41 秒；而变异体那一步的 test 阶段实测正常就要 32~33 秒（编译变体
+#: 之后还要链接 + 跑全量 lib 测试），余量只剩 25%，机器一忙就把**被测试
+#: 抓住**的变异体记成 TIMEOUT。本轮实证：eval.rs 的
+#: `delete match arm (true, false)` 在 CI 上是 50 秒 TIMEOUT，本地把这条
+#: arm 删掉跑全量 `cargo test -p assay-core --lib`，1.17 秒内两个测试失败
+#: ——它是 caught，不是挂起。真挂起的（guard::extract 那 8 条）照样会在
+#: 90 秒被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
+MIN_TEST_TIMEOUT = 90
+
 #: 白名单里每条必须带的原因分类前缀。
 #:
 #: 曾经有第四类「环境相关」，用来解释「同一提交在 macOS 上 22 条存活、Linux CI 上 30 条」。
@@ -628,6 +653,37 @@ def selftest() -> int:
             failures += 1
             print("  FAIL 分片缺失：少一片没有报错")
 
+        # 两个入口必须传同一个超时下限：曾经只有 CI 的单片入口传了，本地整轮漏掉，
+        # 本地于是按「乘数 × 基线」自己算出 83 秒 / 73 秒——同一门禁，两把尺子（D103）。
+        entries = (
+            ("本地整轮", mutants_cmd("target/mutants", jobs="8"), None),
+            (
+                "CI 单片",
+                mutants_cmd("target/mutants-shard0", shard=(0, 8), jobs="4"),
+                "0/8",
+            ),
+        )
+        for label, cmd, want_shard in entries:
+            if "--minimum-test-timeout" in cmd:
+                at = cmd.index("--minimum-test-timeout")
+                got = cmd[at + 1] if at + 1 < len(cmd) else None
+            else:
+                got = None
+            if want_shard is None:
+                shard_ok = "--shard" not in cmd
+            else:
+                shard_ok = (
+                    "--shard" in cmd and cmd[cmd.index("--shard") + 1] == want_shard
+                )
+            if got == str(MIN_TEST_TIMEOUT) and shard_ok:
+                print(f"  OK   超时下限（{label}：--minimum-test-timeout {got}）")
+            else:
+                failures += 1
+                print(
+                    f"  FAIL 超时下限：{label} 没传同一个下限"
+                    f"（got={got} shard_ok={shard_ok}）"
+                )
+
         for bad in ("2/2", "0/1", "1", "a/4", "-1/4"):
             try:
                 parse_shard_spec(bad)
@@ -647,42 +703,28 @@ def selftest() -> int:
 # ── 入口 ──────────────────────────────────────────────────────
 
 
+def mutants_cmd(
+    out_dir: str, shard: tuple[int, int] | None = None, jobs: str | None = None
+) -> list[str]:
+    """构造一次 cargo-mutants 调用。
+
+    两个入口（CI 的单片、本地整轮）都走这里：超时下限只在那一个常量上定义，
+    两边各拼一份命令的时候，本地那个悄悄少了 `--minimum-test-timeout`（D103）。
+    """
+    cmd = ["cargo", "mutants", "-p", "assay-core", "--output", out_dir]
+    if shard is not None:
+        cmd += ["--shard", f"{shard[0]}/{shard[1]}"]
+    cmd += ["--minimum-test-timeout", str(MIN_TEST_TIMEOUT)]
+    if jobs:
+        cmd += ["--jobs", jobs]
+    return cmd
+
+
 def run_one_shard(root: Path, k: int, n: int, jobs: str) -> int:
     """只跑一片，不判定。判定留给合并那一步——分片各自「看起来还行」没有意义。"""
     shard_out = f"target/mutants-shard{k}"
     (root / shard_out).parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        "cargo",
-        "mutants",
-        "-p",
-        "assay-core",
-        "--output",
-        shard_out,
-        "--shard",
-        f"{k}/{n}",
-        # 测试超时的下限，**唯一出处**：`.cargo/mutants.toml` 里不再写
-        # `minimum_test_timeout`——CLI 参数覆盖配置文件，两处定义只会让人读错
-        # 权威值（配置写 60、这里写 90 并存过一阵，真正生效的只有 90）。
-        #
-        # 这个数被调过四次，每次都有证据：
-        #   20 秒 → 8 路并行下被基线放大成 38 秒/次，8 个「循环不前进」的变异体
-        #           吃掉 5 分钟墙钟
-        #   5 秒  → 假超时：drift 的算术变异明明「被杀死的」，只因测试跑了 6 秒
-        #   15 秒 → 本地够、CI 不够：run 47,611,178,350 的 shard 4 独有 9 条超时，
-        #           而 field_baseline 的 `delete !` 本地 1.67 秒就红了 7 条
-        #   90 秒 → 见下
-        #
-        # cargo-mutants 默认按「基线测试时间 × 5」自动定阈值，当前基线 8 秒
-        # → 41 秒；而变异体那一步的 test 阶段实测正常就要 32~33 秒（编译变体
-        # 之后还要链接 + 跑全量 lib 测试），余量只剩 25%，机器一忙就把**被测试
-        # 抓住**的变异体记成 TIMEOUT。本轮实证：eval.rs 的
-        # `delete match arm (true, false)` 在 CI 上是 50 秒 TIMEOUT，本地把这条
-        # arm 删掉跑全量 `cargo test -p assay-core --lib`，1.17 秒内两个测试失败
-        # ——它是 caught，不是挂起。真挂起的（guard::extract 那 8 条）照样会在
-        # 90 秒被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
-        "--minimum-test-timeout",
-        "90",
-    ]
+    cmd = mutants_cmd(shard_out, shard=(k, n), jobs=jobs)
     if jobs:
         cmd += ["--jobs", jobs]
     print(f"运行：{' '.join(cmd)}（分片 {k}/{n}）", flush=True)
@@ -787,21 +829,12 @@ def main() -> int:
         for k in range(shards):
             if shards == 1:
                 shard_out = OUT_DIR
-                extra: list[str] = []
+                shard: tuple[int, int] | None = None
             else:
                 shard_out = f"target/mutants-shard{k}"
-                extra = ["--shard", f"{k}/{shards}"]
-            cmd = [
-                "cargo",
-                "mutants",
-                "-p",
-                "assay-core",
-                "--output",
-                shard_out,
-                *extra,
-            ]
-            if args.jobs:
-                cmd += ["--jobs", args.jobs]
+                shard = (k, shards)
+            # 与 CI 的单片入口共用同一条命令构造：超时下限只在那一个常量上定义。
+            cmd = mutants_cmd(shard_out, shard=shard, jobs=args.jobs)
             print(
                 f"运行：{' '.join(cmd)}（取样 {len(scope)} 个模块"
                 + (f"，分片 {k}/{shards}" if shards > 1 else "")

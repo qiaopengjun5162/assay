@@ -265,6 +265,14 @@ task-graph:
 task-graph-web:
     python3 scripts/web-task-graph.py --check
 
+# 提交前判重：这些路径主干是不是已经有了。全部已有 → 退出 1（停手）。
+# 要 fetch，所以不进 `just check`；只在「准备提交」这一刻手动跑一次：
+#   just dup-check                     # 整个工作区
+#   just dup-check crates/web docs/    # 只查这几处
+# 判据是 blob SHA——169 个文件逐字节相同的重复提交，只有它能拦下。
+dup-check *PATHS:
+    python3 scripts/dup-check.py {{PATHS}}
+
 # 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与三份对外文档里。
 # 定位就一句话——对照，不是判断；出现这几个词，后面写多少「不评好坏」都救不回来。
 # 只扫读得到的东西：注释、mod tests、历史文档不算；分句内带否定词（「不做排名」）放过。

@@ -6,6 +6,7 @@ use crate::shell::{fmt_num, pager_nav, row_view, scroll_to_evidence, urlencoding
 use crate::state::anchors::{self, Section};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::verify::{verify_command, BADGE_MATCH, BADGE_MISMATCH, BTN_IDLE, BTN_RUNNING};
+use crate::views::detail_evidence;
 use crate::views::detail_explain;
 use leptos::prelude::*;
 use sha2::Digest;
@@ -157,6 +158,8 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     ];
     let explain = r.explain.clone();
     let evidence = r.evidence.clone();
+    let sample_rows = r.sample_rows;
+    let update_time = r.update_time.clone();
     let proof = r.proof.clone();
     let report = r.report;
     let source = source_badge(r.declared_source.as_deref());
@@ -274,20 +277,10 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                        title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
                 </h2>
                 <p class="hint">"接口原始响应逐字节落盘，全程确定性抓取，不经过任何模型。"</p>
-                <table class="kv">
-                    <tr><th>"抓取时间"</th><td>{e.fetched_at.clone()}</td></tr>
-                    <tr><th>"SHA-256"</th><td>{e.sha256.clone()}</td></tr>
-                    <tr><th>"响应大小"</th><td>{format!("detail {} 字节 / preview {} 字节", e.detail_bytes, e.preview_bytes)}</td></tr>
-                    <tr><th>"原始文件"</th><td>
-                        {e.files.iter().map(|f| {
-                            let name = f.rsplit('/').next().unwrap_or(f).to_string();
-                            view! { <a class="dl" href=f.clone() download>{name}" "</a> }
-                        }).collect_view()}
-                    </td></tr>
-                </table>
+                <detail_evidence::EvidenceTimeline evidence=e.clone() sample_rows=sample_rows update_time=update_time.clone() />
                 <h3>"自己验一遍"</h3>
                 <p class="hint">
-                    "不用装我们的东西。先在本页点按钮，浏览器会把两个原始文件取回来，在本地重算哈希并跟上表的 SHA-256 逐字符比对；也可以把原始文件下到同一个目录，跑下面这条命令，输出必须与上表相同。对不上，就是这份证据被动过。"
+                    "不用装我们的东西。先在本页点按钮，浏览器会把两个原始文件取回来，在本地重算哈希并跟上表里的 SHA-256 逐字符比对；也可以把原始文件下到同一个目录，跑下面这条命令，输出必须与上面那一环的哈希相同。对不上，就是这份证据被动过。"
                 </p>
                 <VerifyButton sha256=e.sha256.clone() files=e.files.clone() seal_algo=e.seal_algo.clone() />
                 {{

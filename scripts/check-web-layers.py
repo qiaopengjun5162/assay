@@ -8,7 +8,7 @@
 三条规则（来自 WEB_TASK_GRAPH_100.md「具体分三层」）：
 
 1. **views 不许碰 web_sys**：组件层只依赖 Leptos 与纯函数层，浏览器 API 收在
-   `platform/`。当前有 4 处已知越界（W005 负责收口），所以按文件冻结计数基线：
+   `platform/`。当前有 5 处已知越界（W005 负责收口），所以按文件冻结计数基线：
    超出即红，减少（迁走）放行。零容忍要等 W073，那时 W005 已经做完。
 2. **charts / format 不许碰 Leptos**：这两层是纯函数，必须能在 native 上便宜地测。
    一旦引 Leptos，它们就得连 wasm 一起编译，覆盖率门禁随之失效。当前干净，零容忍。
@@ -40,6 +40,9 @@ from pathlib import Path
 WEB_SYS_BASELINE: dict[str, int] = {
     "views/detail.rs": 3,
     "views/proof.rs": 1,
+    # W043 的哈希复制：`platform::clipboard` 还是 W071 的空占位，先由视图直接写。
+    # W071 落地后这一处随 `detail.rs` 的同名函数一起搬走，届时把本行删掉（只降不升）。
+    "views/detail_evidence.rs": 1,
 }
 
 # 这三处目录是纯函数层：不许出现 Leptos 的任何入口。

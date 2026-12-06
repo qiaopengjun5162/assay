@@ -28,6 +28,9 @@ extend-exclude = [
   # 生成产物：data.json 里全是 base64 id
   "web/data.json",
   "target/",
+  # 并行 agent 分头构建时用的独立 target 目录（`CARGO_TARGET_DIR=target-w043`）：
+  # 里面全是 cargo 的 fingerprint 文件，同一个词在 `target/` 里已被放过，这里同理。
+  "target-w*/",
   "vendor/",
   # release-please 生成：正文逐字抄提交标题与提交正文，那些字已经过 review。
   # 扫它只会得到一类固定误报——2026-12-06 就这样把主干扫红了：一条讲

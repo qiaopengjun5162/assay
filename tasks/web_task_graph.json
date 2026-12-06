@@ -919,7 +919,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "证据时间线",
       "why": "抓取时间、字节数、哈希现在是三行键值对，读不出「什么时候抓的、抓到了什么」。时间线把这些按发生顺序排出来。",
       "files": [

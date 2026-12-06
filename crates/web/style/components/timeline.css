@@ -1,5 +1,164 @@
-/* timeline.css：归 W043 证据时间线 所有，现在是空占位。
+/* 时间线：一条证据从抓到到封条再到取样的实际顺序。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 归 W043 所有。这一块**就是**证据，所以骨架必须是最朴素的一条竖线：
+ *
+ *   1. 每一环在轨道上有一个点，点与线只有一种颜色（--line / --line-strong），
+ *      不给不同环节配不同色——环节的差别已经写在文字里，再加颜色只会让人
+ *      以为颜色有判断含义（本项目的红只留给「不一致」）。
+ *   2. 时间用等宽字体并开 tabular-nums：时间戳读的是「哪一秒」，比例字体下
+ *      两个时刻上下差半格，眼睛会以为顺序错了。
+ *   3. 可疑的环节靠**虚线**和灰字区分，并挂一枚带说明的标记。虚线是「这一环
+ *      没排进时间顺序」的形状，不是「出错了」的意思。
+ *   4. 每一环的跳转是一条下划线链接，不是按钮：按钮看起来更像「操作」，
+ *      而这里只做一件事——把原始字节打开。
+ *
+ * 管线每格最多两行；只有 64 位哈希会折行，折行靠 overflow-wrap，不用横向
+ * 滚动条去换。
  */
+
+.tl {
+  margin: var(--s-3) 0 var(--s-4);
+}
+
+/* 排列说明与计数：都是口径，字号小于正文。 */
+.tl-scope {
+  margin: 0 0 var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: var(--lh-snug);
+}
+.tl-count {
+  margin: 0 0 var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-days {
+  list-style: none;
+  margin: 0;
+  padding: var(--p-0);
+}
+.tl-day {
+  margin: 0 0 var(--s-3);
+}
+.tl-day-odd .tl-day-label {
+  color: var(--ink-2);
+}
+/* 日期组头只做分节，不与环节标题抢字号。 */
+.tl-day-label {
+  margin: 0 0 var(--s-1);
+  color: var(--muted);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 轨道：一条竖线，环节的点骑在线上。 */
+.tl-nodes {
+  list-style: none;
+  margin: 0;
+  padding: var(--p-0) var(--p-0) var(--p-0) var(--s-4);
+  border-left: 2px solid var(--line);
+}
+.tl-node {
+  position: relative;
+  padding: var(--p-0) var(--p-0) var(--s-4) var(--s-3);
+}
+.tl-node:last-child {
+  padding-bottom: var(--p-0);
+}
+.tl-mark {
+  position: absolute;
+  left: calc(var(--s-4) * -1 - var(--p-6));
+  top: var(--p-6);
+  width: var(--p-10);
+  height: var(--p-10);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+}
+/* 封条一环是这个点上的实心：整条线上唯一被强调的一步。 */
+.tl-node.tl-sealed .tl-mark {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+/* 可疑：点变虚线。形状说明「没排进时间顺序」，不是「错了」。 */
+.tl-node.tl-suspect .tl-mark {
+  border-style: dashed;
+}
+
+.tl-when-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-2);
+  align-items: baseline;
+  margin: 0;
+}
+.tl-when {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.tl-when-odd {
+  color: var(--muted);
+}
+.tl-tag {
+  padding: var(--p-0) var(--p-6);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink-2);
+  font-size: var(--fs-11);
+  white-space: nowrap;
+}
+
+.tl-what {
+  margin: var(--p-2) 0 0;
+  color: var(--ink);
+  font-size: var(--fs-13);
+}
+.tl-fact {
+  margin: var(--p-2) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.tl-mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 复制哈希：小号、方形，贴着事实旁边；不抢主体按钮的视觉层级。 */
+.tl-copy {
+  margin: var(--s-2) var(--s-2) 0 0;
+  padding: var(--p-2) var(--p-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.tl-copy:hover {
+  border-color: var(--ink-2);
+  color: var(--ink);
+}
+.tl-copy-note {
+  color: var(--muted);
+  font-size: var(--fs-11);
+}
+
+.tl-jump {
+  display: inline-block;
+  margin-top: var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  text-decoration: underline dotted var(--line-strong);
+  text-underline-offset: var(--p-2);
+}
+.tl-jump:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink-2);
+}

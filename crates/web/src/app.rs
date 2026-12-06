@@ -5,7 +5,7 @@
 
 use crate::model::Data;
 use crate::pager;
-use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route};
+use crate::shell::{fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::footer::SiteFooter;
 use crate::ui::topbar::Topbar;
 use crate::views::board::{list_view, Filters};
@@ -171,6 +171,30 @@ pub fn App() -> impl IntoView {
                     let _ = el.dyn_ref::<web_sys::HtmlElement>().map(|h| h.focus());
                 }
             }>"跳到主要内容"</a>
+            {/* 顶栏之上的一条仪表行：状态灯 + 本批规模 + 存证/证明条数 + 批次日期。
+
+                `aria-hidden` 是刻意的：这四个数在下面的 KPI 区和正文里各有一份，
+                读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
+                而是让页面看起来**在运行**——一条持续存在的状态行，比任何一处
+                大字号都更能说明「这是一台仪器，不是一份 PDF」。 */}
+            <div class="instrument" aria-hidden="true">
+                <span class="inst-led"></span>
+                <span class="inst-pair"><b>"SYSTEM"</b>"ONLINE"</span>
+                <span class="inst-sep"></span>
+                {move || data.get().map(|d| {
+                    let s = &d.summary;
+                    view! {
+                        <span class="inst-pair"><b>"RECORDS"</b>{fmt_num(s.audited)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"EVIDENCE"</b>{fmt_num(s.evidence_count as u64)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"PROOF"</b>{fmt_num(s.proof_count as u64)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"BATCH"</b>{d.generated_at.clone()}</span>
+                    }
+                })}
+                <span class="inst-tail"><span class="inst-caret"></span></span>
+            </div>
             // 顶栏（品牌、数据来源、四个导航入口）在 `ui/topbar.rs`。
             // 「当前在哪一项」由 `Nav::of` 从路由反推，四个链接与高亮
             // 是同一张表的两面，不在这里各写一遍。

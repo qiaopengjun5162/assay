@@ -535,7 +535,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "容器查询替代视口断点",
       "why": "同一个组件在侧栏和整页里需要的断点不同。视口断点会让卡片在窄容器里仍然按宽屏排版。",
       "files": [

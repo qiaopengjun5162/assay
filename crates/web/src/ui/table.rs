@@ -473,7 +473,7 @@ fn body_row(columns: &'static [Column], row: TableRow) -> AnyView {
             // 序号列由表格自己填：调用方给的格子对不上时也要有个「—」占住，
             // 空 `<td>` 和「这一格没渲染出来」在页面上长得一样。
             None if column.is_no() => view! {
-                <td class="c-num c-no">{no.to_string()}</td>
+                <td class="c-num c-no num">{no.to_string()}</td>
             }
             .into_any(),
             None => view! { <td class="c-num c-gap" aria-label=text::CELL_GAP_LABEL>"—"</td> }

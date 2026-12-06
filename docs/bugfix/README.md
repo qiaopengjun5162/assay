@@ -35,3 +35,4 @@
 | [002](002-disk-full-mimics-gate-failure.md) | 门禁报 `No space left on device` | 二十多个 worktree 各留一份 `target/`，累计 60G | AGENTS.md 的「跑批前先看磁盘」+ 收尾删 `target/` |
 | [003](003-wallclock-assert-flakes-under-load.md) | 100 ms 墙钟断言在并行编译下假红 | 用墙钟当判据，机器忙一直是别人的问题 | 单独跑确认真值；预算只在证明口径错时才动 |
 | [004](004-concurrent-gates-fake-failures.md) | 两道门禁在同一棵树上并发跑 | 造坏样本改共享文件，两侧互相覆盖 | `gate-negative` 加 PID 互斥锁，超时退 2 |
+| [005](005-tag-name-assertions-break-on-markup-change.md) | 本地全绿、CI 走查红 | 结构断言写在标签名上，行容器一换就失配 | 断言按类名 + 改结构必须自带走查结果 |

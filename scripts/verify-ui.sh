@@ -79,7 +79,9 @@ async function until(fn, label, tries = 80) {
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-// 行容器是 div.row，名字与证明链接是它内部的 a.rowlink（见 shell.rs::row_view）。
+// 行容器是 .row（表格里是 tr.row，早先是 div.row），名字与证明链接是它内部的 a.rowlink
+// （见 shell.rs::row_parts 与 ui/table.rs）。选择器一律按类名，不按标签名——W026 把行
+// 从 div 换成 tr 时，按标签写死的那几条断言集体失效，页面却是好的。
 // 曾写成 '.board a.row'：T049 把行拆成 div+a 后，页面渲染正常，这里却一行都找不到，
 // 门禁把健康页面判成白屏。修的时候内联断言也要一起改，否则只会红得更晚。
 const rows = doc => [...doc.querySelectorAll('.board .row')];
@@ -493,10 +495,14 @@ f.onload = async () => {
   // 页面渲染正常、门禁却报「白屏」，查了很久才定位不是产品坏而是门禁坏。
   // 这里直接断言真实页面的首行就是当前结构；结构再漂移时红在这里，
   // 一眼看出是「dom 结构变了」而不是「页面白屏了」。
+  //
+  // W026 又把 div.row 换成表格行 tr.row（列定义驱动，表头得是 th 才有 scope/aria-sort）。
+  // 所以断言的是「行在表体里 + 名字仍是可点的 a.rowlink」，标签名收成 {TR}：
+  // 再换容器时这里仍然只红一次，且红的原因写得出来。
   w.location.hash = '#/'; await sleep(500);
-  const firstRow = doc.querySelector('.board .row');
-  ck('榜单行是 div.row 且内含 a.rowlink',
-     !!firstRow && firstRow.tagName === 'DIV' && !!firstRow.querySelector('a.rowlink'),
+  const firstRow = doc.querySelector('.board tbody .row');
+  ck('榜单行是表格行且内含 a.rowlink',
+     !!firstRow && firstRow.tagName === 'TR' && !!firstRow.querySelector('a.rowlink'),
      firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
   done();
 };

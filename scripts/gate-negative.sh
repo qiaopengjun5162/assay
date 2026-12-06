@@ -52,6 +52,7 @@ GATES=(
   "check-invariants|selftest|门禁自带 --selftest"
   "check-arch|selftest|门禁自带 --selftest"
   "check-web-layers|selftest|门禁自带 --selftest：views / ui / state 各新增一处 web_sys、纯函数层引 Leptos、ui 反向依赖，十一组样本都要红"
+  "check-web-platform|selftest|门禁自带 --selftest：views / ui / state 各塞一处 web_sys 或裸 window/document/localStorage 都得红、命中数与建议要对，注释 / 字符串 / 已走 platform 的写法不误杀"
   "web-coverage|selftest|门禁自带 --selftest：跌破地板 / 整目录消失 / 零可计行 / 空表 / 单条地板抬到 100 都要红，边界与真实测量不误杀"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
   "check-pr-target|selftest|门禁自带 --selftest：7 组输入里 4 组非法必须红（本地无 base 时实跑跳过）"

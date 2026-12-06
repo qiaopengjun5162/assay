@@ -830,7 +830,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "导出当前筛选为 CSV 与 JSON",
       "why": "评审要带走的是「我看到的那一屏」，不是整批。导出必须等于当前筛选集合，且全程在浏览器里完成。",
       "files": [
@@ -1449,7 +1449,7 @@
       "area": "rustify",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "platform 边界门禁",
       "why": "W005 把 web_sys 收进了一个目录，但没有门禁，半年后视图里又会开始直接操作 DOM。",
       "files": [

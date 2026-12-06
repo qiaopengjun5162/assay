@@ -98,6 +98,13 @@ check-web-layers:
     python3 scripts/check-web-layers.py --selftest
     python3 scripts/check-web-layers.py
 
+# 平台边界零容忍：platform/ 之外出现 web_sys、或裸摸 window / document 就红，并给该搬去的
+# platform 出口。与 check-web-layers 分工：那边是分层基线（计数 / Leptos / 反向依赖），
+# 这边是入口唯一性（连 `use web_sys::…` 之后的裸调用一起挡）。分工写在脚本头。
+check-web-platform:
+    bash scripts/check-web-platform.sh --selftest
+    bash scripts/check-web-platform.sh
+
 # 变异测试：往源码里塞微小错误，考测试集抓不抓得住（覆盖率看不出这个）。
 # 不进 check：约 11 分钟，比其余门禁慢两个数量级；CI 有独立 job 必须跑。
 # 本机若单进程跑不满整轮（实测约 10 分钟会被中断）：just mutants --shards 2 --jobs 8
@@ -242,7 +249,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -252,7 +259,7 @@ check:
     python3 scripts/gate-timing.py {{gates}}
     echo "全部通过"
 
-# 跨平台子集：macOS / Linux / WSL 都能跑的那 32 道，一条命令过一遍。
+# 跨平台子集：macOS / Linux / WSL 都能跑的那 36 道，一条命令过一遍。
 # 清单外的每一道都写了跳过理由（`bash scripts/check-local.sh --list`）；
 # 新增门禁不给归类，这条命令会直接红——不会悄悄少跑一道。
 check-local *ARGS:

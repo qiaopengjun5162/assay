@@ -67,6 +67,7 @@ BUDGET_S: dict[str, int] = {
     # 1–10s 实测（× 3）
     "check-doc-facts": 15,
     "check-arch": 15,
+    "check-web-platform": 10,
     "check-doctest": 15,
     "check-doctest-selftest": 15,
     "check-cli-json": 10,

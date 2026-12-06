@@ -139,13 +139,13 @@ html[data-theme="dark"] body::before {
       rgba(167, 139, 250, 0.15),
       transparent 64%
     ),
-    linear-gradient(rgba(118, 168, 255, 0.062) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(118, 168, 255, 0.062) 1px, transparent 1px);
+    linear-gradient(rgba(118, 168, 255, 0.085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(118, 168, 255, 0.085) 1px, transparent 1px);
   background-size:
     100% 100%,
     100% 100%,
-    52px 52px,
-    52px 52px;
+    48px 48px,
+    48px 48px;
   /* 网格只在上半屏可见，往下渐隐——整页满格会像设计稿的辅助线 */
   -webkit-mask-image: radial-gradient(
     ellipse 88% 62% at 50% 0%,
@@ -185,6 +185,48 @@ html[data-theme="dark"] .tablewrap {
   box-shadow: var(--glow-soft);
 }
 
+/* 卡片顶边一道 1px 渐变光。报表与「仪表盘」的视觉差别，很大一部分就在这：
+ * 报表的每个块被一圈等重的灰线框住，像表格的延伸；顶边一道光则说明这个块有
+ * 自己的边界，光是从它内部出来的。只给四类数据卡加，标题块、说明块不加。 */
+html[data-theme="dark"] .stat,
+html[data-theme="dark"] .dcard,
+html[data-theme="dark"] .dim,
+html[data-theme="dark"] .deptcard,
+html[data-theme="dark"] .spark,
+html[data-theme="dark"] .board {
+  position: relative;
+}
+html[data-theme="dark"] .stat::before,
+html[data-theme="dark"] .dcard::before,
+html[data-theme="dark"] .dim::before,
+html[data-theme="dark"] .deptcard::before,
+html[data-theme="dark"] .spark::before,
+html[data-theme="dark"] .board::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(62, 224, 240, 0.5) 20%,
+    rgba(167, 139, 250, 0.5) 60%,
+    transparent 100%
+  );
+  opacity: 0.75;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+html[data-theme="dark"] .stat:hover::before,
+html[data-theme="dark"] .dcard:hover::before,
+html[data-theme="dark"] .dim:hover::before,
+html[data-theme="dark"] .deptcard:hover::before,
+html[data-theme="dark"] .spark:hover::before {
+  opacity: 1;
+}
+
 /* ---------- 5. 例外：浅色硬编码逐条压住 ---------- */
 
 html[data-theme="dark"] .checktable thead th {
@@ -193,6 +235,9 @@ html[data-theme="dark"] .checktable thead th {
 }
 html[data-theme="dark"] .row:hover {
   background: rgba(62, 224, 240, 0.05);
+  /* 行左侧一条青线：眼睛跟着走，不必整行反白——反白在深底上等于闪一下，
+   * 滚动时特别刺眼。inset 阴影不影响布局，行宽不会因此抖动。 */
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 html[data-theme="dark"] .row.warn {
   border-left-color: var(--warn);

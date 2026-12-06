@@ -39,12 +39,12 @@
   }
 }
 
-@keyframes assay-grow-x {
+@keyframes assay-scan {
   from {
-    transform: scaleX(0);
+    transform: translateX(-120%);
   }
   to {
-    transform: scaleX(1);
+    transform: translateX(320%);
   }
 }
 
@@ -108,11 +108,14 @@ html[data-theme="dark"] .stat:nth-child(8) {
 
 /* ---------- 2. 生长与着色 ---------- */
 
-/* 条从左边长出来。transform 而不是 width：不触发重排，几十条一起动也不掉帧。 */
+/* 条从左边长出来靠的是 bars.css 里的 `transition: width`：inline 的 xx% 与
+ * CSS 里的 `width: 0` 之间首帧就触发过渡。这里**不再**叠一层 transform: scaleX
+ * ——两套一起跑等于先把条压扁再拉长，实测能看出一下抽搐。
+ *
+ * 这一层只负责材质：渐变、辉光，以及一次性的高光扫过。 */
 html[data-theme="dark"] .bar-fill {
-  transform-origin: left center;
-  animation: assay-grow-x 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation-delay: 0.3s;
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(90deg, var(--accent) 0%, var(--accent-2) 100%);
   box-shadow: 0 0 12px rgba(62, 224, 240, 0.35);
 }
@@ -120,11 +123,25 @@ html[data-theme="dark"] .bar-fill.bad {
   background: linear-gradient(90deg, var(--bad) 0%, #ffa36b 100%);
   box-shadow: 0 0 12px rgba(255, 107, 129, 0.35);
 }
+/* 高光只扫一次：0.95s 的延时让宽度过渡先走完，再扫。不循环——循环的高光
+ * 第一分钟好看，第三分钟就是干扰，录屏里还会截到一半的状态。 */
+html[data-theme="dark"] .bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.75) 50%,
+    transparent 100%
+  );
+  animation: assay-scan 0.85s cubic-bezier(0.3, 0, 0.45, 1) 0.95s 1 both;
+}
 
 /* 数字用渐变墨：这是「数据在屏上」最直接的信号，成本只有一个 background-clip。
  *
- * 色标刻意把 --accent 放在 0%：数字只有 4–6 个字宽，渐变落在这么窄的盒子里，
- * 青色若排在 78% 之后（第一版就是这样），整串字基本全白，看不出颜色。
+ * 色标把青色铺到 26%：数字只有 4–6 个字宽，渐变落在这么窄的盒子里，青色若
+ * 排在 78% 之后（第一版就是这样），整串字基本全白，看不出颜色。
  *
  * 不包含 .donut-num：环形图中心那个数字在 <text> 里，SVG 认 fill 不认 background-clip，
  * 套上去只会让 -webkit-text-fill-color 与 fill 打架。它的亮度由 --ink 负责。 */
@@ -132,11 +149,11 @@ html[data-theme="dark"] .stat .num,
 html[data-theme="dark"] .vs-num,
 html[data-theme="dark"] .spark-num {
   background: linear-gradient(
-    112deg,
-    var(--accent) 0%,
-    #dff8ff 34%,
-    #ffffff 52%,
-    var(--accent-2) 100%
+    104deg,
+    #2fd6ea 0%,
+    #8ef0ff 26%,
+    #ffffff 56%,
+    #b79cff 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
@@ -222,7 +239,6 @@ html[data-theme="dark"] .topbar {
   top: 0;
   z-index: 20;
 }
-
 
 /* ---------- 4. 关掉 ---------- */
 

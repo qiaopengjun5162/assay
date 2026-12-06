@@ -2,31 +2,32 @@
 # crate 名被拆词后的误报：flate2 → "flate"
 # fpr = GnuPG 机器可读输出（--with-colons）里的「指纹」字段名，不是拼写错误。
 # 它出现在 crates/cli/src/commands.rs 的解析代码里，改不了。
-extend-words = { flate = "flate", fpr = "fpr" }
+# thm = CHANGELOG 原样引用了旧提交信息里的变量名（那条提交正是在改掉这个命名）。
+extend-words = { flate = "flate", fpr = "fpr", thm = "thm" }
 extend-ignore-re = [
-  # 证据哈希、SHA-256 摘要
-  "[0-9a-f]{16,}",
-  # 7~15 位 commit 短 hash：`ba73cae` 的 `ba` 会被当成 by/be 的错拼。
-  # 16 位以上的规则只覆盖完整摘要，短 hash 得单列；终检报告里大量引用。
-  "`[0-9a-f]{7,15}`",
-  # 提交清单代码块里的裸短 hash（无反引号包裹）
-  "(?m)^[0-9a-f]{7,15} ",
-  # Lean 定理里的坐标
-  "empty_\\d+_\\d+",
-  # 文档里引用「那个被改名掉的变量」时写的 `ba`
-  "`ba`",
+    # 证据哈希、SHA-256 摘要
+    "[0-9a-f]{16,}",
+    # 7~15 位 commit 短 hash：`ba73cae` 的 `ba` 会被当成 by/be 的错拼。
+    # 16 位以上的规则只覆盖完整摘要，短 hash 得单列；终检报告里大量引用。
+    "`[0-9a-f]{7,15}`",
+    # 提交清单代码块里的裸短 hash（无反引号包裹）
+    "(?m)^[0-9a-f]{7,15} ",
+    # Lean 定理里的坐标
+    "empty_\\d+_\\d+",
+    # 文档里引用「那个被改名掉的变量」时写的 `ba`
+    "`ba`",
 ]
 
 # typos 1.5x 起排除规则搬到 [files]
 [files]
 extend-exclude = [
-  "out-full/",
-  "out-smoke/",
-  "web/evidence/",
-  "web/reports/",
-  "crates/web/dist/",
-  # 生成产物：data.json 里全是 base64 id
-  "web/data.json",
-  "target/",
-  "vendor/",
+    "out-full/",
+    "out-smoke/",
+    "web/evidence/",
+    "web/reports/",
+    "crates/web/dist/",
+    # 生成产物：data.json 里全是 base64 id
+    "web/data.json",
+    "target/",
+    "vendor/",
 ]

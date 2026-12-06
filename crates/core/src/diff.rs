@@ -476,6 +476,65 @@ mod tests {
         assert!(err.to_string().contains("id a 出现了不止一次"), "{err}");
     }
 
+    // ---- 文本层：印出来的每个数都要有断言，否则「删掉这个计数」不会被发现 ----
+
+    #[test]
+    fn the_text_names_both_sides_counts_and_the_rate() {
+        let a = vec![ds("a", 3), ds("b", 4)];
+        let b = vec![ds("a", 3), ds("b", 9)];
+        let text = compare_items(&a, &b).unwrap().to_text();
+        // 两侧条数：`a_count` / `b_count` 被删掉（退化成默认 0）时这两句会变。
+        assert!(text.contains("A 2 条 / B 2 条"), "{text}");
+        assert!(text.contains("共同 2 条，逐字段一致 1 条"), "{text}");
+        // 有共同条目才印百分比；印不出来的一侧必须说「算不出来」。
+        assert!(text.contains("（50.0%）"), "{text}");
+    }
+
+    #[test]
+    fn only_three_examples_are_kept_per_field() {
+        // 4 条同字段都变了：`changed` 记 4，例子只留 3 个。
+        let a: Vec<Dataset> = (0..4).map(|i| ds(&format!("a{i}"), 1)).collect();
+        let b: Vec<Dataset> = (0..4).map(|i| ds(&format!("a{i}"), 2)).collect();
+        let d = compare_items(&a, &b).unwrap();
+        let f = &d.field_diffs[0];
+        assert_eq!(f.field, "sampleRows");
+        assert_eq!(f.changed, 4);
+        assert_eq!(f.examples.len(), 3, "例子最多 3 个，多留一个就是刷屏");
+    }
+
+    // ---- 两个渲染辅助函数：边界在 8 条 / 40 字上，正好是「差一」最爱出错的位置 ----
+
+    #[test]
+    fn a_long_id_list_is_cut_to_eight_with_a_total_count() {
+        // 恰好 8 条：不该出现「等 8 条」——那是把总数又说了一遍。
+        let eight: Vec<String> = (0..8).map(|i| format!("id{i}")).collect();
+        let text = join_head(&eight);
+        assert!(!text.contains("等"), "8 条不该加后缀：{text}");
+        assert_eq!(text.split(", ").count(), 8, "{text}");
+
+        // 9 条：前 8 条 + 「等 9 条」，第 9 条不展开。
+        let nine: Vec<String> = (0..9).map(|i| format!("id{i}")).collect();
+        let text = join_head(&nine);
+        assert!(text.ends_with("等 9 条"), "{text}");
+        assert!(text.contains("id7"), "{text}");
+        assert!(!text.contains("id8"), "第 9 条不进列表：{text}");
+    }
+
+    #[test]
+    fn values_are_cut_at_forty_chars_and_shorter_ones_are_kept_whole() {
+        let keep = "x".repeat(40);
+        assert_eq!(
+            short(&Value::String(keep.clone())),
+            keep,
+            "40 字不该截断：恰好等于上限时保留原文"
+        );
+        let cut = short(&Value::String("y".repeat(41)));
+        assert_eq!(cut.chars().count(), 41, "40 字 + 省略号：{cut}");
+        assert!(cut.ends_with('…'), "{cut}");
+        // 非字符串值走 `to_string()`，同样受这条规则约束。
+        assert_eq!(short(&Value::Number(42.into())), "42");
+    }
+
     // ---- 产物目录：连 run.json 的源一起读出来 ----
 
     #[test]

@@ -607,6 +607,15 @@ mod tests {
         let err = parse_rows(raw).unwrap_err().to_string();
         assert!(err.contains("HTML"), "{err}");
         assert!(err.contains("斜杠"), "错误信息要指向那个坑：{err}");
+        // 三种开头要各测一条：`a || b || c` 里只改第二个 `||` 时，
+        // 只有 `a` 为假、`b`/`c` 为真的输入才分辨得出来。
+        for (tag, raw) in [
+            ("<html", &b"<html><body>login</body></html>"[..]),
+            ("<?xml", &b"<?xml version=\"1.0\"?><root/>"[..]),
+        ] {
+            let err = parse_rows(raw).unwrap_err().to_string();
+            assert!(err.contains("斜杠"), "{tag} 开头也得认成 HTML：{err}");
+        }
         // 空表与错误必须能区分：这是「平台没给」和「我们被封在门外」的区别。
         let empty = br#"{"data":[]}"#;
         assert_eq!(parse_rows(empty).unwrap().len(), 0);
@@ -759,7 +768,7 @@ mod tests {
         use std::sync::{Arc, Mutex};
 
         /// 起一个只服务 `n` 个请求的 stub，按序返回 `(状态码, 响应体)`。
-        fn stub(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        pub(super) fn stub(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
             let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本机端口");
             let addr = listener.local_addr().expect("取端口");
             let seen = Arc::new(Mutex::new(Vec::new()));
@@ -809,7 +818,7 @@ mod tests {
         }
 
         /// 一页目录的响应体：`apiList` 仍是被转义的字符串，形状与实抓一致。
-        fn catalog_body(n: usize, total: usize, page_no: usize) -> String {
+        pub(super) fn catalog_body(n: usize, total: usize, page_no: usize) -> String {
             let list: Vec<serde_json::Value> = (0..n)
                 .map(|i| {
                     serde_json::json!({
@@ -833,7 +842,7 @@ mod tests {
             serde_json::json!({"result": "true", "apiList": inner.to_string()}).to_string()
         }
 
-        fn seen_count(seen: &Arc<Mutex<Vec<String>>>) -> usize {
+        pub(super) fn seen_count(seen: &Arc<Mutex<Vec<String>>>) -> usize {
             seen.lock().unwrap_or_else(|e| e.into_inner()).len()
         }
 
@@ -1037,6 +1046,138 @@ mod tests {
                 SzSource::with_key(Some("K".into())).has_key(),
                 "配了 key 就得认，否则样例路径永远打不开"
             );
+        }
+    }
+
+    /// `CatalogSource` 这层是**另一份代码**：上面 `mod http` 与解析层测的都是
+    /// `SzSource` 的固有方法，trait impl 只是几句转发。转发写错时固有方法全绿，
+    /// 管道拿到的却是空目录 / 空字节——而「平台没给」和「我们没取」在下游长得
+    /// 一模一样，产物不会报错，只会安静地少一半数据。
+    mod trait_layer {
+        use super::super::*;
+        use super::http::{catalog_body, stub};
+        use crate::api::CatalogSource;
+
+        /// 带 key 的源：样例路径（`detail_raw` / `preview_raw` / `meta`）走它。
+        fn keyed(base: &str) -> SzSource {
+            SzSource {
+                base: base.to_string(),
+                ..SzSource::with_key(Some("k".into()))
+            }
+        }
+
+        #[test]
+        fn platform_and_api_label_are_the_documented_sentences() {
+            let src = SzSource::with_key(None);
+            assert!(src.platform().contains("深圳"), "{}", src.platform());
+            assert!(
+                src.platform().contains("opendata.sz.gov.cn"),
+                "{}",
+                src.platform()
+            );
+            let api = src.api_label();
+            assert!(api.contains("findPageByParams"), "{api}");
+            assert!(api.contains("service.xhtml"), "两条入口都要写出来：{api}");
+        }
+
+        #[test]
+        fn has_key_reports_the_key_actually_held() {
+            assert!(!SzSource::with_key(None).has_key(), "没 key 只能读目录");
+            assert!(
+                SzSource::with_key(Some("k".into())).has_key(),
+                "有 key 才能走样例路径"
+            );
+        }
+
+        #[test]
+        fn the_trait_page_returns_what_the_body_said() {
+            let (base, _seen) = stub(vec![(200, catalog_body(2, 2, 1))]);
+            let src = SzSource::with_base(&base);
+            let (total, pages, recs) = CatalogSource::catalog_page(&src, 1).expect("匿名可读");
+            assert_eq!(total, 2, "总数被置 0 等于把整份目录说没了");
+            assert_eq!(pages, 1);
+            assert_eq!(recs.len(), 2);
+            assert_eq!(recs[0].id, "29200/00000000");
+            assert_eq!(recs[1].source_name, "数据集 1");
+        }
+
+        #[test]
+        fn the_trait_all_returns_the_records_not_an_empty_shelf() {
+            let (base, _seen) = stub(vec![(200, catalog_body(2, 2, 1))]);
+            let src = SzSource::with_base(&base);
+            let all = CatalogSource::catalog_all(&src, 1).expect("一页就到底");
+            assert_eq!(all.len(), 2);
+            assert_eq!(all[1].id, "29200/00000001");
+        }
+
+        #[test]
+        fn detail_and_preview_return_the_bytes_the_server_sent() {
+            let body = r#"{"data":[["字段A"],["1"]]}"#.to_string();
+            let (base, seen) = stub(vec![(200, body.clone()), (200, body.clone())]);
+            let src = keyed(&base);
+            assert_eq!(
+                CatalogSource::detail_raw(&src, "29200/00000001").unwrap(),
+                body.as_bytes(),
+                "detail 的字节就是证据要钉的那份，不能是空串或占位"
+            );
+            assert_eq!(
+                CatalogSource::preview_raw(&src, "29200/00000001", 5).unwrap(),
+                body.as_bytes()
+            );
+            let req = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            assert!(req[0].contains("rows=1"), "detail 只取一行：{}", req[0]);
+            assert!(
+                req[1].contains("rows=5"),
+                "preview 按调用方给的行数：{}",
+                req[1]
+            );
+        }
+
+        #[test]
+        fn without_key_meta_stops_before_asking_the_platform() {
+            let (base, seen) = stub(vec![]);
+            let src = SzSource::with_base(&base);
+            let err = CatalogSource::meta(&src, "29200/00000001")
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("字段名"), "要说清缺的是字段名：{err}");
+            assert_eq!(
+                seen.lock().unwrap_or_else(|e| e.into_inner()).len(),
+                0,
+                "没 key 不该发注定 10009 的请求"
+            );
+        }
+
+        #[test]
+        fn with_key_meta_takes_the_header_from_the_first_sample_row() {
+            let data = r#"{"data":[["字段A","字段B"],["1","2"]]}"#.to_string();
+            let (base, _seen) = stub(vec![(200, data), (200, catalog_body(2, 2, 1))]);
+            let src = keyed(&base);
+            let meta = CatalogSource::meta(&src, "29200/00000001").expect("有 key 应该能读样例");
+            assert_eq!(meta.columns, vec!["字段A", "字段B"], "表头 = 样例第一行");
+            assert!(meta.has_preview, "有两行数据就是有样例");
+            assert!(
+                meta.description_len > 0,
+                "描述长度要来自目录里那一条，取不到就是 0——那说明没找对记录"
+            );
+        }
+
+        #[test]
+        fn catalog_record_finds_that_id_or_says_it_is_missing() {
+            let (base, _seen) = stub(vec![
+                (200, catalog_body(2, 2, 1)),
+                (200, catalog_body(2, 2, 1)),
+            ]);
+            let src = SzSource::with_base(&base);
+            let rec = src.catalog_record("29200/00000001").expect("目录里有这条");
+            assert_eq!(rec.id, "29200/00000001", "按 id 精确找，不能随手给一条");
+            assert_eq!(rec.source_name, "数据集 1");
+
+            let err = src
+                .catalog_record("29200/99999999")
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("目录里没有"), "{err}");
         }
     }
 }

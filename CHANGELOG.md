@@ -3,6 +3,21 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.17](https://github.com/qiaopengjun5162/assay/compare/v0.2.16...v0.2.17) (2026-12-04)
+
+
+### Features
+
+* AI 解读评测台，复用生产同一把尺子离线重判 ([#161](https://github.com/qiaopengjun5162/assay/issues/161)) ([5efd5fe](https://github.com/qiaopengjun5162/assay/commit/5efd5fe9faf8eb731c57256e90cefa50e74119af))
+* **bench:** 加本地可选性能基准，不进 CI 门禁 ([#157](https://github.com/qiaopengjun5162/assay/issues/157)) ([a1e2900](https://github.com/qiaopengjun5162/assay/commit/a1e29008405d4726d98a1876c36079a493fc6cd7))
+* **core:** 加预置规则集，用 checks --ruleset 选择 ([#159](https://github.com/qiaopengjun5162/assay/issues/159)) ([a88a799](https://github.com/qiaopengjun5162/assay/commit/a88a79954ef0013eb52bf93f70953f68958ebcf8))
+* **web:** 判定规则页加边界声明，网页可见不声称的四条 ([#151](https://github.com/qiaopengjun5162/assay/issues/151)) ([c443bdb](https://github.com/qiaopengjun5162/assay/commit/c443bdb7e1ce9e83f0aa91fc04d85ceb1fb7c1f0))
+
+
+### Refactoring
+
+* 抽 parallel_fill 统一四处并行收集骨架 ([#162](https://github.com/qiaopengjun5162/assay/issues/162)) ([ce86eb4](https://github.com/qiaopengjun5162/assay/commit/ce86eb48bcf4ebcf708f2f03377f3a1bea64c58f))
+
 ## [0.2.16](https://github.com/qiaopengjun5162/assay/compare/v0.2.15...v0.2.16) (2026-12-02)
 
 

@@ -708,6 +708,99 @@ mod tests {
         assert_eq!(Summary::from_value(wrapped).unwrap().audited, Some(7));
     }
 
+    /// 11 个指标名逐个单点打开：`has_metric` 的那张 match 表少写一行时，
+    /// 「本批有哪些指标」会安静地少一格——曲线上就是一条永远不出现的线。
+    #[test]
+    fn every_metric_key_is_reported_when_only_it_has_a_value() {
+        let cases: Vec<(&str, Summary)> = vec![
+            (
+                "audited",
+                Summary {
+                    audited: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "withPreview",
+                Summary {
+                    with_preview: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "schemaMismatch",
+                Summary {
+                    schema_mismatch: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "stoppedUpdate",
+                Summary {
+                    stopped_update: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "claimedCycleOverdue",
+                Summary {
+                    claimed_cycle_overdue: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "allEmptyColumnDatasets",
+                Summary {
+                    all_empty_column_datasets: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "noColumnList",
+                Summary {
+                    no_column_list: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "emptyRateOver30",
+                Summary {
+                    empty_rate_over30: Some(1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "emptyRateMedian",
+                Summary {
+                    empty_rate_median: Some(0.1),
+                    ..Default::default()
+                },
+            ),
+            (
+                "emptyRateP90",
+                Summary {
+                    empty_rate_p90: Some(0.2),
+                    ..Default::default()
+                },
+            ),
+            (
+                "lagMedianDays",
+                Summary {
+                    lag_median_days: Some(115),
+                    ..Default::default()
+                },
+            ),
+        ];
+        assert_eq!(cases.len(), METRIC_KEYS.len(), "清单要盖住每一个指标键");
+        for (key, s) in cases {
+            assert_eq!(
+                s.metric_names_present(),
+                vec![key.to_string()],
+                "{key} 有值却没被列出来"
+            );
+        }
+    }
+
     #[test]
     fn baseline_text_omits_unknown_fields() {
         let text = base().to_baseline_text().unwrap();

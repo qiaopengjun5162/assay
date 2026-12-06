@@ -341,6 +341,13 @@ struct BatchHistory {
 /// - 身份不同 → 丢，并说清两边各是谁；
 /// - 任一侧身份未知（老日志 / 没有 run.json）→ 丢。**「不知道」不等于「同一批」**，
 ///   把身份不明的东西塞进这一页，等于用版面替它背书。
+///
+/// 过滤得到的两个东西：留下来的点，以及**要不要警告、警告说什么**。
+///
+/// 文案也在这里拼好，是为了能被断言：`ui::progress` 走 stdout，用例抓不到。
+/// 判定和打印混在一个函数里时，「丢了几条」这个数就永远没人验——`before -
+/// kept.len()` 一旦写成 `before + kept.len()`，印出来的「N 条不属于本批」
+/// 会多报一倍，而它出现在页头那句「本周已记下第一条」旁边，读者会当成结论。
 fn keep_only_this_batch(
     points: Vec<crate::history::Point>,
     current: Option<&str>,
@@ -891,6 +898,61 @@ mod tests {
             format!("{err}").contains("run.json"),
             "缺基准日要明说缺的是 run.json，不能退回一个猜的日期：{err}"
         );
+    }
+
+    /// 一块历史点的构造：只关心「它说的源是谁」。
+    fn hist_point(platform: Option<&str>) -> crate::history::Point {
+        crate::history::Point {
+            date: "2026-11-14".into(),
+            platform: platform.map(str::to_string),
+            audited: 1,
+            with_preview: 0,
+            lag_over90: 0,
+            mismatch: 0,
+            all_empty: 0,
+            stopped: 0,
+            empty_over30: 0,
+        }
+    }
+
+    /// 警告里的条数就是真丢掉的条数。
+    ///
+    /// `before - kept.len()` 写成 `+` 时会印出「5 条不属于本批」而实际只有 1 条；
+    /// 全留下时又不该开口。这两种都在 stdout 上，用例抓不到打印，所以判定与文案
+    /// 拆到 `keep_only_this_batch`，这里断言的是它的返回值。
+    #[test]
+    fn the_dropped_count_in_the_warning_is_what_was_actually_dropped() {
+        let points = vec![
+            hist_point(Some("深圳")),
+            hist_point(Some("深圳")),
+            hist_point(Some("浙江")),
+        ];
+        let k = keep_only_this_batch(points, Some("深圳"), "history.json", 5);
+        assert_eq!(k.kept.len(), 2);
+        let w = k.notice.expect("丢了一条就该说话");
+        assert!(w.contains("1 条记录不属于「深圳」"), "{w}");
+        assert!(w.contains("本批 5 条"), "要交代这一批有多大：{w}");
+
+        // 一条都没丢：不许开口。`>` 写成 `>=` / `==` / `<` 都会在这里翻车。
+        let points = vec![hist_point(Some("深圳"))];
+        let k = keep_only_this_batch(points, Some("深圳"), "history.json", 1);
+        assert_eq!(k.kept.len(), 1);
+        assert_eq!(k.notice, None, "全都属于本批时不该有警告");
+    }
+
+    /// 源身份未知：一条都不留，且说清原因；日志本来就是空的就别说话。
+    #[test]
+    fn an_unknown_batch_embeds_nothing_and_says_so() {
+        let points = vec![hist_point(Some("浙江")), hist_point(None)];
+        let k = keep_only_this_batch(points, None, "history.json", 5);
+        assert!(k.kept.is_empty(), "不知道属于哪一批就一条都不嵌");
+        let w = k.notice.expect("要说清为什么嵌不进去");
+        assert!(w.contains("没有源标注"), "{w}");
+        assert!(w.contains("2 条历史点"), "要报出被挡下的条数：{w}");
+
+        let k = keep_only_this_batch(Vec::new(), None, "history.json", 5);
+        assert!(k.kept.is_empty());
+        assert_eq!(k.notice, None, "空日志没有可挡的东西，不用刷屏");
     }
 
     /// 历史日志串批要拦下来。

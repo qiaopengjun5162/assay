@@ -1,15 +1,26 @@
-/* 深色主题：跟随系统，不在这里做开关。
+/* theme-dark.css：深色主题（W013）。
  *
- * 深色不是把浅色反过来：纯黑底 + 纯白字在暗处会「发光」，看十分钟就累。
- * 所以底色是带一点蓝的深灰（#101216），正文压到 #e9ebef——对比度仍在
- * AA 之上，但不像 #fff 那样刺眼。
+ * 两段并存，优先级不同，别把它们当成重复：
+ *   1. `@media (prefers-color-scheme: dark)` —— 跟随系统那一套（原 #209 的令牌层）。
+ *      它只在 <html> 没有 data-theme 时才有意义；index.html 现在默认写死了
+ *      data-theme="dark"，所以这一段实际不生效，保留是因为 W013 的三态切换
+ *      （auto 档就是「不带 data-theme」）接上时不用重写。
+ *   2. `html[data-theme="dark"]` —— 默认生效的那一套。特异性 (0,1,1) 高于 :root
+ *      的 (0,1,0) 和 @media 里的 :root，所以它一定赢。
  *
- * 强调色必须换：浅色主题的 #1b3fd8 在深底上对比度只有 2.4，链接会「沉」
- * 进去。换成 #8aa4ff 之后是 8.1:1。
+ * 两套配色不同是有意的：跟随系统那套走「深灰蓝 + 蓝强调」，照抄系统偏好；
+ * data-theme 这套走「近黑 + 青紫」，是产品自己的脸。别为了「一致」把它们合并成
+ * 一套——跟随系统时的用户期望是「和我的系统一样」，不是「和你的品牌一样」。
  *
- * 三态切换（跟随 / 强制浅 / 强制深）归 W013，那时这里会多一份
- * [data-theme="dark"] 的选择器，值不重复写。
+ * 覆盖面分两层：
+ *   A. 令牌：把 color.css 的每个颜色变量在这里换掉（含 #209 新增的 --band /
+ *      --chart-*，少一个就会有元素在深底上拿到浅色值）；
+ *   B. 例外：散落在各层的浅色硬编码（#fafafa / #f2f4f7 / #8f1d17 这类）。
+ *      它们在浅色主题下是对的，深色下会在深底上留白块，必须逐条压住。
  */
+
+/* ---------- 1. 跟随系统（W013 的 auto 档接上时生效） ---------------------- */
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #101216;
@@ -33,7 +44,7 @@
     --ok: #7fd6a5;
     --ok-bg: #12271b;
 
-    /* 深色主题下这块墨要比纸略亮，否则首屏成了一块黑洞 */
+    /* 首屏那块墨要比纸略亮，否则整页成了一块黑洞 */
     --band: #191c22;
     --band-ink: #f4f5f7;
     --band-ink-2: #c3c8d2;
@@ -47,4 +58,271 @@
 
     color-scheme: dark;
   }
+}
+
+/* ---------- 2. 默认生效的一套 --------------------------------------------- */
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* 底色三级：页面 / 卡片 / 卡片内再抬一层 */
+  --bg: #05070d;
+  --bg-sunk: #03050a;
+  --panel: rgba(255, 255, 255, 0.034);
+  --panel-2: rgba(255, 255, 255, 0.062);
+  --panel-solid: #0a0f1c;
+
+  --ink: #e9efff;
+  --ink-2: #a3b1cc;
+  --muted: #6b7a99;
+
+  --line: rgba(118, 168, 255, 0.15);
+  --line-strong: rgba(118, 168, 255, 0.32);
+
+  /* 主色是青，副色是紫；两点之间做渐变，是全站「不是报表」的那一半 */
+  --accent: #3ee0f0;
+  --accent-2: #a78bfa;
+
+  --bad: #ff6b81;
+  --bad-bg: rgba(255, 107, 129, 0.12);
+  --bad-line: rgba(255, 107, 129, 0.38);
+  --warn: #ffc247;
+  --warn-bg: rgba(255, 194, 71, 0.12);
+  --warn-line: rgba(255, 194, 71, 0.38);
+  --ok: #3ddc97;
+  --ok-bg: rgba(61, 220, 151, 0.12);
+  --ok-line: rgba(61, 220, 151, 0.38);
+
+  /* 首屏带：浅色主题下它是一块深墨，深色主题下必须比页面亮一档，
+     否则「这一块是结论」的分区就消失了 */
+  --band: #0b1220;
+  --band-ink: #f2f7ff;
+  --band-ink-2: #a9bcd8;
+  --band-line: rgba(118, 168, 255, 0.22);
+
+  /* 图表五色：色相拉开，深底上亮度也拉开，条纹/环形图分得清 */
+  --chart-1: #3ee0f0;
+  --chart-2: #ff6b81;
+  --chart-3: #8b97ad;
+  --chart-4: #3ddc97;
+  --chart-5: #ffc247;
+
+  /* 两档辉光：卡片静止时的边光、悬停时抬起的投影 */
+  --glow-soft:
+    0 0 0 1px rgba(62, 224, 240, 0.07),
+    0 10px 44px -18px rgba(62, 224, 240, 0.3);
+  --glow-lift:
+    0 0 0 1px rgba(62, 224, 240, 0.2),
+    0 18px 56px -20px rgba(167, 139, 250, 0.38);
+}
+
+/* ---------- 3. 页面氛围：网格 + 两团光晕 ----------
+ *
+ * 这一层是 position: fixed 且 pointer-events: none，只在视觉上存在。
+ * 不做成 body 的 background 是因为 background-attachment: fixed 在移动端
+ * Safari 上会随地址栏伸缩抖动；固定定位的伪元素没有这个问题。
+ */
+html[data-theme="dark"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(
+      920px 520px at 12% -8%,
+      rgba(62, 224, 240, 0.16),
+      transparent 62%
+    ),
+    radial-gradient(
+      820px 480px at 92% -4%,
+      rgba(167, 139, 250, 0.15),
+      transparent 64%
+    ),
+    linear-gradient(rgba(118, 168, 255, 0.062) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(118, 168, 255, 0.062) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    52px 52px,
+    52px 52px;
+  /* 网格只在上半屏可见，往下渐隐——整页满格会像设计稿的辅助线 */
+  -webkit-mask-image: radial-gradient(
+    ellipse 88% 62% at 50% 0%,
+    #000 26%,
+    transparent 80%
+  );
+  mask-image: radial-gradient(
+    ellipse 88% 62% at 50% 0%,
+    #000 26%,
+    transparent 80%
+  );
+}
+
+/* 内容必须压在氛围层之上，否则网格会盖在字上 */
+html[data-theme="dark"] .wrap {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 4. 卡片：玻璃底 + 边光 ---------- */
+
+html[data-theme="dark"] .stat,
+html[data-theme="dark"] .dcard,
+html[data-theme="dark"] .dim,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .howto li,
+html[data-theme="dark"] .deptcard,
+html[data-theme="dark"] .spark,
+html[data-theme="dark"] .verdict,
+html[data-theme="dark"] .exhibit,
+html[data-theme="dark"] .board,
+html[data-theme="dark"] .tablewrap {
+  background: var(--panel);
+  border-color: var(--line);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--glow-soft);
+}
+
+/* ---------- 5. 例外：浅色硬编码逐条压住 ---------- */
+
+html[data-theme="dark"] .checktable thead th {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--muted);
+}
+html[data-theme="dark"] .row:hover {
+  background: rgba(62, 224, 240, 0.05);
+}
+html[data-theme="dark"] .row.warn {
+  border-left-color: var(--warn);
+}
+html[data-theme="dark"] .chip {
+  background: var(--panel-2);
+  border-color: var(--line-strong);
+  color: var(--ink-2);
+}
+html[data-theme="dark"] .chip.bad {
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+  color: var(--bad);
+}
+html[data-theme="dark"] .chip.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+html[data-theme="dark"] .chip.ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+  color: var(--ok);
+}
+html[data-theme="dark"] .exhibit .tag {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+}
+html[data-theme="dark"] .exhibit {
+  border-left-color: var(--bad);
+}
+html[data-theme="dark"] .vs-col {
+  background: rgba(255, 255, 255, 0.028);
+  border-color: var(--line);
+}
+html[data-theme="dark"] .vs-col.bad {
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+}
+html[data-theme="dark"] .vs-col.bad .vs-num,
+html[data-theme="dark"] .vs-note {
+  color: var(--bad);
+}
+html[data-theme="dark"] .dim.na {
+  background: rgba(255, 255, 255, 0.018);
+}
+html[data-theme="dark"] .checks code {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--accent);
+}
+html[data-theme="dark"] a.deptcard:hover {
+  background: rgba(62, 224, 240, 0.06);
+  border-color: var(--accent);
+}
+/* 条形图的轨道不能用 --bg：深色下那是页面底色，条与轨道会糊成一片 */
+html[data-theme="dark"] .bar-track {
+  background: rgba(255, 255, 255, 0.07);
+}
+/* 行分隔线：--line 是给卡片描边的，拿来做表格横线太淡——正文里十几行会糊成一段 */
+html[data-theme="dark"] .row {
+  border-top-color: rgba(118, 168, 255, 0.22);
+}
+html[data-theme="dark"] .checktable td,
+html[data-theme="dark"] .checktable thead th {
+  border-bottom-color: rgba(118, 168, 255, 0.22);
+}
+
+/* ---------- 6. 链接与焦点：深色下蓝色不够亮，换成主色 ------------------ */
+
+html[data-theme="dark"] a {
+  color: var(--accent);
+}
+html[data-theme="dark"] .brand .mark {
+  color: var(--accent);
+}
+html[data-theme="dark"] .load-notice {
+  border-color: var(--warn-line);
+}
+html[data-theme="dark"] .load-error {
+  border-color: var(--bad-line);
+}
+
+/* ---------- 7. 按钮与表单控件：`.btn` / `select` 都是白底，必须换 ----------
+ *
+ * `.btn-primary` 单独一套：它的底是 --accent（亮青），白字的对比度只有 ~1.5，
+ * 实测在首屏上整块按钮像空的。主按钮一律用深墨字，并把辉光挪到 box-shadow。
+ */
+
+html[data-theme="dark"] .btn {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+html[data-theme="dark"] .btn:hover {
+  background: rgba(62, 224, 240, 0.1);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+html[data-theme="dark"] .btn-primary {
+  background: linear-gradient(100deg, var(--accent) 0%, #7ce7ff 100%);
+  color: #04121a;
+  border-color: transparent;
+  box-shadow: 0 10px 28px -12px rgba(62, 224, 240, 0.85);
+}
+html[data-theme="dark"] .btn-primary:hover {
+  background: linear-gradient(100deg, #62e9fa 0%, var(--accent-2) 100%);
+  color: #0d0820;
+}
+html[data-theme="dark"] .btn-primary:focus-visible {
+  outline-color: var(--accent);
+}
+/* 文件选择与下拉是同一个白底问题；.load-btn 原来只有描边，在深底上没有份量 */
+html[data-theme="dark"] select,
+html[data-theme="dark"] .facets select {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+html[data-theme="dark"] .load-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--line-strong);
+}
+html[data-theme="dark"] .load-btn:hover {
+  background: rgba(62, 224, 240, 0.1);
+  border-color: var(--accent);
+}
+/* 分页按钮的「当前页」是 --ink 实底：深色下会变成一块亮牌，换成主色 */
+html[data-theme="dark"] .pgbtn.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #04121a;
 }

@@ -355,6 +355,92 @@ mod tests {
         assert_eq!(d.exit_code(), 1);
     }
 
+    // ---- 报告正文：印出来的每一个数都要有用例 ----
+    //
+    // 这一组测试是变异门禁逼出来的：diff.rs 当初只在白名单里登记了，报告正文却几乎
+    // 没断言——把 `a_count` 删了、把「等 N 条」的边界挪一位、把例子的截断阈值改成
+    // `>`，测试全绿。而这几处静默出错的表现正好是最坏的那种：报告看起来正常。
+
+    /// A / B 条数和一致率都要印出来：它们是读者判断「差得多不多」的唯一依据。
+    #[test]
+    fn the_text_reports_both_counts_and_the_agreement_rate() {
+        let a = vec![ds("a", 1), ds("b", 1), ds("c", 1)];
+        let b = vec![ds("a", 1), ds("b", 2)];
+        let d = compare_items(&a, &b).unwrap();
+        assert_eq!((d.a_count, d.b_count), (3, 2), "两边的条数都要数全");
+        assert_eq!((d.common, d.identical), (2, 1));
+        let text = d.to_text();
+        assert!(text.contains("A 3 条 / B 2 条"), "{text}");
+        assert!(text.contains("共同 2 条，逐字段一致 1 条"), "{text}");
+        assert!(text.contains("（50.0%）"), "有共同 ID 就要印一致率：{text}");
+    }
+
+    /// 只在一边的 ID 列表印到第 8 条就停，并说清一共多少条。
+    ///
+    /// 边界差一位：正好 8 条时会多印一句「等 8 条」，把已经全印出来的又数了一遍；
+    /// 而 9 条时会一条都不提示，读者以为列表是完整的。
+    #[test]
+    fn the_one_sided_list_stops_at_eight_and_says_how_many_there_are() {
+        let ten: Vec<Dataset> = (0..10).map(|i| ds(&format!("d{i}"), 1)).collect();
+        let d = compare_items(&ten, &[ds("d0", 1)]).unwrap();
+        assert_eq!(d.only_in_a.len(), 9);
+        assert!(
+            d.to_text()
+                .contains("只在 A 9 条：d1, d2, d3, d4, d5, d6, d7, d8 等 9 条"),
+            "{}",
+            d.to_text()
+        );
+
+        let nine: Vec<Dataset> = (0..9).map(|i| ds(&format!("d{i}"), 1)).collect();
+        let d8 = compare_items(&nine, &[ds("d0", 1)]).unwrap();
+        assert_eq!(d8.only_in_a.len(), 8);
+        assert!(
+            d8.to_text()
+                .contains("只在 A 8 条：d1, d2, d3, d4, d5, d6, d7, d8\n"),
+            "8 条要全印且不加「等」：{}",
+            d8.to_text()
+        );
+    }
+
+    /// 例子里超过 40 字的值才截断：例子是给人定位的，截早截晚都会让人以为值变了。
+    #[test]
+    fn only_over_long_example_values_are_truncated() {
+        // 每行只印第一个例子，所以一个字段一个字段地比，别把两个阈值塞进同一份产物。
+        let print = |left: String, right: String| {
+            let mut a = vec![ds("a", 1)];
+            a[0].name = left;
+            let mut b = vec![ds("a", 1)];
+            b[0].name = right;
+            compare_items(&a, &b).unwrap().to_text()
+        };
+        let exact = print("z".repeat(40), "y".repeat(40));
+        assert!(
+            exact.contains(&format!("{} → {}", "z".repeat(40), "y".repeat(40))),
+            "40 字要原样印：{exact}"
+        );
+        let over = print("x".repeat(41), "w".repeat(41));
+        assert!(
+            over.contains(&format!("{}…", "x".repeat(40))),
+            "41 字要截成 40 字加省略号：{over}"
+        );
+    }
+
+    /// 每个字段最多留 3 个例子，但「变了几条」要数全——例子是抽样，计数是结论。
+    #[test]
+    fn examples_are_capped_at_three_but_the_count_is_not() {
+        let a: Vec<Dataset> = (0..5).map(|i| ds(&format!("d{i}"), 1)).collect();
+        let b: Vec<Dataset> = (0..5).map(|i| ds(&format!("d{i}"), 2)).collect();
+        let d = compare_items(&a, &b).unwrap();
+        assert_eq!(d.field_diffs.len(), 1, "只有 sampleRows 变了");
+        let f = &d.field_diffs[0];
+        assert_eq!(f.changed, 5, "变了的条数要数全");
+        assert_eq!(
+            f.examples.len(),
+            MAX_EXAMPLES,
+            "例子只留前 {MAX_EXAMPLES} 个"
+        );
+    }
+
     // ---- 比不了的情形：每一种都要点名，不许静默给 0 条差异 ----
 
     #[test]

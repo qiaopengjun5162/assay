@@ -1296,6 +1296,17 @@ mod tests {
             assert!(!n.reason_zh().is_empty(), "{n:?} 要给中文理由");
             assert!(!n.reason_zh().contains("其他"), "不许用「其他」兜底");
         }
+        // 理由还要**互不相同**：报表按 `ALL` 的顺序一行一类印出去，两条写同一句话，
+        // 读者就分不清「两类都命中了」还是「其中一类丢了、另一类被印了两遍」。
+        // 这条断言拦的是「整个函数被替换成一个固定字符串」——那种变异体的返回值
+        // 非空、也不含「其他」，只有比一比才看得见。
+        let reasons: Vec<&str> = NoVerdict::ALL.iter().map(|n| n.reason_zh()).collect();
+        let distinct: std::collections::BTreeSet<&str> = reasons.iter().copied().collect();
+        assert_eq!(
+            distinct.len(),
+            reasons.len(),
+            "五条理由不许重复：{reasons:?}"
+        );
     }
 
     /// 三态结论的短名与「有没有结论」也必须是固定语义。

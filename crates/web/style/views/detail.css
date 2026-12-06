@@ -1,0 +1,42 @@
+/* 详情页：结论、三个维度、面板、边界声明。
+ *
+ * 这一块里混着两件事：详情页自己的排布（.detail-title / .dims / .panel），
+ * 与几个通用的面板变体（.onboarding 强调、.boundary 中性）。变体留在这里是因为
+ * 它们只在详情相关的页面上出现；等 W039 重排信息架构时再决定要不要提到组件层。
+ */
+.detail-title { font-size: 26px; margin: 6px 0 12px; line-height: 1.3; }
+.meta-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+
+.dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
+.dim { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.dim h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: baseline; gap: 8px; }
+/* 国标条款号已收进 h3 的 title 悬停，卡面不再印编号——普通读者看中文维度名就够 */
+.dim h3[title] { cursor: help; text-decoration: underline dotted var(--line-strong); text-underline-offset: 4px; }
+.dim .verdict-inline { font-family: var(--mono); font-size: 16px; font-weight: 700; margin: 0 0 4px; }
+.dim.na { background: #fafafa; border-style: dashed; }
+.dim.na .verdict-inline { color: var(--muted); }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 16px 18px; margin-bottom: 16px;
+}
+.panel h2 { margin: 0 0 10px; font-size: 16px; }
+.panel h3 { margin: 16px 0 6px; font-size: 14px; }
+.panel p { margin: 8px 0; overflow-wrap: anywhere; }
+.panel.mismatch { border-left: 4px solid var(--warn); }
+
+/* 新用户引导：站点是样品间、工具才是体检仪。左侧描边与 warn 卡区分开，
+ * 用强调色表示「这里是给你的下一步动作」，不是问题项。 */
+.onboarding { border-left: 4px solid var(--accent); }
+.onboarding h2 { color: var(--ink); }
+.onboarding p { font-size: 14px; color: var(--ink-2); }
+
+/* 边界声明：放在判定规则页底部。用中性描边（不是 warn——这不是问题项，
+ * 是尺子的使用说明）；dt/dd 竖排在窄屏下自然换行，不引入横向滚动。 */
+.boundary { border-left: 4px solid var(--muted); }
+.boundary-list { margin: 10px 0 0; }
+.boundary-item { margin: 10px 0; }
+.boundary-item dt { font-weight: 600; font-size: 14px; color: var(--ink); }
+.boundary-item dd { margin: 3px 0 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+
+.dl { margin-right: 12px; }

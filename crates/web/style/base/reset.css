@@ -1,0 +1,14 @@
+/* 最小复位：只做三件事——统一盒模型、去掉默认边距、把页面底色与字体钉住。
+ *
+ * 刻意不引 normalize.css：站点的元素种类很少，多一份外部复位只是多一处要读的代码。
+ */
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

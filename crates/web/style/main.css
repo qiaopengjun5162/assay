@@ -1,0 +1,72 @@
+/* 样式入口：只做 @import，不写任何规则。
+ *
+ * 拆法：tokens（值）→ base（元素默认）→ layout（页面骨架）→ components（可复用块）
+ * → charts（图）→ views（页面专属）→ responsive（断点覆盖）→ print。
+ * 顺序不是审美：后面的层可以覆盖前面的层，responsive 必须排在 views 之后。
+ *
+ * 每个文件都有自己的 owner（见文件头），改造任务只改自己那一个。
+ */
+
+@import "./tokens/color.css";
+@import "./tokens/type.css";
+@import "./tokens/space.css";
+@import "./tokens/motion.css";
+@import "./tokens/elevation.css";
+@import "./tokens/theme-dark.css";
+@import "./base/reset.css";
+@import "./base/fonts.css";
+@import "./base/typography.css";
+@import "./base/a11y.css";
+@import "./layout/shell.css";
+@import "./layout/topbar.css";
+@import "./layout/footer.css";
+@import "./layout/rhythm.css";
+@import "./layout/transitions.css";
+@import "./components/breadcrumb.css";
+@import "./components/empty.css";
+@import "./components/facets.css";
+@import "./components/icon.css";
+@import "./components/interactions.css";
+@import "./components/kpi.css";
+@import "./components/mark.css";
+@import "./components/preview-table.css";
+@import "./components/scrollspy.css";
+@import "./components/segmented.css";
+@import "./components/skeleton.css";
+@import "./components/table.css";
+@import "./components/timeline.css";
+@import "./components/verify.css";
+@import "./components/density.css";
+@import "./components/tooltip.css";
+@import "./components/command.css";
+@import "./components/shortcuts.css";
+@import "./components/toast.css";
+@import "./components/drawer.css";
+@import "./components/modal.css";
+@import "./components/verdict.css";
+@import "./charts/axis.css";
+@import "./charts/palette.css";
+@import "./charts/line.css";
+@import "./charts/bars.css";
+@import "./charts/histogram.css";
+@import "./charts/donut.css";
+@import "./charts/heatmap.css";
+@import "./charts/waterfall.css";
+@import "./charts/scatter.css";
+@import "./charts/a11y.css";
+@import "./views/board.css";
+@import "./views/board-row.css";
+@import "./views/detail.css";
+@import "./views/schema.css";
+@import "./views/evidence.css";
+@import "./views/explain.css";
+@import "./views/proof.css";
+@import "./views/proof-links.css";
+@import "./views/dept.css";
+@import "./views/depts.css";
+@import "./views/checks.css";
+@import "./views/compare.css";
+@import "./views/notfound.css";
+@import "./views/error.css";
+@import "./layout/responsive.css";
+@import "./print.css";

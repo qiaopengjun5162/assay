@@ -1,0 +1,7 @@
+/* 浏览器内重算哈希的那一排控件。
+ *
+ * W044 会把失败信息改成「第几步、哪个文件」，但布局归这里：
+ * 按钮、状态徽标、复制命令三者必须同行可换行，窄屏下不互相挤压。
+ */
+.verify { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.verify button[disabled] { opacity: .55; cursor: progress; }

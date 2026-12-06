@@ -20,25 +20,52 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="数验 Assay" />
     <meta property="og:locale" content="zh_CN" />
-    <meta property="og:url" content="https://qiaopengjun5162.github.io/assay/" />
-    <meta property="og:title" content="面向 AI 的高质量数据集测评工具 · 浙江 24,322 个数据集" />
+    <meta
+      property="og:url"
+      content="https://qiaopengjun5162.github.io/assay/"
+    />
+    <meta
+      property="og:title"
+      content="面向 AI 的高质量数据集测评工具 · 浙江 24,322 个数据集"
+    />
     <meta
       property="og:description"
       content="不评好坏，只回答「它说的和它给的是不是一回事」：页面写着 7 个字段，实际给你 92 列；标着「每年更新」，两年没动。每条你自己能验。"
     />
-    <meta property="og:image" content="https://qiaopengjun5162.github.io/assay/og.png" />
+    <meta
+      property="og:image"
+      content="https://qiaopengjun5162.github.io/assay/og.png"
+    />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="面向 AI 的高质量数据集测评工具：页面写着 7 个字段，实际给到 92 列" />
+    <meta
+      property="og:image:alt"
+      content="面向 AI 的高质量数据集测评工具：页面写着 7 个字段，实际给到 92 列"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="面向 AI 的高质量数据集测评工具 · 浙江 24,322 个数据集" />
-    <meta name="twitter:description" content="不评好坏，只查「它说的和它给的是不是一回事」。页面写着 7 个字段，实际给你 92 列。每条你自己能验。" />
-    <meta name="twitter:image" content="https://qiaopengjun5162.github.io/assay/og.png" />
+    <meta
+      name="twitter:title"
+      content="面向 AI 的高质量数据集测评工具 · 浙江 24,322 个数据集"
+    />
+    <meta
+      name="twitter:description"
+      content="不评好坏，只查「它说的和它给的是不是一回事」。页面写着 7 个字段，实际给你 92 列。每条你自己能验。"
+    />
+    <meta
+      name="twitter:image"
+      content="https://qiaopengjun5162.github.io/assay/og.png"
+    />
 
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <meta name="theme-color" content="#b3261e" />
 
-    <link data-trunk rel="css" href="style.css" />
+    <!--
+      样式拆在 style/ 下，main.css 只做 @import。这里必须用 copy-dir 而不是 rel="css"：
+      后者只把入口那一份复制进 dist，@import 的子文件根本不在，浏览器拿到 63 个 404。
+      更糟的是它不报错——页面只是少一截样式，门禁全绿。
+    -->
+    <link data-trunk rel="copy-dir" href="style" />
+    <link rel="stylesheet" href="./style/main.css" />
     <link data-trunk rel="copy-file" href="../../web/og.png" />
     <link data-trunk rel="copy-file" href="../../web/favicon.svg" />
     <link data-trunk rel="copy-file" href="../../web/data.json" />

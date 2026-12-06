@@ -324,7 +324,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "排版尺度与中文行高",
       "why": "中文正文行高与西文不同，现在全站只有一套行高。把字号、行高、字重做成单调阶梯，中文标题才不挤。",
       "files": [

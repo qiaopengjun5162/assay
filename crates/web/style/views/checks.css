@@ -6,11 +6,21 @@
 /* ---------- 检查项清单 ---------- */
 /* 分母是「全量条数」而不是榜上行数，所以命中数与百分比必须放在一起看，
  * 否则 100 / 24,322 会被误读成「榜上 100 条有问题」。 */
-.checks { margin: 34px 0 8px; }
-.checks h2 { font-size: 17px; margin: 0 0 6px; }
-.checks .hint { margin: 0 0 14px; }
+.checks {
+  margin: 34px 0 8px;
+}
+.checks h2 {
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+.checks .hint {
+  margin: 0 0 14px;
+}
 .checks code {
-  font-family: var(--mono); font-size: 12.5px;
-  background: #eceff4; border: 1px solid var(--line);
-  border-radius: 4px; padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
 }

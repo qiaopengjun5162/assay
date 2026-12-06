@@ -2,14 +2,87 @@
  *
  * 中心数字的字号不是随便定的：它必须整套落在环的内半径里，否则会压到扇区上，
  * 对比度掉到 3 以下。改字号之前先看 dashboard.rs 的 DONUT_R_IN 注释。
+ *
+ * 宽度可以从 120 放大到 132：SVG 是 viewBox 缩放，内半径与字号同步放大，
+ * 两者比例不变；但**不要**单独改 .donut-num 的字号——那条约束是绝对的。
  */
-.donut-row { display: flex; align-items: center; gap: 14px; }
-.donut { width: 120px; height: 120px; flex: 0 0 120px; }
+.donut-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-5);
+}
+.donut {
+  width: 132px;
+  height: 132px;
+  flex: 0 0 132px;
+}
 /* 中心数字的字号与环形内半径是一对约束：墨迹必须整套落在洞里（见 dashboard.rs 的
  * DONUT_R_IN）。18px 时墨迹最远到圆心 35.56，会压到扇区上，对比度只剩 2.71–3.43。
  * 改成 16px → 墨迹 31.57 < 内半径 36，留 4.43 的余量。改字号前先跑 scripts/verify-ui.sh。 */
-.donut-num { font: 700 16px var(--mono); fill: var(--ink); }
-.donut-cap { font-size: 10px; fill: var(--muted); }
-.legend { list-style: none; margin: 0; padding: 0; font-size: 12px; flex: 1; min-width: 0; }
-.legend li { display: flex; align-items: center; gap: 6px; margin: 3px 0; color: var(--ink-2); }
-.legend .sw { width: 10px; height: 10px; border-radius: 2px; flex: 0 0 10px; }
+.donut-num {
+  font: 700 16px var(--mono);
+  fill: var(--ink);
+}
+.donut-cap {
+  font-size: 10px;
+  fill: var(--muted);
+}
+
+/* 图例：色块用小方点而不是圆点——方点和条形图、chip 的形状一致，
+   整页的「数据记号」只有一种形状。 */
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-12);
+  flex: 1;
+  min-width: 0;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 5px 0;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.legend .sw {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: 0 0 8px;
+}
+
+/* 六个分类色。扇区与图例共用一套 s1..s6：颜色写在 CSS 里而不是 Rust 常量里，
+ * 深色模式才能整体换掉（写死 hex 的图在深底上会亮得刺眼，而样式表里看不出
+ * 有人在用它）。分类色不承载语义，但也不能是彩虹——它们要安静到让形状说话。 */
+.slice.s1,
+.sw.s1 {
+  fill: var(--chart-1);
+  background: var(--chart-1);
+}
+.slice.s2,
+.sw.s2 {
+  fill: var(--chart-2);
+  background: var(--chart-2);
+}
+.slice.s3,
+.sw.s3 {
+  fill: var(--chart-3);
+  background: var(--chart-3);
+}
+.slice.s4,
+.sw.s4 {
+  fill: var(--chart-4);
+  background: var(--chart-4);
+}
+.slice.s5,
+.sw.s5 {
+  fill: var(--chart-5);
+  background: var(--chart-5);
+}
+.slice.s6,
+.sw.s6 {
+  fill: var(--muted);
+  background: var(--muted);
+}

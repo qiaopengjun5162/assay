@@ -3,10 +3,31 @@
  * 这三个类被所有视图共用，所以放在 base 而不是某个视图里——放错了，
  * 别的视图就会为了一个 .hint 去 import 一个与自己无关的样式块。
  */
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* 说明文字里会内联 SHA-256（64 字符无空格）。不打断它，整页就会被撑宽
  * ——详情页在 390px 下实测过：一个 <p class="hint"> 把视口顶到 525px。 */
-.hint { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.mono-sm { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.hint {
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+}
+.mono-sm {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  word-break: break-all;
+}
+
+/* 页面主体的段落：行长限制在 68 个字符左右。
+   满宽 1180 的中文一行能有 90 多字，读到行尾再换行会「串行」。 */
+p {
+  margin: 0 0 var(--s-3);
+}

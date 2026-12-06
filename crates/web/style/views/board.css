@@ -1,92 +1,296 @@
 /* 榜单视图（首页）：首屏主张、最离谱的一条、三步用法、概览图区块、部门摘要。
  *
- * 这一块承载的是「编辑式数据叙事」：一个具体案例比任何形容词都管用，
- * 所以 .exhibit 用左侧红边把案例从正文里拎出来。
- * W039 之后详情页也会重排，但首页的骨架归这份文件。
+ * 这一块承载的是「编辑式数据叙事」：先一句话结论，再一个具体案例，最后才是
+ * 全量数字。顺序就是信息架构——读者不该先看到八张卡再自己猜这页在说什么。
  */
 /* ---------- 首屏 ---------- */
-.hero { padding: 38px 0 6px; }
-.hero .kicker, .kicker {
-  margin: 0 0 10px; color: var(--muted); font-size: 13px;
-  font-family: var(--mono); letter-spacing: .2px;
+/* 首屏是一条通栏深色区。它不是为了「酷」：这一页剩下的部分全是浅底表格，
+ * 首屏若也浅，读者要滚到第三屏才能确认「我在看的是一份结论，不是一个后台」。
+ *
+ * 做法用 ::before 铺满视口宽度：.hero 在 .wrap 里是居中 1180，直接上底色
+ * 会得到一条悬在中间的深色横条。结构性元素不动，只让装饰层出血。
+ *
+ * `isolation: isolate` 不是随手加的：装饰层的 `z-index: -1` 会把它推到「所有块级
+ * 背景之下」，而 body 的背景盖在上面——出血因此被裁在 .wrap 里，屏幕上看到的
+ * 就是中间一条深色。加它之后 .hero 自成堆叠上下文，负层级只在内部起作用。
+ */
+.hero {
+  position: relative;
+  isolation: isolate;
+  padding: var(--s-8) 0 var(--s-7);
+  background: var(--band);
+  color: var(--band-ink);
 }
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background: inherit;
+  z-index: -1;
+}
+
+.hero .kicker,
+.kicker {
+  margin: 0 0 var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-11);
+  font-family: var(--mono);
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+/* kicker 在深色区里的颜色要单独给：别的视图也有 .kicker，那里是浅底 */
+.hero .kicker {
+  color: var(--band-ink-2);
+}
+/* kicker 前的小方块：整页唯一允许的「装饰」，它标的是「这是一条记录」，
+   不是强调。用红是因为它和「不一致」同源——这批数字讲的正是那件事。 */
+.hero .kicker::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--bad);
+  flex: 0 0 6px;
+}
+
 /* 日期、编号这类记号不从中间断开：「2026-11-」换行成「18」看着像坏了一半。
    只对不可断的短片段用，别套到整段文字上——那样窄屏会横向溢出。 */
-.nw { white-space: nowrap; }
+.nw {
+  white-space: nowrap;
+}
+
 .hero h1 {
-  margin: 0 0 12px; font-size: 34px; line-height: 1.2; letter-spacing: -.6px;
+  margin: 0 0 var(--s-4);
+  font-size: var(--fs-display);
+  line-height: var(--lh-tight);
+  letter-spacing: var(--tracking-display);
+  font-weight: 800;
+  max-width: 18ch;
+  text-wrap: balance;
+  color: var(--band-ink);
 }
+
 .hero p.lede {
-  margin: 0; color: var(--ink-2); font-size: 17px; max-width: 720px;
+  margin: 0;
+  color: var(--band-ink-2);
+  font-size: var(--fs-17);
+  line-height: var(--lh-body);
+  max-width: var(--prose);
+}
+/* 口径说明不是第二段正文：小一号、灰一档，并且用一条竖线把它和主张分开。
+   读者一眼要能判断「这句是结论」「这句是限定」。 */
+.hero p.lede.note {
+  margin-top: var(--s-3);
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--band-line);
+  font-size: var(--fs-13);
+  color: var(--band-ink-2);
+  opacity: 0.85;
 }
 
-/* 首屏「最离谱的一条」：一个具体案例比任何形容词都管用 */
+/* 案例卡上提，压在深色区的下沿——两段内容因此在视觉上「接」起来，
+   而不是深色区结束、空一行、再开始。只对紧跟首屏的那一张生效，
+   中间夹了错误提示时不重叠。 */
+.hero + .exhibit {
+  margin-top: calc(var(--s-6) * -1);
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 首屏「最离谱的一条」 ---------- */
+/* 一个具体案例比任何形容词都管用。整块只有这里用粗红边——它是这一页的
+   论点本身，其余地方的红只出现在文字里（KPI 里那一个数）。 */
 .exhibit {
-  margin: 22px 0 8px; background: var(--panel);
-  border: 1px solid var(--line); border-left: 5px solid var(--bad);
-  border-radius: 10px; padding: 18px 20px;
+  margin: var(--s-5) 0 var(--s-2);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--bad);
+  border-radius: var(--radius-lg);
+  padding: var(--s-5) var(--s-5) var(--s-4);
+  box-shadow: var(--shadow-1);
 }
-.exhibit-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.exhibit-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+  flex-wrap: wrap;
+}
 .exhibit-head .tag {
-  font-size: 12px; font-weight: 700; color: #8f1d17; background: var(--bad-bg);
-  border: 1px solid #e9b3ad; border-radius: 999px; padding: 2px 10px;
+  font-size: var(--fs-11);
+  font-family: var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--bad);
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-line);
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
 }
-.exhibit-dept { color: var(--muted); font-size: 13px; }
-.exhibit h2 { margin: 0 0 14px; font-size: 18px; line-height: 1.35; }
+.exhibit-dept {
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+.exhibit h2 {
+  margin: 0 0 var(--s-4);
+  font-size: var(--fs-20);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.01em;
+}
 
-.vs { display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; }
-.vs-col {
-  flex: 1 1 200px; background: #f7f8fa; border: 1px solid var(--line);
-  border-radius: 8px; padding: 12px 14px;
+/* 声明的 vs 实际的：两列大数字，中间一个箭头。
+   数字要大到「一眼看出差着十几倍」——这是这一块存在的全部理由。 */
+.vs {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: stretch;
+  gap: var(--s-4);
 }
-.vs-col.bad { background: var(--bad-bg); border-color: #e9b3ad; }
-.vs-h { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.vs-col {
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--s-3) var(--s-4);
+  min-width: 0;
+}
+.vs-col.bad {
+  background: var(--bad-bg);
+  border-color: var(--bad-line);
+}
+.vs-h {
+  color: var(--muted);
+  font-size: var(--fs-11);
+  font-family: var(--mono);
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+  margin-bottom: var(--s-1);
+}
 .vs-num {
-  font-family: var(--mono); font-size: 26px; font-weight: 700; letter-spacing: -.6px;
+  font-family: var(--mono);
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
-.vs-col.bad .vs-num { color: #8f1d17; }
-.vs-note { color: #8f1d17; font-size: 13px; margin-top: 4px; font-weight: 600; }
+.vs-col.bad .vs-num {
+  color: var(--bad);
+}
+.vs-note {
+  color: var(--bad);
+  font-size: var(--fs-12);
+  margin-top: var(--s-1);
+}
+
 .vs-arrow {
-  display: flex; align-items: center; color: var(--muted); font-size: 20px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--fs-20);
+  font-family: var(--mono);
 }
+
 .exhibit-actions {
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+  margin-top: var(--s-4);
 }
-.exhibit-link { display: inline-block; font-size: 14px; font-weight: 600; }
+.exhibit-link {
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
 
 /* ---------- 三步用法 ---------- */
 .howto {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
-  margin: 20px 0 10px; padding: 0; list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  margin: var(--s-5) 0 var(--s-2);
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
 }
 .howto li {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 12px 14px; font-size: 13px; color: var(--ink-2); line-height: 1.6;
+  background: var(--panel);
+  padding: var(--s-4) var(--s-5);
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  line-height: var(--lh-body);
 }
-.howto li b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 3px; }
+/* 序号不再用 CSS 计数器：文案里已经写了「① 看目录」，再加一个 01 就是两套编号
+   并排。让文字自己承担编号，样式只负责把它立起来。 */
+.howto li b {
+  display: block;
+  font-size: var(--fs-13);
+  color: var(--ink);
+  margin-bottom: 3px;
+}
 
 /* ---------- 跑批历史区块 ---------- */
-.history { margin: 26px 0 6px; }
-.history h2 { font-size: 17px; margin: 0 0 6px; }
-.history .hint { margin: 0 0 14px; }
+.history {
+  margin: var(--s-6) 0 var(--s-2);
+}
+.history h2,
+.dash-head h2,
+.deptboard h2 {
+  font-size: var(--fs-20);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.01em;
+  margin: 0 0 var(--s-2);
+}
+.history .hint,
+.dash-head .hint,
+.deptboard .hint {
+  margin: 0 0 var(--s-4);
+}
 .sparkgrid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s-3);
 }
 
 /* ---------- 概览图表区块 ---------- */
-.dash { margin: 26px 0 8px; }
-.dash-head h2 { font-size: 17px; margin: 0 0 6px; }
-.dash-head .hint { margin: 0 0 14px; }
-.dashgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.dcard {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: 14px 16px 16px; min-width: 0;
+.dash {
+  margin: var(--s-6) 0 var(--s-2);
 }
-.dcard h3 { font-size: 14px; margin: 0 0 4px; font-weight: 600; }
-.dsub { color: var(--muted); font-size: 12px; margin: 0 0 12px; line-height: 1.45; }
+.dashgrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--s-4);
+}
+.dcard {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--s-4) var(--s-5) var(--s-5);
+  min-width: 0;
+  box-shadow: var(--shadow-1);
+}
+.dcard h3 {
+  font-size: var(--fs-13);
+  margin: 0 0 var(--s-1);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+/* 图表副标题：说清分母。它不是注释，是这个数字成立的条件。 */
+.dsub {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  margin: 0 0 var(--s-4);
+  line-height: 1.5;
+}
 
 /* ---------- 部门摘要 ---------- */
-.deptboard { margin: 30px 0 10px; }
-.deptboard h2 { font-size: 17px; margin: 0 0 6px; }
-.deptboard .hint { margin: 0 0 14px; }
+.deptboard {
+  margin: var(--s-6) 0 var(--s-2);
+}

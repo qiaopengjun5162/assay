@@ -1,6 +1,22 @@
-/* 页面外壳的尺寸约束：内容栏宽与页面内边距。
+/* 页面外壳：内容栏宽与页面内边距。
  *
- * 只有一个 .wrap，但它是全站所有横向对齐的基准：加了 max-width 的容器都要跟它对齐，
- * 否则 1080 宽的表格配 720 宽的段落，读者会以为页面错位了。
+ * .wrap 是全站横向对齐的基准：所有容器都跟它对齐。1180 而不是 1080，是因为
+ * 首屏那排 KPI 一列要放得下「24,322」这种六位数而不换行；再宽则行长超过
+ * 90 个汉字，读起来要来回摆头。
+ *
+ * 上下留白不对称：顶部只有一行标题时贴太近会显得局促，底部留白多则让
+ * 页脚「沉」下去，读者一眼看得出内容结束了。
  */
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px 64px; }
+.wrap {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--s-8);
+  position: relative;
+}
+
+/* 区块之间的呼吸：每块之间至少 40px，由各区块自己的 margin 决定，
+ * 这里只兜底——漏写 margin 的区块不该和上一块贴在一起。 */
+.wrap > section + section,
+.wrap > div + section {
+  margin-top: var(--s-6);
+}

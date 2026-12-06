@@ -1,23 +1,72 @@
 /* 横向条形图：部门排名这类「名字长、数值短」的数据。
  *
- * 条长用 div 高度而不是 SVG rect：同一套 .bar-fill 能复用在环形图旁边的条形里，
- * 窄屏也不用重算坐标。
+ * 条长用 div 宽度（`width: xx%`）而不是 SVG rect：同一套 .bar-fill 能复用在
+ * 环形图旁边的条形里，窄屏也不用重算坐标。宽度百分比由 `charts::bar_pct` 算，
+ * 视图层只管把它写进 style。
+ *
+ * 轨道用 --bg-sunk 而不是 --bg：卡片本身就是白的，轨道再白就看不见了。
  */
-.bars { display: flex; flex-direction: column; gap: 6px; }
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
 .bar-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 88px 52px;
-  align-items: center; gap: 8px; min-height: 22px; font-size: 12px;
+  display: grid;
+  /* 轨道给相对宽度而不是死死 96px：部门名一长，固定轨道会把名字挤成省略号，
+     而条本身只剩十几像素——读者既认不出是谁，也看不出差多少。 */
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 34%) 52px;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 20px;
+  font-size: var(--fs-12);
 }
 .bar-label {
-  color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.bar-track { height: 9px; background: var(--bg); border-radius: 5px; overflow: hidden; }
-.bar-fill { height: 100%; background: var(--accent); border-radius: 5px; }
-.bar-fill.bad { background: var(--bad); }
-.bar-num { text-align: right; font-family: var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.bar-track {
+  height: 7px;
+  background: var(--bg-sunk);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  border-radius: 4px;
+  transition: width var(--dur-3) var(--ease-out);
+}
+/* 负向指标的条用红：它和 KPI 里那一个红是同一件事（不一致），
+   其余条一律强调色。 */
+.bar-fill.bad {
+  background: var(--bad);
+}
+.bar-num {
+  text-align: right;
+  font-family: var(--mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 .bar-link {
-  width: 100%; background: none; border: 0; padding: 2px 0; cursor: pointer;
-  text-align: left; font: inherit;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  border-radius: var(--radius);
 }
-.bar-link:hover .bar-label { color: var(--accent); text-decoration: underline; }
-.bar-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.bar-link:hover .bar-label {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.bar-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

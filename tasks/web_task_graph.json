@@ -1416,7 +1416,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "统一复制反馈组件",
       "why": "页面上有四处可复制内容：哈希、命令、文件名、链接，每处自己写一套成功提示，语气还不一样。",
       "files": [
@@ -1548,7 +1548,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "媒体查询封装",
       "why": "matchMedia 散在视图里，监听注册了就不注销，切主题多次后回调会叠加。",
       "files": [

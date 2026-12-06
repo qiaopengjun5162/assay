@@ -39,6 +39,7 @@
 @import "./components/density.css";
 @import "./components/tooltip.css";
 @import "./components/command.css";
+@import "./components/copy-button.css";
 @import "./components/shortcuts.css";
 @import "./components/toast.css";
 @import "./components/drawer.css";

@@ -23,6 +23,7 @@
 
 use crate::format::num::fmt_num;
 use crate::ui::copy::timeline as text;
+use crate::ui::copy_button::CopyButton;
 use leptos::either::Either;
 use leptos::prelude::*;
 
@@ -50,10 +51,13 @@ pub const PLATFORM_NOTE: &str = text::PLATFORM_NOTE;
 /// 列表的无障碍名称。
 pub const LIST_LABEL: &str = text::LIST_LABEL;
 
-/// 复制按钮的三个状态。
+/// 复制按钮的三个状态文案。
+///
+/// 直接借用 `ui::copy_button` 的常量而不是在这里另写一句：同一个动作在全站
+/// 只有一套话（W071），时间线再写一遍就是第二份。
 pub const COPY_IDLE: &str = text::COPY_IDLE;
-pub const COPY_DONE: &str = text::COPY_DONE;
-pub const COPY_FAIL: &str = text::COPY_FAIL;
+pub const COPY_DONE: &str = crate::ui::copy::copy_button::COPIED;
+pub const COPY_FAIL: &str = crate::ui::copy::copy_button::MANUAL;
 
 /// 复制按钮的无障碍名称：按钮文字会随状态变，读屏念到的名字要一直是同一个。
 pub const COPY_LABEL: &str = text::COPY_LABEL;
@@ -376,32 +380,11 @@ pub fn node_label(index: usize, node: &Node) -> String {
     text::node_label(index, node.stage.title(), &when, &node.fact)
 }
 
-/// 复制按钮当前该显示什么。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum CopyState {
-    #[default]
-    Idle,
-    Done,
-    Failed(String),
-}
-
-impl CopyState {
-    fn text(&self) -> String {
-        match self {
-            CopyState::Idle => COPY_IDLE.to_string(),
-            CopyState::Done => COPY_DONE.to_string(),
-            CopyState::Failed(_) => COPY_FAIL.to_string(),
-        }
-    }
-}
-
 /// 一环。
-fn node_view(
-    node: &Node,
-    index: usize,
-    state: RwSignal<CopyState>,
-    on_copy: Callback<()>,
-) -> impl IntoView {
+///
+/// 复制按钮是 W071 的 `ui::copy_button::CopyButton`：状态、回落与失败选中都在
+/// 那个组件里，这里只把「复制哪一串」和「选中哪个节点」告诉它。
+fn node_view(node: &Node, index: usize) -> impl IntoView {
     let class = if node.stamp.suspect() {
         format!("tl-node {} tl-suspect", node.stage.class())
     } else {
@@ -438,14 +421,16 @@ fn node_view(
         }
     });
     let copy = (node.stage == Stage::Sealed).then(|| {
+        // 选中目标是哈希**显示着的那一行**：失败时读者眼里那一串就被框住了，
+        // 按 ⌘C 即可。按钮自己只放四个字，选中它没有意义。
         view! {
-            <button class="tl-copy" on:click=move |_| on_copy.run(()) aria-label=COPY_LABEL>
-                {move || state.get().text()}
-            </button>
-            {move || match state.get() {
-                CopyState::Failed(e) => Some(view! { <span class="tl-copy-note">{e}</span> }),
-                _ => None,
-            }}
+            <CopyButton
+                text=node.fact.clone()
+                label=COPY_LABEL
+                idle=COPY_IDLE
+                target=format!("tl-fact-{index}")
+                class="tl-copy"
+            />
         }
     });
     view! {
@@ -454,7 +439,12 @@ fn node_view(
             <div class="tl-body">
                 <p class="tl-when-row">{when}{tag}</p>
                 <p class="tl-what">{node.stage.title()}</p>
-                <p class=if node.mono { "tl-fact tl-mono" } else { "tl-fact" }>{fact}</p>
+                <p
+                    id=format!("tl-fact-{index}")
+                    class=if node.mono { "tl-fact tl-mono" } else { "tl-fact" }
+                >
+                    {fact}
+                </p>
                 {copy}
                 {link}
             </div>
@@ -467,11 +457,7 @@ fn node_view(
 /// 收已经排好的 [`Timeline`]：顺序、可疑、分组都在纯函数里定了，组件只负责铺。
 /// 顺带让视图能拿到同一份「几环、几环可疑」，不用再数一遍。
 #[component]
-pub fn TimelineList(
-    timeline: Timeline,
-    state: RwSignal<CopyState>,
-    on_copy: Callback<()>,
-) -> impl IntoView {
+pub fn TimelineList(timeline: Timeline) -> impl IntoView {
     let suspect = timeline.suspect_count();
     let total = timeline.total();
     let mut index = 0usize;
@@ -490,7 +476,7 @@ pub fn TimelineList(
                 .iter()
                 .map(|n| {
                     index += 1;
-                    node_view(n, index, state, on_copy)
+                    node_view(n, index)
                 })
                 .collect_view();
             view! {
@@ -650,7 +636,6 @@ const _: () = {
     let _ = sort_nodes;
     let _ = group_nodes;
     let _ = node_label;
-    let _ = CopyState::text;
     let _ = node_view;
     let _ = TimelineList;
 };
@@ -714,14 +699,7 @@ mod tests {
 
     fn html_of(t: Timeline) -> String {
         let _ = leptos::task::Executor::init_local_custom_executor(DropExecutor);
-        Owner::new().with(move || {
-            let state = RwSignal::new(CopyState::Idle);
-            view! {
-                <TimelineList timeline=t state=state on_copy=Callback::new(|_: ()| {}) />
-            }
-            .into_view()
-            .to_html()
-        })
+        Owner::new().with(move || view! { <TimelineList timeline=t /> }.into_view().to_html())
     }
 
     /// 验收点：按时间排序，早的在前。平台自称的更新日期（2025-06）早于抓取
@@ -913,8 +891,8 @@ mod tests {
         );
         assert!(html.contains("class=\"tl-jump\""), "{html}");
         assert!(
-            html.contains("<button class=\"tl-copy\"") || html.contains("class=\"tl-copy\""),
-            "{html}"
+            html.contains("<button type=\"button\"") && html.contains("cb-btn tl-copy"),
+            "复制要是真按钮，并且挂着页面自己的钩子：{html}"
         );
         assert!(
             html.contains("aria-label=\"复制 SHA-256 到剪贴板\""),

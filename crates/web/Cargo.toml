@@ -65,6 +65,10 @@ web-sys = { version = "0.3", features = [
   # 平台层的失败出口（W005）：`platform::error` 把被吞掉的浏览器错误报进控制台。
   # 这一条是 web-sys 里少见的全小写特性名（其余都是类型名）。
   "console",
+  # 复制失败兜底（W071）：`create_range` / `select_node_contents` 是 `Range`，
+  # `remove_all_ranges` / `add_range` 是 `Selection`——要把失败的原文替读者选中。
+  "Range",
+  "Selection",
   # 偏好存储（W0xx）：`local_storage()` 的返回类型，键值对读写都要它。
   "Storage",
   # 请求层（W080）：超时与取消都要把 fetch 打断。`AbortController` 造控制器、

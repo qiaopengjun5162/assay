@@ -546,11 +546,6 @@ pub mod detail {
     pub const PROOFS_LEDE_NEXT: &str = "点开任意一条，进详情后点「查看证明详情」看定理与快照哈希。";
     pub const PROOFS_NOTE: &str = "这里只列能证的条目。其余数据集要么排在证明覆盖之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。";
     pub const PROOFS_PAGER: &str = "证明索引分页";
-
-    /// 剪贴板写不进去的两句：`file://` 打开时没有接口，浏览器也可能拒绝。
-    /// 两句都以「手动选中哈希复制」收尾——失败必须给出能照做的下一步。
-    pub const CLIPBOARD_UNAVAILABLE: &str = "拿不到剪贴板接口：手动选中哈希复制";
-    pub const CLIPBOARD_REFUSED: &str = "浏览器拒绝了剪贴板写入：手动选中哈希复制";
 }
 
 /// 证明与数据互跳：回跳链接、定理跳转列表。
@@ -1073,8 +1068,6 @@ pub mod timeline {
 
     /// 复制按钮的三个状态与固定无障碍名（按钮文字会变，读屏念的名字不变）。
     pub const COPY_IDLE: &str = "复制哈希";
-    pub const COPY_DONE: &str = "已复制";
-    pub const COPY_FAIL: &str = "复制失败";
     pub const COPY_LABEL: &str = "复制 SHA-256 到剪贴板";
 
     /// 平台没给样例行。
@@ -1127,6 +1120,37 @@ pub mod toast {
     pub const FAIL: &str = "失败";
     pub const REGION_LABEL: &str = "操作回执";
     pub const CLOSE: &str = "关闭";
+}
+
+/// 复制按钮（`ui/copy_button.rs`）的三种结果。
+///
+/// 三句话必须互不重复：按钮文字是这三种状态唯一的可见差别，重了两句，
+/// 读者就只能靠颜色猜刚才那一下成没成。
+pub mod copy_button {
+    /// 闲时（含写入途中）。文案说的是「按下去做什么」，不是「正在做什么」——
+    /// 写剪贴板通常几十毫秒，为它插一句「复制中」只会闪一下。
+    pub const IDLE: &str = "复制";
+
+    /// 写进去了。
+    pub const COPIED: &str = "已复制";
+
+    /// 没写成：文本已经被选中，现在就差读者自己按一下复制。
+    pub const MANUAL: &str = "手动选中";
+
+    /// 成功回执。
+    pub const COPIED_TOAST: &str = "已复制到剪贴板";
+
+    /// 失败回执的前半句。后半句是原因，由 [`failed`] 拼。
+    pub const FAIL_LEAD: &str = "复制没成功";
+
+    /// 失败之后能当场照做的那一步。选中已经替读者做了，只剩按键。
+    pub const SELECTED_NOTE: &str = "文本已选中，按 ⌘C 也能复制";
+
+    /// 一条失败回执：原因 + 下一步。原因来自 `platform::clipboard::CopyError`，
+    /// 两句话不塌成一句「复制失败」——「换环境」与「再点一次」是两种动作。
+    pub fn failed(reason: impl std::fmt::Display) -> String {
+        format!("{FAIL_LEAD}：{reason}。{SELECTED_NOTE}")
+    }
 }
 
 /// 骨架屏的两句加载文案。

@@ -6,16 +6,14 @@
 //!
 //! 1. 把产物字段搬进 `timeline::Source`（`evidence` 与 `sample_rows` 是同一个
 //!    数据集上的两组事实，别处不许各取一半）；
-//! 2. 提供剪贴板写入——哈希要能一键复制，而组件层「不碰浏览器 API」。
-//!    复制失败必须说出来：静默失败时读者会以为已经复制了，粘贴出上一份内容。
+//! 2. 铺出来。
 //!
-//! 剪贴板这段与 `views/detail.rs` 里的 `copy_to_clipboard` 同形。等 W071 把
-//! `platform::clipboard` 填上，两处都搬过去；现在那个文件还是空占位，
-//! 提前引用会让本任务编译不过。
+//! 剪贴板不在这里了：哈希那一环用的是 `ui::copy_button::CopyButton`（W071），
+//! 写入走 `platform::clipboard`、失败选中走 `platform::selection`。这一块因此
+//! 不再持有复制状态，也不再自己拼失败文案——一处复制成功提示在全站只有一套。
 
 use crate::model::Evidence;
-use crate::ui::copy::detail as text;
-use crate::ui::timeline::{CopyState, Source, Timeline, TimelineList};
+use crate::ui::timeline::{Source, Timeline, TimelineList};
 use leptos::prelude::*;
 
 /// 证据时间线。
@@ -39,40 +37,11 @@ pub fn EvidenceTimeline(
     };
     // 先建好再进视图：`Source` 借的是 `evidence`，而 `Timeline` 已经拥有全部事实。
     let timeline = Timeline::build(&source);
-    let state = RwSignal::new(CopyState::Idle);
-    let hash = evidence.sha256.clone();
-
-    let on_copy = Callback::new(move |_: ()| {
-        let text = hash.clone();
-        leptos::task::spawn_local(async move {
-            let next = match write_text(&text).await {
-                Ok(()) => CopyState::Done,
-                Err(e) => CopyState::Failed(e),
-            };
-            state.set(next);
-        });
-    });
 
     view! {
         <div class="ev-timeline">
-            <TimelineList timeline=timeline state=state on_copy=on_copy />
+            <TimelineList timeline=timeline />
         </div>
-    }
-}
-
-/// 写剪贴板。只在安全上下文可用（`file://` 打开时没有），失败给一句能照做的事。
-///
-/// 写入本身搬到了 `platform::clipboard`（W005）；这里只把两种失败翻成这一块自己的
-/// 文案——「环境没有」与「这次被拒」的下一步动作不同，不能并成一句。
-async fn write_text(text: &str) -> Result<(), String> {
-    match crate::platform::clipboard::write_text(text).await {
-        Ok(()) => Ok(()),
-        Err(crate::platform::clipboard::CopyError::Unavailable) => {
-            Err(text::CLIPBOARD_UNAVAILABLE.to_string())
-        }
-        Err(crate::platform::clipboard::CopyError::Refused) => {
-            Err(text::CLIPBOARD_REFUSED.to_string())
-        }
     }
 }
 

@@ -145,9 +145,11 @@
   border-color: var(--ink-2);
   color: var(--ink);
 }
-.tl-copy-note {
-  color: var(--muted);
-  font-size: var(--fs-11);
+/* 复制失败时这一行哈希会被选中（W071 的兜底）：选区必须看得见，
+ * 否则回执说「已选中」等于没说。 */
+.tl-fact::selection {
+  background: var(--warn-bg);
+  color: var(--ink);
 }
 
 .tl-jump {

@@ -1,4 +1,7 @@
-/* 页面外壳：内容栏宽与页面内边距。
+/* 页面外壳：内容栏宽、跳过导航与四个 landmark 的摆放。
+ *
+ * 骨架的标记在 `ui/navigation.rs`（`PageShell`），这里只管这一段标记的几何：
+ * 顺序由 DOM 决定，宽度、内边距与「跳过去之后焦点在哪」由这里决定。
  *
  * .wrap 是全站横向对齐的基准：所有容器都跟它对齐。1180 而不是 1080，是因为
  * 首屏那排 KPI 一列要放得下「24,322」这种六位数而不换行；再宽则行长超过
@@ -19,4 +22,35 @@
 .wrap > section + section,
 .wrap > div + section {
   margin-top: var(--s-6);
+}
+
+/* 跳过导航：平时藏在视口之上，键盘按到才落下来。
+ *
+ * `position: absolute` 挂在 .wrap 上（它是 `position: relative`），所以横向
+ * 左端与内容栏对齐，而不是贴着窗口边缘。`top: -48px` 是**藏起来**的手段：
+ * 只用 `clip` 或视觉隐藏的话，Tab 到它时读者看不见自己落到了哪。
+ *
+ * 它必须是页面上第一个可 Tab 的东西（标记上排在 header 之前）。只剩 CSS 时，
+ * 视觉上的第一个焦点与实际焦点顺序会各说各的。
+ */
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 10;
+  background: var(--ink);
+  color: var(--bg);
+  padding: var(--p-10) var(--p-14);
+  border-radius: 0 0 8px 8px;
+  font-size: var(--fs-px-14);
+  font-weight: 600;
+}
+.skip:focus {
+  top: 0;
+  text-decoration: none;
+}
+
+/* main 被程序化聚焦时不要画描边——跳过来是为了读内容，不是为了看框。 */
+main:focus {
+  outline: none;
 }

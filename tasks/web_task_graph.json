@@ -446,7 +446,7 @@
       "area": "shell",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "应用骨架组件化",
       "why": "app.rs 现在同时做组合根、布局与文案，任何一个视图改动都要碰它。骨架抽成组件后，组合根只剩状态与分派。",
       "files": [

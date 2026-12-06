@@ -575,6 +575,25 @@ f.onload = async () => {
          (doc.querySelector('.top-meta')?.textContent || '?') +
          ' / error=' + (doc.querySelector('.load-error')?.textContent || '无') +
          ' / files=' + (file.files?.length || 0));
+      // 坏文件（W025）：面板必须说清归哪一边、给下一步、诊断串里带文件名，
+      // 并且**不许**出现重试按钮——重发同一份坏文件是原地打转。
+      //
+      // 唯一能把它调出来的入口就是这里：面板只在失败时挂载，不点这一下，
+      // 「错误态」等于没验（这正是 D39 说的「自动化证明不了按钮按下去有用」）。
+      const bad = new w.DataTransfer();
+      bad.items.add(new w.File(['{"datasets":[{"id":"a"}]}'], 'broken.json', { type: 'application/json' }));
+      file.files = bad.files;
+      file.dispatchEvent(new w.Event('change', { bubbles: true }));
+      const panelUp = await waitText(() => !!doc.querySelector('.load-error .errpanel-head'));
+      const side = doc.querySelector('.load-error .errpanel-head .chip')?.textContent || '';
+      const diag = doc.querySelector('.load-error .errpanel-pre')?.textContent || '';
+      const btns = [...doc.querySelectorAll('.load-error .errpanel-actions button')].map(b => b.textContent);
+      ck('坏文件给出「你的文件」面板且带诊断串',
+         panelUp && side.includes('你的文件') && diag.includes('broken.json') &&
+         !!doc.querySelector('.load-error[role="alert"] .errpanel-next'),
+         side + ' / ' + diag.split('\n').slice(0, 3).join(' / '));
+      ck('坏文件不给重试按钮（重发同一份没用）',
+         panelUp && !btns.includes('重试'), '按钮=' + JSON.stringify(btns));
       doc.querySelector('.load-reset')?.click();
       const restored = await waitText(() =>
         doc.querySelector('.top-meta')?.textContent === '本站展板数据');
@@ -927,7 +946,11 @@ DOM404="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
 
 echo
 echo "── 负向：站点缺 data.json ─────────────┐"
-if echo "$DOM404" | grep -q "展板数据没能载入" && echo "$DOM404" | grep -q "重试"; then
+# 断言点在**面板**上，不在某句文案上：文案随 W044 的失败分类改过两轮，
+# 而「出一个失败面板 + 出重试按钮」是这一屏不变的两件事。
+# `data-view="error-panel"` 是面板自己的标记，比找标题文字稳。
+if echo "$DOM404" | grep -q 'data-view="error-panel"' &&
+   echo "$DOM404" | grep -q 'class="btn btn-primary"[^>]*>[[:space:]]*重试'; then
   echo "  OK   报出了错误并给了重试按钮，不是一直转圈"
 else
   echo "  FAIL 缺 data.json 时页面没有报错——又退回静默卡死了" >&2

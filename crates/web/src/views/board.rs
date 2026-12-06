@@ -1,16 +1,19 @@
 //! 榜单主页 `#/`：筛选、排序、概览图、分页与首屏导语。
 
 use crate::model::{Data, Row};
-use crate::pager;
 use crate::select::facets::{self, Selection};
 use crate::shell::checks_section;
 use crate::shell::{
-    fmt_num, hash_query_string, pager_nav, query_value, row_view, scroll_to_evidence,
-    set_query_in_hash, urlencoding, Route,
+    fmt_num, hash_query_string, query_value, row_cells, scroll_to_evidence, set_query_in_hash,
+    urlencoding, Route,
 };
 use crate::spark;
+use crate::ui::copy::board as text;
 use crate::ui::empty;
 use crate::ui::kpi::{KpiBar, KpiRow, KpiValue, Tier};
+// 分页与排序状态都从表格模块走：视图不再直接引 `pager`，页码夹取、列宽、顺序
+// 三件事只有 `ui::table` 一个入口。
+use crate::ui::table::{self, DataTable, PagerSpec, Sort, SortDir, TableRow, BOARD_COLUMNS};
 use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
 
@@ -37,6 +40,11 @@ pub(crate) struct Filters {
     pub search: RwSignal<String>,
     pub sel: RwSignal<Selection>,
     pub sort: RwSignal<String>,
+    /// 排序方向。**不进地址栏**：地址栏只记「按哪一列」（`sort=` 那三个键），
+    /// 方向是这一屏的点击状态，刷新回默认降序——三个可排序列的高值都是
+    /// 「更值得看」的一头，先给降序省一次点击。放在 `Filters` 里而不是
+    /// `list_view` 里，是为了和 `sort` 一样跨路由活着（进详情页再回来不丢）。
+    pub dir: RwSignal<SortDir>,
 }
 
 /// 从 query 解析出来的**纯值**，不含信号。
@@ -89,6 +97,7 @@ impl Filters {
             search: RwSignal::new(v.search),
             sel: RwSignal::new(v.sel),
             sort: RwSignal::new(v.sort.to_string()),
+            dir: RwSignal::new(SortDir::Desc),
         }
     }
 
@@ -109,6 +118,8 @@ impl Filters {
         if let Some(v) = query_value(query, "sort") {
             self.sort
                 .set(crate::select::sort::coerce_mode(&v).to_string());
+            // 地址栏不记方向，换列就等于回到缺省的降序。
+            self.dir.set(SortDir::Desc);
             changed = true;
         }
         // 两个维度各自独立覆盖：地址栏里写了哪一维就换哪一维。
@@ -185,7 +196,12 @@ pub(crate) fn list_view(
     page: RwSignal<usize>,
     filters: Filters,
 ) -> impl IntoView {
-    let Filters { search, sel, sort } = filters;
+    let Filters {
+        search,
+        sel,
+        sort,
+        dir,
+    } = filters;
 
     let s = data.summary.clone();
     // 部门全量条数：筛完只显示榜上那几条，得能说清「其余不在前 500 名里」
@@ -233,21 +249,21 @@ pub(crate) fn list_view(
         view! {
             <section class="exhibit">
                 <div class="exhibit-head">
-                    <span class="tag">"最离谱的一条"</span>
+                    <span class="tag">{text::EXHIBIT_TAG}</span>
                     <span class="exhibit-dept">{e.dept.clone()}</span>
                 </div>
                 <h2>{e.name.clone()}</h2>
                 <div class="vs">
                     <div class="vs-col">
-                        <div class="vs-h">"页面上写着"</div>
-                        <div class="vs-num">{e.declared_cols}" 个字段"</div>
+                        <div class="vs-h">{text::EXHIBIT_DECLARED}</div>
+                        <div class="vs-num">{e.declared_cols}{text::UNIT_FIELDS}</div>
                     </div>
-                    <div class="vs-arrow">"→"</div>
+                    <div class="vs-arrow">{text::EXHIBIT_ARROW}</div>
                     <div class="vs-col bad">
-                        <div class="vs-h">"实际给到"</div>
-                        <div class="vs-num">{e.sample_cols}" 列"</div>
+                        <div class="vs-h">{text::EXHIBIT_ACTUAL}</div>
+                        <div class="vs-num">{e.sample_cols}{text::UNIT_COLS}</div>
                         {(e.all_empty_cols > 0).then(|| view! {
-                            <div class="vs-note">"其中 "{e.all_empty_cols}" 列整列是空的"</div>
+                            <div class="vs-note">{text::EXHIBIT_EMPTY_COLS_PRE}{e.all_empty_cols}{text::EXHIBIT_EMPTY_COLS_SUF}</div>
                         })}
                     </div>
                 </div>
@@ -256,10 +272,10 @@ pub(crate) fn list_view(
                        on:click=move |_| {
                            route.set(Route::Detail(id.clone()));
                            scroll_to_evidence();
-                       }>"点这里，现场验一条 →"</a>
+                       }>{text::EXHIBIT_CTA}</a>
                     <a class="exhibit-link" href=format!("#/detail/{}", urlencoding(&cta_id))
                        on:click=move |_| { route.set(Route::Detail(cta_id.clone())); }>
-                        "或先看完整分析"
+                        {text::EXHIBIT_MORE}
                     </a>
                 </div>
             </section>
@@ -295,14 +311,13 @@ pub(crate) fn list_view(
                 let p = &pts[0];
                 return view! {
                     <section class="history">
-                        <h2>"指标在变好还是变坏"</h2>
+                        <h2>{text::HISTORY_TITLE}</h2>
                         <p class="hint">
-                            {format!(
-                                "本周（{}）已记下第一条：滞后 > 90 天 {} 个、字段对不上 {} 个、整列全空 {} 个。周度巡检每周自动追加一条，攒够两条这里就会长出趋势线——每一条都是真实跑批，不会补点凑数。",
-                                p.date,
-                                fmt_num(p.lag_over90),
-                                fmt_num(p.mismatch),
-                                fmt_num(p.all_empty),
+                            {text::history_first(
+                                &p.date,
+                                &fmt_num(p.lag_over90),
+                                &fmt_num(p.mismatch),
+                                &fmt_num(p.all_empty),
                             )}
                         </p>
                     </section>
@@ -335,12 +350,9 @@ pub(crate) fn list_view(
 
             view! {
                 <section class="history">
-                    <h2>"指标在变好还是变坏"</h2>
+                    <h2>{text::HISTORY_TITLE}</h2>
                     <p class="hint">
-                        {format!(
-                            "每次跑批记一条，只记原始计数——事实标记随权重变，计数进不了这条线。{first} → {last}，共 {} 次跑批。",
-                            pts.len()
-                        )}
+                        {text::history_multi(&first, &last, pts.len())}
                     </p>
                     <div class="sparkgrid">
                         {cards
@@ -381,19 +393,24 @@ pub(crate) fn list_view(
             .filter(|r| picked.admits(r))
             .collect();
         crate::select::sort::sort_rows(&mut v, sort.get().as_str());
+        // 排序函数只会降序；升序把整段倒过来。稳定排序 + 整段倒置会让同值的行
+        // 也一起反序，这是升序该有的样子，不必为它再写一份比较函数。
+        if dir.get() == SortDir::Asc {
+            v.reverse();
+        }
         v
     };
 
     view! {
         <section class="hero">
             <p class="kicker">
-                "数验 Assay · "{fmt_num(s.audited)}" 个数据集（"{fmt_num(s.with_preview)}" 个拿到样例）· 体检于 "
+                {text::KICKER_SITE}{fmt_num(s.audited)}{text::KICKER_MID}{fmt_num(s.with_preview)}{text::KICKER_SUF}
                 <span class="nw">{data.generated_at.clone()}</span>
             </p>
-            <h1>"面向 AI 的高质量数据集测评工具"</h1>
+            <h1>{text::H1}</h1>
             <p class="lede">
                 {hero_claim}
-                "不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。"
+                {text::LEDE}
             </p>
             {compare_validity.map(|t| view! { <p class="lede note">{t}</p> })}
             {timeliness.map(|t| view! { <p class="lede note">{t}</p> })}
@@ -408,41 +425,41 @@ pub(crate) fn list_view(
             写死 class，于是「不符 0 个」也是红的——红表示存在不符，0 不是。
             同理 schema_no_basis 时显示的是「—」（0/0 不可判定），也不是坏消息。 */}
         <KpiRow>
-            <KpiBar value=KpiValue::Count(s.audited) label="纳入体检的数据集" hint=None />
+            <KpiBar value=KpiValue::Count(s.audited) label=text::KPI_AUDITED hint=None />
             <KpiBar
                 value=lag_over90.clone()
-                label=format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))
+                label=text::kpi_overdue(&fmt_num(s.lag_over90_days))
                 hint=None
                 tier=Tier::for_count(s.lag_over90_days)
             />
             <KpiBar
                 value=KpiValue::Count(s.empty_rate_over30)
-                label="样例空值率 > 30%"
+                label=text::KPI_EMPTY_HIGH
                 hint=None
                 tier=Tier::for_count(s.empty_rate_over30)
             />
             <KpiBar
                 value=KpiValue::Count(s.all_empty_column_datasets)
-                label="存在整列为空"
+                label=text::KPI_ALL_EMPTY
                 hint=None
                 tier=Tier::for_count(s.all_empty_column_datasets)
             />
             <KpiBar
                 value=mismatch.clone()
-                label="声明列数与实际不符"
-                hint=Some("没有字段清单，无法对照".to_string())
+                label=text::KPI_MISMATCH
+                hint=Some(text::KPI_NO_SCHEMA.to_string())
                 tier=Tier::for_mismatch(s.schema_mismatch, !s.schema_no_basis)
             />
-            <KpiBar value=KpiValue::Count(s.stopped_update) label="标注停更" hint=None />
+            <KpiBar value=KpiValue::Count(s.stopped_update) label=text::KPI_STOPPED hint=None />
             <KpiBar
                 value=empty_pct.clone()
-                label="样例级平均空值率"
-                hint=Some("本批没有样例".to_string())
+                label=text::KPI_EMPTY_AVG
+                hint=Some(text::KPI_NO_PREVIEW.to_string())
             />
             <KpiBar
                 value=lag_median.clone()
-                label="更新滞后中位数（天）"
-                hint=Some("没有可用的更新时间".to_string())
+                label=text::KPI_LAG_MEDIAN
+                hint=Some(text::KPI_NO_LAG.to_string())
             />
         </KpiRow>
         <p class="coverage">{coverage_text(rows.get().len(), s.evidence_count, s.proof_count, s.explain_count)}</p>
@@ -453,29 +470,29 @@ pub(crate) fn list_view(
         // 很多人第一眼问「我自己的数据放哪进去」，这里当场说清「网站是样品间，
         // 工具才是体检仪」。文案压到纯函数里，由 native 单测锁住口径，见 onboarding_copy。
         <aside class="panel onboarding">
-            <h2>"第一次来？先分清两件事"</h2>
+            <h2>{text::ONBOARD_TITLE}</h2>
             <p>{onboarding_copy().0}</p>
             <p>{onboarding_copy().1}</p>
             <p class="onboarding-links">
                 <a href="https://github.com/qiaopengjun5162/assay/blob/main/docs/USER_GUIDE_ZH.md"
-                   target="_blank" rel="noopener">"使用指南：怎么查自己的数据 →"</a>
-                " · "
+                   target="_blank" rel="noopener">{text::ONBOARD_GUIDE}</a>
+                {text::ONBOARD_DOT}
                 <a href="https://github.com/qiaopengjun5162/assay/releases/latest"
-                   target="_blank" rel="noopener">"下载校验器"</a>
+                   target="_blank" rel="noopener">{text::ONBOARD_DOWNLOAD}</a>
             </p>
         </aside>
 
         <ol class="howto">
-            <li><b>"① 看目录"</b>"按事实标记排序，左边带红条的是停更或字段对不上的。"</li>
-            <li><b>"② 点开一条"</b>"六维体检、具体哪几列对不上、AI 解读，都在同一页。"</li>
-            <li><b>"③ 自己验"</b>"点按钮当场重算 SHA-256；也可以把命令复制到自己终端跑。"</li>
+            <li><b>{text::STEP_1_N}</b>{text::STEP_1}</li>
+            <li><b>{text::STEP_2_N}</b>{text::STEP_2}</li>
+            <li><b>{text::STEP_3_N}</b>{text::STEP_3}</li>
         </ol>
 
         {history_view}
 
         <section class="deptboard">
-            <h2>"问题最多的部门"</h2>
-            <p class="hint">"按「停更数据集数量」排序，取前 12 个部门。点进去看这个部门的体检结论。平均空值率来自样例（每份 5 行左右），只作参考。"</p>
+            <h2>{text::DEPTS_TITLE}</h2>
+            <p class="hint">{text::DEPTS_HINT}</p>
             <div class="deptgrid">
                 {dept_top.into_iter().map(|(name, d)| {
                     let href = format!("#/dept/{}", urlencoding(&name));
@@ -483,37 +500,37 @@ pub(crate) fn list_view(
                     view! {
                     <a class="deptcard" href=href on:click=move |_| { route.set(Route::Dept(pick.clone())); }>
                         <div class="dname">{name}</div>
-                        <div class="dmeta">{format!(
-                            "{} 个数据集 · 停更 {} · 字段对不上 {} · 平均空值率 {}",
-                            d.n,
-                            d.stopped,
-                            d.mismatch,
-                            d.empty_avg
+                        <div class="dmeta">{text::dept_card(
+                            &d.n.to_string(),
+                            &d.stopped.to_string(),
+                            &d.mismatch.to_string(),
+                            &d.empty_avg
                                 .map(|v| format!("{:.1}%", v * 100.0))
-                                .unwrap_or_else(|| "无样例".to_string())
+                                .unwrap_or_else(|| text::NO_SAMPLE.to_string()),
                         )}</div>
                     </a>
                 }}).collect_view()}
             </div>
         </section>
 
-        <section class="filters" aria-label="筛选与排序">
+        <section class="filters" aria-label=text::FILTERS_LABEL>
             <div class="filters-row">
-                <input class="search" type="search" placeholder="搜索名称、部门或说明，空格分词…" aria-label="搜索数据集名称、部门或说明"
+                <input class="search" type="search" placeholder=text::SEARCH_PLACEHOLDER aria-label=text::SEARCH_LABEL
                     prop:value=move || search.get()
                     on:input=move |e| {
                             search.set(event_target_value(&e));
                             page.set(1);
                             filters.write_to_hash(1);
                         } />
-                <select aria-label="排序方式" on:change=move |e| {
+                <select aria-label=text::SORT_LABEL on:change=move |e| {
                     sort.set(crate::select::sort::coerce_mode(&event_target_value(&e)).to_string());
+                    dir.set(SortDir::Desc);
                     page.set(1);
                     filters.write_to_hash(1);
                 }>
-                    <option value="score" selected=move || sort.get() == "score">"按事实标记"</option>
-                    <option value="empty" selected=move || sort.get() == "empty">"按空值率"</option>
-                    <option value="lag" selected=move || sort.get() == "lag">"按停更时长"</option>
+                    <option value="score" selected=move || sort.get() == "score">{text::SORT_SCORE}</option>
+                    <option value="empty" selected=move || sort.get() == "empty">{text::SORT_EMPTY}</option>
+                    <option value="lag" selected=move || sort.get() == "lag">{text::SORT_LAG}</option>
                 </select>
             </div>
             {/* 分面（W031）：两个维度各自一组。同组多选取或、跨组取与，计数按
@@ -530,7 +547,7 @@ pub(crate) fn list_view(
                     .into_iter()
                     .map(|f| {
                         let name = f.label.clone();
-                        facet_option(f, "勾上就是只看这个部门；同组多个部门取或", move || {
+                        facet_option(f, text::FACET_DEPT_HINT, move || {
                             let mut cur = sel.get_untracked();
                             cur.toggle_dept(&name);
                             sel.set(cur);
@@ -558,15 +575,15 @@ pub(crate) fn list_view(
                     <div class="facets">
                         <fieldset class="facet facet-dept">
                             <legend>
-                                "部门"
-                                <span class="facet-hint">"同组取或"</span>
+                                {text::FACET_DEPT}
+                                <span class="facet-hint">{text::FACET_SAME_DIM}</span>
                             </legend>
                             <div class="facet-opts">{dept_opts}</div>
                         </fieldset>
                         <fieldset class="facet facet-problem">
                             <legend>
-                                "问题类型"
-                                <span class="facet-hint">"同组取或，与部门取且"</span>
+                                {text::FACET_PROBLEM}
+                                <span class="facet-hint">{text::FACET_ACROSS_DIM}</span>
                             </legend>
                             <div class="facet-opts">{problem_opts}</div>
                         </fieldset>
@@ -590,7 +607,7 @@ pub(crate) fn list_view(
                 let kw = if q.is_empty() {
                     String::new()
                 } else {
-                    format!(" · 关键词「{q}」")
+                    text::hit_keyword(&q)
                 };
                 // 部门全量 vs 榜上条数：用「只按部门筛」的数算隐藏条数，不受搜索词干扰。
                 // 多选时不再逐部门展开——那句话会变成一串「其余 N 个」，反而看不清筛了什么。
@@ -600,16 +617,14 @@ pub(crate) fn list_view(
                         let total = by_dept.get(dd).map(|v| v.n).unwrap_or(0);
                         let in_board = rows.get().iter().filter(|r| &r.dept == dd).count() as u64;
                         let hidden = total.saturating_sub(in_board);
-                        Some(format!(
-                            " · 「{dd}」全量 {total} 个，其余 {hidden} 个不在前 {listed} 名内"
-                        ))
+                        Some(text::hit_dept_hidden(dd, total, hidden, listed))
                     }
-                    many => Some(format!(" · 已选 {} 个部门", many.len())),
+                    many => Some(text::hit_depts_picked(many.len())),
                 };
                 let prob_detail = if picked_problems.is_empty() {
                     String::new()
                 } else {
-                    format!(" · 问题类型：{}", picked_problems.join(" / "))
+                    text::hit_problems(&text::hit_problems_join(&picked_problems))
                 };
                 view! {
                     <p class="filter-note">
@@ -618,13 +633,13 @@ pub(crate) fn list_view(
                             内容——每改一次筛选就多听四个字，而屏幕阅读器用户恰恰是唯一
                             需要靠这行字知道「筛完还剩几条」的人。 */}
                         <span role="status">
-                            "筛出 " <b>{n.to_string()}</b> " 条（目录共 "{listed.to_string()}" 条）"
+                            {text::HIT_PRE} <b>{n.to_string()}</b> {text::HIT_MID}{listed.to_string()}{text::HIT_SUF}
                             {kw}
                             {dept_detail}
                             {prob_detail}
                         </span>
                         " "
-                        <button class="linkbtn" on:click=move |_| filters.clear(page)>"清除筛选"</button>
+                        <button class="linkbtn" on:click=move |_| filters.clear(page)>{text::CLEAR_FILTERS}</button>
                     </p>
                 }
             })
@@ -652,19 +667,43 @@ pub(crate) fn list_view(
                 }
                     .into_any();
             }
-            let cur = pager::clamp_page(page.get(), total);
-            let (start, here) = pager::slice(&all, cur);
-            // 序号是**全局名次**（start + i），不是页内序号：
-            // 第 2 页要从 26 起，写成 1 就等于把榜重排了一遍。
-            let rows_view = here
+            let cur = table::clamp_page(page.get(), total);
+            let (_, here) = table::slice(&all, cur);
+            // 序号是**全局位置**（`row_no` 给的是第几行，不是页内第几个）：
+            // 第 2 页要从 26 起，写成 1 就等于把目录重排了一遍。
+            let body: Vec<TableRow> = here
                 .iter()
-                .cloned()
                 .enumerate()
-                .map(|(i, r)| row_view(start + i, r, route, q.trim()))
-                .collect_view();
+                .map(|(i, r)| {
+                    let (flash, cells) = row_cells(r, route, q.trim());
+                    TableRow::new(table::row_no(total, cur, i), flash, cells)
+                })
+                .collect();
+            // 当前排序是「按哪一列 + 哪个方向」。键来自 `sort` 信号（与地址栏同一套值），
+            // 所以点列头和动下拉不会指向两个不同的顺序。
+            let state = Sort {
+                key: Some(crate::select::sort::coerce_mode(sort.get().as_str())),
+                dir: dir.get(),
+            };
+            let on_sort = Callback::new(move |key: &'static str| {
+                let next = state.toggle(key);
+                sort.set(next.key.unwrap_or(crate::select::sort::MODES[0]).to_string());
+                dir.set(next.dir);
+                page.set(1);
+                filters.write_to_hash(1);
+            });
             view! {
-                <section class="board" id="board">{rows_view}</section>
-                {pager_nav(total, cur, page, "board", "目录分页", "p")}
+                <section class="board board-table" id="board">
+                    <DataTable
+                        columns=BOARD_COLUMNS
+                        rows=body
+                        total=total
+                        page=page
+                        sort=state
+                        on_sort=on_sort
+                        pager=PagerSpec::new("board", text::BOARD_PAGER, "p")
+                        label=text::TABLE_LABEL />
+                </section>
             }
                 .into_any()
         }}
@@ -751,27 +790,24 @@ fn facet_option(
 fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
     match exhibit {
         Some(e) => {
-            let mut parts = vec![format!(
-                "页面上写着 {} 个字段，实际给你 {} 列",
-                e.declared_cols, e.sample_cols
-            )];
+            let mut parts = vec![text::hero_claimed(e.declared_cols, e.sample_cols)];
             if e.all_empty_cols > 0 {
-                parts.push(format!("其中 {} 列整列是空的", e.all_empty_cols));
+                parts.push(text::hero_empty_cols(e.all_empty_cols));
             }
             // '999'/'不更新' 这类码在平台语义里是停更。判定只在 core 做一次，
             // 前端读 `stopped` 字段——早期写死成「每年更新」是把 999 误译了，
             // 那是第二把尺子；两把尺子迟早给出两个结论。
             if e.stopped {
-                parts.push("平台标了停更".to_string());
+                parts.push(text::HERO_STOPPED.to_string());
             }
             if let Some(lag) = e.lag_days {
                 if lag > 0 {
-                    parts.push(format!("距上次更新 {lag} 天"));
+                    parts.push(text::hero_lag(lag));
                 }
             }
-            format!("{}。", parts.join("，"))
+            format!("{}{}", parts.join(text::JOIN), text::STOP)
         }
-        None => "这里给出的是一次数据集测评。".to_string(),
+        None => text::HERO_NONE.to_string(),
     }
 }
 
@@ -787,18 +823,18 @@ fn hero_claim_text(exhibit: Option<&crate::model::Row>) -> String {
 /// 一条证据都没有时不再解释「为什么没有」。
 fn coverage_text(shown: usize, evidence: usize, proof: usize, explain: usize) -> String {
     let head = if evidence == 0 {
-        format!("榜上 {shown} 条都没有证据包——点开验不了哈希")
+        text::coverage_none(shown)
     } else if evidence >= shown {
-        format!("榜上 {shown} 条全部有证据包（点开就能自己重算哈希）")
+        text::coverage_all(shown)
     } else {
-        format!("榜上 {shown} 条里 {evidence} 条带证据包（点开就能自己重算哈希）")
+        text::coverage_some(shown, evidence)
     };
     let tail = if evidence > 0 {
-        " · 没证据的那几条是平台只给了表头、没有数据行，没有可证的命题"
+        text::COVERAGE_TAIL
     } else {
         ""
     };
-    format!("{head} · 其中 {proof} 条有机器证明 · AI 解读 {explain} 条{tail}")
+    format!("{head}{}", text::coverage(proof, explain, tail))
 }
 
 /// 新用户引导的两段文案（站点 = 样品间，工具 = 体检仪）。
@@ -810,13 +846,7 @@ fn coverage_text(shown: usize, evidence: usize, proof: usize, explain: usize) ->
 /// 要从原始数据**跑体检 + 验证据**，得用本地工具。文案不能说「上传」（网页不上传），
 /// 也不能说「不能载入」（明明有按钮）。两段对应「这页是什么」和「想查自己的怎么办」。
 fn onboarding_copy() -> (&'static str, &'static str) {
-    (
-        concat!(
-            "这一页是一次真实体检的冻结快照，看的是「这套方法能查出什么」。",
-            "你也可以载入自己用工具导出的 data.json 看目录，但那是看结果——本站的证据包不跟着换。"
-        ),
-        "要查自己的数据：下载命令行工具在本地跑，从原始数据算出结果、验证据链，产物只在你自己的目录。",
-    )
+    (text::ONBOARD_WHAT, text::ONBOARD_HOW)
 }
 
 #[cfg(test)]
@@ -1020,6 +1050,6 @@ mod tests {
 
     #[test]
     fn hero_claim_handles_no_exhibit() {
-        assert_eq!(hero_claim_text(None), "这里给出的是一次数据集测评。");
+        assert_eq!(hero_claim_text(None), text::HERO_NONE);
     }
 }

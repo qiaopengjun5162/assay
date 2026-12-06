@@ -469,3 +469,164 @@ pub mod detail_schema {
     pub const TH_NAME: &str = "列名";
     pub const TH_MARK: &str = "标记";
 }
+
+/// 数据集目录首页 `#/`：首屏导语、曝光条、KPI、引导、写法、筛选与命中提示。
+///
+/// 这一页的句子大多由纯函数拼（`hero_claim` / `coverage` / `onboarding`），单测锁的是
+/// 拼出来的整句：片段搬进这里、拼法留在视图，锁句子的测试一行都不用改。
+pub mod board {
+    /// 句间与句末标点：拼句时统一从这里取，免得一半全角一半半角。
+    pub const JOIN: &str = "，";
+    pub const STOP: &str = "。";
+    /// 数量单位。数字在视图里，单位在文案里——两边分开才拼得出千分位。
+    pub const UNIT_FIELDS: &str = " 个字段";
+    pub const UNIT_COLS: &str = " 列";
+
+    /// 曝光条（首屏那条最离谱的）。
+    pub const EXHIBIT_TAG: &str = "最离谱的一条";
+    pub const EXHIBIT_DECLARED: &str = "页面上写着";
+    pub const EXHIBIT_ARROW: &str = "→";
+    pub const EXHIBIT_ACTUAL: &str = "实际给到";
+    pub const EXHIBIT_EMPTY_COLS_PRE: &str = "其中 ";
+    pub const EXHIBIT_EMPTY_COLS_SUF: &str = " 列整列是空的";
+    pub const EXHIBIT_CTA: &str = "点这里，现场验一条 →";
+    pub const EXHIBIT_MORE: &str = "或先看完整分析";
+
+    /// 首屏抬头与主张。
+    pub const KICKER_SITE: &str = "数验 Assay · ";
+    pub const KICKER_MID: &str = " 个数据集（";
+    pub const KICKER_SUF: &str = " 个拿到样例）· 体检于 ";
+    pub const H1: &str = "面向 AI 的高质量数据集测评工具";
+    pub const LEDE: &str =
+        "不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。";
+
+    /// 首屏导语的三片：说清差异、说清全空列、说清时效。缺一条就不提一条。
+    /// 三片带数字的导语走函数：`format!` 只吃字面量，常量塞不进去。
+    pub fn hero_claimed(declared: usize, sample: usize) -> String {
+        format!("页面上写着 {declared} 个字段，实际给你 {sample} 列")
+    }
+    pub fn hero_empty_cols(n: usize) -> String {
+        format!("其中 {n} 列整列是空的")
+    }
+    pub const HERO_STOPPED: &str = "平台标了停更";
+    pub fn hero_lag(lag: i64) -> String {
+        format!("距上次更新 {lag} 天")
+    }
+    pub const HERO_NONE: &str = "这里给出的是一次数据集测评。";
+
+    /// 八个 KPI 标签。缺值的两个各带一句 `hint` 说清为什么印「—」。
+    pub const KPI_AUDITED: &str = "纳入体检的数据集";
+    pub fn kpi_overdue(n: &str) -> String {
+        format!("超过 90 天未更新（{n} 个）")
+    }
+    pub const KPI_EMPTY_HIGH: &str = "样例空值率 > 30%";
+    pub const KPI_ALL_EMPTY: &str = "存在整列为空";
+    pub const KPI_MISMATCH: &str = "声明列数与实际不符";
+    pub const KPI_NO_SCHEMA: &str = "没有字段清单，无法对照";
+    pub const KPI_STOPPED: &str = "标注停更";
+    pub const KPI_EMPTY_AVG: &str = "样例级平均空值率";
+    pub const KPI_NO_PREVIEW: &str = "本批没有样例";
+    pub const KPI_LAG_MEDIAN: &str = "更新滞后中位数（天）";
+    pub const KPI_NO_LAG: &str = "没有可用的更新时间";
+
+    /// 覆盖率那句话。分母固定是「榜上现在显示几条」，零覆盖不许说「全部」——
+    /// 那是零分母也算成立的说法。`shown` 是分母，`evidence` / `proof` / `explain` 是分子。
+    pub fn coverage_none(shown: usize) -> String {
+        format!("榜上 {shown} 条都没有证据包——点开验不了哈希")
+    }
+    pub fn coverage_all(shown: usize) -> String {
+        format!("榜上 {shown} 条全部有证据包（点开就能自己重算哈希）")
+    }
+    pub fn coverage_some(shown: usize, evidence: usize) -> String {
+        format!("榜上 {shown} 条里 {evidence} 条带证据包（点开就能自己重算哈希）")
+    }
+    /// 有证据缺失时才追加的那句原因：平台只给表头，没有可证的命题。
+    pub const COVERAGE_TAIL: &str = " · 没证据的那几条是平台只给了表头、没有数据行，没有可证的命题";
+    pub fn coverage(proof: usize, explain: usize, tail: &str) -> String {
+        format!(" · 其中 {proof} 条有机器证明 · AI 解读 {explain} 条{tail}")
+    }
+
+    /// 跑批历史：单点与多点各一句，标题共用。
+    pub const HISTORY_TITLE: &str = "指标在变好还是变坏";
+    pub fn history_first(date: &str, over90: &str, mismatch: &str, all_empty: &str) -> String {
+        format!(
+            "本周（{date}）已记下第一条：滞后 > 90 天 {over90} 个、字段对不上 {mismatch} 个、整列全空 {all_empty} 个。周度巡检每周自动追加一条，攒够两条这里就会长出趋势线——每一条都是真实跑批，不会补点凑数。"
+        )
+    }
+    pub fn history_multi(first: &str, last: &str, n: usize) -> String {
+        format!(
+            "每次跑批记一条，只记原始计数——事实标记随权重变，计数进不了这条线。{first} → {last}，共 {n} 次跑批。"
+        )
+    }
+
+    /// 新用户引导：这两句的边界最容易写歪（网页能载入 data.json，但不能上传）。
+    pub const ONBOARD_TITLE: &str = "第一次来？先分清两件事";
+    /// 两句话必须连着读：第二句承认顶栏的「载入 data.json」，同时说清载入只换结果、
+    /// 不换证据。少第二句就是误导，拆成两个视图元素也容易被谁"顺手"删掉一句。
+    pub const ONBOARD_WHAT: &str =
+        "这一页是一次真实体检的冻结快照，看的是「这套方法能查出什么」。你也可以载入自己用工具导出的 data.json 看目录，但那是看结果——本站的证据包不跟着换。";
+    pub const ONBOARD_HOW: &str =
+        "要查自己的数据：下载命令行工具在本地跑，从原始数据算出结果、验证据链，产物只在你自己的目录。";
+    pub const ONBOARD_GUIDE: &str = "使用指南：怎么查自己的数据 →";
+    pub const ONBOARD_DOT: &str = " · ";
+    pub const ONBOARD_DOWNLOAD: &str = "下载校验器";
+
+    /// 三步走。序号与动词分开：序号是排版，动词是内容。
+    pub const STEP_1_N: &str = "① 看目录";
+    pub const STEP_1: &str = "按事实标记排序，左边带红条的是停更或字段对不上的。";
+    pub const STEP_2_N: &str = "② 点开一条";
+    pub const STEP_2: &str = "六维体检、具体哪几列对不上、AI 解读，都在同一页。";
+    pub const STEP_3_N: &str = "③ 自己验";
+    pub const STEP_3: &str = "点按钮当场重算 SHA-256；也可以把命令复制到自己终端跑。";
+
+    /// 部门墙：按停更数取前 12，说明里讲清平均空值率的来路。
+    pub const DEPTS_TITLE: &str = "问题最多的部门";
+    pub const DEPTS_HINT: &str = "按「停更数据集数量」排序，取前 12 个部门。点进去看这个部门的体检结论。平均空值率来自样例（每份 5 行左右），只作参考。";
+    /// 部门卡上的四个数。最后一位是平均空值率，缺样例时由调用方给 `NO_SAMPLE`。
+    pub fn dept_card(n: &str, stopped: &str, mismatch: &str, empty_avg: &str) -> String {
+        format!("{n} 个数据集 · 停更 {stopped} · 字段对不上 {mismatch} · 平均空值率 {empty_avg}")
+    }
+    pub const NO_SAMPLE: &str = "无样例";
+
+    /// 筛选行。
+    pub const FILTERS_LABEL: &str = "筛选与排序";
+    pub const SEARCH_PLACEHOLDER: &str = "搜索名称、部门或说明，空格分词…";
+    pub const SEARCH_LABEL: &str = "搜索数据集名称、部门或说明";
+    pub const SORT_LABEL: &str = "排序方式";
+    pub const SORT_SCORE: &str = "按事实标记";
+    pub const SORT_EMPTY: &str = "按空值率";
+    pub const SORT_LAG: &str = "按停更时长";
+
+    /// 分面。部门那组要额外说一句「勾上就是只看这个部门」，问题类型那组不用。
+    pub const FACET_DEPT_HINT: &str = "勾上就是只看这个部门；同组多个部门取或";
+    pub const FACET_DEPT: &str = "部门";
+    pub const FACET_PROBLEM: &str = "问题类型";
+    pub const FACET_SAME_DIM: &str = "同组取或";
+    pub const FACET_ACROSS_DIM: &str = "同组取或，与部门取且";
+
+    /// 命中提示：数字与部门明细分片，最后一句「清除筛选」。
+    pub const HIT_PRE: &str = "筛出 ";
+    pub const HIT_MID: &str = " 条（目录共 ";
+    pub const HIT_SUF: &str = " 条）";
+    pub fn hit_keyword(q: &str) -> String {
+        format!(" · 关键词「{q}」")
+    }
+    /// 单个部门的全量 vs 榜上：全量是部门卡里的数，榜上是目录发布的那一截。
+    pub fn hit_dept_hidden(dept: &str, total: u64, hidden: u64, listed: usize) -> String {
+        format!(" · 「{dept}」全量 {total} 个，其余 {hidden} 个不在前 {listed} 名内")
+    }
+    pub fn hit_depts_picked(n: usize) -> String {
+        format!(" · 已选 {n} 个部门")
+    }
+    pub fn hit_problems(joined: &str) -> String {
+        format!(" · 问题类型：{joined}")
+    }
+    pub fn hit_problems_join(list: &[&str]) -> String {
+        list.join(" / ")
+    }
+    pub const CLEAR_FILTERS: &str = "清除筛选";
+
+    /// 目录表的分页标签与表名。
+    pub const BOARD_PAGER: &str = "目录分页";
+    pub const TABLE_LABEL: &str = "数据集目录表";
+}

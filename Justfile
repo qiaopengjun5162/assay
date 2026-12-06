@@ -388,6 +388,14 @@ wasm-offline-selftest:
 ui-shots *ARGS:
     bash scripts/ui-shots.sh {{ARGS}}
 
+# 桌面布局几何回归：1280px 视口把七个视图关键元素的盒模型量成数字，与基线逐项比。
+# 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# 它管 `ui-shots` 看不见的那一类：不溢出、不报错、截图「看着差不多」，
+# 但 max-width / 字号 / 内边距 / 行高 / 圆角被顺手改掉了。
+# 改对了要前进基线：just ui-geom --update（并在提交里说明为什么）。
+ui-geom *ARGS:
+    bash scripts/ui-geom.sh {{ARGS}}
+
 # 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 筛选 / 翻页 / 三种详情 / 上传自己的数据）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分，提交前会跑十几次，40 秒攒起来很可观），
 # 但 **CI 会跑**：wasm job 构建完 dist 之后单独跑一遍。

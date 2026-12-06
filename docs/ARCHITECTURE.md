@@ -422,9 +422,18 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   非 2xx / 不是展板数据），并给「重试」按钮。`verify-ui.sh` 用一份**没有** `data.json`
   的临时站点做负向验证——正向测试永远证明不了「失败时会怎样」。见 D51。
 - 浏览器前进/后退通过 `hashchange` 监听同步。`scripts/verify-ui.sh`（`just verify-ui`）
-  在无头 Chrome 里逐条点真实入口；`scripts/a11y.sh`（`just a11y`）跑 axe-core 扫七个视图。
-  **CI 的 wasm job 两关都跑**——`ubuntu-latest` 自带 `google-chrome`，dist 也已经在同一步
-  构建好，代价只是多几十秒（D53）。`a11y` 只扫描不点击，证明不了按钮有用，所以两关都要。
+  在无头 Chrome 里逐条点真实入口；`scripts/a11y.sh`（`just a11y`）跑 axe-core 扫七个视图；
+  `scripts/ui-shots.sh`（`just ui-shots`）在 390×844 断言七视图无横向溢出；
+  `scripts/ui-geom.sh`（`just ui-geom`）在 1280×900 把七视图关键元素的盒模型与
+  `crates/web/geometry-baseline.json` 逐项比（W006）。
+  **CI 的 wasm job 四关都跑**——`ubuntu-latest` 自带 `google-chrome`，dist 也已经在同一步
+  构建好，代价只是多几十秒（D53）。四关各管一件事：`a11y` 只扫描不点击、证明不了按钮
+  有用；`ui-shots` 只看窄屏会不会溢出；`ui-geom` 只看桌面尺寸有没有被顺手改掉。
+
+  几何基线只记由 CSS 算出来的量（宽度、内边距、外边距、字号、行高、圆角、边框），
+  不记高度与命中数，行内元素的宽度也不比——否则数据集改个名、或换一台机器字体不同，
+  就会红一片，而那种红与「布局真写坏了」长得一模一样。门禁一旦红在噪音上，几天后
+  就没人看输出了。改对了要前进基线（`just ui-geom --update`），并在提交里说明为什么。
 
 ### 3.12 `crates/api`
 

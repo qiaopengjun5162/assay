@@ -272,7 +272,7 @@
       "area": "foundation",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "布局几何快照门禁",
       "why": "视觉回归不能靠人眼。把每个视图关键元素的盒模型量成数字存基线，改坏一处 padding 也能当场判红，且不需要图像解码依赖。",
       "files": [

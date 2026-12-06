@@ -22,7 +22,7 @@
 # 2026-12-06 之前一次把 aigc / diff / shenzhen_source / proof / redact /
 # field_baseline / admission / provenance / raw_table 纳入 examine_globs，
 # 新模块各带进来一批「改了也没人红」；同日补断言杀掉 51 条（77 → 26），
-# 上限随之从 22 对齐到 26（见 D99）。
+# 上限随之从 22 对齐到 26（见 D100）。
 # 2026-12-05 追加 1 条 checks.rs 等价变异（parse_cycle 的长度守卫），
 # 并把可能让未知周期被误判的 `&&`→`||` 用反例「每周数据」杀掉，不登记。
 # 更早的快照：11-29 的 348 个 / 21 条存活 / 94.0%；当时总数涨是因为

@@ -49,12 +49,14 @@ FLOOR = 90.0
 #: 2026-11-29 修掉脏测试后的实测值是 21，取 22：留 1 条余量给「同一变异在新文件里
 #: 再出现一次」，再多就必须在 diff 里改这个数字，reviewer 会看见。
 #:
-#: 2026-12-06 改为 26（见 D99）。这个数**不是**「放宽」：22 对应的是 411 个变异体 /
+#: 2026-12-06 改为 26（见 D100）。这个数**不是**「放宽」：22 对应的是 411 个变异体 /
 #: 15 个模块上的数，此后取样扩到 947 个 / 18 个模块（aigc、diff、shenzhen_source、
 #: proof、redact、field_baseline、admission、provenance、raw_table 陆续纳入），
 #: 7 个新模块各自带进来一批存活。先把能杀的 51 条杀掉（77 → 26，杀死率 91.3% →
-#: 97.1%），再把上限对齐到**登记的条数**，不留余量：任何一条新存活都立刻红。
-#: 改这个数字必须同步改 D99，否则 review 只看到数字变了。
+#: 97.1%），再把上限对齐到**实测存活的条数** 26（25 个唯一键，其中一条在两个位置
+#: 各出现一次），不留余量：任何一条新存活都立刻红。注意这里是**条数**不是白名单
+#: 行数——白名单按唯一键登记，两者差的那 1 条正是「同一变异在两处出现」。
+#: 改这个数字必须同步改 D100，否则 review 只看到数字变了。
 MAX_SURVIVORS = 26
 
 #: cargo-mutants 结果目录（相对仓库根）。
@@ -293,7 +295,7 @@ def registration_reasons(root: Path, declared: list[str]) -> list[str]:
             path = match.group(1)
             parsed.append(path)
             # 同一行的尾随注释优先，其次接受紧邻上方那行独立注释。
-            after = raw[match.end():]
+            after = raw[match.end() :]
             reason = after.split("#", 1)[1].strip() if "#" in after else ""
             if not reason and lineno > 0:
                 prev = lines[lineno - 1].strip()
@@ -356,8 +358,7 @@ def judge(
     score = counts["caught"] * 100.0 / scored
     if score + 1e-9 < floor:
         failures.append(
-            f"杀死率 {score:.1f}% 低于地板 {floor:.0f}%（"
-            f"{counts['caught']}/{scored}）"
+            f"杀死率 {score:.1f}% 低于地板 {floor:.0f}%（{counts['caught']}/{scored}）"
         )
 
     # 按**唯一键**比对，不按重数。
@@ -579,7 +580,9 @@ def selftest() -> int:
                         {
                             "summary": "CaughtMutant",
                             "scenario": {
-                                "Mutant": {"name": "crates/core/src/a.rs:1:1: replace + with - in f"}
+                                "Mutant": {
+                                    "name": "crates/core/src/a.rs:1:1: replace + with - in f"
+                                }
                             },
                         }
                     ]
@@ -594,7 +597,9 @@ def selftest() -> int:
                         {
                             "summary": "MissedMutant",
                             "scenario": {
-                                "Mutant": {"name": "crates/core/src/a.rs:2:1: delete ! in g"}
+                                "Mutant": {
+                                    "name": "crates/core/src/a.rs:2:1: delete ! in g"
+                                }
                             },
                         }
                     ]
@@ -609,7 +614,9 @@ def selftest() -> int:
             "crates/core/src/a.rs: delete ! in g"
         ]:
             failures += 1
-            print(f"  FAIL 分片合并：counts={merged_counts} survivors={merged_survivors}")
+            print(
+                f"  FAIL 分片合并：counts={merged_counts} survivors={merged_survivors}"
+            )
         else:
             print("  OK   分片合并（两片的结局并成一份）")
 
@@ -806,9 +813,7 @@ def main() -> int:
         return 2
 
     survivors, counts = load_survivors(outcomes)
-    allowed, format_problems = parse_allowlist(
-        root / ".cargo/mutants-survivors.txt"
-    )
+    allowed, format_problems = parse_allowlist(root / ".cargo/mutants-survivors.txt")
     if format_problems:
         for p in format_problems:
             print(p, file=sys.stderr)

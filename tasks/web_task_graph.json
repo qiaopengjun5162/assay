@@ -1631,7 +1631,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "阈值口径保持单点",
       "why": "前端刻意不依赖 core，阈值就必然存在两份。现有的跨 crate 阈值比对门禁不能因为重构被绕开。",
       "files": [

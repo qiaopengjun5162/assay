@@ -518,7 +518,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "阅读节奏与行宽",
       "why": "全站 16px 行高 1.55 从结论读到脚注没有呼吸。编辑式排版靠留白与栏宽分层，不靠加粗和分割线。",
       "files": [

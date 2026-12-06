@@ -10,20 +10,22 @@
 
 #![allow(dead_code)]
 
+use crate::ui::copy::verdict as text;
+
 /// 核对通过：声明字段与实际样例一致，没有发现全空列，也没有中断。
-pub const CONFORMS: &str = "符合声明";
+pub const CONFORMS: &str = text::CONFORMS;
 
 /// 核对不通过：字段对不上、出现全空列，或平台中途停止。只陈述事实，不评价质量。
-pub const DEVIATES: &str = "不符合声明";
+pub const DEVIATES: &str = text::DEVIATES;
 
 /// 没有可测的东西：既不给字段清单也不给样例行。不是「基本可用」，更不是通过。
-pub const NOT_MEASURED: &str = "没测到";
+pub const NOT_MEASURED: &str = text::NOT_MEASURED;
 
 /// 结论卡上的范围声明：事实标记是排序用的，不是分数。
-pub const SCOPE_NOTE: &str = "事实标记只用于排序，不是评分。准确性不在评价范围内。";
+pub const SCOPE_NOTE: &str = text::SCOPE_NOTE;
 
 /// 证据入口的按钮文案。结论必须带一条能当场复核的链接，不能只给一句话。
-pub const EVIDENCE_ACTION: &str = "↓ 跳到证据，当场重算";
+pub const EVIDENCE_ACTION: &str = text::EVIDENCE_ACTION;
 
 #[cfg(test)]
 mod tests {

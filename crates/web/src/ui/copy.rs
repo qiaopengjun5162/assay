@@ -630,3 +630,27 @@ pub mod board {
     pub const BOARD_PAGER: &str = "目录分页";
     pub const TABLE_LABEL: &str = "数据集目录表";
 }
+
+/// 结论卡：只下「符合声明 / 不符合声明 / 没测到」三种判断。
+///
+/// 措辞一旦带回「质量差 / 基本可用」这类评价，口径就从「只核对声明」滑回「评价准确性」。
+pub mod verdict {
+    pub const CONFORMS: &str = "符合声明";
+    pub const DEVIATES: &str = "不符合声明";
+    /// 没有可测的东西：既不给字段清单也不给样例行。不是「基本可用」，更不是通过。
+    pub const NOT_MEASURED: &str = "没测到";
+    /// 范围声明：事实标记是排序用的，不是分数。
+    pub const SCOPE_NOTE: &str = "事实标记只用于排序，不是评分。准确性不在评价范围内。";
+    /// 证据入口：结论必须带一条能当场复核的链接，不能只给一句话。
+    pub const EVIDENCE_ACTION: &str = "↓ 跳到证据，当场重算";
+}
+
+/// 零结果空状态的三段：为什么空、空是不是数据没了、接下来做什么。
+///
+/// 中段带一个 `{}` 占位符，由视图换成目录条数（`format!` 吃字面量，所以用 `replacen`）。
+pub mod empty {
+    pub const WHY_EMPTY: &str = "这组筛选在目录里没命中任何一条。";
+    /// 没有分母的「0」读起来像「没有」，所以条数必须印出来。
+    pub const NOT_LOST: &str = "数据没丢：目录里 {} 条还在，只是被这组条件挡在了外面。";
+    pub const WAY_OUT: &str = "去掉一两个条件，或者清掉筛选重新看。";
+}

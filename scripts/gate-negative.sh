@@ -437,7 +437,7 @@ PY
   # ⑭ 真材料里的数字：改错一位要红、少一条标注也要红（两条路分两次验）
   LOCAL_CASES+=("check-claims")
   protect docs/SUBMISSION.md
-  python3 - <<'PY'
+  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：没找到带标注的 24,322"; exit 1; }
 import pathlib
 
 p = pathlib.Path("docs/SUBMISSION.md")
@@ -451,14 +451,17 @@ PY
   restore docs/SUBMISSION.md
 
   protect docs/SUBMISSION.md
-  python3 - <<'PY'
+  python3 - <<'PY' || { bad claim-no-marker "样本没造出来：没找到证据条数的标注"; exit 1; }
 import pathlib
 import re
 
 p = pathlib.Path("docs/SUBMISSION.md")
 t = p.read_text(encoding="utf-8")
-# 删掉「500 份接口原始响应」那条标注，数字留着——这正是漏交代的样子
-t2, n = re.subn(r"(500)<!--claim: out-full/evidence\.json#items\.len-->", r"\1", t, count=1)
+# 删掉「500 份接口原始响应」那条标注，数字留着——这正是漏交代的样子。
+# 标注的写法会随文档改（这条从 `out-full/evidence.json#items.len` 换成了
+# `dircount:web/evidence/*`）。匹配不上时必须立刻停：样本没造出来的话，
+# 接下来那个 rc=0 说明的是「什么都没验」，而不是「门禁拦不住」。
+t2, n = re.subn(r"(500)<!--claim: dircount:web/evidence/\*-->", r"\1", t, count=1)
 if n != 1:
     raise SystemExit("没找到证据条数的标注，样本不成立")
 p.write_text(t2, encoding="utf-8")

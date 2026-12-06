@@ -1,5 +1,48 @@
-/* axis.css：归 W052 刻度与坐标轴 所有，现在是空占位。
+/* axis.css：归 W052 刻度与坐标轴 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这里只管轴的「读法」：等宽数字、弱网格线、标签两端对齐。刻度值由
+ * charts/scale.rs 算，标签位置由 charts/axis.rs 算——CSS 不再复制一套间距规则。
  */
+
+.chart-axis {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-11);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-snug);
+}
+
+.chart-axis__line {
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+.chart-axis__grid {
+  stroke: var(--line);
+  stroke-width: var(--p-1);
+}
+
+.chart-axis__tick {
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+.chart-axis__label {
+  fill: var(--muted);
+  font: inherit;
+  text-anchor: middle;
+  dominant-baseline: hanging;
+  /* 标签压在网格线上时先描一圈底色，字仍然读得清，不需要加粗网格线。 */
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: var(--p-2);
+  stroke-linejoin: round;
+}
+
+.chart-axis__label--first {
+  text-anchor: start;
+}
+
+.chart-axis__label--last {
+  text-anchor: end;
+}

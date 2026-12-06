@@ -23,7 +23,10 @@ ignores:
   - "out-full"
   - "out-smoke"
   - "vendor"
+  # out-* 只剪掉顶层目录名，不剪子目录：out-smoke-x/reports/*.md 仍会被扫。
+  # 跑完 smoke 再跑 lint 会误报一堆生成报告的 MD012/MD013，需显式递归忽略。
   - "out-*"
+  - "out-*/**"
   - "CHANGELOG.md"
   # AI 协作工具的本地会话记忆，不是交付文档
   - ".workbuddy"

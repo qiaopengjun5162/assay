@@ -1,13 +1,25 @@
-/* 响应式：所有视口断点集中在这里。
+/* 响应式：所有宽度断点集中在这里。
  *
  * 为什么集中：断点散在各视图里时，「820 以下显示什么」要在十个文件里翻。
- * W021 会把视口查询换成容器查询——那时这份文件是唯一要改的地方，
- * 这也正是它现在被单独拆出来的原因。
+ *
+ * W021 把视口查询换成容器查询：查询的是**页面容器**的宽度，不是浏览器窗口。
+ * body 是 Leptos 的挂载点（index.html 里是空的 <body></body>），它 strip 掉
+ * margin/padding 后宽度就是视口，所以三档断点的数值与原来逐字相同；但查询
+ * 对象从「窗口」变成「装内容的容器」，将来把页面塞进侧栏时，这些规则会按
+ * 侧栏宽度生效，而不是继续按宽屏排版——这才是容器查询替代视口查询的意义。
  *
  * 这里的规则都是**覆盖**：上面各层写的是桌面值，下面只写「窄到这个宽度时
  * 哪里不一样」。所以每条覆盖都要成对看：改了桌面值，回来确认这里还成立。
  */
-@media (max-width: 900px) {
+
+/* 唯一的查询容器。放在这里而不是各组件文件：W021 的 files 只有本文件，
+ * 且 body 是所有视图的共同祖先，一处理顺比在每个视图里各声明一次更不容易漏。 */
+body {
+  container-type: inline-size;
+  container-name: page;
+}
+
+@container page (max-width: 900px) {
   .dims {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -34,7 +46,7 @@
   }
 }
 
-@media (max-width: 820px) {
+@container page (max-width: 820px) {
   .hero p.lede {
     font-size: var(--fs-15);
   }
@@ -69,7 +81,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@container page (max-width: 720px) {
   .sparkgrid {
     grid-template-columns: 1fr;
   }
@@ -78,7 +90,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@container page (max-width: 640px) {
   .sk-grid {
     grid-template-columns: repeat(2, 1fr);
   }

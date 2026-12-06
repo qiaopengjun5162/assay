@@ -433,7 +433,7 @@ pub(crate) fn dept_view(
                     let (_, here) = pager::slice(&listed, cur);
                     let rows_view = here
                         .iter()
-                        .map(|(i, r)| row_view(*i, r.clone(), route))
+                        .map(|(i, r)| row_view(*i, r.clone(), route, ""))
                         .collect_view();
                     view! {
                         <section class="board" id="board">

@@ -353,8 +353,25 @@ jobs:
             fi
           fi
           total=$(printf '%s\n' "$files" | grep -vc '^$' || true)
+          # 前端（`crates/web/**` 与它导出的 `web/**`）不参与这一判据。
+          #
+          # 理由不是「前端不重要」，是**它改不动 core 的变异结论**：变异测试跑的是
+          # `cargo mutants -p assay-core`，而依赖方向是 web → core、core 从不依赖 web
+          # （`just check-arch` 守着这条边界）。样式、组件、文案、前端路由改一万行，
+          # 也改变不了任何一个 core 变异体是被杀死还是存活。
+          #
+          # 代价是实打实的：2026-12-06 一天 42 个 PR，`crates/web/**` 占了大半，
+          # 每个都要白跑 8 片 × ~20 分钟（160 分钟 runner 时间），把后面的 PR 排到
+          # 40 分钟以上——`#235`/`#237`/`#238` 三条前端 PR 全卡在这一步。
+          # 而它们真正的门禁是 wasm job（clippy-wasm / 产物自检 / 真实入口 / axe / 几何），
+          # 那条一步都没少。
+          #
+          # 仍然照跑的一律不例外：`Cargo.toml`、`Cargo.lock`、`.cargo/**`、`crates/core/**`、
+          # `fixtures/**`，以及**任何不在这份清单里的新路径**。清单是「已知与 core 变异
+          # 无关」的目录，不是「哪些算代码」的枚举——新增一个 crate 不在清单里，自动照跑。
+          # 改 web 的依赖会同时改根 `Cargo.lock`，那份仍会触发。
           non_doc=$(printf '%s\n' "$files" \
-            | grep -vE '^(docs/|tasks/)' | grep -vE '\.md$' | grep -v '^$' || true)
+            | grep -vE '^(docs/|tasks/|crates/web/|web/)' | grep -vE '\.md$' | grep -v '^$' || true)
           echo "判据提交：$(git rev-parse --short "$target") $(git log -1 --format=%s "$target")"
           echo "基线：$base；改动 $total 个文件"
           if [ -n "$non_doc" ]; then

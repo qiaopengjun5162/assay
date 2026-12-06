@@ -62,6 +62,14 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
 f.onload = async () => {
   const doc = f.contentDocument;
   for (let i=0;i<40;i++){ await sleep(250); if (doc.querySelector('h1')) break; }
+  // 入场动画未结束时不要扫。`motion.css` 的 assay-rise 是 0.52s、`.deptboard` /
+  // `.board` 还各带 0.3~0.37s 延迟；在此之前元素 opacity ≈ 0，axe 会把薄到读
+  // 不出来的透明文字量成 color-contrast 违规（一次 25 处），还会把动画中间帧
+  // 算不出的 253 个节点报成 incomplete。这些都与配色无关，纯粹是「尺子没等机器
+  // 稳」。一次性把动画推到终点，让量到的是静止态——与 prefers-reduced-motion 下
+  // 用户看到的帧同一帧。
+  for (const a of doc.getAnimations()) { try { a.finish(); } catch (e) {} }
+  await sleep(50);
   await new Promise((res,rej)=>{const s=doc.createElement('script');
     s.src='/_axe.min.js'; s.onload=res; s.onerror=rej; doc.head.appendChild(s);});
   await sleep(400);
@@ -121,7 +129,7 @@ if [ "${1:-}" == "--selftest" ]; then
   probe="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
         --virtual-time-budget=30000 --window-size=1300,1200 \
         --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=list&probe=img-alt" 2>/dev/null \
-        | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')"
+        | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')" || true
   if echo "$probe" | grep -q 'image-alt'; then
     echo "负向自测：注入无 alt 的 img 后 axe 报 image-alt ✅"
   else
@@ -132,10 +140,15 @@ if [ "${1:-}" == "--selftest" ]; then
 fi
 
 for r in list checks detail proof dept depts proofs; do
+  # `|| true` 不是「忽略错误」，是「不把退出码当判据」。桌面 Chrome 在 --dump-dom
+  # 写完 stdout 之后会因 "Teardown watchdog expired" 以 2 退出（实测本机 100% 复现，
+  # DOM 字节数完全正常）；`set -e` + `pipefail` 会把这个「写完才崩」当成失败，
+  # 于是扫描在第一个或第二个视图后静默中断，而且 stdout 已经缓冲的内容一起丢掉。
+  # 真正的判据是下面三条 grep，不是进程退出码。
   dom="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
         --virtual-time-budget=30000 --window-size=1300,1200 \
         --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=$r" 2>/dev/null \
-        | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')"
+        | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')" || true
   echo "$dom"
   if ! echo "$dom" | grep -q '^violations=0$'; then
     fail=1

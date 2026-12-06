@@ -7,6 +7,7 @@ use crate::model::Data;
 use crate::platform::{dom, file, focus, url};
 use crate::shell::{fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::footer::SiteFooter;
+use crate::ui::modal::ModalDemo;
 use crate::ui::skeleton::skeleton_view;
 use crate::ui::table;
 use crate::ui::topbar::Topbar;
@@ -316,6 +317,10 @@ pub fn App() -> impl IntoView {
                 (Some(d), Route::Compare) => compare_view(d.history.clone(), route).into_any(),
             }}
             </main>
+            {/* 对话框示例入口（W067）。挂在 main 之后、页脚之前：模态是共用容器，
+                一个页面里都要有触发者，a11y 走查才扫得到它（关着的 dialog 是
+                `display: none`，axe 会直接跳过）。 */}
+            <ModalDemo />
             {move || data.get().map(|d| view! {
                 <SiteFooter
                     generated_at=d.generated_at.clone()

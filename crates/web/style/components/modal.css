@@ -1,5 +1,210 @@
-/* modal.css：归 W067 模态 所有，现在是空占位。
+/* 模态对话框：归 W067 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 一层灰背衬 + 一块抬起来的框。几条刻意的：
+ *   - 背景 inert 不是 CSS 干的，是 `showModal()` 干的；这里只负责让它「看着不能点」：
+ *     背衬要够重，重到读者不会去试。`color-mix` 让背衬跟着主题走（深色主题下用
+ *     --ink 混透明，出来是一层更黑的墨），不写字面色值。
+ *   - 背衬上 `backdrop-filter` 压一点点模糊：页面还在后面，但细节退后一层。
+ *     它同时是「模态」这件事的视觉证据——原页面完全清晰时，一眼看不出背景已失效。
+ *   - 框用 `position: fixed` + `inset` 自行居中，不靠 `margin: auto` 的 UA 默认：
+ *     默认样式在窄屏上会贴边、并且高度不受控，长内容会把关闭按钮顶出视口。
+ *   - 动效只动 `opacity` 与 `translate`，时长取 `--dur-2`；减弱动效由 motion.css
+ *     的全局一刀切压平，这里不另写一份。
+ *   - 焦点环用 `--ring` 令牌，与全站一致；`tabindex="-1"` 的容器自身也要有环，
+ *     圈里没有控件时焦点停在它上面，看不见环等于读者不知道自己在哪。
+ *   - 白色/黑色一律从 token 来（`--panel` / `--ink` / `--bg`），换主题时整块跟着翻。
  */
+
+.modal {
+  /* 关着时必须不占位：原生是 `display: none`，显式写出来免得被别的规则盖掉。 */
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 60;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--s-4);
+  width: min(640px, calc(100vw - var(--s-6)));
+  /* 高度封顶：长内容在正文里滚，关闭按钮永远留在框顶。 */
+  max-height: min(78vh, 760px);
+  padding: var(--s-5);
+  background: var(--panel);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-4);
+  /* 背衬已经盖住页面，框自己不要再被背景的滚动链带着滚。 */
+  overscroll-behavior: contain;
+  animation: modal-in var(--dur-2) var(--ease-out) both;
+}
+
+.modal:not([open]) {
+  display: none;
+}
+
+/* 容器自身的焦点环：`tabindex="-1"` 只在圈里空的时候承接焦点。 */
+.modal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.modal::backdrop {
+  background: color-mix(in srgb, var(--ink) 48%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.modal-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-3);
+  padding-bottom: var(--s-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: var(--fs-17);
+  line-height: var(--lh-snug);
+  font-weight: 650;
+  letter-spacing: var(--tracking-display);
+  color: var(--ink);
+}
+
+/* 关闭按钮：44×44 的点击区里只画一个 16px 的叉，鼠标与手指都好按。 */
+.modal-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--p-38);
+  height: var(--p-38);
+  margin: calc(var(--p-5) * -1);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-15);
+}
+
+.modal-x:hover {
+  background: var(--bg-sunk);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.modal-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 正文自己滚，不带动整块框；`minmax(0, 1fr)` 保证它肯收缩，否则长串会把框撑开。 */
+.modal-body {
+  overflow: auto;
+  min-height: 0;
+  font-size: var(--fs-15);
+  line-height: var(--lh-body);
+}
+
+.modal-lead {
+  margin: 0 0 var(--s-3);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.modal-text {
+  margin: 0 0 var(--s-4);
+}
+
+.modal-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--s-2);
+  margin: 0;
+}
+
+/* 框内按钮：与全站 .btn 同形，但不引 .btn——那样调用方得记得带两个类，
+ * 少带一个就掉样式。 */
+.modal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  padding: var(--p-8) var(--p-14);
+  border-radius: var(--radius);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.modal-btn:hover {
+  border-color: var(--ink-2);
+  background: var(--bg-sunk);
+}
+
+.modal-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 主按钮用墨底：一个框里只该有一处「就这样」的动作，蓝底会与链接色撞。 */
+.modal-btn-primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+.modal-btn-primary:hover {
+  background: var(--ink-2);
+  border-color: var(--ink-2);
+  color: var(--bg);
+}
+
+/* 触发入口：平时不抢视线，贴着正文末尾；`flex` 只为让它别拉满一整行。 */
+.modal-demo {
+  display: flex;
+  margin: var(--s-6) 0;
+}
+
+.modal-demo-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px dashed var(--line-strong);
+  background: none;
+  color: var(--muted);
+  padding: var(--p-8) var(--p-14);
+  border-radius: var(--radius);
+  font-size: var(--fs-13);
+}
+
+.modal-demo-btn:hover {
+  border-style: solid;
+  color: var(--ink);
+}
+
+.modal-demo-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--s-2);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* 窄屏：框铺满可用宽度，高度占七成，下方留一点让读者看见「后面还有页面」。 */
+@media (max-width: 640px) {
+  .modal {
+    width: calc(100vw - var(--s-3));
+    max-height: 86vh;
+    padding: var(--s-4);
+  }
+}

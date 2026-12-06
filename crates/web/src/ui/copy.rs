@@ -923,6 +923,18 @@ pub mod board {
     /// 目录表的分页标签与表名。
     pub const BOARD_PAGER: &str = "目录分页";
     pub const TABLE_LABEL: &str = "数据集目录表";
+
+    /// 导出当前筛选（W038）。文案里说清「是筛出来的这些」：读者最怕的正是
+    /// 点一下导出，拿到的是整批，然后在材料里引用了一条自己没看过的。
+    pub const EXPORT_LABEL: &str = "带走当前筛选";
+    pub const EXPORT_CSV: &str = "存成 CSV";
+    pub const EXPORT_JSON: &str = "存成 JSON";
+    /// 两个按钮的说明（悬停/读屏）。分工是「表格软件打开」与「整行全字段」。
+    pub const EXPORT_CSV_HINT: &str = "含逗号、引号的字段会按表格规则转义，Excel 直接打开";
+    pub const EXPORT_JSON_HINT: &str = "同一批行的完整字段，含嵌套的证据与解读";
+    pub fn export_hint(n: usize) -> String {
+        format!("只存筛出来的这 {n} 条，在你自己的浏览器里生成，不上传")
+    }
 }
 
 /// 结论卡：只下「符合声明 / 不符合声明 / 没测到」三种判断。
@@ -1177,4 +1189,22 @@ pub mod table {
     pub fn pager_count(total: &str, start: &str, end: &str, cur: usize, pages: usize) -> String {
         format!("共 {total} 条 · 第 {start}-{end} 条 · 第 {cur} / {pages} 页")
     }
+}
+
+/// 模态对话框。
+///
+/// 说明文字写的是**操作办法**而不是「这是一个对话框」：读者已经看见框了，
+/// 需要知道的是怎么出去、出去之后焦点在哪。
+pub mod modal {
+    /// 关闭按钮的 `aria-label`。图标本身只是两根斜线，读屏念不出意思。
+    pub const CLOSE: &str = "关闭";
+    /// 示例入口。
+    pub const DEMO_TRIGGER: &str = "打开对话框";
+    pub const DEMO_TITLE: &str = "对话框：焦点圈在框里";
+    pub const DEMO_LEAD: &str =
+        "按 Tab 走到最后一个控件会绕回第一个，Shift+Tab 反着绕，焦点出不去这块。";
+    pub const DEMO_TEXT: &str =
+        "按 Esc、点右上角的叉，或者点框外的灰底都能关掉。关掉之后焦点回到刚才那个按钮——不用重新找位置。";
+    pub const DEMO_SECOND: &str = "留在这里";
+    pub const DEMO_DISMISS: &str = "知道了";
 }

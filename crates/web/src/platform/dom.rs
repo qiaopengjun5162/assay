@@ -21,8 +21,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
 pub use web_sys::{
-    Document, DomRect, Element, Event, FocusEvent, HtmlElement, HtmlInputElement, KeyboardEvent,
-    Node, PointerEvent, Window,
+    Document, DomRect, Element, Event, FocusEvent, HtmlDialogElement, HtmlElement,
+    HtmlInputElement, KeyboardEvent, MouseEvent, Node, PointerEvent, Window,
 };
 
 /// 当前窗口。**native 下恒为 `None`**（那里没有 `document`）。
@@ -177,6 +177,42 @@ pub fn after_tick(f: impl FnOnce() + 'static) {
 /// 读一个元素属性。
 pub fn attribute(el: &Element, name: &str) -> Option<String> {
     el.get_attribute(name)
+}
+
+/// 两个节点是不是同一个（不是「内容相同」，是「就是那一个」）。
+///
+/// 点背景关对话框时要判「点的是对话框自己还是它里面的内容」——拿 `target` 与
+/// 对话框节点比表达式不走指针相等，只能比节点身份。
+pub fn same_node(a: &Node, b: &Node) -> bool {
+    a.is_same_node(Some(b))
+}
+
+/// 模态对话框此刻是不是开着（`open` 属性在不在）。
+///
+/// 读属性而不是读状态：开着与否只有浏览器说了算，调用方的信号可能晚一步。
+pub fn dialog_is_open(dialog: &Element) -> bool {
+    attribute(dialog, "open").is_some()
+}
+
+/// 以**模态**打开：进顶层、背景变 inert、`::backdrop` 出现，焦点落在对话框里。
+///
+/// 这也是「背景不可点」的全部实现——不用自己给兄弟节点逐个挂 `inert`，
+/// 漏一个就是一层「看着灰了其实还能点」。已经在顶层时浏览器会抛 `InvalidStateError`，
+/// 所以调用方先用 [`dialog_is_open`] 挡一道。
+pub fn show_modal(dialog: &Element) {
+    let Some(d) = dialog.dyn_ref::<HtmlDialogElement>() else {
+        return;
+    };
+    if let Err(e) = d.show_modal() {
+        super::error::report("show_modal", &e);
+    }
+}
+
+/// 关掉对话框。没开着时是空操作（`close()` 对已关闭的对话框不报错）。
+pub fn close_dialog(dialog: &Element) {
+    if let Some(d) = dialog.dyn_ref::<HtmlDialogElement>() {
+        d.close();
+    }
 }
 
 /// 系统是否要求减弱动效（`prefers-reduced-motion: reduce`）。

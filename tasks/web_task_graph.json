@@ -1347,7 +1347,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "模态对话框",
       "why": "要放大看一段 Lean 证明或一条样例时没有容器。模态的难点从来不是样式，是焦点与返回。",
       "files": [

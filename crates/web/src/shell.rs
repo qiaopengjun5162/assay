@@ -29,6 +29,9 @@ pub(crate) enum Route {
     Depts,
     Proofs,
     Checks,
+    /// 认不出来的路径。**不再**落回 `List`：落回榜单会让读者以为地址是有效的，
+    /// 只是内容不对；之后他照那个形状再写一遍，还是错。视图在 `views/notfound.rs`。
+    NotFound,
 }
 
 pub(crate) fn parse_route(hash: &str) -> Route {
@@ -60,7 +63,13 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     if path == "proofs" {
         return Route::Proofs;
     }
-    Route::List
+    // 空路径是首页：`#`、`#/`、`#/?p=20` 都是它。
+    if path.is_empty() {
+        return Route::List;
+    }
+    // 剩下的都认不出来。落 `NotFound`，由 `views/notfound.rs` 明说「这条链接不存在」。
+    // 此前这里回 `Route::List`，链接打错和首页长得一模一样，读者只会觉得「页面内容不对」。
+    Route::NotFound
 }
 
 /// 等一帧再滚到某个锚点。路由是 hash、视图是现渲染的，浏览器不会等元素出现，
@@ -700,8 +709,10 @@ mod tests {
 
     #[test]
     fn dept_without_slash_is_not_a_dept_page() {
-        assert_eq!(parse_route("#/dept"), Route::List);
+        // 缺斜杠认不出是哪一条，交给 404；空 hash 仍然是首页。
+        assert_eq!(parse_route("#/dept"), Route::NotFound);
         assert_eq!(parse_route(""), Route::List);
+        assert_eq!(parse_route("#/"), Route::List);
     }
 
     // 顶栏两个新入口必须能解析，否则点「部门」「证明」只会回到榜单。

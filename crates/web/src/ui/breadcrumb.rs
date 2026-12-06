@@ -62,6 +62,8 @@ pub(crate) fn trail(route: &Route) -> Vec<Crumb> {
         Route::Depts => vec![root(), here("crumb.depts")],
         Route::Proofs => vec![root(), here("crumb.proofs")],
         Route::Checks => vec![root(), here("crumb.checks")],
+        // 404 挂在根下面一级：读者至少能一眼看到「回数据集目录」这一级。
+        Route::NotFound => vec![root(), here("crumb.notfound")],
         Route::Detail(_) => vec![root(), here("crumb.detail")],
         Route::Proof(id) => vec![
             root(),
@@ -105,6 +107,8 @@ pub(crate) fn href_for(route: &Route) -> String {
         Route::Depts => "#/depts".to_string(),
         Route::Proofs => "#/proofs".to_string(),
         Route::Checks => "#/checks".to_string(),
+        // `#/404` 自己也会解析成 NotFound（`404` 不是任何已知前缀），所以它是个稳定地址。
+        Route::NotFound => "#/404".to_string(),
         Route::Detail(id) => format!("#/detail/{}", urlencoding(id)),
         Route::Proof(id) => format!("#/proof/{}", urlencoding(id)),
         Route::Dept(name) => format!("#/dept/{}", urlencoding(name)),

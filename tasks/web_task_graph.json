@@ -568,7 +568,7 @@
       "area": "shell",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "未知路由与 404 视图",
       "why": "现在乱敲 hash 会落回榜单，用户以为链接有效。错误路径要明说「这条链接不存在」，并给出回到榜单的入口。",
       "files": [
@@ -1164,7 +1164,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "部门与问题类型热力矩阵",
       "why": "部门和问题类型是两个维度，各自看都是一列数，叠起来才看得出「哪个部门集中出哪类问题」。",
       "files": [
@@ -1311,7 +1311,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "Toast 通知",
       "why": "复制成功、导出完成、恢复展板现在各自用一行静态文字，位置与时长都不一致。",
       "files": [

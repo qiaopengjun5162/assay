@@ -1,5 +1,13 @@
-/* fonts.css：归 W014 字体回退链 所有，现在是空占位。
+/* fonts.css：归 W014 字体回退链。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 字体栈定义在 tokens/type.css 的 --font-sans / --font-mono，全是系统字体：
+ * 中文有 PingFang SC / Hiragino Sans GB / Noto Sans CJK SC / Microsoft YaHei
+ * 回退，西文有 -apple-system / Segoe UI / BlinkMacSystemFont，等宽有
+ * ui-monospace / SF Mono / Menlo / Consolas。离线演练时一个字都不外呼。
+ *
+ * 这里刻意不写 @font-face / @import：任何外链字体（fonts.googleapis、
+ * fonts.gstatic）都会让断网时整页降级，甚至白屏。见 platform/fonts.rs 门禁。
+ *
+ * 首屏不隐藏文字：字体从第一帧就用系统回退可读；`fonts-ready` 只是就绪后的
+ * 可选微调钩子，不是显示正文的开关——没有它正文照样读。
  */

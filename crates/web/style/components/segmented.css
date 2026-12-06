@@ -1,5 +1,91 @@
-/* segmented.css：归 W033 分段排序 所有，现在是空占位。
+/* 分段排序控件（W033）。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 挨着搜索框放，和输入框同一个高度与圆角，视觉上是同一行工具而不是另一块面板。
+ *
+ * 选中态有三个编码叠在一起，颜色只是其中一个：
+ *   1. 字重加粗（灰度打印只剩这个和下面两条还看得见）；
+ *   2. 底边一条 2px 主色条（`::after`），像文件夹的页签一样指着「这一段是活的」；
+ *   3. 前面一个对勾（`::before`），不看位置也能读出哪一格被按下。
+ * 只换底色的话，色盲读者、灰度截图、打印稿里三格长得一模一样。
+ *
+ * 未选中格的文字用 `--ink-2` 而不是 `--muted`：`--muted` 是给辅助说明的，
+ * 这三格全都是可点的选项，得够黑。
  */
+
+.seg {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--p-2);
+  gap: var(--p-2);
+  background: var(--panel);
+}
+
+.seg-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--p-5);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 400;
+  line-height: var(--lh-snug);
+  color: var(--ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  /* 左右各留出对勾的位置：有勾时不因为多出一个字宽而跳行 */
+  padding: var(--p-6) var(--p-10) var(--p-7);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* 对勾占位：未选中时也占宽度，切过去不会把整组挤动 */
+.seg-btn::before {
+  content: "";
+  width: var(--p-10);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* 底边条：未选中时透明，选中时显形 */
+.seg-btn::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--p-6) 0;
+  height: var(--p-2);
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+.seg-btn:hover {
+  color: var(--ink);
+  background: var(--bg-sunk);
+}
+
+.seg-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.seg-btn[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 700;
+  background: var(--bg-sunk);
+}
+
+.seg-btn[aria-pressed="true"]::before {
+  content: "✓";
+}
+
+.seg-btn[aria-pressed="true"]::after {
+  background: var(--accent);
+}
+
+/* 窄容器里退化成三行也不横向溢出：搜索框那一行走 flex 换行，这里跟着换 */
+@media (max-width: 519px) {
+  .seg {
+    flex-wrap: wrap;
+  }
+}

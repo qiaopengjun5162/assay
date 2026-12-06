@@ -292,3 +292,112 @@ pub mod proof_links {
         format!("第 {col} 列 · 断言空值恰好 {count} 条")
     }
 }
+
+/// 证明页 `#/proof/<id>`：三种落空、复核明细与 Lean 原文块。
+///
+/// 这一页最像证据，所以措辞只许直说：取不到就说取不到，不退回一段示意。
+pub mod proof {
+    /// 落空一：链接里的编号不在本批数据里。
+    pub const MISSING_TITLE: &str = "找不到这份证明";
+    pub const MISSING_HINT: &str =
+        "链接里的编号不属于这份展板数据。可能是批次换了，或者链接抄漏了字符。";
+    pub const BACK_CATALOG: &str = "← 回目录";
+
+    /// 落空二：这条数据没有证明。覆盖条数由调用方给，不写死一个「前 100」——
+    /// 覆盖面随跑批变，写死就是下一条要分叉的口径。
+    pub const NO_PROOF_TITLE: &str = "这条没有证明";
+    pub fn no_proof_hint(done: usize) -> String {
+        format!(
+            "证明覆盖榜上能证的 {done} 条：这条要么排在覆盖范围之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。"
+        )
+    }
+    pub const SEE_VERDICT: &str = "看这条的体检结论";
+
+    /// 通过卡片：说清是谁复核的、复核到什么程度。
+    pub const PASS_STAMP: &str = "PASS";
+    pub const PASS_TITLE: &str = "Lean 4 内核已复核";
+    pub const PASS_HINT: &str = "报告的每个计数都由定理证明器独立校验：改一个数字，内核立即报错。";
+
+    /// 相关材料：回详情、报告的两个出口。
+    pub const XREF_LABEL: &str = "相关材料";
+    pub const BACK_DETAIL: &str = "← 返回详情";
+    pub const REPORT_OPEN: &str = "新标签看报告（.md）";
+    pub const REPORT_DOWNLOAD: &str = "下载报告（.md 纯文本）";
+
+    /// 复核明细表。
+    pub const DETAIL_TITLE: &str = "内核复核明细";
+    pub const K_INDEX: &str = "目录序号";
+    pub const K_ROWS: &str = "样例规模";
+    pub const K_THEOREMS: &str = "定理数量";
+    pub const K_SHA: &str = "快照 SHA-256";
+    pub const K_SOURCE: &str = "数据来源";
+    pub const K_COMMAND: &str = "校验命令";
+    pub const DOWNLOAD_LEAN: &str = "下载 TopProofs.lean（整份）";
+
+    /// 明细里的三个值。
+    pub fn ordinal(n: usize) -> String {
+        format!("第 {n} 条")
+    }
+    pub fn sample_size(rows: usize, cols: usize) -> String {
+        format!("{rows} 行 × {cols} 列")
+    }
+    pub fn theorem_count(n: usize) -> String {
+        format!("{n} 条")
+    }
+
+    /// Lean 原文块的标题。
+    pub const BLOCK_TITLE: &str = "这一步证的是什么";
+
+    /// 落空三：文件取不到。`{}` 是原始错误，原文照登。
+    pub const FETCH_FAIL_PRE: &str = "没能取到站点根目录的 ";
+    pub const FETCH_FAIL_MID: &str = "：";
+    pub const FETCH_FAIL_TAIL: &str =
+        " —— 这份文件是证明的原文，页面不替你复述它。可以用上面的按钮下载整份，";
+    pub const FETCH_FAIL_RUN: &str = "或在本机跑 ";
+    pub const FETCH_FAIL_RECHECK: &str = " 自己复核。";
+    /// 取文件时的状态行。
+    pub const LOADING: &str = "正在取 TopProofs.lean…";
+
+    /// 文件里没有这一段：生成侧缺口，不是页面省略。
+    pub const NO_SECTION_PRE: &str = "整份文件里没有这一段：第 ";
+    pub const NO_SECTION_MID: &str = " 条的定理没被生成。";
+    pub const NO_SECTION_TAIL: &str =
+        "这是生成侧的缺口，不是页面省略——别把「这里没有」读成「证明不成立」。";
+
+    /// 定理条数与元数据列数不一致：`got` 是文件里的条数，`want` 是元数据说的列数。
+    /// 两者不一致说明文件与 data.json 不是同一次生成，所以要以文件为准并提 issue。
+    pub fn drift(got: usize, want: usize) -> String {
+        format!(
+            "注意：文件的这段里有 {got} 条定理，元数据写的是 {want} 列。两者不一致说明文件与 data.json 不是同一次生成，请以文件为准并提 issue。"
+        )
+    }
+
+    /// 原文块前的说明：逐字复制、行号可核对、定理名可点。
+    pub const RAW_PRE: &str = "以下是这份数据集在 ";
+    pub const RAW_MID: &str = " 里的原文，未做任何改写。";
+    pub const RAW_LINE_PRE: &str = "行号是文件里的真实行号（";
+    pub const RAW_LINE_MID: &str = " 能对得上）；定理名可以点，得到一条指向这条定理的固定链接。";
+    pub const RAW_LABEL: &str = "TopProofs.lean 原文";
+
+    /// 中间省略的行数：样例行与定理在文件里隔得很远，不说明会让人以为行号坏了。
+    pub fn gap_lines(n: usize) -> String {
+        format!("⋯ 中间省略了 {n} 行（其余数据集的 rows 定义）")
+    }
+
+    /// 原文块后的读法：1 是空值，定理说的就是第 N 列有几条，内核穷举。
+    pub const READ_PRE: &str =
+        "每一行是一条真实样例记录，1 表示空值；定理断言「第 N 列恰好有 K 条空值」，";
+    pub const READ_MID: &str = "由 ";
+    pub const READ_TAIL: &str = " 交给内核穷举。";
+
+    /// 取文件失败的三句原始错误，原文照登，别改写成「加载失败」。
+    pub fn fetch_failed(e: &str) -> String {
+        format!("请求没发出去（网络或跨域限制）：{e}")
+    }
+    pub fn http_status(code: u16) -> String {
+        format!("服务器返回 HTTP {code}")
+    }
+    pub fn body_unreadable(e: &str) -> String {
+        format!("拿到了内容但没能当文本读：{e}")
+    }
+}

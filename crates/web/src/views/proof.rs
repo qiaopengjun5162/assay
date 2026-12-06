@@ -16,6 +16,8 @@
 use crate::model::Data;
 use crate::shell::{hash_query_string, query_value, scroll_to_id_instant, urlencoding, Route};
 use crate::ui::breadcrumb::Breadcrumb;
+use crate::ui::copy::proof as text;
+use crate::ui::copy::proof_links;
 use crate::views::proof_links::BackToDataLink;
 use leptos::prelude::*;
 
@@ -155,9 +157,9 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> AnyVie
     let Some(r) = data.datasets.iter().find(|r| r.id == id).cloned() else {
         return view! {
             <Breadcrumb route=route />
-            <h1 class="detail-title">"找不到这份证明"</h1>
-            <p class="hint">"链接里的编号不属于这份展板数据。可能是批次换了，或者链接抄漏了字符。"</p>
-            <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
+            <h1 class="detail-title">{text::MISSING_TITLE}</h1>
+            <p class="hint">{text::MISSING_HINT}</p>
+            <p class="verify"><a class="btn" href="#/">{text::BACK_CATALOG}</a></p>
         }
         .into_any();
     };
@@ -167,11 +169,9 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> AnyVie
         return view! {
             <Breadcrumb route=route />
             <h1 class="detail-title">{r.name.clone()}</h1>
-            <section class="panel"><h2>"这条没有证明"</h2>
-            <p class="hint">{format!(
-                "证明覆盖榜上能证的 {done} 条：这条要么排在覆盖范围之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。"
-            )}</p>
-            <p><a class="btn" href=format!("#/detail/{}", urlencoding(&r.id))>"看这条的体检结论"</a></p>
+            <section class="panel"><h2>{text::NO_PROOF_TITLE}</h2>
+            <p class="hint">{text::no_proof_hint(done)}</p>
+            <p><a class="btn" href=format!("#/detail/{}", urlencoding(&r.id))>{text::SEE_VERDICT}</a></p>
             </section>
         }
         .into_any();
@@ -185,28 +185,28 @@ pub(crate) fn proof_view(data: Data, id: &str, route: RwSignal<Route>) -> AnyVie
         <Breadcrumb route=route />
         <h1 class="detail-title">{r.name.clone()}</h1>
         <div class="pass-card">
-            <div class="stamp">"PASS"</div>
-            <div><b>"Lean 4 内核已复核"</b><p class="hint">"报告的每个计数都由定理证明器独立校验：改一个数字，内核立即报错。"</p></div>
+            <div class="stamp">{text::PASS_STAMP}</div>
+            <div><b>{text::PASS_TITLE}</b><p class="hint">{text::PASS_HINT}</p></div>
         </div>
-        <nav class="xrefs" aria-label="相关材料">
+        <nav class="xrefs" aria-label=text::XREF_LABEL>
             <a class="btn" href=format!("#/detail/{}", urlencoding(&xref_id))
-               on:click=move |_| route.set(Route::Detail(xref_id.clone()))>"← 返回详情"</a>
+               on:click=move |_| route.set(Route::Detail(xref_id.clone()))>{text::BACK_DETAIL}</a>
             {r.report.then(|| view! {
-                <a class="btn" href=report_href.clone() target="_blank" rel="noopener">"新标签看报告（.md）"</a>
-                <a class="btn" href=report_href.clone() download>"下载报告（.md 纯文本）"</a>
+                <a class="btn" href=report_href.clone() target="_blank" rel="noopener">{text::REPORT_OPEN}</a>
+                <a class="btn" href=report_href.clone() download>{text::REPORT_DOWNLOAD}</a>
             })}
         </nav>
         <section class="panel">
-            <h2>"内核复核明细"</h2>
+            <h2>{text::DETAIL_TITLE}</h2>
             <table class="kv">
-                <tr><th>"目录序号"</th><td>{format!("第 {} 条", p.index + 1)}</td></tr>
-                <tr><th>"样例规模"</th><td>{format!("{} 行 × {} 列", p.rows, p.cols)}</td></tr>
-                <tr><th>"定理数量"</th><td>{format!("{} 条", p.cols)}</td></tr>
-                <tr><th>"快照 SHA-256"</th><td>{p.sha256.clone()}</td></tr>
-                <tr><th>"数据来源"</th><td>{p.source.clone().unwrap_or_else(|| "live".into())}</td></tr>
-                <tr><th>"校验命令"</th><td><code>"lean TopProofs.lean"</code></td></tr>
+                <tr><th>{text::K_INDEX}</th><td>{text::ordinal(p.index + 1)}</td></tr>
+                <tr><th>{text::K_ROWS}</th><td>{text::sample_size(p.rows, p.cols)}</td></tr>
+                <tr><th>{text::K_THEOREMS}</th><td>{text::theorem_count(p.cols)}</td></tr>
+                <tr><th>{text::K_SHA}</th><td>{p.sha256.clone()}</td></tr>
+                <tr><th>{text::K_SOURCE}</th><td>{p.source.clone().unwrap_or_else(|| "live".into())}</td></tr>
+                <tr><th>{text::K_COMMAND}</th><td><code>"lean TopProofs.lean"</code></td></tr>
             </table>
-            <p><a class="btn" href="TopProofs.lean" download>"下载 TopProofs.lean（整份）"</a></p>
+            <p><a class="btn" href="TopProofs.lean" download>{text::DOWNLOAD_LEAN}</a></p>
         </section>
         <LeanBlock dataset=id.to_string() index=index cols=p.cols />
     }
@@ -237,36 +237,34 @@ fn LeanBlock(dataset: String, index: usize, cols: usize) -> impl IntoView {
 
     view! {
         <section class="panel lean-panel">
-            <h2>"这一步证的是什么"</h2>
+            <h2>{text::BLOCK_TITLE}</h2>
             {move || {
                 let fail = err.get();
                 if !fail.is_empty() {
                     return view! {
                         <p class="hint">
-                            "没能取到站点根目录的 " <code>"TopProofs.lean"</code> "：" {fail}
-                            " —— 这份文件是证明的原文，页面不替你复述它。可以用上面的按钮下载整份，"
-                            "或在本机跑 " <code>"lean TopProofs.lean"</code> " 自己复核。"
+                            {text::FETCH_FAIL_PRE} <code>"TopProofs.lean"</code> {text::FETCH_FAIL_MID} {fail}
+                            {text::FETCH_FAIL_TAIL}
+                            {text::FETCH_FAIL_RUN} <code>"lean TopProofs.lean"</code> {text::FETCH_FAIL_RECHECK}
                         </p>
                     }.into_any();
                 }
                 match lean.get() {
                     None => view! {
-                        <p class="hint" role="status">"正在取 TopProofs.lean…"</p>
+                        <p class="hint" role="status">{text::LOADING}</p>
                     }.into_any(),
                     Some(text) => match section(&text, index) {
                         None => view! {
                             <p class="hint">
-                                "整份文件里没有这一段：第 " {index + 1} " 条的定理没被生成。"
-                                "这是生成侧的缺口，不是页面省略——别把「这里没有」读成「证明不成立」。"
+                                {text::NO_SECTION_PRE} {index + 1} {text::NO_SECTION_MID}
+                                {text::NO_SECTION_TAIL}
                             </p>
                         }.into_any(),
                         Some(sec) => {
                             // 定理条数与样例列数不一致时先说出来，别让读者自己数。
                             let want = cols;
                             let got = sec.theorems.len();
-                            let drift = (got != want).then(|| format!(
-                                "注意：文件的这段里有 {got} 条定理，元数据写的是 {want} 列。两者不一致说明文件与 data.json 不是同一次生成，请以文件为准并提 issue。"
-                            ));
+                            let drift = (got != want).then(|| text::drift(got, want));
                             section_view(&dataset, sec, target.as_deref(), drift)
                         }
                     },
@@ -316,7 +314,7 @@ fn section_view(
                 .unwrap_or_default();
             let is_target = target == Some(t.name.as_str());
             // 列号与计数是内核要验的那两个数：给鼠标用户一句白话，屏幕阅读器读到的是同一个串。
-            let note = format!("第 {} 列 · 断言空值恰好 {} 条", t.col, t.count);
+            let note = proof_links::theorem_note(t.col, t.count);
             let line_no = t.line.to_string();
             let class = if is_target {
                 "ln theorem-line is-target"
@@ -352,20 +350,20 @@ fn section_view(
         {title.map(|t| view! { <p class="hint lean-title">{t}</p> })}
         {drift.map(|d| view! { <p class="load-notice" role="status">{d}</p> })}
         <p class="hint">
-            "以下是这份数据集在 " <code>"TopProofs.lean"</code> " 里的原文，未做任何改写。"
-            "行号是文件里的真实行号（" <code>"sed -n '<行号>p' TopProofs.lean"</code>
-            " 能对得上）；定理名可以点，得到一条指向这条定理的固定链接。"
+            {text::RAW_PRE} <code>"TopProofs.lean"</code> {text::RAW_MID}
+            {text::RAW_LINE_PRE} <code>"sed -n '<行号>p' TopProofs.lean"</code>
+            {text::RAW_LINE_MID}
         </p>
-        <ol class="lean-lines" aria-label="TopProofs.lean 原文">
+        <ol class="lean-lines" aria-label=text::RAW_LABEL>
             {rows}
             {gap.map(|n| view! {
-                <li class="gap" aria-hidden="true">{format!("⋯ 中间省略了 {n} 行（其余数据集的 rows 定义）")}</li>
+                <li class="gap" aria-hidden="true">{text::gap_lines(n)}</li>
             })}
             {theorems}
         </ol>
         <p class="hint">
-            "每一行是一条真实样例记录，1 表示空值；定理断言「第 N 列恰好有 K 条空值」，"
-            "由 " <code>"by decide"</code> " 交给内核穷举。"
+            {text::READ_PRE}
+            {text::READ_MID} <code>"by decide"</code> {text::READ_TAIL}
         </p>
     }
     .into_any()
@@ -379,13 +377,13 @@ async fn fetch_lean() -> Result<String, String> {
     let resp = gloo_net::http::Request::get("TopProofs.lean")
         .send()
         .await
-        .map_err(|e| format!("请求没发出去（网络或跨域限制）：{e}"))?;
+        .map_err(|e| text::fetch_failed(&e.to_string()))?;
     if !resp.ok() {
-        return Err(format!("服务器返回 HTTP {}", resp.status()));
+        return Err(text::http_status(resp.status()));
     }
     resp.text()
         .await
-        .map_err(|e| format!("拿到了内容但没能当文本读：{e}"))
+        .map_err(|e| text::body_unreadable(&e.to_string()))
 }
 
 #[cfg(test)]

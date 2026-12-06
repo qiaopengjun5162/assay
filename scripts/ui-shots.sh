@@ -209,10 +209,17 @@ done
 
 # 跑一个视图：一次 Chrome 同时产出 dump-dom（测量结果）与 PNG（截图）。
 # 两个产物来自同一帧——截图不会和断言各看各的。
+#
+# `--disable-features=OverlayScrollbar` 不是随便加的：macOS 的滚动条是覆盖式的，
+# 不占布局宽度（clientWidth == 390 == 100vw），而 CI 的 Linux 与真实 Windows 是经典
+# 滚动条，占 15px（clientWidth == 375 但 100vw 仍是 390）。于是「用 100vw 做出的通栏
+# 出血」在本地永远看不出问题，在别人机器上多出一条横向滚动条——实测过一次，见
+# views/board.css 首屏那段。强制经典滚动条后，本地和 CI 量的是同一把尺子。
 shoot() { # view src ready -> 打印探针输出 + SHOT 行
   local view="$1" png="$OUT/$1.png"
   write_probe "$view" "$2" "$3"
   "$CHROME" --headless=new --no-sandbox --disable-gpu \
+    --disable-features=OverlayScrollbar \
     --virtual-time-budget=30000 --window-size=390,844 \
     --screenshot="$png" --dump-dom \
     "http://127.0.0.1:$PORT/$PROBE" 2>/dev/null \

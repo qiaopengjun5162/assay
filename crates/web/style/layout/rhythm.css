@@ -1,9 +1,22 @@
-/* 阅读节奏：章标题与「继续往下」的提示。
+/* 阅读节奏：章节标题与「继续往下」的提示。
  *
- * 这一段是全站留白的基准。W020 会用间距令牌重写，但现在先把散落的两个规则收进来：
- * 章节标题的上下边距、以及首屏末尾那句滚动提示。
+ * 区块标题（h2.section）用 20px/700，比正文大一档就够。原来是 17px，
+ * 和卡片标题（14px）只差 3px，一屏里看不出层级——层级不是靠颜色区分的，
+ * 是靠「字号 × 间距」这两件事一起做出来的。
+ *
+ * 区块标题上面 40px、下面 12px：上大下小，标题才会「粘」住它自己的内容，
+ * 而不是飘在两个区块中间。
  */
-/* ---------- 章节节奏 ---------- */
-h2.section { font-size: 17px; margin: 26px 0 12px; }
+h2.section {
+  font-size: var(--fs-20);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.01em;
+  margin: var(--s-7) 0 var(--s-3);
+  font-weight: 700;
+}
 
-.scroll-hint { color: var(--muted); font-size: 13px; margin: 18px 0 0; }
+.scroll-hint {
+  color: var(--muted);
+  font-size: var(--fs-13);
+  margin: var(--s-4) 0 0;
+}

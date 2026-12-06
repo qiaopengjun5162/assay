@@ -5,7 +5,9 @@
 
 use crate::model::Data;
 use crate::pager;
-use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route, SiteFooter};
+use crate::shell::{
+    fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route, SiteFooter,
+};
 use crate::views::board::{list_view, Filters};
 use crate::views::dashboard::{checks_page, dept_view, depts_index};
 use crate::views::detail::{detail_view, proof_view, proofs_index};
@@ -169,14 +171,50 @@ pub fn App() -> impl IntoView {
                     let _ = el.dyn_ref::<web_sys::HtmlElement>().map(|h| h.focus());
                 }
             }>"跳到主要内容"</a>
+            {/* 顶栏之上的一条仪表行：状态灯 + 本批规模 + 存证/证明条数 + 批次日期。
+
+                `aria-hidden` 是刻意的：这四个数在下面的 KPI 区和正文里各有一份，
+                读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
+                而是让页面看起来**在运行**——一条持续存在的状态行，比任何一处
+                大字号都更能说明「这是一台仪器，不是一份 PDF」。 */}
+            <div class="instrument" aria-hidden="true">
+                <span class="inst-led"></span>
+                <span class="inst-pair"><b>"SYSTEM"</b>"ONLINE"</span>
+                <span class="inst-sep"></span>
+                {move || data.get().map(|d| {
+                    let s = &d.summary;
+                    view! {
+                        <span class="inst-pair"><b>"RECORDS"</b>{fmt_num(s.audited)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"EVIDENCE"</b>{fmt_num(s.evidence_count as u64)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"PROOF"</b>{fmt_num(s.proof_count as u64)}</span>
+                        <span class="inst-sep"></span>
+                        <span class="inst-pair"><b>"BATCH"</b>{d.generated_at.clone()}</span>
+                    }
+                })}
+                <span class="inst-tail"><span class="inst-caret"></span></span>
+            </div>
             <header class="topbar">
                 <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
                 <div class="top-meta">{move || source_label.get()}</div>
                 <nav class="top-nav" aria-label="主导航">
-                    <a href="#/" on:click=move |_| { route.set(Route::List); }>"数据集目录"</a>
-                    <a href="#/depts" on:click=move |_| { route.set(Route::Depts); }>"部门"</a>
-                    <a href="#/proofs" on:click=move |_| { route.set(Route::Proofs); }>"证明"</a>
-                    <a href="#/checks" on:click=move |_| { route.set(Route::Checks); }>"判定规则"</a>
+                    {/* 当前所在的那一项要能被指出来两次：给眼睛的是样式（`aria-current`
+                        选择器在 topbar.css 里），给读屏的是这个属性本身。只做视觉高亮，
+                        屏幕阅读器用户就永远不知道自己站在哪一页。
+                        详情页归「数据集目录」：从榜单点进去，面包屑的上一级就是它。 */}
+                    <a href="#/" aria-current=move || {
+                        matches!(route.get(), Route::List | Route::Detail(_)).then_some("page")
+                    } on:click=move |_| { route.set(Route::List); }>"数据集目录"</a>
+                    <a href="#/depts" aria-current=move || {
+                        matches!(route.get(), Route::Depts | Route::Dept(_)).then_some("page")
+                    } on:click=move |_| { route.set(Route::Depts); }>"部门"</a>
+                    <a href="#/proofs" aria-current=move || {
+                        matches!(route.get(), Route::Proofs | Route::Proof(_)).then_some("page")
+                    } on:click=move |_| { route.set(Route::Proofs); }>"证明"</a>
+                    <a href="#/checks" aria-current=move || {
+                        (route.get() == Route::Checks).then_some("page")
+                    } on:click=move |_| { route.set(Route::Checks); }>"判定规则"</a>
                 </nav>
                 <div class="load-own">
                     <label class="load-btn" title="选一个自己用 assay export 导出的 data.json，网页立刻改成你的数据">
@@ -289,7 +327,7 @@ pub fn App() -> impl IntoView {
                     .into_any()
                 }
                 (Some(d), Route::Proofs) => proofs_index(d, route, proofs_page).into_any(),
-                (Some(d), Route::Checks) => checks_page(d).into_any(),
+                (Some(d), Route::Checks) => checks_page(d, route).into_any(),
             }}
             </main>
             {move || data.get().map(|d| view! {

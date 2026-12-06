@@ -216,6 +216,14 @@ mod tests {
         assert!(r.title.contains("按指定阈值"));
         assert!(r.disclaimer.contains("非尺子结论"));
         assert_eq!(r.ruleset_fingerprint.len(), 64, "SHA-256 十六进制 64 位");
+        // 演示阈值必须真的铺满规则集。只断言「来源 = demo」的话，
+        // `demo_thresholds` 被改成返回空表也照过——那是这个功能最安静的失效方式：
+        // 报告每一行都合规，只因为根本没有行。
+        assert!(!r.items.is_empty(), "演示阈值不能是空表：空表 = 谁都不拦");
+        assert!(
+            r.items.iter().all(|i| i.threshold == 1),
+            "演示档固定阈值 1，改了就与报告里的「演示阈值」说明不符"
+        );
     }
 
     #[test]

@@ -215,7 +215,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -323,6 +323,14 @@ clean-out-selftest:
 check-unsafe:
     ./scripts/check-unsafe.sh --selftest
     ./scripts/check-unsafe.sh
+
+# PR 的 base 必须是开发主干。本仓库有两条线（开发主干 refactor/raw-table / 部署边界 main），
+# 两者都没有分支保护，而单人仓库里保护也挡不住 owner——「PR 合错分支」只能靠这道门禁挡。
+# 只在 CI 的 pull_request 上有效：本地没有「这个 PR 要合到哪」这个事实，实跑就是跳过，
+# 判定逻辑的可信度由 --selftest 的 4 组非法输入提供。
+check-pr-target:
+    ./scripts/check-pr-target.sh --selftest
+    ./scripts/check-pr-target.sh
 
 # README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
 # 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。

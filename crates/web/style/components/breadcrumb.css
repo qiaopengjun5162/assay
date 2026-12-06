@@ -1,7 +1,45 @@
 /* 面包屑：从榜单跳进详情之后，告诉读者「你还在哪个批次里」。
  *
  * 正文里的链接不能只靠颜色区分——色盲和灰度屏上就看不出来，所以下划线留着。
+ * 层级用 ol/li 表达，样式只管排版：读屏靠「列表第几项 / 共几项」播报层级，
+ * 一串 a 加斜杠在它嘴里只是一串斜杠。
  */
-.crumb { padding: 22px 0 6px; font-size: 14px; color: var(--muted); }
-/* 正文里夹着的链接不能只靠颜色区分：色盲和灰度屏上就看不出来了。 */
-.crumb a { text-decoration: underline; text-underline-offset: 3px; }
+.crumb {
+  padding: 22px 0 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.crumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.crumb li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.crumb a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* 当前页没有链接，但不能看起来像坏掉的链接：用正文色加一档字重，
+ * 「这就是我现在所在的位置」是可读的信号，而不是禁用态。 */
+.crumb [aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* 手机上一条长部门名会撑破一行：允许换行，且不把层级拆得看不出顺序。 */
+@media (max-width: 640px) {
+  .crumb {
+    padding-top: 16px;
+  }
+  .crumb ol {
+    row-gap: 4px;
+  }
+}

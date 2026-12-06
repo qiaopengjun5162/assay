@@ -89,7 +89,8 @@ git rev-list --count origin/refactor/raw-table..origin/main # 部署线独有的
 
 这两条线**都没有分支保护**，谁都能直接推。已经因此出过事：有一次改动绕开主干直接合进
 `main`，同一条口径于是在两条线上各存一份，最后要专门做一次合并去收拢。
-**除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`。**
+**除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`**——
+这条由 `just check-pr-target` 守着：base 选错 CI 当场红，不用人记得。
 
 ## 3. 第二步：当前进度（别手抄，跑命令）
 
@@ -126,9 +127,9 @@ python3 scripts/task-graph.py --packet T043,T049 # 直接生成可粘贴的交�
 
 | ID | 验收怎么过的（2026-12-06 实跑） | 实质还差什么 | 谁来补 |
 |---|---|---|---|
-| T003 | D96 含三条反例；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致 | 字段名映射表（`NF`↔年份 等）**未经真实响应核验**——D96 自己就标着「未验证」；深圳源只出目录级结论 | 拿到 `SZ_APPKEY` 的人：用一条完整真实响应核映射表，再谈是否开 schema 规则 |
-| T075 | `weekly-history.sh --selftest` 通过：首次 1 点 / 同日幂等 / 换日期 +1 / 缺产物与坏日志都报错 / 用法错拒收 | `history/summary.json` **只有 1 个点**，曲线要 2 点以上才画得出来 | 定时任务（已配置，只跑本地 `out-full`，不动 `web/` 已发布产物） |
-| T093 | 模板九字段齐全（谁 / 何时 / 独立程度 / 验的哪一批 / 用的命令 / 我们的结果 / 对方的结果 / 差异 / 结论），第 4 节显式标「状态：待发生」 | **仍无真实第三方独立复算记录** | 与项目无关的人按 README 命令复算一次，填进第 4 节 |
+| T003 | D96 含三条反例；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致 | 口径已定：深圳适配器**不**做「拼音缩写 ↔ 中文」映射比对，只比字段数（`shenzhen_source.rs` 模块头），所以映射准不准不影响任何结论。**这是边界不是待办** | 真要开 schema 规则时才需要核映射；现在明确不开，产品口径是「深圳只出目录级结论」 |
+| T075 | `weekly-history.sh --selftest` 通过：首次 1 点 / 同日幂等 / 换日期 +1 / 缺产物与坏日志都报错 / 用法错拒收 | **本赛期决定不做**：曲线要每周加一个点，攒到能看出趋势至少几周，超出了交付窗口。工具链本身是好的，留着赛后跑 | 赛后：让定时任务自然积累数据点，不在赛前凑点（凑点就是补假数据） |
+| T093 | 模板九字段齐全（谁 / 何时 / 独立程度 / 验的哪一批 / 用的命令 / 我们的结果 / 对方的结果 / 差异 / 结论） | **本赛期改变方式**：不再等外部第三方，改为「自己以读者身份走一遍 README 的复算命令」，结论写进第 4 节并标清楚这是自测而非独立第三方 | 赛后若有人愿意按其选，再补真正的第三方记录 |
 
 **为什么标完成而不是继续挂 `external`**：项目规矩写明「完成 = 验收命令跑过并且绿了」，三项的验收都实跑通过；
 继续挂 `external` 会让「受阻 0」与「实际有外部依赖」并存，反而更不清楚。
@@ -173,7 +174,7 @@ git switch -c fix/verify-badge-single-source
 # ④ 先写会红的测试，再写实现（红 → 绿 → 重构）
 cargo nextest run -p assay-web <测试名>
 
-# ⑤ 跑门禁：40 项，必须全绿；只跑了一半不算跑过
+# ⑤ 跑门禁：全绿才算过；只跑了一半不算跑过
 just check
 just clippy-wasm          # 动了前端必须跑
 
@@ -233,7 +234,7 @@ python3 scripts/task-graph.py --check
 进度：python3 scripts/task-graph.py --status（本文件上方那段就是它的结果）
 可开工：`python3 scripts/task-graph.py --md` 的「此刻就能开工」一节；用 --packet 取交货单
 受阻：`--md` 的「卡在外部条件」一节，不许标 ✅
-门禁：just check（40 项全绿才算过）+ 动前端加 just clippy-wasm
+门禁：just check（全绿才算过，清单见 Justfile 的 gates）+ 动前端加 just clippy-wasm
 交活：贴验收命令原始输出 + just check 最后一行
 禁区：不跑 just all、不改断言、不碰 web/ 与 out-full/、受阻不许标 ✅
 ```

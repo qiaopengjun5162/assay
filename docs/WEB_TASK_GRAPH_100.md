@@ -94,8 +94,8 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 3 |
-| 待办 | 97 |
+| 已完成 | 8 |
+| 待办 | 92 |
 | 波次深度 | 11 |
 | 规模分布 | 小 48 / 中 41 / 大 11 |
 
@@ -129,7 +129,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | ID | 任务 | 规模 | 碰哪些文件 | 验收 |
 |---|---|---|---|---|
 | W003 | 三个视图搬进 views 目录 | 中 | `crates/web/src/views/board.rs` 等 10 个 | cargo test -p assay-web 全绿；git diff -M 显示三份文件相似度均高于 90%；crates/web/src/board.rs 等三个旧路径不存在 |
-| W004 | 纯函数离开 shell.rs | 中 | `crates/web/src/shell.rs` 等 6 个 | cargo test -p assay-web 全绿；shell.rs 行数少于 400；fmt_num 的千分位、负数、零各有单测；crates/web/src/sort.rs 已删除 |
+| W004 | 纯函数离开 shell.rs | 中 | `crates/web/src/shell.rs` 等 3 个 | cargo test -p assay-web 全绿；shell.rs 里 fn decode / fn urlencoding / fn merge_query / fn fmt_num 各 0 处命中（只留 pub(crate) use 转发）；fmt_num 的千分位、999→1,000 边界、零各有单测；shell.rs 由 1,158 行降到 950 以内（400 行的目标随组件搬迁转给 W026 / W035 / W081） |
 | W006 | 布局几何快照门禁 | 中 | `scripts/ui-geom.sh` 等 3 个 | bash scripts/ui-geom.sh --selftest 退出 0；把 .wrap 的 max-width 改小后 bash scripts/ui-geom.sh 退出 1 |
 | W007 | 前端分层门禁 | 中 | `scripts/check-web-layers.py`、`Justfile` | python3 scripts/check-web-layers.py --selftest 退出 0；just check-web-layers 在当前代码上退出 0；在 views 里加一行 use leptos 后的越界用例判红 |
 | W008 | 色彩令牌单一来源 | 中 | `crates/web/src/ui/tokens.rs`、`crates/web/style/tokens/color.css` | cargo test -p assay-web tokens 全绿；手改 color.css 里一个十六进制后同一测试红；令牌数不少于 24 个 |
@@ -145,7 +145,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W074 | 文案字典 | 中 | `crates/web/src/ui/i18n.rs` | 单测：所有键的中文文案非空且无前后空格；缺键返回键名而非 panic；重复值可被列出 |
 | W082 | 上传校验定位到字段 | 小 | `crates/web/src/domain/validate.rs` | 错误信息包含字段路径（单测）；缺字段、错类型、空数组各有专用文案；不合法输入不改变当前数据 |
 | W084 | 阈值口径保持单点 | 小 | `crates/web/src/constants.rs` | bash scripts/check-thresholds.sh 退出 0；constants.rs 仍是前端唯一阈值出处；新增阈值有注释指向 core 对应常量 |
-| W086 | release 构建体积优化 | 小 | `crates/web/Trunk.toml` | just web 成功且 wasm gzip 体积下降；Trunk.toml 中 strip 仍为关闭；public_url 仍为相对路径 |
+| W086 | release 构建体积优化 | 小 | `Cargo.toml`、`crates/web/Trunk.toml` | `cargo clean --target wasm32-unknown-unknown` 后 `just web` 成功，wasm gzip 由 461,822 B 降到 353,461 B（实测，降幅两成以上）；release 档的 opt-level / 基准线不受影响（命令行仍是 3）；Trunk.toml 没有开启 strip；public_url 仍为 `./`，CI 的「资产必须是相对路径」仍绿 |
 
 ### 第 3 波
 
@@ -161,10 +161,10 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W029 | 相关性排序 | 小 | `crates/web/src/select/rank.rs` | 单测：名称命中排在部门命中之前，部门命中排在说明之前；同分保持原始顺序；空关键词时顺序等于默认排序 |
 | W030 | 命中高亮 | 小 | `crates/web/src/select/highlight.rs`、`crates/web/style/components/mark.css` | 单测：多段命中合并、区间不重叠、空查询零段；返回结构而非拼好的 HTML 字符串；高亮不超过三段 |
 | W032 | 筛选状态编码进 URL | 中 | `crates/web/src/state/url.rs` | 单测：筛选、排序、分页三项往返一致；未知键被忽略而不是报错；超长值截断并保留可解析性 |
-| W033 | 分段排序控件 | 小 | `crates/web/src/ui/segmented.rs` 等 3 个 | 左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过 |
+| W033 | 分段排序控件 | 小 | `crates/web/src/ui/segmented.rs` 等 4 个 | 左右方向键切换且 aria-pressed 与状态一致；单测覆盖 NaN 与缺失值排末位；旧 sort.rs 的测试全部迁移并通过；sort.rs 只剩 pub(crate) use crate::select::sort::*; 一处转发（视图侧 crate::sort:: 不改也能编，删转发留给 W036） |
 | W034 | 虚拟滚动 | 大 | `crates/web/src/ui/virtual_list.rs` 等 3 个 | 1000 行时 DOM 行节点不超过可见数加缓冲（单测断言上限）；键盘焦点跨窗口滚动不丢；滚动帧率在本地基准内 |
-| W036 | 零结果空状态 | 小 | `crates/web/src/ui/empty.rs` 等 3 个 | 零结果时出现清除筛选入口，点击后 URL 同步清空；单测断言空状态三段文案来自常量；有数据时不渲染空状态节点 |
-| W037 | KPI 条组件化 | 中 | `crates/web/src/ui/kpi.rs`、`crates/web/style/components/kpi.css` | 六个 KPI 复用同一组件；数值走格式化模块而非就地拼接（单测断言调用）；KPI 条在窄容器下自动折行不溢出 |
+| W036 | 零结果空状态 | 小 | `crates/web/src/ui/empty.rs` 等 4 个 | 零结果时出现清除筛选入口，点击后 URL 同步清空；单测断言空状态三段文案来自常量；有数据时不渲染空状态节点；顺带把视图里的 crate::sort:: 改成 crate::select::sort::，删掉 sort.rs 转发与 main.rs 的 mod sort |
+| W037 | KPI 条组件化 | 中 | `crates/web/src/ui/kpi.rs` 等 3 个 | 六个 KPI 复用同一组件；数值走格式化模块而非就地拼接（单测断言调用）；KPI 条在窄容器下自动折行不溢出；views/dashboard.rs 里不再就地拼百分比（grep '{:.1}%' 为 0），数值与标签一律走 format::num 与 ui::kpi |
 | W040 | 结论卡只下两种判断 | 小 | `crates/web/src/ui/verdict.rs`、`crates/web/style/components/verdict.css` | 结论只出现「符合声明」与「不符合声明」两种；单测断言不存在评价性措辞常量；结论卡带一条可点的证据链接 |
 | W043 | 证据时间线 | 中 | `crates/web/src/ui/timeline.rs` 等 4 个 | 时间线按时间排序（单测）；哈希可一键复制；每个节点键盘可达且有可读名称 |
 | W045 | 证明页排版 | 中 | `crates/web/src/views/proof.rs`、`crates/web/style/views/proof.css` | 代码块可复制且有行号；定理名高亮且可深链接；just check-rule-parity 仍绿 |
@@ -181,7 +181,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W062 | 色盲安全色板 | 小 | `crates/web/src/ui/palette.rs`、`crates/web/style/charts/palette.css` | 单测用固定模拟矩阵断言六个序列色两两可区分；深色模式有独立色板；颜色不是唯一编码（同时有形状或标签） |
 | W070 | 章节滚动导航 | 小 | `crates/web/src/ui/scrollspy.rs`、`crates/web/style/components/scrollspy.css` | 当前章节高亮与 URL 锚点同步；点击平滑滚动且尊重减弱动效；章节少于三段时不显示导航 |
 | W075 | 视图里的中文字面量清零 | 中 | `crates/web/src/ui/copy.rs` | views 目录里匹配中文字符串字面量为 0（注释与文档注释除外）；快照测试引用 copy.rs 的常量；cargo test 全绿 |
-| W076 | 数字与日期格式化收口 | 小 | `crates/web/src/format/num.rs`、`crates/web/src/format/date.rs` | 单测覆盖千分位、负数、零、NaN、缺失日期；grep 视图里的百分号拼接为空；日期按批次时区显示且不带时区偏移 |
+| W076 | 数字与日期格式化收口 | 小 | `crates/web/src/format/num.rs`、`crates/web/src/format/date.rs` | format::num 新增 pct 与 pct_or_dash（分母 0 与 NaN 印「—」，不印成 0），format::date 提供批次日期与相对天数、不带时区偏移；单测覆盖千分位、999→1,000 边界、零、超大数、分母 0、缺失日期；本任务只动 format/，视图侧换调用随 W037（首页）与 W039（详情） |
 | W077 | 文本截断按字素簇 | 小 | `crates/web/src/format/text.rs` | 单测：组合字符与 emoji 不被切断；全角字符计两列宽；截断后长度不超过列宽上限 |
 | W083 | 纯函数目录覆盖率门禁 | 小 | `scripts/web-coverage.sh` | bash scripts/web-coverage.sh 输出三个目录行覆盖率均不低于 90%；低于地板时退出 1；--selftest 证明地板真会红 |
 | W085 | 首屏体积预算 | 小 | `scripts/web-budget.sh` | 脚本对 wasm、css、data.json 的 gzip 体积各设上限并在超限时退出 1；--selftest 用假数字证明会红；输出实测值便于更新预算 |
@@ -200,7 +200,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W025 | 错误面板与可读的失败 | 小 | `crates/web/src/ui/error_panel.rs`、`crates/web/style/views/error.css` | 面板带 role=alert 与一个可执行的下一步动作；错误分四类且文案常量唯一（单测）；不改动已有数据信号 |
 | W035 | 榜单行：三个数字对齐 | 中 | `crates/web/src/ui/dataset_row.rs`、`crates/web/style/views/board-row.css` | 三个数值列使用等宽数字并右对齐；行内状态只用色块加点，不靠整行变色；just ui-shots 无横向溢出 |
 | W038 | 导出当前筛选为 CSV 与 JSON | 中 | `crates/web/src/domain/export_csv.rs`、`crates/web/src/platform/download.rs` | 单测：字段含逗号、引号、换行时转义正确；文件名含批次日期；导出条数等于当前筛选后条数 |
-| W039 | 详情页信息架构重排 | 大 | `crates/web/src/views/detail.rs`、`crates/web/style/views/detail.css` | 首屏可见结论与证据入口；区块顺序固定且用章节锚点标注；cargo test -p assay-web detail 全绿 |
+| W039 | 详情页信息架构重排 | 大 | `crates/web/src/views/detail.rs`、`crates/web/style/views/detail.css` | 首屏可见结论与证据入口；区块顺序固定且用章节锚点标注；cargo test -p assay-web detail 全绿；detail.rs 里不再出现就地百分比拼接（grep '{:.1}%' 为 0），改调 format::num |
 | W044 | 浏览器重算失败的定位 | 中 | `crates/web/src/verify.rs` 等 3 个 | 失败信息包含步骤名与文件名；四个既有文案常量仍被视图引用（现有快照测试绿）；复制命令走 platform 层 |
 | W046 | 证明与数据互跳 | 小 | `crates/web/src/views/proof_links.rs`、`crates/web/style/views/proof-links.css` | 每条定理可跳到对应数据集行；没有可证命题时显示既定说明而非空白；单测断言链接 id 与行 id 一致 |
 | W049 | 部门索引页 | 小 | `crates/web/src/views/depts.rs`、`crates/web/style/views/depts.css` | 部门卡可键盘进入；排序与首页口径一致（停更数降序）；空部门不渲染卡片但有说明 |

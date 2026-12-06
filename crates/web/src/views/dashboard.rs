@@ -6,6 +6,7 @@ use crate::pager;
 use crate::shell::{
     boundary_notice, checks_section, fmt_num, pager_nav, row_view, urlencoding, Route,
 };
+use crate::ui::breadcrumb::Breadcrumb;
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，
@@ -31,11 +32,12 @@ fn cycle_label(key: &str) -> String {
     }
 }
 
-/// 环形图配色：语义色沿用 CSS 变量对应的 hex，图例与扇区一一对应。
-/// 只用了 6 色，多于 6 个来源时后面的归到「其他」，避免屏幕上出现彩虹。
-const SLICE_COLORS: [&str; 6] = [
-    "#b3261e", "#8a5300", "#1f4ed8", "#0b6b3a", "#7a5ab8", "#5f6b7a",
-];
+/// 环形图分段数上限：多于 6 类时后面的归到「其他」，避免屏幕上出现彩虹。
+///
+/// 颜色不在这里定：扇区拿 `class="slice s1..s6"`，由 `charts/donut.css` 映射到
+/// `--chart-*` 令牌。写死 hex 的话，深色模式下这六个色会亮得刺眼，而 CSS 里
+/// 根本看不到有人在用它们。
+const SLICE_CLASSES: usize = 6;
 
 /// 环形图几何：外半径 52、内半径 36。
 ///
@@ -59,9 +61,9 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
         .map(|(k, v)| (cycle_label(k), *v))
         .collect();
     cycles.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    if cycles.len() > SLICE_COLORS.len() {
-        let rest: u64 = cycles[SLICE_COLORS.len()..].iter().map(|(_, v)| *v).sum();
-        cycles.truncate(SLICE_COLORS.len());
+    if cycles.len() > SLICE_CLASSES {
+        let rest: u64 = cycles[SLICE_CLASSES..].iter().map(|(_, v)| *v).sum();
+        cycles.truncate(SLICE_CLASSES);
         cycles.push(("其他".to_string(), rest));
     }
     let cycle_slices = charts::slices(&cycles);
@@ -79,7 +81,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
         .enumerate()
         .map(|(i, s)| {
             (
-                SLICE_COLORS[i % SLICE_COLORS.len()].to_string(),
+                format!("s{}", i % SLICE_CLASSES + 1),
                 s.label.clone(),
                 format!("{:.1}%", s.pct),
             )
@@ -128,14 +130,14 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                     <div class="donut-row">
                         <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="更新周期分布环形图">
                             {cycle_arcs.into_iter().enumerate().map(|(i, d)| view! {
-                                <path d=d fill=SLICE_COLORS[i % SLICE_COLORS.len()] />
+                                <path d=d class=format!("slice s{}", i % SLICE_CLASSES + 1) />
                             }).collect_view()}
                             <text x="60" y="56" text-anchor="middle" class="donut-num">{fmt_num(data.summary.audited)}</text>
                             <text x="60" y="70" text-anchor="middle" class="donut-cap">"个数据集"</text>
                         </svg>
                         <ul class="legend">
-                            {cycle_legend.into_iter().map(|(color, label, pct)| view! {
-                                <li><span class="sw" style=format!("background:{color}")></span>{label}" "{pct}</li>
+                            {cycle_legend.into_iter().map(|(cls, label, pct)| view! {
+                                <li><span class=format!("sw {cls}")></span>{label}" "{pct}</li>
                             }).collect_view()}
                         </ul>
                     </div>
@@ -146,11 +148,11 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                     <p class="dsub">"分母是全部 "{fmt_num(data.summary.audited)}" 条，不是榜上前 "{data.datasets.len()}" 条"</p>
                     <div class="bars">
                         {mism_bars.into_iter().map(|b: Bar| {
-                            let h = charts::bar_height(b.value, mism_max, 100.0);
+                            let w = charts::bar_pct(b.value, mism_max);
                             view! {
                                 <div class="bar-row">
                                     <span class="bar-label">{b.label}</span>
-                                    <div class="bar-track"><div class="bar-fill" style=format!("height:{h:.1}%")></div></div>
+                                    <div class="bar-track"><div class="bar-fill" style=format!("width:{w:.1}%")></div></div>
                                     <span class="bar-num">{fmt_num(b.value)}</span>
                                 </div>
                             }
@@ -163,14 +165,14 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                     <p class="dsub">"点部门名即可筛到该部门，看它的具体条目"</p>
                     <div class="bars">
                         {dept_bars.into_iter().map(|b: Bar| {
-                            let h = charts::bar_height(b.value, dept_max, 100.0);
+                            let w = charts::bar_pct(b.value, dept_max);
                             let picked = b.label.clone();
                             let title = b.label.clone();
                             let shown = b.label.clone();
                             view! {
                                 <button class="bar-row bar-link" on:click=move |_| route.set(Route::Dept(picked.clone()))>
                                     <span class="bar-label" title=title>{shown}</span>
-                                    <div class="bar-track"><div class="bar-fill bad" style=format!("height:{h:.1}%")></div></div>
+                                    <div class="bar-track"><div class="bar-fill" style=format!("width:{w:.1}%")></div></div>
                                     <span class="bar-num">{fmt_num(b.value)}</span>
                                 </button>
                             }
@@ -183,11 +185,11 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                     <p class="dsub">"只统计榜上 "{data.datasets.len()}" 条有日期的明细；无日期单列，不当成 0 天"</p>
                     <div class="bars hist">
                         {lag_bars.into_iter().map(|b: Bar| {
-                            let h = charts::bar_height(b.value, lag_max, 100.0);
+                            let w = charts::bar_pct(b.value, lag_max);
                             view! {
                                 <div class="bar-row">
                                     <span class="bar-label">{b.label}</span>
-                                    <div class="bar-track"><div class="bar-fill" style=format!("height:{h:.1}%")></div></div>
+                                    <div class="bar-track"><div class="bar-fill" style=format!("width:{w:.1}%")></div></div>
                                     <span class="bar-num">{fmt_num(b.value)}</span>
                                 </div>
                             }
@@ -202,7 +204,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
 /// 判定规则独立页：`#/checks`。
 ///
 /// 榜单页把这张表放在 500 行之后，正常读者不会滚到那儿；页脚和首屏都要能一键到这里。
-pub(crate) fn checks_page(data: Data) -> impl IntoView {
+pub(crate) fn checks_page(data: Data, route: RwSignal<Route>) -> impl IntoView {
     let total_checked = data.checks.first().map(|c| c.of).unwrap_or(0);
     let shown = data.datasets.len();
     // 从榜单的小标签点进来时，`?hl=<id>` 指名要看哪一条。滚过去，
@@ -211,7 +213,7 @@ pub(crate) fn checks_page(data: Data) -> impl IntoView {
         crate::shell::scroll_to_rule(&hl);
     }
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 判定规则"</nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">"判定规则：每条结论的出处"</h1>
         <p class="lede">
             "这里列出全部检查项、阈值、命中数和它在排序里的权重。"
@@ -257,7 +259,7 @@ pub(crate) fn depts_index(
     });
     let count = names.len();
     view! {
-        <nav class="crumb" aria-label="面包屑"><a href="#/">"数据集目录"</a>" / 全部部门"</nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">"全部部门"</h1>
         <p class="lede">
             "共 "{fmt_num(count as u64)}" 个部门，按停更数据集数量排序。"
@@ -316,9 +318,7 @@ pub(crate) fn dept_view(
 ) -> impl IntoView {
     let Some(d) = data.summary.by_dept.get(name).cloned() else {
         return view! {
-            <nav class="crumb" aria-label="面包屑">
-                <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 部门"
-            </nav>
+            <Breadcrumb route=route />
             <section class="panel">
                 <h1 class="detail-title">"找不到这个部门"</h1>
                 <p class="hint">"部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。"</p>
@@ -373,9 +373,7 @@ pub(crate) fn dept_view(
     let hidden = d.n.saturating_sub(shown as u64);
 
     view! {
-        <nav class="crumb" aria-label="面包屑">
-            <a href="#/" on:click=move |_| route.set(Route::List)>"数据集目录"</a>" / 部门"
-        </nav>
+        <Breadcrumb route=route />
         <h1 class="detail-title">{name.to_string()}</h1>
         <p class="kicker">
             "该部门共 "{fmt_num(d.n)}" 个数据集，占全量 "{share}" · 体检于 "

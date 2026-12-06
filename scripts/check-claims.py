@@ -72,10 +72,14 @@ def strip_code(text: str) -> str:
     for raw in text.splitlines(keepends=True):
         if raw.lstrip().startswith("```"):
             in_fence = not in_fence
-            out.append(" " * len(raw.rstrip("\n")) + ("\n" if raw.endswith("\n") else ""))
+            out.append(
+                " " * len(raw.rstrip("\n")) + ("\n" if raw.endswith("\n") else "")
+            )
             continue
         if in_fence:
-            out.append(" " * len(raw.rstrip("\n")) + ("\n" if raw.endswith("\n") else ""))
+            out.append(
+                " " * len(raw.rstrip("\n")) + ("\n" if raw.endswith("\n") else "")
+            )
             continue
         out.append(re.sub(r"`[^`\n]*`", lambda m: " " * len(m.group(0)), raw))
     return "".join(out)
@@ -123,7 +127,9 @@ def tail_token(body: str, end: int):
     prefix = body[line_start:end]
     found = None
     for m in TOKEN.finditer(prefix):
-        if is_year(prefix, m.start(), m.end()) or is_ignored(prefix, m.start(), m.end()):
+        if is_year(prefix, m.start(), m.end()) or is_ignored(
+            prefix, m.start(), m.end()
+        ):
             continue
         found = m
     if found is None:
@@ -208,9 +214,21 @@ def read_json_ref(ref: str):
 def resolve_number(ref: str):
     ref = ref.strip()
     if ref.startswith("count:"):
-        return len([p for p in glob.glob(str(ROOT / ref[6:].strip())) if pathlib.Path(p).is_file()])
+        return len(
+            [
+                p
+                for p in glob.glob(str(ROOT / ref[6:].strip()))
+                if pathlib.Path(p).is_file()
+            ]
+        )
     if ref.startswith("dircount:"):
-        return len([p for p in glob.glob(str(ROOT / ref[9:].strip())) if pathlib.Path(p).is_dir()])
+        return len(
+            [
+                p
+                for p in glob.glob(str(ROOT / ref[9:].strip()))
+                if pathlib.Path(p).is_dir()
+            ]
+        )
     if ref.startswith("theorems:"):
         return count_theorems(ref[len("theorems:") :].strip())
     if ref.startswith("where:"):
@@ -273,7 +291,9 @@ def check_doc(path: pathlib.Path):
         covered.append((start, m.end()))
         if kind in ("manual", "skip"):
             if len(arg) < 4:
-                problems.append(f"{path.name}:{line} `{kind}` 必须写清理由（现在只有 `{arg}`）")
+                problems.append(
+                    f"{path.name}:{line} `{kind}` 必须写清理由（现在只有 `{arg}`）"
+                )
             findings.append((line, text, kind, arg, "有交代（不机核）", True))
             continue
         try:
@@ -289,7 +309,9 @@ def check_doc(path: pathlib.Path):
         ok = normalize(text) == normalize(want)
         findings.append((line, text, kind, arg, f"应为 {want}", ok))
         if not ok:
-            problems.append(f"{path.name}:{line} 数字对不上：正文写 `{text}`，来源是 `{want}`")
+            problems.append(
+                f"{path.name}:{line} 数字对不上：正文写 `{text}`，来源是 `{want}`"
+            )
 
     # 没被任何标注覆盖的数字：一律算没交代。
     for m in TOKEN.finditer(body):
@@ -333,7 +355,9 @@ def selftest() -> int:
         findings, problems, missing = run_full(doc_text, files)
         return findings, problems + missing
 
-    src = {"data.json": json.dumps({"summary": {"audited": 24322, "withPreview": 19830}})}
+    src = {
+        "data.json": json.dumps({"summary": {"audited": 24322, "withPreview": 19830}})
+    }
 
     _, probs = run("共 24,322 条<!--claim: data.json#summary.audited-->\n", src)
     if probs:
@@ -364,13 +388,17 @@ def selftest() -> int:
         fails.append(f"manual 标注被误判：{probs}")
 
     # 缺产物不是「数字写错」：必须单独分类，否则读者会把 15 处缺产物读成 15 处造假。
-    _, probs, missing = run_full("共 24,322 条<!--claim: gone.json#summary.audited-->\n", src)
+    _, probs, missing = run_full(
+        "共 24,322 条<!--claim: gone.json#summary.audited-->\n", src
+    )
     if not missing:
         fails.append("引用指向不存在的文件没被归为缺产物")
     if any("对不上" in p for p in probs):
         fails.append("缺产物被误判成了数字对不上")
 
-    lean = {"p.lean": "".join(f"theorem t{i} : True := by trivial\n" for i in range(120))}
+    lean = {
+        "p.lean": "".join(f"theorem t{i} : True := by trivial\n" for i in range(120))
+    }
     _, probs = run("120 条定理<!--claim: theorems:p.lean-->\n", lean)
     if probs:
         fails.append(f"theorems: 正例被误判：{probs}")
@@ -381,14 +409,26 @@ def selftest() -> int:
 
     rows = {
         "d.json": json.dumps(
-            {"list": [{"s": {"status": "pass"}}, {"s": {"status": "pass"}}, {"s": {"status": "fail"}}]}
+            {
+                "list": [
+                    {"s": {"status": "pass"}},
+                    {"s": {"status": "pass"}},
+                    {"s": {"status": "fail"}},
+                ]
+            }
         )
     }
-    _, probs = run("2 / 3 通过<!--claim: where:d.json#list.s.status=pass / d.json#list.len-->\n", rows)
+    _, probs = run(
+        "2 / 3 通过<!--claim: where:d.json#list.s.status=pass / d.json#list.len-->\n",
+        rows,
+    )
     if probs:
         fails.append(f"where: 正例被误判：{probs}")
 
-    _, probs = run("3 / 3 通过<!--claim: where:d.json#list.s.status=pass / d.json#list.len-->\n", rows)
+    _, probs = run(
+        "3 / 3 通过<!--claim: where:d.json#list.s.status=pass / d.json#list.len-->\n",
+        rows,
+    )
     if not any("对不上" in p for p in probs):
         fails.append("where: 过滤条数算错没被判红")
 
@@ -396,15 +436,24 @@ def selftest() -> int:
     if not any("必须写清理由" in p for p in probs):
         fails.append("manual 空理由没被抓到")
 
-    _, probs = run("有样例 81.5%<!--claim: data.json#summary.withPreview / data.json#summary.audited %-->\n", src)
+    _, probs = run(
+        "有样例 81.5%<!--claim: data.json#summary.withPreview / data.json#summary.audited %-->\n",
+        src,
+    )
     if probs:
         fails.append(f"百分数正例被误判：{probs}")
 
-    _, probs = run("有样例 81.4%<!--claim: data.json#summary.withPreview / data.json#summary.audited %-->\n", src)
+    _, probs = run(
+        "有样例 81.4%<!--claim: data.json#summary.withPreview / data.json#summary.audited %-->\n",
+        src,
+    )
     if not any("对不上" in p for p in probs):
         fails.append("百分数算错没被判红")
 
-    _, probs = run("封条 30 / 30 一致<!--claim: data.json#summary.withPreview / data.json#summary.audited-->\n", src)
+    _, probs = run(
+        "封条 30 / 30 一致<!--claim: data.json#summary.withPreview / data.json#summary.audited-->\n",
+        src,
+    )
     if not any("对不上" in p for p in probs):
         fails.append("比值 `30 / 30` 与来源不符没被判红")
 

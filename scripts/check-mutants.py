@@ -660,6 +660,16 @@ def run_one_shard(root: Path, k: int, n: int, jobs: str) -> int:
         shard_out,
         "--shard",
         f"{k}/{n}",
+        # 测试超时的下限。cargo-mutants 默认按「基线测试时间 × 5」自动定阈值，
+        # 当前基线 8s → 41s；而变异体那一步的 test 阶段实测正常就要 32~33s
+        # （编译变体之后还要链接 + 跑全量 lib 测试），余量只剩 25%，机器一忙
+        # 就把**被测试抓住**的变异体记成 TIMEOUT。本轮实证：eval.rs 的
+        # `delete match arm (true, false)` 在 CI 上是 50s TIMEOUT，本地把这条
+        # arm 删掉跑全量 `cargo test -p assay-core --lib`，1.17s 内两个测试失败
+        # ——它是 caught，不是挂起。真挂起的（guard::extract 那 8 条）照样会在
+        # 90s 被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
+        "--minimum-test-timeout",
+        "90",
     ]
     if jobs:
         cmd += ["--jobs", jobs]

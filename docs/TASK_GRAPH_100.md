@@ -263,7 +263,7 @@ python3 scripts/task-graph.py --wave 1 --all       # 整波（含 ✅，复盘�
 Agent 报完成时，逐条对：
 
 1. 贴出 `accept` 那条命令的**真实输出**，不是描述；
-2. `just check` 绿（40 项，含本篇的 `task-graph`）；
+2. `just check` 绿（含本篇的 `task-graph`；门禁清单只看 Justfile 的 `gates`）；
 3. 动了判定逻辑的，必须有正例 + 反例测试，并登记变异体归属（D62）；
 4. 动了对外口径的，文档同一 PR 内同步（数字从产物读，不手抄）；
 5. 碰了冻结产物（`web/data.json`、`web/reports`、`web/evidence`、`out-full`、
@@ -301,7 +301,7 @@ Agent 报完成时，逐条对：
 
 ## 与现有门禁的关系
 
-`just task-graph` 是 `just check` 链上的一道门禁（当前全链 40 项），跑的是
+`just task-graph` 是 `just check` 链上的一道门禁（清单唯一定义在 Justfile 的 `gates` 变量），跑的是
 `python3 scripts/task-graph.py --check`：
 校验任务图 + 校验这份文档的生成块没过期（改了 `tasks/task_graph.json` 忘了
 `--sync` 就会红）。它不联网、不编译、亚秒级，放进 `just check` 不拖时间。

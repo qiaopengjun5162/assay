@@ -610,6 +610,26 @@ jobs:
             ./scripts/check-commits.sh "${{ github.event.before }}"
           fi
 
+  pr-target:
+    name: pr · PR 的 base 分支合法
+    # 只在 pull_request 上有 base 这个事实；push 事件没有，跳过。
+    # 背景：本仓库有两条线（开发主干 refactor/raw-table / 部署边界 main），两者都没有
+    # 分支保护，而单人仓库里保护也挡不住 owner。2026-12-06 一次改动绕开主干直接合进
+    # main，同一条口径在两条线上各存一份，最后要专门做一次合并去收拢（D63）。
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 校验 base
+        env:
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          chmod +x scripts/check-pr-target.sh
+          ./scripts/check-pr-target.sh --selftest
+          ./scripts/check-pr-target.sh
+
   docs:
     name: docs · Markdown lint
     runs-on: ubuntu-latest

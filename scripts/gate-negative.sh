@@ -183,7 +183,14 @@ fi
 # `mkdir` 是原子的，用它当锁。锁里记 PID：持有者死了（kill -0 不通）就当陈旧锁收走；
 # 正常等待上限 `ASSAY_GATE_LOCK_TIMEOUT`（默认 600 秒），等不到就退 2 ——那是环境问题，
 # 不是门禁失败，别让人照着假红去改代码。
-LOCK="$ROOT/.git/assay-gate-negative.lock"
+#
+# 锁放 `--absolute-git-dir` 里，**不是** `$ROOT/.git`：链接工作树（`git worktree add`，
+# 本项目的常规做法）里 `.git` 是一个 66 字节的**文件**，`mkdir` 进去必然 ENOTDIR。
+# 症状与「别人正持有锁」一模一样——每 2 秒重试一次、600 秒后退 2、持有者印成 `pid ?`，
+# 于是每个用过 `vendor/wt-*` 的人都会以为门禁坏了。这里取的是本工作树自己的 gitdir
+# （主树仍是 `$ROOT/.git`），既不再撞文件，也天然按工作树分开记锁。
+GIT_DIR_LOCK="$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null || echo "$ROOT/.git")"
+LOCK="$GIT_DIR_LOCK/assay-gate-negative.lock"
 LOCK_TIMEOUT="${ASSAY_GATE_LOCK_TIMEOUT:-600}"
 acquire_lock() {
   local waited=0 holder

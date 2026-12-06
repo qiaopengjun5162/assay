@@ -33,6 +33,7 @@ exec python3 - "$@" <<'PY'
 import json
 import subprocess
 import sys
+import time
 import tempfile
 from pathlib import Path
 
@@ -54,19 +55,27 @@ class Env(Exception):
 
 
 def fetch(pr: str) -> dict:
+    """取 PR 状态。GraphQL 会偶发 EOF，重试三次；三次都失败才算环境问题。"""
     fields = "number,title,isDraft,baseRefName,mergeable,mergeStateStatus,statusCheckRollup"
-    try:
-        out = subprocess.run(
-            ["gh", "pr", "view", pr, "--json", fields],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    except FileNotFoundError as exc:
-        raise Env("找不到 gh：装 GitHub CLI 或改用 --json") from exc
-    except subprocess.CalledProcessError as exc:
-        raise Env(f"gh pr view {pr} 失败：{exc.stderr.strip()}") from exc
-    return json.loads(out)
+    last = ""
+    for attempt in range(3):
+        try:
+            out = subprocess.run(
+                ["gh", "pr", "view", pr, "--json", fields],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            return json.loads(out)
+        except FileNotFoundError as exc:
+            raise Env("找不到 gh：装 GitHub CLI 或改用 --json") from exc
+        except subprocess.CalledProcessError as exc:
+            last = exc.stderr.strip()
+        except json.JSONDecodeError as exc:
+            last = f"返回不是 JSON：{exc}"
+        if attempt < 2:
+            time.sleep(2 + attempt * 3)
+    raise Env(f"gh pr view {pr} 连续三次失败：{last}")
 
 
 def load(path: str) -> dict:

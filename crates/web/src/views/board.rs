@@ -391,26 +391,39 @@ pub(crate) fn list_view(
         // 关键词走倒排索引（`select::index`，W028）：中文按二元组、英文按前缀、
         // 多个词取与。以前是「名称或部门里含这整串」，于是「公安 宁波」一条都搜不到。
         //
+        // 三段文本都进索引：名称、部门、说明（AI 解读正文）。说明里才有「停更」
+        // 「样例全为空」这类词——不建进表，搜它们就是零结果。
+        //
         // 空关键词 = 不筛（浏览全部），与「搜了但没有结果」是两件事。
         //
         // 索引每次重建而不缓存：500 行建表在毫秒内（`select::index` 的测试钉着上限），
         // 缓存则要为 `rows` 的每次变化失效——多一份状态就多一处能忘。
         let hits = (!q.trim().is_empty()).then(|| {
-            crate::select::index::Index::build(
-                all.iter().map(|r| (r.name.as_str(), r.dept.as_str())),
-            )
-            .search(q.trim())
+            let idx = crate::select::index::Index::build(all.iter().map(|r| {
+                (
+                    r.name.as_str(),
+                    r.dept.as_str(),
+                    r.explain.as_ref().map(|e| e.text.as_str()).unwrap_or(""),
+                )
+            }));
+            idx.search(q.trim())
         });
-        let keep = |i: usize| hits.as_ref().is_none_or(|h| h.binary_search(&i).is_ok());
-        let mut v: Vec<Row> = all
+        // 命中的行按相关度重排（`select::rank`，W029）：名称里写着 > 部门是它 >
+        // 说明里提过。这一步只决定「先拿哪些行」，下面按用户选的排序键再排一次；
+        // `sort_rows` 是稳定排序，所以同分时保留的就是相关度顺序。
+        let picked: Vec<Row> = match &hits {
+            Some(h) => crate::select::rank::order(h)
+                .into_iter()
+                .map(|i| all[i].clone())
+                .collect(),
+            None => all.clone(),
+        };
+        let mut v: Vec<Row> = picked
             .into_iter()
-            .enumerate()
-            .filter(|(i, _)| keep(*i))
-            .filter(|(_, r)| dd.is_empty() || r.dept == dd)
-            .filter(|(_, r)| !only_stopped.get() || r.stopped)
-            .filter(|(_, r)| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
-            .filter(|(_, r)| !only_mismatch.get() || r.schema_kind.contains("不一致"))
-            .map(|(_, r)| r)
+            .filter(|r| dd.is_empty() || r.dept == dd)
+            .filter(|r| !only_stopped.get() || r.stopped)
+            .filter(|r| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
+            .filter(|r| !only_mismatch.get() || r.schema_kind.contains("不一致"))
             .collect();
         crate::sort::sort_rows(&mut v, sort.get().as_str());
         v
@@ -503,7 +516,7 @@ pub(crate) fn list_view(
         </section>
 
         <section class="filters" aria-label="筛选与排序">
-            <input class="search" type="search" placeholder="搜索数据集名称或部门…" aria-label="搜索数据集名称或部门"
+            <input class="search" type="search" placeholder="搜索名称、部门或说明，空格分词…" aria-label="搜索数据集名称、部门或说明"
                 prop:value=move || search.get()
                 on:input=move |e| {
                         search.set(event_target_value(&e));

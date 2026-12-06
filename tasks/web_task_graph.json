@@ -671,7 +671,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "相关性排序",
       "why": "命中在名称、部门、说明里的权重完全不同，平权排序会让搜「停更」先出来一堆部门名。",
       "files": [

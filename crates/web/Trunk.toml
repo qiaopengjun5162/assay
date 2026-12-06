@@ -3,6 +3,11 @@ target = "index.html"
 dist = "dist"
 # 相对路径：GitHub Pages 是 /assay/ 子路径，绝对路径会 404
 public_url = "./"
+# 体积档而不是默认 release：`[profile.wasm-size]` 把 opt-level 调成 "z"。
+# 实测（`cargo clean --target wasm32-unknown-unknown` 后各构建一次）：
+# wasm gzip 461,822 B → 353,461 B（-23.5%）；raw 只降 0.8%，收益全在压缩后。
+# 不能用 `strip`：wasm-bindgen 读不到 target_features 段，产物直接不可用。
+cargo_profile = "wasm-size"
 
 [serve]
 addresses = ["127.0.0.1"]

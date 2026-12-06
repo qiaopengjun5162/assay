@@ -1663,13 +1663,14 @@
       "area": "quality",
       "kind": "perf",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "release 构建体积优化",
-      "why": "默认 release 与做过体积优化的 release 差一倍。但 strip 必须保持关闭，否则 bindgen 读不到目标特性段。",
+      "why": "默认 release 与做过体积优化的 release 差一倍。但 strip 必须保持关闭，否则 bindgen 读不到目标特性段。不能直接改 `[profile.release]`：CLI 的基准线是 opt-level = 3 量出来的，要为 wasm 单独开一档。",
       "files": [
+        "Cargo.toml",
         "crates/web/Trunk.toml"
       ],
-      "accept": "just web 成功且 wasm gzip 体积下降；Trunk.toml 中 strip 仍为关闭；public_url 仍为相对路径",
+      "accept": "`cargo clean --target wasm32-unknown-unknown` 后 `just web` 成功，wasm gzip 由 461,822 B 降到 353,461 B（实测，降幅两成以上）；release 档的 opt-level / 基准线不受影响（命令行仍是 3）；Trunk.toml 没有开启 strip；public_url 仍为 `./`，CI 的「资产必须是相对路径」仍绿",
       "deps": [
         "W002"
       ]

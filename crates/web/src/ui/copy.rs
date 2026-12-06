@@ -1013,3 +1013,37 @@ pub mod segmented {
     pub const EMPTY: &str = "按空值率";
     pub const LAG: &str = "按停更时长";
 }
+
+/// 数据表与分页条：列头、空页说明、页码条。
+pub mod table {
+    pub const COL_NO: &str = "序号";
+    pub const COL_NAME: &str = "数据集";
+    pub const COL_EMPTY: &str = "空值率";
+    pub const COL_LAG: &str = "停更天数";
+    pub const COL_TAGS: &str = "标记";
+
+    /// 空页时表体里那一行：没有行不代表数据没问题，先把退路给出来。
+    pub const EMPTY_PAGE: &str =
+        "这一页没有行。没有行不代表数据没问题——先回到第 1 页或放宽筛选，再下结论。";
+    pub const SCROLL_LABEL: &str = "数据表，可左右滚动";
+
+    /// 缺值的格子：`aria-label` 说清是「这一格没有值」，不是 0。
+    pub const CELL_GAP_LABEL: &str = "这一格没有值";
+
+    /// 页码条：跳页、上一页 / 下一页、计数行。
+    pub const JUMP_PRE: &str = "跳至";
+    pub const JUMP_LABEL: &str = "跳至指定页";
+    pub const JUMP_SUF: &str = "页";
+    pub fn page_button_label(p: usize) -> String {
+        format!("第 {p} 页")
+    }
+    pub const PREV_LABEL: &str = "上一页";
+    pub const PREV: &str = "← 上一页";
+    pub const NEXT_LABEL: &str = "下一页";
+    pub const NEXT: &str = "下一页 →";
+
+    /// 计数行：共几条、现在第几到第几、第几页。三样都印，缺一样就不知道翻到哪了。
+    pub fn pager_count(total: &str, start: &str, end: &str, cur: usize, pages: usize) -> String {
+        format!("共 {total} 条 · 第 {start}-{end} 条 · 第 {cur} / {pages} 页")
+    }
+}

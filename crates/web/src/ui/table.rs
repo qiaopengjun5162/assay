@@ -21,6 +21,7 @@
 //! 文案口径：可见文案里不出现「榜单 / 排名 / 打分 / 评分」，由单测扫常量守着。
 
 use crate::shell::{fmt_num, scroll_to_id_after_render, set_page_in_hash};
+use crate::ui::copy::table as text;
 use leptos::prelude::*;
 
 // 分页的状态与算法仍然只有 `pager.rs` 一份实现，这里只是把入口搬到表格边上：
@@ -34,11 +35,10 @@ pub use crate::pager::{
 pub const COL_NO: &str = "no";
 
 /// 空页时表体里那一行说明。页码越界另有更具体的句子（见 [`out_of_range_notice`]）。
-pub const EMPTY_PAGE: &str =
-    "这一页没有行。没有行不代表数据没问题——先回到第 1 页或放宽筛选，再下结论。";
+pub const EMPTY_PAGE: &str = text::EMPTY_PAGE;
 
 /// 横滚区的无障碍名称。
-pub const SCROLL_LABEL: &str = "数据表，可左右滚动";
+pub const SCROLL_LABEL: &str = text::SCROLL_LABEL;
 
 /// 排序箭头（`aria-hidden`，语义由 `aria-sort` 承担）。
 pub const GLYPH_ASC: &str = "↑";
@@ -99,7 +99,7 @@ impl Column {
     pub const fn no() -> Self {
         Self {
             id: COL_NO,
-            label: "序号",
+            label: text::COL_NO,
             width: ColWidth::Fixed(W_NO),
             align: Align::End,
             sort: None,
@@ -153,10 +153,10 @@ impl Column {
 // 列头与下拉指向同一套值，点列头不会排出下拉里没有的顺序。
 pub const BOARD_COLUMNS: &[Column] = &[
     Column::no(),
-    Column::text("name", "数据集", Some("score")),
-    Column::number("empty", "空值率", W_RATE, Some("empty")),
-    Column::number("lag", "停更天数", W_LAG, Some("lag")),
-    Column::tags("chips", "标记", 300),
+    Column::text("name", text::COL_NAME, Some("score")),
+    Column::number("empty", text::COL_EMPTY, W_RATE, Some("empty")),
+    Column::number("lag", text::COL_LAG, W_LAG, Some("lag")),
+    Column::tags("chips", text::COL_TAGS, 300),
 ];
 
 /// 排序方向。
@@ -378,7 +378,7 @@ pub fn pager_nav(
         .map(|link| match link {
             Some(p) => view! {
                 <button class=if p == cur { "pgbtn on" } else { "pgbtn" }
-                    aria-label=format!("第 {p} 页")
+                    aria-label=text::page_button_label(p)
                     aria-current=if p == cur { "page" } else { "false" }
                     on:click=move |_| if p != cur { go(p) }>{p.to_string()}</button>
             }
@@ -397,13 +397,13 @@ pub fn pager_nav(
             .collect_view();
         view! {
             <label class="pgjump">
-                "跳至"
-                <select aria-label="跳至指定页" on:change=move |e| {
+                {text::JUMP_PRE}
+                <select aria-label=text::JUMP_LABEL on:change=move |e| {
                     if let Ok(p) = event_target_value(&e).parse::<usize>() {
                         go(p);
                     }
                 }>{opts}</select>
-                "页"
+                {text::JUMP_SUF}
             </label>
         }
     });
@@ -413,17 +413,21 @@ pub fn pager_nav(
                 {/* 翻页是离散动作，读屏用户需要听到「翻到哪了」——视觉用户一眼
                     就能看到页码，听觉用户只有这一行文字。 */}
                 <p class="pager-count" role="status">
-                    "共 " <b>{fmt_num(total as u64)}</b> " 条 · 第 "
-                    <b>{fmt_num(start as u64 + 1)}-{fmt_num(end as u64)}</b> " 条 · 第 "
-                    <b>{cur}</b> " / " <b>{pages}</b> " 页"
+                    {text::pager_count(
+                        &fmt_num(total as u64),
+                        &fmt_num(start as u64 + 1),
+                        &fmt_num(end as u64),
+                        cur,
+                        pages,
+                    )}
                 </p>
                 <div class="pager-btns">
-                    <button class="pgbtn" aria-label="上一页" disabled=at_first on:click=prev>
-                        "← 上一页"
+                    <button class="pgbtn" aria-label=text::PREV_LABEL disabled=at_first on:click=prev>
+                        {text::PREV}
                     </button>
                     {links}
-                    <button class="pgbtn" aria-label="下一页" disabled=at_last on:click=next>
-                        "下一页 →"
+                    <button class="pgbtn" aria-label=text::NEXT_LABEL disabled=at_last on:click=next>
+                        {text::NEXT}
                     </button>
                     {jump}
                 </div>
@@ -472,7 +476,8 @@ fn body_row(columns: &'static [Column], row: TableRow) -> AnyView {
                 <td class="c-num c-no">{no.to_string()}</td>
             }
             .into_any(),
-            None => view! { <td class="c-num c-gap" aria-label="这一格没有值">"—"</td> }.into_any(),
+            None => view! { <td class="c-num c-gap" aria-label=text::CELL_GAP_LABEL>"—"</td> }
+                .into_any(),
         })
         .collect_view();
     view! { <tr class=class>{tds}</tr> }.into_any()

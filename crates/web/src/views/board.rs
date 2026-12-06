@@ -385,20 +385,32 @@ pub(crate) fn list_view(
     };
 
     let filtered = move || {
-        let q = search.get().to_lowercase();
+        let q = search.get();
         let dd = dept.get();
-        let mut v: Vec<Row> = rows
-            .get()
+        let all = rows.get();
+        // 关键词走倒排索引（`select::index`，W028）：中文按二元组、英文按前缀、
+        // 多个词取与。以前是「名称或部门里含这整串」，于是「公安 宁波」一条都搜不到。
+        //
+        // 空关键词 = 不筛（浏览全部），与「搜了但没有结果」是两件事。
+        //
+        // 索引每次重建而不缓存：500 行建表在毫秒内（`select::index` 的测试钉着上限），
+        // 缓存则要为 `rows` 的每次变化失效——多一份状态就多一处能忘。
+        let hits = (!q.trim().is_empty()).then(|| {
+            crate::select::index::Index::build(
+                all.iter().map(|r| (r.name.as_str(), r.dept.as_str())),
+            )
+            .search(q.trim())
+        });
+        let keep = |i: usize| hits.as_ref().is_none_or(|h| h.binary_search(&i).is_ok());
+        let mut v: Vec<Row> = all
             .into_iter()
-            .filter(|r| {
-                q.is_empty()
-                    || r.name.to_lowercase().contains(&q)
-                    || r.dept.to_lowercase().contains(&q)
-            })
-            .filter(|r| dd.is_empty() || r.dept == dd)
-            .filter(|r| !only_stopped.get() || r.stopped)
-            .filter(|r| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
-            .filter(|r| !only_mismatch.get() || r.schema_kind.contains("不一致"))
+            .enumerate()
+            .filter(|(i, _)| keep(*i))
+            .filter(|(_, r)| dd.is_empty() || r.dept == dd)
+            .filter(|(_, r)| !only_stopped.get() || r.stopped)
+            .filter(|(_, r)| !only_empty.get() || r.empty_rate > crate::constants::EMPTY_RATE_HIGH)
+            .filter(|(_, r)| !only_mismatch.get() || r.schema_kind.contains("不一致"))
+            .map(|(_, r)| r)
             .collect();
         crate::sort::sort_rows(&mut v, sort.get().as_str());
         v

@@ -19,7 +19,6 @@ import sys
 from pathlib import Path
 
 CORE_CHECKS = Path("crates/core/src/checks.rs")
-CORE_SCORING = Path("crates/core/src/scoring.rs")
 WEB_CONST = Path("crates/web/src/constants.rs")
 
 
@@ -41,14 +40,12 @@ def normalize_num(s: str) -> str:
 
 try:
     checks = CORE_CHECKS.read_text(encoding="utf-8")
-    scoring = CORE_SCORING.read_text(encoding="utf-8")
     web = WEB_CONST.read_text(encoding="utf-8")
 except OSError as e:
     print(f"读源码失败：{e}", file=sys.stderr)
     sys.exit(2)
 
 NUM_PAT = r"pub const {NAME}[^=]*=\s*([0-9.]+)\s*;"
-LIST_PAT = r"pub const {NAME}[^=]*=\s*(\[[^]]*\])\s*;"
 
 # 每一项：(人话名字, core 值, 前端值, 是否按数值比对)
 pairs = []
@@ -61,15 +58,10 @@ for name in ("DESC_MIN", "EMPTY_RATE_HIGH"):
         print(f"解析失败：{e}", file=sys.stderr)
         sys.exit(2)
 
-try:
-    c_stop = const_from(scoring, "STOPPED_CYCLES", LIST_PAT)
-    w_stop = const_from(web, "STOPPED_CYCLES", LIST_PAT)
-    # 列表按内容归一：空白与尾逗号不影响语义
-    norm_list = lambda s: re.findall(r'"([^"]*)"', s)
-    pairs.append(("STOPPED_CYCLES", norm_list(c_stop), norm_list(w_stop), False))
-except ValueError as e:
-    print(f"解析失败：{e}", file=sys.stderr)
-    sys.exit(2)
+# `STOPPED_CYCLES` 不再比对：那对常量连着两份实现，比的是「两份列表是否一字不差」，
+# 而真正要保证的是「同一条数据在页面和报告里结论一样」。现在停更只在 core 判一次
+# （`checks::CYCLE_TABLE` + `is_stopped_cycle`），导出成 `Row.stopped` 一个布尔值，
+# 前端直接读——没有第二份实现，也就没有可漂移的东西。见 docs/DECISIONS.md D66。
 
 bad = 0
 print("阈值一致性：core ↔ 前端")

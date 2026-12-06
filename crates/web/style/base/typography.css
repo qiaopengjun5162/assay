@@ -1,0 +1,12 @@
+/* 行内排版：链接、说明文字、等宽小字。
+ *
+ * 这三个类被所有视图共用，所以放在 base 而不是某个视图里——放错了，
+ * 别的视图就会为了一个 .hint 去 import 一个与自己无关的样式块。
+ */
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* 说明文字里会内联 SHA-256（64 字符无空格）。不打断它，整页就会被撑宽
+ * ——详情页在 390px 下实测过：一个 <p class="hint"> 把视口顶到 525px。 */
+.hint { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mono-sm { font-family: var(--mono); font-size: 12px; word-break: break-all; }

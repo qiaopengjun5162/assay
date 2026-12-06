@@ -8,6 +8,7 @@
 
 新增或改动文件前先读：
 
+- `docs/START_HERE_ZH.md`（第一页：这是什么、做到哪了、还剩什么）
 - 本文件
 - `CLAUDE.md`
 - `docs/ENGINEERING_LESSONS_ZH.md`（排障前必搜）
@@ -101,6 +102,7 @@
 just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
+just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则）
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
 just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改
 just clippy-wasm      # 前端也在门禁内
@@ -114,6 +116,11 @@ just smoke            # 联网，200 条，产物进 out-smoke/
 CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试后手动跑一次，
 `just mutants-report` 可以复用上次结果只重新判定。
 
+规则有两层证明，别混为一谈：`TopProofs.lean` 证「这批数据满足阈值」，规则是前提；
+`lean/FiresSpec.lean` 是规则「应该是什么」的独立描述，`just check-rule-parity` 让它在
+640 组输入 × 10 条规则上与 `checks::fires_core` 逐条对账（6,400 条结论）。
+规格侧刻意复制了阈值字面量——规格若引用实现的常量，就退化成「实现和自己相等」。
+
 `verify-evidence` 查「`data.json` 记的哈希 == 证据文件」，`verify-reports` 查
 「**报告里印的**哈希 == 证据文件」——后者防的是「用错 `--out` 补报告」：
 跨批次生成时每份报告看着都完整，读者逐份核对却全部失败。
@@ -123,6 +130,9 @@ CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试�
 ## 平台与环境的已知坑
 
 - **代理**：crates.io / GitHub 需 `HTTPS_PROXY=http://127.0.0.1:7890`。
+  **`cargo deny check` 无代理时是静默挂死**：实测 75 秒 0 字节输出（直连丢包，TCP 一直等），
+  带代理 3.3 秒过。`just check` 停在这里时屏幕上看不出任何差别——预算只警告、不杀进程，
+  没有超时能把它打断。判据：停在 `deny` 且 CPU 空闲、无输出 → 先怀疑网络，不是 `deny.toml`。
 - **CI 必须置空 `RUSTFLAGS`**：`.cargo/config.toml` 有 `-C target-cpu=native`，
   异代 runner 上产物会 SIGILL。见 `docs/ENGINEERING_LESSONS_ZH.md` 与 ci.yml 顶部注释。
 - **trunk 必须保留 `public_url = "./"`**：GitHub Pages 在 `/assay/` 子路径，绝对路径会 404 白屏。

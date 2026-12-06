@@ -227,7 +227,7 @@ rustc 1.88），1.88.0 通过。据此把 `rust-version` 定为 1.88，并加 `m
 
 **根因：** `target/llvm-cov-target` 里存着旧构建的 `.profraw` 与 instrumented 产物，
 `cargo llvm-cov report` 会把目录下**所有** profraw 合并进来。`cargo llvm-cov clean --workspace`
-没清干净（实测残留 427MB / 2849 个文件）。
+没清干净（实测残留 427 MB / 2849 个文件）。
 
 **修复：** `cargo clean --target-dir target/llvm-cov-target` 彻底清，再重测：33.63% → **54.16%**。
 `scripts/coverage.sh` 每次测量前先 `cargo llvm-cov clean --workspace`。
@@ -478,3 +478,563 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
 **证据**：`just verify-bundle` 在 `web/` 上实测——加一个孤儿文件 rc=1 并点名，
 给 `TopProofs.lean` 追加一个换行 rc=1 并点名，复原后 rc=0；聚合哈希
 `5aaa375dd352`，登记 1502 项。
+
+### 门禁停在红上，上一行却写着 `ok`
+
+`just check` 停在 `deny`，但那一行是：
+
+```
+[17/40]    70.9s / 预算  210s  ok     deny
+总时长 105.4s / 预算 2015s；17/40 项；停在 deny，后续未跑
+```
+
+**根因**：那行 `ok` 回答的是「耗时是否超预算」，不是「这道门禁过没过」。两件事挤在
+一个词里，读的人自然只看后面那个 `ok`。我当场把它读成「deny 过了，是别的东西红」，
+去查了一遍网络才发现是 deny 自己没拉到 advisory 库。
+
+**修法**：`verdict()` 先看退出码，失败一律 `fail`（耗时超不超预算另说），CI 摘要表里
+同一列也跟着改；负向自测补两条断言——失败的门禁在行里必须是 `fail`、在摘要表里必须是
+`| fail |`，且不许同时出现 `ok`。
+
+**可迁移的判断**：**给机器看的状态和给人看的措辞要分开**。一行里同时出现「失败」和
+`ok`，比没有这行更糟——它训练人去相信自己想看的那半句。凡是「慢/快」「大/小」
+「超没超预算」这类**副判定**占用了主判定的位置，最后都会有人读反。
+
+### 门禁红先排环境：磁盘满会伪装成「编译失败」
+
+**现象：** 全量门禁停在 `proofs`，外层只说 `recipe 'proofs' failed on line 133`。
+往前翻到日志第 2610 行才看见真话：
+`error: failed to write bytecode to .../assay_core-*.rcgu.bc: No space left on device (os error 28)`。
+一个磁盘问题，被 cargo 包装成「编译失败」，再被门禁包装成「证明门禁红」。
+
+**根因：** 同一仓库开了 4 个 worktree，每个一份 `target/`
+（主树 29G + 3.9G + 5.5G + 2.7G ≈ 41G），APFS 只剩 1.5G。cargo 写增量字节码时
+返回 `os error 28`，和代码一个字符的关系都没有。
+
+**修法：** `df -h` 一眼定性；把已经落地、结论已经用完的预演工作树
+`cargo clean`（本例 642.5MiB），macOS 随后回收可清除空间到 13G，原命令立刻通过。
+不需要改任何代码——**先确认「这份红是不是代码的红」**。
+
+**防复发：** ① 门禁失败的输出先往下找第一条 `error:`，别只看最外层那一行 recipe 名；
+② 见到 `os error 28` / `No space left` / `killed`，先查磁盘与内存，再怀疑代码；
+③ 每个 worktree 都是一份独立的 `target/`，开工作树要算进磁盘预算，
+预演类工作树用完就 `cargo clean`（分支留着，产物是再生品）。
+
+**证据：** 同一份代码，`just check` 前两次停在 `proofs`（磁盘 1.5G），
+clean 掉 642.5MiB 后第三次 `40/40 项；全部通过`（620 tests / 6400 行对照 / 500-500）。
+
+### 多 AI 并行：任务图的「可开工」不含实时占用，先探活再领活
+
+**现象：** 任务图显示 T001/T045/T098 都「可开工」，实际每一件都有人正在做：T045 的
+`ci.yml`/`a11y.sh` 在 19:43 被改、T098 的 `eval.rs` 正被写、T001 的 `wt-shenzhen`
+工作树与 `feat/shenzhen-catalog` 分支在 19:49:10 创建——与我建工作树同一秒。
+照任务图直接领活必然撞车，而且两个 AI 已经各写了一份深圳适配器（683 行 vs 870 行），
+分叉后才被发现。
+
+**根因：** 任务图的 `todo` 是**拓扑判断**（依赖完成没有），不含**实时占用**（谁此刻在写哪个
+文件）。这两件事在单 AI 时重合，多 AI 并行时立刻分离。更隐蔽的是状态滞后：代码已提交到
+分支、任务图却还显示未完成，于是「看起来没做」和「其实做完了」同时存在。
+
+**修法：** 领活前先探活三件事：`git status --short`（工作区未提交改动）、
+`git worktree list`（每个工作树 = 一个 AI 的据点，分支名就是「谁在做」的直接证据）、
+目标文件 `stat` 时间戳与当前时间比对。`docs/START_HERE_ZH.md` 和任务图只读来理解全局，
+不用来判断占用。发现工作树已存在就换任务，不要用「我先写、大不了合并」赌。
+
+**防复发：** 每个新会话/每次「继续」都重新探活一遍，别复用上次的结论——
+别人可能在这几分钟里刚提交或刚开新工作树。自己写的代码一律放独立工作树，
+交付分支推远端 + 开 PR，不直接写主工作区。
+
+**证据：** 本轮四个交付（T093/T075/T098/分叉分析）分别在 `assay-cv`/`assay-wh`/
+`assay-impact`/`assay-fork` 四个独立工作树完成，主工作区 HEAD 始终是 `1629a84`、
+`eval.rs` 保持别人原有改动未动；PR #164–#167 各自 1 文件、MERGEABLE。
+
+### 「搬文件」比想象中贵：任务图的 files 管不住写死的路径
+
+**现象：** W003 把 `board.rs` / `dashboard.rs` / `detail.rs` 搬进 `views/`，三份文件
+`git diff -M` 相似度 100%，`cargo test` 也过了——但两处隔着模块的引用当场红：
+`verify.rs` 里一句 `include_str!("detail.rs")` 编译失败，`check-evidence-marker.sh`
+报「源文件不存在」。前者靠编译器拦下，后者如果没跑 `just check` 会一路绿到提交，
+证据字节序的四端一致性门禁就静默失效了。
+
+**根因：** 任务图的 `files` 记的是「本任务会改哪些文件」，不是「哪些文件提到了我」。
+路径以字符串形式出现在别的文件里时（`include_str!`、检查脚本的表项、文档链接），
+依赖方向是反向的：被搬的文件改了位置，踩雷的是拿着旧路径的那些文件——
+它们不在任务清单里，也不在编译器能看到的依赖图里。
+
+**修法：** 搬文件之前先 grep 旧路径的「不带扩展名的模块名」，范围不止源码：
+`verify.rs`、`scripts/*.sh`、`scripts/*.py` 都要查。搬完立刻跑整条 `just check`，
+而不是只跑 `cargo test`——字符串路径的断裂只有跑过那道门禁才会出声。
+
+**防复发：** 任务图里凡「移动 / 重命名」的条目，`files` 必须把引用方一起列上；
+`check-evidence-marker.sh` 这类「四端一致」门禁天然容易掉队，它的自测
+（假文件 + 篡改夹具）也要跟着改路径，否则自测会假装还覆盖着。
+
+**证据：** W003 实测：`cargo test -p assay-web` 107 项全绿，`verify.rs` 的
+`include_str!` 是唯一被编译器抓住的；`check-evidence-marker.sh` 由 `just check`
+第 5 项拦下（它自带的四种破坏自测因此也没能跑）。
+
+### 只跑 `cargo test` 会漏掉 clippy 在非 test 编译里才报的未使用导入
+
+**现象：** 一份 `compare_rulesets` 实现自带 7 个单测，`cargo test -p assay-core eval::tests --lib`
+全绿；但 `just check` 里的 clippy 直接红：`use crate::checks::{self, ...}` 中的 `self`
+在非 test 编译中未被使用，`-D warnings` 判失败。
+
+**根因：** `cfg(test)` 改变了引用图。测试模块里的断言用了 `checks::ALL`，
+于是 `cargo test` 编译测试目标时那个 `use` 是"用到"的；而 clippy 检查普通 lib 目标时，
+测试模块根本不存在，同一个导入就变成未使用。**测试全绿只能证明测试目标能编译，
+证明不了非测试目标也能编译。**
+
+**修法：** 顶层改成 `use crate::checks::{fires_core, Facts, PureFacts, RuleSet, ALL}`（去掉
+`self`），测试模块内单独加 `use crate::checks;`，让引用各归其位。
+
+**防复发：** 接手别人"只跑了单测"的改动时，必须自己补跑 `just check`（至少
+`cargo clippy --all-targets -- -D warnings`）。任何**只**在测试里使用的导入/依赖，
+都要放进测试模块的 `use` 里，不要靠顶层导入 + 测试模块的 `use super::*` 间接命中。
+
+**证据：** `6b4b636` 的提交含 15 行 fmt/clippy 修复；修复后
+`cargo test -p assay-core --lib` 396 单测绿、`cargo clippy -p assay-core --all-targets
+--all-features --tests -- -D warnings` 绿、`just check` 全链绿。
+
+### 适配器实现了却没进契约测试名单，就等于没过门禁
+
+**现象：** 两个 AI 各写了一份深圳适配器：A 版 683 行、`feat/shenzhen-catalog`；
+B 版 870 行、`feat/rule-parity`。B 版单测还更多（16 vs 14），有 stub HTTP 服务器测重试、
+形状错误、分页参数，看着更扎实。但 A 版把深圳接进了 `tests/source_contract.rs`
+（4→5 个源），B 版**根本没接进去**（grep 不到 `sz`/`SzSource`/深圳，仍是 4 个源）。
+
+**根因：** B 版的 `detail_request` / `preview_request` 走的是 trait 默认 `None`，而
+`api.rs` 明文规定这两个方法只为测试桩默认，生产适配器必须实现，`source_contract.rs`
+逐源检查、缺一个就红。B 版没进名单，那套检查（证据出处、字节同源、坏字节报错等十条）
+**一次都没跑到它头上**——代码看着完整，实际逃逸了项目最关键的适配器门禁。
+单测数量和门禁覆盖是两回事：前者测自己想测的，后者测项目要求所有源必须满足的。
+
+**修法：** 合并时以 A 版为底（契约已接），把 B 版的 stub 服务器测试和 `with_base()`
+注入迁过去，别丢。两版还有环境变量名分叉（`SZ_APPKEY` vs `SZ_APP_KEY`）、
+"有 key 后要不要逐条体检"给出相反行为——这类口径要回决策条目定，不能由两个 worker 各写各的。
+
+**防复发：** 新增任何适配器/数据源，先问「它进 `source_contract.rs` 的 `sources()` 了吗」，
+没进就是没接门禁。review 适配器 PR 时第一条看名单，不要先数单测——
+单测多恰恰会掩盖门禁没覆盖这件事。
+
+**可执行复核：** `git show <分支>:crates/core/tests/source_contract.rs | grep -i sz`；
+`api.rs` 的 trait 注释；`docs/audit/SHENZHEN_FORK_ANALYSIS.md`（PR #166，含逐项对比与数字来源）。
+
+**证据：** A 版 `sources()` 实测 5 源（fixture/news/zj/hzdata/sz）、B 版 4 源；
+两版 `shenzhen_source.rs` 分别 683 / 870 行、`#[test]` 14 / 16 个。
+初稿用 `grep -c 'case()'` 误写成"7 源 vs 5 源"，回源码定点复核才改正。
+
+### git 走代理卡在 HTTP/2 framing：清沙盒代理 + 强制 HTTP/1.1
+
+**现象：** `git ls-remote` / `git push` 全失败：走本机 7890 报
+`LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443`，
+走沙盒默认代理 `52124` 和直连都是超时（`RC=124`）。Clash 控制面 socket 不可达，
+`lsof` 看不到 7890 的监听进程（沙盒把网络层隔开了）。但同一时刻 `gh api` 能正常访问仓库。
+
+**根因：** 两层叠加。一是沙盒注入的 `HTTP_PROXY/HTTPS_PROXY` 指向 `52124`，
+它不支持 GitHub，覆盖了手动设置；二是 HTTP/2 通过代理时连接被掐断（framing error），
+`gh` 的 API 通道走不同网络栈所以没事。**不是权限问题、不是 token 问题**——
+误判成凭据问题会白白折腾认证。
+
+**修法：** 先清掉沙盒注入的全部代理变量，再显式指定本机代理，并强制 HTTP/1.1：
+
+```bash
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+    HTTPS_PROXY=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 \
+    git -c http.version=HTTP/1.1 push origin <分支>
+```
+
+**防复发：** Git 操作失败先看错误文本里的协议层：`SSL_ERROR_SYSCALL` / `HTTP2 framing`
+是传输层，`401/403` 才是凭据层。本仓库的 CI 也因同样原因必须置空 `RUSTFLAGS`（见
+`docs/ENGINEERING_LESSONS_ZH.md` 的 `target-cpu=native` 条目）——
+**环境类故障先怀疑代理和协议版本，不要先怀疑代码或权限。**
+
+**证据：** 同一条命令加 `http.version=HTTP/1.1` 前 `ls-remote` 返回 0 行、后返回 53 行；
+4 个分支随后全部 `[new branch]` 推送成功，远端 SHA 与本地逐字一致。
+
+### 用 `--jq` 取值判断「存在与否」，错误对象会被当成存在
+
+**现象：** 查远端是否已有同名分支，写的是
+`gh api /repos/.../branches/$b --jq '.name'`，拿到输出就判「已存在」；
+结果 4 条分支全被判成"远端已存在"，差点放弃推送或改成覆盖式的危险操作。
+
+**根因：** 分支不存在时 API 返回的是 404 错误对象 `{"message":"Branch not found","status":404}`，
+它不是分支对象，但 `--jq '.name'` 对任何对象求值都会成功（缺字段返回 `null`，
+非空字符串），于是 `[ -n "$r" ]` 恒真。**命令退出码被 `2>/dev/null` 和管道吞掉，
+jq 的 `null` 输出又看起来像"有结果"**——工具"没报错"不等于"查到了你要的东西"。
+
+**修法：** 判断存在性不要只取一个字段，要校验返回值的**形状**：
+用 `/git/ref/heads/<分支>` 取 `.object.sha`，再用 `[[ "$sha" =~ ^[0-9a-f]{40}$ ]]`
+确认是 40 位十六进制；或者直接看 `gh` 的退出码（404 会非 0，别把它重定向掉）。
+凡是「有则返回值、无则报错」的查询，都要显式处理报错分支，不能假设输出即结果。
+
+**防复发：** 写脚本判断远端/API 资源存在性时，先拿一个**确定不存在**的名字试一次，
+看脚本会不会误判成存在。这是这类 bug 最快的自检——比读 API 文档还快。
+同样适用于 `grep` 计数：本轮另一处把 `grep -c 'case()'` 当成契约源数，数出
+"7 源 vs 5 源"，实际是 5 vs 4。**取数和判空都要回到数据源定点核对。**
+
+**证据：** 同一批 4 条分支，用 `/branches/$b --jq '.name'` 全判"已存在"，
+改用 `/git/ref/heads/$b` + 40 位 hex 校验后全判"不存在"，随后 `git push` 返回
+`[new branch]` × 4，证实第二次判断正确。
+
+### 门禁长期「全绿」可能是它根本没执行到——把本地门禁搬进 CI 会撕开这个口子
+
+**现象：** PR #163（149 文件）卡了一天，CI 三项红：rust 的 fmt、mutants 的
+「aigc.rs 既不在 examine_globs 也不在 EXCLUDED」、wasm 的 verify-ui「榜单首屏等不到
+目标元素」。逐项量化后全是真问题：fmt 是 5 处未格式化；aigc.rs 的 `verify` 判的是
+「文字有没有被改过」，属高代价判定逻辑却没登记进变异门禁；verify-ui 的选择器
+`.board a.row` 从 #118 起就写错——实际 DOM 是 `<div class="row">` 套 `<a class="rowlink">`，
+页面好好渲染 25 行，选择器永远匹配 0 个。首屏一失败就 `done(); return`，
+**后面 45 条真实入口断言（搜索/筛选/翻页/进详情/返回保留页码）一条都没跑到**。
+
+**根因：** verify-ui 原本只是「交付前本地门禁」，不在 CI 里，脚本写错也没人发现。
+把它搬进 CI 才暴露。风险螺旋的第一步不是修，是**量化根因**：区分环境噪声和真缺陷——
+本地 `cargo fmt --check` 和 `bash scripts/verify-ui.sh` 都复现了 CI 的红，
+证明不是 GitHub runner 的问题。
+
+**修法：** 按风险优先级逐项修，一项一个提交：`97a9ea3` 补 rustfmt；
+`24eb811` 把 aigc.rs 纳入 `examine_globs`（判反就是把篡改说成原文，必须受门禁约束）；
+`85cea44` 选择器改 `.board div.row`、点行改点 `a.rowlink`（href 挂在内层 `a` 上，
+点外层 div 不导航）。修完 verify-ui 从 `FAIL(1)` 变 `RESULT=PASS`，45 条全绿，
+负向自测仍绿（假站点被判红）——证明门禁既不再空转、也不是橡皮图章。
+
+**防复发：** ① 把长期没进 CI 的门禁搬进 CI 时，预期它会红——这是**发现存量缺陷**的机会，
+不是要迁就它把它关掉；② 任何「等不到元素就 return」的脚本，等于后面所有断言都没跑，
+写这类提前返回时要让日志明确说「后续 N 条未执行」；③ 选择器必须与渲染源码同源，
+DOM 结构重构后要回头找所有依赖类的脚本；④ 一个失败先复现再判断归属，
+不要在 CI 上红了就改 CI。
+
+**证据：** PR #163 CI run `47516255512` 的三项失败日志；本地复现 `FMT_RC=1` /
+`verify-ui RC=1`（修复后 `RC=0`、45 条 OK）；`check-mutants.py --report` 的
+「取样范围」提示消失。修复分支 `fix/ci-unblock`，三个小提交各自只解决一项。
+
+### 两个 AI 修同一个 bug：不要二选一，要取两份的并集
+
+**现象：** 我在隔离 worktree 修完 #163 的 verify-ui 红，复核时发现另一路 AI 正在主工作区
+做几乎相同的修复（三个文件高度重叠，均未提交）。第一反应是「谁先提交谁赢」——
+但那要么制造两份冲突修复，要么丢掉对方做得更好的部分。
+
+**根因：** 并行开发的重复劳动一旦发生，人的本能是抢先落地或让对方撤手。
+可两份独立写出的修复，往往是**从不同角度补同一个洞**：我的选择器更严格
+（`div.row` + `clickRow()` helper），对方却多了一条 DOM 结构自检断言，
+还标对了来源（T049 / `shell.rs::row_view`）。二选一必然有损失。
+
+**修法：** 先客观列两份 diff，按「骨架 / 独有增量」分类，而不是按「谁写的」分类。
+保留结构更干净的一份作骨架，逐项吸收对方的独有增量——本例把对方的来源标注
+（`b801edc`）和结构自检断言（`1a5d532`）并进来，各自单独提交。
+合并后**必须重跑全流程**：新增断言实测命中 `DIV / link=true`，47 条 OK、`RESULT=PASS`，
+负向自测仍判红。不能假设「两份各自绿，合起来就绿」。
+
+**防复发：** ① 重复劳动发生后先 diff 再决策，别凭「谁先看到」判断归属；
+② 默认「合并」优于「二选一」，对方的断言常补的是你的盲区；
+③ 用 worktree 隔离时，主工作区的未提交改动是别人的，只能读、不能碰；
+④ 合并的事实要在 PR 里主动声明——藏着不报，下一个 AI 还会再修第三遍。
+
+**证据：** PR #172，合并提交 `b801edc` / `1a5d532`；正向 verify-ui 47 条 OK /
+`RESULT=PASS`，负向 `--selftest` 判红。主工作区 HEAD 全程未动。
+
+### 写下「回头找所有副本」不等于真的找了：同一根因的脚本要全仓 grep 才算修完
+
+**现象：** 上一条经验里我明明写了防复发第③条「DOM 结构重构后要回头找所有依赖类的脚本」，
+转头就自己违反：只修了 `verify-ui.sh`，漏了 `ui-shots.sh` 视图表里同样三处
+`.board a.row`。结果 PR #172 的 wasm job 里，前 11 步（含我修的「真实入口走查」）全绿，
+第 12 步「390px 窄屏不溢出」才红——list / dept / proofs 三个视图报
+「标记元素 `.board a.row` 等不到（页面没渲染出来）」。页面渲染得好好的，
+错误文案却把人往「页面坏了」的方向带，和 verify-ui 的假象一模一样。
+
+**根因：** 同一个根因往往在多个脚本里复制了同一段假设。本地只跑了与改动直接相关的
+`verify-ui.sh`，没跑同属 wasm job 的 `ui-shots.sh`——**「我改的那道门禁绿了」
+被我当成「整条 job 绿了」**。我的验证覆盖面和 CI 的验证覆盖面不一致，
+这个差额正是漏网的副本。
+
+**修法：** ① 修完一个共享假设（选择器、路径、字段名、口径），立刻全仓 grep 同一字面量，
+本例 `grep -rn '\.board a\.row'` 找出全部三处，一处不剩；② 验证要对齐 CI job 的**步骤清单**，
+不是只跑自己改的那一条——从 job API 读步骤状态，绿到哪一步、红在哪一步一目了然；
+③ 修 `ui-shots.sh` 时确认这里只拿元素做「渲染完成标记」、不点击，所以只需改选择器，
+不必照搬 verify-ui 的 `rowlink` 点击逻辑——**副本要同步的是假设，不是实现**。
+
+**防复发：** 防复发条款本身也要能被验证。写「回头找所有副本」时，附上可执行的命令
+（`grep -rn <旧字面量>`），否则下次仍会凭记忆以为自己找过了。CI 红要先定位到**具体步骤**
+再动手——本例若跳到「修 verify-ui」上重复改一遍，只会白费力气，真正红的是另一道门禁。
+
+**证据：** PR #172 run `47527083148` 的 wasm job 步骤明细（step 10 走查 success /
+step 12 窄屏 failure）；日志三处 `ERROR=标记元素 .board a.row 等不到`；
+修复提交 `dd59667`（`.board div.row`，三视图）。本机磁盘一度仅剩 2Gi，
+`ui-shots.sh` 正向验证被系统 SIGTERM，改由 CI 复核——验证失败也要如实记录原因。
+
+### 判 CI 状态以 job API 为准，`statusCheckRollup` 会抖动
+
+**现象：** 同一个 PR、同一个 head、同一个 run，隔几分钟查 `gh pr view --json
+statusCheckRollup`，wasm 一项从 SUCCESS 变成 FAILURE；PR head OID 也曾显示旧 SHA。
+若据此下结论，会错误地告诉别人「这项绿了」——实测 job API 显示它一直是真红。
+
+**根因：** rollup 是 GitHub 的**聚合视图**，有短时缓存与并发更新延迟；
+job API（`/actions/runs/<id>/jobs`、`/actions/jobs/<id>`）才是各 job 与步骤的真实结论。
+本例 #178 的 wasm 在 rollup 里几度 SUCCESS，job API 里 step 10 始终 failure
+（`FAIL 榜单首屏 | 等不到目标元素`）。head SHA 同理——`gh pr view` 可能给旧值，
+API 直查 `/git/ref/heads/<b>` 或 `/pulls/<n>` 才准。
+
+**防复发：** 凡是要「下结论 / 贴证据 / 评论告知别人」的 CI 判断，一律查两层 API——
+先 `/actions/runs/<id>/jobs` 拿各 job 的 `conclusion`，再对失败的 job
+查 `/actions/jobs/<id>` 的 steps 定位具体失败步骤，必要时下载 job 日志取真实 error 行。
+`gh pr view --json statusCheckRollup` 只用于快速浏览，**不用于举证**。
+跑门禁前也要先 `git status -sb` 确认当前 HEAD 与分支——本日曾忘了 worktree 停在
+不含修复的分支，把「跑错分支的报错」误当成修复失败。
+
+**证据：** PR #178 run `47533526726`、head `d0d4a02` 全程未变，rollup 里 wasm
+时绿时红，job `145715807375` 的 step 10 恒为 failure；更正评论 `7440354984`。
+
+### 「这次改了什么」的基线，可能根本不是你以为的那个
+
+**现象：** 把 `refactor/raw-table` 当主干用，每次往它推一个 squash 合并，CI 都判成
+「有 110 个非文档改动」，`mutants` 照跑 75 分钟。而那次合并其实只动了 3 个文档。
+`changes` job 打印的基线是 `HEAD^1 (ce86eb4)`——`ce86eb4` 是 **`main` 的尖端**，
+不是这条分支的上一个提交。
+
+**根因：** 这条分支上有一个指向 `main` 的开着的 PR（#163）。于是每次推送到
+`refactor/raw-table`，触发的都不是 `push` 事件，而是 **PR #163 的 `pull_request` 事件**
+（`head=refactor/raw-table`、`base=main`）。它检出的 merge ref 的第一个父提交就是 `main`，
+所以 `HEAD^1..HEAD` 等于「这条分支相对 `main` 的全部差异」（166 个文件），
+而不是「这次合并改了什么」（3 个文件）。`pull_request.base.sha` 同理也是 `main`。
+
+**修法：** 判「这次改了什么」只有三种基线，各自成立的条件要写清：
+① `push` 事件的 `event.before`（一次推多个提交时它才是全量，且要校验它是 HEAD 的祖先）；
+② 合并提交的第一个父提交（squash / merge 合并都成立）；
+③ 上面两条都拿不到时 → **按「要跑」处理**，判不出来不等于放行。
+基线 SHA 必须打进日志——这次就是靠 `基线：HEAD^1 (ce86eb4)` 这一行才定位到根因的。
+
+**防复发：** ① 依赖 diff 做「跳过 / 必跑」的门禁，口径失真时的默认行为必须是**跑**；
+② 把一条长期分支当主干前，先看它有没有指向**别的 base** 的 open PR——有，就说明它的事件
+不是 `push`，`before` 永远不会出现；③ 日志里只写「跳过/照跑」不写基线，等于让下一个
+人从头复盘事件载荷。
+
+**证据：** run `47551270293` 的 `changes` 日志 `基线：HEAD^1 (ce86eb4)；改动 166 个文件`；
+同一时刻 `gh api .../commits/<head>` 显示该合并提交的真实父提交是 `d7df820`；
+`gh pr view 163` 显示 `refactor/raw-table -> main` 为 OPEN。修复前该场景被判 RUN，
+纯文档 PR（#186）修复后判 SKIP、整轮 4 分钟内绿。
+
+**2026-12-06 补记（D99）：上面的基线只对「一次推一个提交」成立。** 修法 ②取的是
+`target^1`，即 PR 头提交的父提交。一次推多个提交时（本机攒了 4 个再推），只有
+最后那个被算进 diff：`d536a42..c214f5f` 这一推里有「补 drift 的变异断言」和
+「check-claims 排版」两个代码提交，末条 `c214f5f` 只改 `PROGRESS.md`，于是 `changes`
+判 `mutants=false`，那两个代码提交在同一推里一起被跳过。而变异门禁跑的是整棵树，
+被跳过的那一轮本来会覆盖它们——「省机」变成了「漏判」。
+
+改判整个 PR 的差异（`github.event.pull_request.base.sha`），纯文档 PR 照旧跳过；
+push 到 `main` 仍用 `event.before`（本仓库的 `on.push` 只监听 `main`，所以
+feature 分支上的推送根本不会产生 `push` 事件）。
+
+还有一句比基线更要紧：**skipped 不等于通过，但 GitHub 把 skipped 的必需检查算作通过**。
+状态栏只有一个灰对勾，照常能让分支保护放行；「跳过不等于通过」只写在 job 日志与
+step summary 里，而没人会去点开一个灰色的对勾读它。所以这类门禁的判定结果必须是
+「真的跑了」，不能是「没东西可跑」。
+
+### 门禁验的对象不在仓库里，它就只在你那台机器上存在
+
+**现象：** `just check` 停在 `[37/40] 0.2s / 预算 10s fail check-claims`，报 15 处
+`来源文件不存在`，全是 `out-full/…`、`out-hzdata-20261204/…`。CI 那边全绿——因为
+**CI 根本不跑 `just check`**（只有 rust / msrv / coverage / mutants / wasm / lean /
+docs 等独立 job），所以「本机要能跑通」这句话从来没有第二个人验证过。
+
+**根因：** `docs/SUBMISSION.md` 的 15 个数字用 `<!--claim: out-full/summary.json#…-->`
+交代来源，而 `out-*/` 是 `.gitignore` 的跑批目录。作者的判断是「本机有产物就算验过」，
+但入库的只有**引用**，没有被引用的对象。更糟的是报法：「15 处不一致」把「产物不在」
+说成了「数字不对」——读者会去改文档，而不是去生成产物。
+
+还有一层：主干上留着两个指向仓库外的软链（`out-full -> ../../out-full`），是 rehearsal
+合并时 `git add -A` 带进来的本机便利做法。它把「目录不存在」变成「悬空软链」，报错
+更像数据问题；而 `.gitignore` 里的 `out-*/` 带尾斜杠只认目录，软链永远以未跟踪状态
+挂着，下一次 `git add -A` 又能把它带回主干。
+
+**修法（7a36295）：** ① 引用只能落在入库产物（`web/data.json`、`web/TopProofs.lean`、
+`web/evidence/`、`docs/ARTIFACT_FACTS.json`），确实一次性的写 `claim-manual:` 并写明
+出处；② 「缺产物」单独报、退出码 2，不与「数字不一致」共用同一个计数；③ `.gitignore`
+用 `out-*` 而不是 `out-*/`；④ 清掉那两个软链。**4,970 条定理改成直接数
+`web/TopProofs.lean` 里的 `theorem` 行**——数真身比读 `proofs.json` 的汇总数更硬，
+顺手把「汇总数写错了也没人知道」这个洞堵上。
+
+**可迁移的判断：** 问一句「**这条门禁在别人刚 clone 的目录里跑，会红吗**」。会红而你没红，
+说明你验的不是仓库，是你的工作目录。第二个判断：一条报错如果能同时解释成「数据坏了」
+和「环境缺东西」，它一定会被读成前者——因为前者更像「值得修的问题」。所以这两种失败
+必须用不同的措辞、不同的退出码，哪怕结论都是「不许过」。
+
+**证据：** 修复前把 `git archive HEAD` 解到空目录跑 `check-claims` → 15 处
+`来源文件不存在`、rc=1；修复后同一棵树 → 20 条机核全对、0 处缺产物、rc=0。
+`check-doc-facts` 在没有 `dist/` 的树上按记录对账，并明说「未对账记录 ↔ 真包」，
+不假装两段都验了。
+
+### `just check` 在拿不到网的机器上会永久停住：不报错，也不超时
+
+**现象：** 在无代理环境跑 `cargo deny check`，75 秒**一个字节输出都没有**，被我自己的
+`alarm 75` 掐掉（rc=142）；同一条命令带 `HTTPS_PROXY=http://127.0.0.1:7890` 是 3.3 秒
+`rc=0`（`advisories ok, bans ok, licenses ok, sources ok`）。满速全绿那一轮里它是
+`[17/40] 3.3s / 预算 210s ok deny`。
+
+**根因：** `cargo deny` 启动第一件事是读 RustSec 的 advisory 数据库，走 crates.io / GitHub。
+本机只有 HTTP 代理能出网，直连是**黑洞**（包被丢，不回 RST），于是 TCP 一直等；这段时间它
+什么都不打印。而门禁的形状让这件事更难认：`scripts/gate-timing.py` 的预算只**警告**不杀进程
+（「慢不等于错」是故意的设计），所以没有任何超时能把挂起打断——`just check` 就停在那里，
+屏幕上最后一行还是上一道门禁的 `ok`。
+
+**修法：** 本机跑 `just check` / `just deny` 时带上 `HTTPS_PROXY`。CI 不需要（runner 直连出网）。
+判据先看三件事：停在 `deny`、CPU 空闲、连续多少秒无输出——三条都成立就怀疑网络，
+不要先去翻 `deny.toml`。
+
+**可迁移的判断：** 「没输出地停住」和「正在算」在终端上是同一幅画面。**有预算计时而没有
+强制超时，等于没有预算**：读者分不清「这道慢」和「这道死了」。凡是要先联网的外部门禁
+（`cargo-deny` / `trunk` / `typos` 拉词表）都可能这样，因为它们的第一个动作不是读仓库。
+
+**证据：** 上面两条耗时是在同一台机器、同一个 `Cargo.lock`、相邻两分钟里测的；
+唯一变量是 `HTTPS_PROXY` 有没有设。
+
+### 脚本的可执行位不在 blob 内容里：用 trees API 建树会静默丢 `100755`
+
+**现象：** 把八片变异测试的 CI 改动用 git trees API 拼成提交后，四个分片 job 全部
+`Permission denied`，退出码 126，秒退——日志里没有编译错误，只有“跑不起来”。
+
+**根因：** git 的 mode（`100644` / `100755`）与文件内容分开存。用 API 建树时没给 `.sh` 指定
+mode，一律按 `100644` 建，于是 `check-mutants.sh` 落库后失去可执行位。**内容逐字相同，`git diff`
+也看不出差别**，因为差异不在内容里。
+
+**修复：** 凡是经 API 建的树，对 `*.sh` 显式 `mode: "100755"`；建完用 `git ls-tree` 核对
+权限位，而不是只核对文件名。
+
+**防复发：** 提交后跑一句 `git ls-tree -r HEAD -- '*.sh' | grep -v 100755`，非空就说明有脚本
+丢了执行位。这条不依赖人记得，依赖命令。
+
+**证据：** 2026-12-06 分片 job 以 126 全红；补 mode 重建提交后同一批 job 全部 success。
+
+### 仓库的默认分支，不一定是团队的主干
+
+**现象：** 团队五天的交付都在 `refactor/raw-table` 上，但外部访问者打开仓库看到的是 `main`：
+四个赛事模块（`admission` / `redact` / `provenance` / `hzdata_source`）在 `main` 上**零命中**，
+文档也少一大截。评审只会读到赛前的底座。
+
+**根因：** “合进自己的主干”与“别人能看到”是两件事。默认分支由仓库设置决定，不由提交量决定；
+`refactor/raw-table` 领先 `main` 203 个提交，而把它合进 `main` 的 PR 一直开着没合。
+
+**修复：** 对外前一天核对两件事：`gh api repos/<owner>/<repo> --jq .default_branch`，
+以及 `git rev-list --count origin/main..origin/<trunk>`。三条路选一：合主干进默认分支、
+把默认分支改成主干、或在 README 顶部钉死“请看哪条分支”。
+
+**防复发：** 把“默认分支 == 主干”写进发布清单；只要它不成立，任何对外链接都要显式带分支。
+
+**证据：** 2026-12-06 用 `gh api` 与 `git ls-tree` 实测：默认分支 `main`，落后 203 个提交，
+四个模块零命中，`docs/` 只有 29 份而主干 48 份以上。
+
+### 工作树放哪，由每道门禁的排除清单决定
+
+**现象：** 为并行开发把 git worktree 建在仓库的 `target/` 下，在那个树里跑不变量门禁，
+它报“检查了 0 个文件”而不是报错——一个在空集合上的“全部通过”。
+
+**根因：** `check-invariants` 的 `count_literal` 遍历 `<root>/crates/**/*.rs`，并跳过**路径分段**
+里含 `target` 的文件。工作树建在 `target/` 下时，`crates/` 的绝对路径每一段都带着 `target`，
+于是所有文件被跳过。别的门禁排除清单不同：`check-links` 跳过 `target`、`vendor` 与 `out-` 前缀，
+所以放 `vendor/` 不污染链接门禁。**同一个位置，对一道门禁是真空，对另一道是噪声。**
+
+**修复：** 先读每道门禁的排除列表，再选工作树位置；当前仓库的安全位置是 `vendor/wt-*`。
+判断方法很直接：在树里跑一次门禁，看它报的**文件数**，数不对就是被跳过了。
+
+**防复发：** 任何“0 个文件 / 0 条命中”的结果都要当成可疑，先确认扫描范围，再当成通过。
+
+**证据：** `scripts/check-invariants.sh` 第 87 行 `if "target" in p.parts`；
+`scripts/check-links.py` 的排除表含 `target`、`vendor` 与 `out-` 前缀。
+
+### 结论能复现，输入不能复现：只把产物入库，等于只保住了一半
+
+**现象：** 审计包能逐份重算哈希、能重算出 `summary.json`，但生成它的那份外部字段清单
+（赛事目录导出的 CSV）已不存在；于是「28/30 字段对不上」这条最有力的结论，
+后来的人**没法用仓库里的东西重跑一遍**。
+
+**根因：** 把外部输入当成了「一次性的中间物」，只把结果入库。而哈希只钉住**已有产物**，
+它不能把输入变回来。`field_baseline.json` 里记了 `sourceCsv` 的绝对路径，但路径不等于文件——
+记下路径反而让人以为输入有归档。
+
+**修复：** 已把这件事写进 `docs/DELIVERY_2026-12-04.md`：明说仓库里是结果不是输入，
+并写清重跑必须先重新导出字段清单；不挂基准时三条 schema 规则恒 0 命中，那不是「没问题」。
+
+**防复发：** 每交一份结论，问一句「**别人只有仓库，能不能重跑出这个数**」。
+答案是否，就必须把输入与产物一起归档（进包或进 `fixtures/`），而不是只记一个路径。
+数据源在聊天软件临时目录、下载目录这类会被清理的地方时，先拷进仓库再跑。
+
+**证据：** 2026-12-06 实测：`sourceCsv` 指向的微信临时目录文件已不存在；
+赛事目录记录只有 16 个元数据键、无字段清单；详情接口无 `columnList`；`rawJsonFile` 路径直接 404。
+
+### 多个会话共用一个工作树时，分支会在你提交前被切走
+
+**现象：** 在同一目录里跑门禁 → `git add` → `git commit`，打算提交的是自己的一份文档改动，
+`git log` 却发现 HEAD 已经不在原来的分支上，提交落在另一个会话的分支里；那个分支有远端、
+正准备推。更早一次，提交预览里多出了一个自己没碰过的文件——因为那里的工作区本来就不止一个人。
+
+**根因：** 多个 AI 共用一个工作树时，`git switch` 是**进程级共享状态**。没有人「故意」切分支：
+另一个会话为了做自己的活切了一下，你的下一条 `git commit` 就跟着走了。文件系统上看不出异常——
+文件都在、编译能过，只有分支指针换了。
+
+**修复与防复发：** ① 把 `git branch --show-current` 与 `git status --short` 当成提交前检查的一部分；
+看到不认识的未跟踪文件就先停下。② 发现落错分支且该分支还没推时，先 `git branch <保存名> <sha>`
+钉住提交，再在确认**没有已跟踪改动**的前提下 `reset --hard <远端 sha>` 把对方分支还原——
+`reset --hard` 不动未跟踪文件，所以不会吃掉对方正在写的新文件。③ 需要换分支的改动，
+用 `git worktree add` 开独立目录，不要在人人都用的树里 switch。
+
+**证据：** 2026-12-06 实测：一次 `git commit` 落到了 `docs/readme-mismatch-breakdown`（远端分支已存在、
+我的提交尚未推送），按上述两步还原后对方分支回到原 tip，我的提交保存在独立分支上，
+对方两个未跟踪文件完好。
+
+### 测试调的是固有方法，生产走的是 trait：那一层薄薄的转发就成了盲区
+
+**现象：** 真实 CI 上变异判定红：887 个变异体里 55 个错过 + 10 个超时，其中 **26 个集中在
+`shenzhen_source.rs`**——而这个文件**有**本机 stub 的 HTTP 测试（`with_base` 换根地址、
+`stub()` 起一个只回固定响应的 TcpListener），断言过表单字段、翻页顺序、重试次数。
+
+**根因：** 那些用例全部调**固有方法**（`src.catalog_all(1)`），而生产用的是
+`impl CatalogSource for SzSource` 里的那层转发。`platform` / `api_label` / `catalog_page` /
+`catalog_all` / `detail_raw` / `preview_raw` 各自只写一行 `SzSource::…(self, …)`——把其中
+任意一行换成 `Ok(vec![])`、`"xyzzy"` 或 `Ok(Default::default())`，测试集全绿，产品把
+「深圳」标成别的平台、把样例字节换成空数组、把目录换成一条默认记录。
+**「有测试」和「测的是线上那条路」是两件事**，编译器不会告诉你哪个函数被调过。
+
+**修法（本轮）：** 用例从 trait 进——`CatalogSource::catalog_page(&src, 1)`、`meta`、`detail_raw`、
+`preview_raw`——断言的仍是同一个本机 stub：总数/页数/条数、返回的字节与 URL 里的
+`rows=1` / `rows=5`、没 key 时 `meta` 在发请求之前就停下、有 key 时表头取自样例第一行。
+顺手把藏在 `thread::sleep` 实参里的退避抽成 `retry_delay(attempt)`（300/600/900），
+`*` 写成 `/` 时重试会变得更急，现在当场红。
+
+**可迁移的判断：** 被测函数如果只是「转发一层」，先问「线上调的是哪一层」。用
+`grep` 数一下测试里出现的是 `Type::method` 还是 `Trait::method(&x, …)`；两者只差一个
+`impl` 块，但只有后者是产品路径。
+
+**证据：** 同一台机器、同一条命令（单文件取样配置）：改前 26 条未登记存活；改后
+97 个变异体 / 94 caught / 3 unviable / **0 missed**。
+
+### 短于 64 字节的响应被当成空串：`get(..64)` 越界返回 `None`
+
+**现象：** 补「`<?xml` 也要认成 HTML/XML」的用例时，`<?xml version="1.0"?><root/>` 报
+`深圳数据响应不是合法 JSON`——嗅探根本没生效。而同一套逻辑里 66 字节的
+`<!DOCTYPE html>…` 一直是对的。
+
+**根因：** `head.trim_start().get(..64).unwrap_or("")`。`get` 拿到的是**越界区间**，
+返回 `None` → `unwrap_or("")` → 嗅探值是空串 → 三个 `starts_with` 全不成立。
+于是**越长越灵、越短越盲**：`<html>403 Forbidden</html>`（27 字节）正好是「resId 的斜杠
+没换下划线」时平台给的那种短错误页，它掉进了 JSON 解析失败的报错里，排查方向整个跑偏。
+
+**修法：** `let sniff = trimmed.get(..64).unwrap_or(trimmed).to_ascii_lowercase();`
+越界就整段用，不再退化成空串。用例从 1 条扩到 3 条（22 / 27 / 33 字节）。
+
+**可迁移的判断：** `slice.get(..N).unwrap_or("")` 在输入比 N 短时**不是零代价**：它把
+「短输入」变成「空输入」。任何 `get(..N)` 后接 `unwrap_or` 的地方都要问一句「短的那一侧
+会怎样」，尤其是嗅探 / 前缀判断这类「样本越长越容易命中」的代码。
+
+### 警告里的条数只打印到 stdout：改坏了也没人知道
+
+**现象：** 同一轮变异判定在 `export.rs::keep_only_this_batch` 上活了 5 个：`-`→`+`、
+`>`→`<` / `==` / `>=`、以及删掉一个 `!`。这函数明明有端到端用例（浙江的历史点不许嵌进
+深圳的 `data.json`）。
+
+**根因：** 取舍结果只有一半进了返回值（`Vec<Point>`），另一半——「排除了几条」——只活在
+`ui::progress` 打到终端的那句话里。测试能断言「嵌不嵌」，断言不了「说了几条」「该不该说」。
+而 `ui.rs` 自己的注释写着「结论一律走返回值，别让人去 grep 终端」，这条规矩在函数内部
+被绕过了。
+
+**修法：** 返回 `BatchHistory { kept, notice: Option<String> }`：文案在函数里生成、在调用处
+打印。条数、是否警告、文案里的数字都变成可断言的输出。
+
+**可迁移的判断：** 一个警告如果带着**数量**，那个数量就是结论；只打印出来的结论等于没写。

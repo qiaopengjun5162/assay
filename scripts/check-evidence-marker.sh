@@ -35,7 +35,7 @@ SOURCES = [
     ),
     (
         "浏览器重算",
-        "crates/web/src/detail.rs",
+        "crates/web/src/views/detail.rs",
         r'extend_from_slice\(b"([^"]*)"\)',
     ),
     (
@@ -100,7 +100,7 @@ def scan(root: Path) -> int:
 # 项目规矩：没验过会红的门禁等于没有门禁。
 FIXTURE = {
     "crates/core/src/evidence.rs": 'pub const EVIDENCE_SPLIT: &[u8] = b"\\n--split--\\n";\n',
-    "crates/web/src/detail.rs": 'buf.extend_from_slice(b"\\n--split--\\n");\n',
+    "crates/web/src/views/detail.rs": 'buf.extend_from_slice(b"\\n--split--\\n");\n',
     "crates/web/src/verify.rs": "(cat detail.json; printf '\\n--split--\\n'; cat preview.json) | shasum -a 256\n",
     "scripts/verify-live.sh": "printf '\\n--split--\\n'; cat \"$dest\"\n",
 }
@@ -126,7 +126,7 @@ def selftest() -> int:
         (
             "浏览器重算漂移",
             {},
-            {"crates/web/src/detail.rs": 'buf.extend_from_slice(b"\\n--WRONG--\\n");\n'},
+            {"crates/web/src/views/detail.rs": 'buf.extend_from_slice(b"\\n--WRONG--\\n");\n'},
             1,
         ),
         (
@@ -144,7 +144,7 @@ def selftest() -> int:
         (
             "副本字面量被删",
             {},
-            {"crates/web/src/detail.rs": "buf.extend_from_slice(&marker);\n"},
+            {"crates/web/src/views/detail.rs": "buf.extend_from_slice(&marker);\n"},
             2,
         ),
         (

@@ -1,0 +1,7 @@
+/* 面包屑：从榜单跳进详情之后，告诉读者「你还在哪个批次里」。
+ *
+ * 正文里的链接不能只靠颜色区分——色盲和灰度屏上就看不出来，所以下划线留着。
+ */
+.crumb { padding: 22px 0 6px; font-size: 14px; color: var(--muted); }
+/* 正文里夹着的链接不能只靠颜色区分：色盲和灰度屏上就看不出来了。 */
+.crumb a { text-decoration: underline; text-underline-offset: 3px; }

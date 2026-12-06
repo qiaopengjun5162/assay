@@ -1,0 +1,92 @@
+/* 榜单视图（首页）：首屏主张、最离谱的一条、三步用法、概览图区块、部门摘要。
+ *
+ * 这一块承载的是「编辑式数据叙事」：一个具体案例比任何形容词都管用，
+ * 所以 .exhibit 用左侧红边把案例从正文里拎出来。
+ * W039 之后详情页也会重排，但首页的骨架归这份文件。
+ */
+/* ---------- 首屏 ---------- */
+.hero { padding: 38px 0 6px; }
+.hero .kicker, .kicker {
+  margin: 0 0 10px; color: var(--muted); font-size: 13px;
+  font-family: var(--mono); letter-spacing: .2px;
+}
+/* 日期、编号这类记号不从中间断开：「2026-11-」换行成「18」看着像坏了一半。
+   只对不可断的短片段用，别套到整段文字上——那样窄屏会横向溢出。 */
+.nw { white-space: nowrap; }
+.hero h1 {
+  margin: 0 0 12px; font-size: 34px; line-height: 1.2; letter-spacing: -.6px;
+}
+.hero p.lede {
+  margin: 0; color: var(--ink-2); font-size: 17px; max-width: 720px;
+}
+
+/* 首屏「最离谱的一条」：一个具体案例比任何形容词都管用 */
+.exhibit {
+  margin: 22px 0 8px; background: var(--panel);
+  border: 1px solid var(--line); border-left: 5px solid var(--bad);
+  border-radius: 10px; padding: 18px 20px;
+}
+.exhibit-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.exhibit-head .tag {
+  font-size: 12px; font-weight: 700; color: #8f1d17; background: var(--bad-bg);
+  border: 1px solid #e9b3ad; border-radius: 999px; padding: 2px 10px;
+}
+.exhibit-dept { color: var(--muted); font-size: 13px; }
+.exhibit h2 { margin: 0 0 14px; font-size: 18px; line-height: 1.35; }
+
+.vs { display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; }
+.vs-col {
+  flex: 1 1 200px; background: #f7f8fa; border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px;
+}
+.vs-col.bad { background: var(--bad-bg); border-color: #e9b3ad; }
+.vs-h { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.vs-num {
+  font-family: var(--mono); font-size: 26px; font-weight: 700; letter-spacing: -.6px;
+  font-variant-numeric: tabular-nums;
+}
+.vs-col.bad .vs-num { color: #8f1d17; }
+.vs-note { color: #8f1d17; font-size: 13px; margin-top: 4px; font-weight: 600; }
+.vs-arrow {
+  display: flex; align-items: center; color: var(--muted); font-size: 20px;
+}
+.exhibit-actions {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 16px;
+}
+.exhibit-link { display: inline-block; font-size: 14px; font-weight: 600; }
+
+/* ---------- 三步用法 ---------- */
+.howto {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+  margin: 20px 0 10px; padding: 0; list-style: none;
+}
+.howto li {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; font-size: 13px; color: var(--ink-2); line-height: 1.6;
+}
+.howto li b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 3px; }
+
+/* ---------- 跑批历史区块 ---------- */
+.history { margin: 26px 0 6px; }
+.history h2 { font-size: 17px; margin: 0 0 6px; }
+.history .hint { margin: 0 0 14px; }
+.sparkgrid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+}
+
+/* ---------- 概览图表区块 ---------- */
+.dash { margin: 26px 0 8px; }
+.dash-head h2 { font-size: 17px; margin: 0 0 6px; }
+.dash-head .hint { margin: 0 0 14px; }
+.dashgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.dcard {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px 16px; min-width: 0;
+}
+.dcard h3 { font-size: 14px; margin: 0 0 4px; font-weight: 600; }
+.dsub { color: var(--muted); font-size: 12px; margin: 0 0 12px; line-height: 1.45; }
+
+/* ---------- 部门摘要 ---------- */
+.deptboard { margin: 30px 0 10px; }
+.deptboard h2 { font-size: 17px; margin: 0 0 6px; }
+.deptboard .hint { margin: 0 0 14px; }

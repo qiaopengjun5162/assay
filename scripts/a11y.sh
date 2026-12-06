@@ -6,7 +6,8 @@
 # 已经不成立，D42 把它定为「交付前本地门禁」的理由就此失效。
 # 本地也跑，但那是为了早点知道，不是为了给 CI 减负。
 #
-# 用法：just a11y          （或 scripts/a11y.sh）
+# 用法：just a11y            （或 scripts/a11y.sh）
+#       just a11y --selftest （先证明扫描抓得住一个已知违规，再相信它说出的 0）
 #       CHROME=/path/to/chrome scripts/a11y.sh
 # 退出码：0 = 七个视图 violations 均为 0；非 0 = 有违规或扫描没跑完。
 set -euo pipefail
@@ -64,6 +65,16 @@ f.onload = async () => {
   await new Promise((res,rej)=>{const s=doc.createElement('script');
     s.src='/_axe.min.js'; s.onload=res; s.onerror=rej; doc.head.appendChild(s);});
   await sleep(400);
+  // 负向探针：往页面里塞一个没有 alt 的 img。axe 必须报 image-alt，
+  // 否则说明这整套扫描（iframe + 注入 axe + dump-dom 取结果）根本没在工作。
+  // 页面本身一个 <img> 都没有，所以只能注入——「删掉一个 alt」在这个 app 上
+  // 等价于「加一个缺 alt 的 img」，验的是同一件事：扫描器认得出这个错。
+  if (new URLSearchParams(location.search).get('probe') === 'img-alt') {
+    const img = doc.createElement('img');
+    img.src = '/favicon.svg';
+    img.id = 'a11y-probe-img';
+    doc.body.appendChild(img);
+  }
   const r = await doc.defaultView.axe.run(doc,{runOnly:{type:'tag',
     values:['wcag2a','wcag2aa','wcag21a','wcag21aa','best-practice']}});
   const out = ['===== '+name+' '+path, 'violations='+r.violations.length];
@@ -103,6 +114,23 @@ for _ in $(seq 40); do
 done
 
 fail=0
+
+# 负向自测：先证明这套扫描抓得住一个已知违规，再相信它对七个视图说出的 0。
+# 不加这一关，「violations=0」既可能是页面没问题，也可能是 axe 压根没跑起来。
+if [ "${1:-}" == "--selftest" ]; then
+  probe="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
+        --virtual-time-budget=30000 --window-size=1300,1200 \
+        --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=list&probe=img-alt" 2>/dev/null \
+        | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')"
+  if echo "$probe" | grep -q 'image-alt'; then
+    echo "负向自测：注入无 alt 的 img 后 axe 报 image-alt ✅"
+  else
+    echo "负向自测失败：注入无 alt 的 img 之后 axe 没报 image-alt——扫描本身没在工作" >&2
+    echo "$probe" | head -20 >&2
+    exit 1
+  fi
+fi
+
 for r in list checks detail proof dept depts proofs; do
   dom="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
         --virtual-time-budget=30000 --window-size=1300,1200 \

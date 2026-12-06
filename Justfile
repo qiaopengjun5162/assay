@@ -69,6 +69,22 @@ check-doc-facts:
     ./scripts/check-doc-facts.sh --selftest
     ./scripts/check-doc-facts.sh
 
+# 出包后把包的事实记进 docs/ARTIFACT_FACTS.json（文档里的「N 个文件 / M 条证据」以它为准）
+record-facts:
+    ./scripts/check-doc-facts.sh --record
+
+# 决策索引：开头那张表必须与正文逐条一致（新增/改动决策后先跑这个重写表）
+decisions-index:
+    python3 scripts/decisions-index.py --write
+
+# 决策索引门禁的自测：表过期 / 表消失 / 编号重复 / 未登记空号，都要红
+check-decisions-selftest:
+    python3 scripts/decisions-index.py --selftest
+
+# 决策索引门禁：开头那张表必须与正文逐条一致
+check-decisions:
+    python3 scripts/decisions-index.py
+
 # 不变量与门禁对齐：AGENTS.md 每条不变量都必须在 invariants.toml 挂上凭据，
 # 且凭据真的在 `just check` 的闸门里。没有门禁的条目要写清为什么、由谁人工守。
 check-invariants:
@@ -136,9 +152,22 @@ bundle:
 verify-bundle:
     cargo run --release -q -p assay -- verify-bundle --root web
 
-# 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）
+# 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）。
+# 附带覆盖对账：`just check` 里新挂一道门禁，却没说清它靠什么证明会红，直接红。
+# --list 看登记表；--coverage 只做静态对账、不跑用例（秒回）。
 gate-negative:
     ./scripts/gate-negative.sh
+
+# 审计包自验（离线，不需要 gh）：对方下载回去的那个包到底可不可信。
+# 三层：单文件哈希 / 文件集合双向闭包（缺 + 孤儿）/ MANIFEST.json 与 evidence 目录一一对应。
+# 用法：just verify-package dist/assay-audit-2026-12-05.tar.gz
+verify-package pkg:
+    bash scripts/verify-release.sh --package {{pkg}}
+
+# 审计包自验的负向自测：完整包 / 改一字节 / 孤儿文件 / 缺包，四种都要有明确反应。
+# 造的是最小包，不碰 dist/ 里的真包。
+verify-package-selftest:
+    bash scripts/verify-release.sh --package-selftest
 
 # 发布终检：把 tag 的全部资产下载回来验签、解压、跑本机二进制（省略 tag 取 latest）
 verify-release tag="":
@@ -164,6 +193,11 @@ verify-live-negative:
 reuse-demo:
     bash scripts/reuse-demo.sh
 
+# 尺子演示：真实开放数据集一条命令跑完体检→聚合→检查项→封存→复核
+# 不进 check：能力演示，产物写临时目录，不碰冻结快照。
+ruler-demo:
+    bash scripts/ruler-demo.sh
+
 # 复用演示（新闻源）：直接吃 qunmind 的 PublicNewsItem 形状（snake_case / 无 id），
 # id 由 assay 派生，上游不用改结构。不进 check：能力演示，产物写临时目录。
 reuse-news:
@@ -179,9 +213,135 @@ news-check *ARGS:
 news-gate *ARGS:
     bash scripts/news-gate.sh {{ARGS}}
 
-# 本地完整检查（提交前跑这个）
-check: fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-invariants check-arch test deny verify-evidence verify-reports verify-bundle proofs gate-negative
+# 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
+# 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-unsafe test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+
+# 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
+# 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
+# 第一行的自测不算一道门禁（它验的是计时器本身：超预算会报警、停了会点名）。
+check:
+    python3 scripts/gate-timing.py --selftest
+    python3 scripts/gate-timing.py {{gates}}
     echo "全部通过"
+
+# 跨平台子集：macOS / Linux / WSL 都能跑的那 32 道，一条命令过一遍。
+# 清单外的每一道都写了跳过理由（`bash scripts/check-local.sh --list`）；
+# 新增门禁不给归类，这条命令会直接红——不会悄悄少跑一道。
+check-local *ARGS:
+    bash scripts/check-local.sh {{ARGS}}
+
+# 规则规格与实现的穷举对账：`lean/FiresSpec.lean` 是规则的独立描述，
+# `checks::fires_core` 是实现，两侧在 640 组输入 × 10 条规则上逐条比。
+# 门禁自带 --selftest（改结论 / 抽规则 / 空表三种都必须红）。
+check-rule-parity:
+    python3 scripts/check-rule-parity.py
+
+# 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
+# 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。
+check-doctest:
+    bash scripts/check-doctest.sh
+
+check-doctest-selftest:
+    bash scripts/check-doctest.sh --selftest
+
+# 提交材料的数字核对：SUBMISSION 里每个「值得核」的数字都要标注来源，
+# 能机核的当场比对（不一致退出码 1）。口径见 scripts/check-claims.py 顶部注释。
+check-claims:
+    python3 scripts/check-claims.py
+
+# 负向自测：改错一个数字必须红、少一个标注必须红、年份与代码块必须放过。
+check-claims-selftest:
+    python3 scripts/check-claims.py --selftest
+
+# 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
+# 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。
+task-graph:
+    python3 scripts/task-graph.py --check
+
+# 前端 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
+# 与 task-graph 分开：这张图管 crates/web 的展示改造，校验的是计划不是代码，
+# 所以**故意不进 `just check`**——把它塞进每次提交的门禁只会让人绕过整条闸门。
+task-graph-web:
+    python3 scripts/web-task-graph.py --check
+
+# 提交前判重：这些路径主干是不是已经有了。全部已有 → 退出 1（停手）。
+# 要 fetch，所以不进 `just check`；只在「准备提交」这一刻手动跑一次：
+#   just dup-check                     # 整个工作区
+#   just dup-check crates/web docs/    # 只查这几处
+# 判据是 blob SHA——169 个文件逐字节相同的重复提交，只有它能拦下。
+dup-check *PATHS:
+    python3 scripts/dup-check.py {{PATHS}}
+
+# 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与三份对外文档里。
+# 定位就一句话——对照，不是判断；出现这几个词，后面写多少「不评好坏」都救不回来。
+# 只扫读得到的东西：注释、mod tests、历史文档不算；分句内带否定词（「不做排名」）放过。
+check-terms:
+    python3 scripts/check-terms.py
+
+# 负向自测：字符串里的词必须抓到；注释 / 测试代码 / 否定句 / 干净文档必须放过。
+check-terms-selftest:
+    python3 scripts/check-terms.py --selftest
+
+# 文档死链：相对路径目标不存在、#锚点在本文件或目标 .md 里不存在。
+# 只查相对链接与锚点；外链、代码块内、行内反引号内都不算。
+check-links:
+    python3 scripts/check-links.py
+
+# 中文写作的三条字面规则（千分位 / 单位空格 / 全半角标点），见 docs/WRITING_STYLE_ZH.md。
+# 先自测（三条抓得住、代码与 ID 不误伤），再扫全仓 40 份文档。
+check-style-selftest:
+    python3 scripts/check-style.py --selftest
+
+check-style:
+    python3 scripts/check-style.py
+
+# 文档里让人敲的选项/子命令，CLI 里必须真的有，而且得属于那条子命令。
+# 反方向只有「子命令没人提」判红（just 配方算覆盖）；选项级只提示不计错。
+# 只统计「这一行确实在调 assay」的选项——cargo/git 的参数不算 CLI 漂移。
+check-help-docs:
+    python3 scripts/check-help-docs.py
+
+# 负向自测：四类破法（幽灵选项 / 幽灵子命令 / 选项错位 / 命令没人提）都会红。
+# 在假帮助与假文档上跑，不编译、不依赖二进制，亚秒级。
+check-help-docs-selftest:
+    python3 scripts/check-help-docs.py --selftest
+
+# 中间跑批目录清理：默认只打印清单，--yes 才真删，--keep 点名保留正式产物。
+# 用法：just clean-out --keep out-hzdata-20261204
+clean-out *ARGS:
+    ./scripts/clean-out.sh {{ARGS}}
+
+# 清理脚本自身的负向自测：dry-run 不动手 / --yes 只删 out-* / keep 生效 / 缺参数会拒。
+# 在临时目录里造样本，不碰真实产物。
+clean-out-selftest:
+    ./scripts/clean-out.sh --selftest
+
+# unsafe 与 lint allow 的登记表：零容忍不许有影子例外。
+# 双向闭包：源码里有但没登记的会红，登记了但源码删了的也会红（防止表变成陈年垃圾）。
+# 当前真实状态是 0 条；空表要能被信任，靠的是 --selftest 每次都证明规则会红。
+check-unsafe:
+    ./scripts/check-unsafe.sh --selftest
+    ./scripts/check-unsafe.sh
+
+# README 里让人敲的命令，逐条真的执行（能离线跑的那些）。
+# 跑不了的外网/慢/写正式产物的，逐条打印 SKIP 理由——不静默跳过。
+# 门禁自己在临时目录里跑，--out 全部重定向，绝不写仓库。
+check-readme:
+    ./scripts/check-readme-commands.sh
+
+# 这条门禁的负向自测：坏子命令 / 只剩 SKIP / 块内后半段出错，三种都必须红。
+check-readme-selftest:
+    ./scripts/check-readme-commands.sh --selftest
+
+# `check --json` 的契约：stdout 是一个 JSON 文档，每阶段一条事件。
+# 破了这条，编排方 json.loads(stdout) 会失败在「这次体检过没过」这个最要紧的问题上。
+check-cli-json:
+    bash scripts/check-cli-json.sh
+
+# 负向自测：前面多一行人话 / 阶段缺 errors / 失败无人认领，三种都必须红。
+check-cli-json-selftest:
+    bash scripts/check-cli-json.sh --selftest
 
 # 本地性能基准（可选，不进 check / CI）：先 --save 存基线，改动后 --check 比中位数。
 # 毫秒级负载在 CI 上会随机抖动，所以这是本机自比工具，详见 docs/PERF_BASELINE.md。
@@ -191,8 +351,34 @@ bench *ARGS:
 # 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分），但 **CI 的 wasm job 会跑**。
 # 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。
-a11y:
-    bash scripts/a11y.sh
+a11y *ARGS:
+    bash scripts/a11y.sh {{ARGS}}
+
+# 断网全链演练：把「会场没网」当既定场景跑一遍并留档（日志在 target/offline-rehearsal）。
+# A 段：fixture 从零体检（不需要网络）；B 段：用既有快照打包 + 验包。
+# 断网**不能**重新抓证据——这一条会写在结论里，不含糊成「全部能跑」。
+offline-rehearsal *ARGS:
+    ./scripts/offline-rehearsal.sh {{ARGS}}
+
+# 断网演练的自测：先证明死代理真的挡住了出网（挡不住的「断网演练」是自欺）。
+offline-selftest:
+    ./scripts/offline-rehearsal.sh --selftest
+
+# wasm 断网构建：trunk 的工具下载管不到 cargo 的 --offline，所以把代理指到死端口再建。
+# 用法：just wasm-offline（约 20s） / just wasm-offline --compare（联网+断网各一次，比产物指纹）
+wasm-offline *ARGS:
+    ./scripts/build-wasm-offline.sh {{ARGS}}
+
+# wasm 离线构建的自测：版本一致过 / 工具版本旧了红 / 没装工具给安装命令。
+# 只查版本，不构建，进 just check。
+wasm-offline-selftest:
+    ./scripts/build-wasm-offline.sh --selftest
+
+# 390px 窄屏回归：七个视图逐页截图并断言无横向溢出（溢出退出 1）。
+# 不进 `check`（要浏览器），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# --selftest 是门禁负向自测：造一个 2000px 宽的页面，证明它真的会红。
+ui-shots *ARGS:
+    bash scripts/ui-shots.sh {{ARGS}}
 
 # 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 筛选 / 翻页 / 三种详情 / 上传自己的数据）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分，提交前会跑十几次，40 秒攒起来很可观），
@@ -235,9 +421,11 @@ drift:
 
 # 审计包：打成可交付单文件。包内自带 VERIFY.md 与 shasum 清单，
 # 对方解压后一条 `shasum -a 256 -c MANIFEST.sha256` 就能验，不需要装我们任何东西。
-# 用法：just pack 2026-11-18  （可选第二个参数传 commit）
-pack date commit="":
-    cargo run --release -p assay -- --out {{out}} pack --captured-at {{date}} {{ if commit != "" { "--commit " + commit } else { "" } }}
+# 用法：just pack 2026-11-18 [commit] [gpg-key]
+# 第三个参数给了就对该包做 detached 签名，产物是同目录的 `<包>.asc`；
+# 不给就在包内明写「未签发」——哈希只证明没被改，不证明谁给的。
+pack date commit="" sign="":
+    cargo run --release -p assay -- --out {{out}} pack --captured-at {{date}} {{ if commit != "" { "--commit " + commit } else { "" } }} {{ if sign != "" { "--sign " + sign } else { "" } }}
 
 # 周度巡检：全量体检 + 漂移判定（只预览，不写基线；写基线由 CI 的 PR 完成）
 audit-weekly: (audit "8" "0")
@@ -274,6 +462,11 @@ export limit="500" dest="web/data.json" history="history/summary.json":
 #     —— 解决「初次加载全量详情」，但解决不了「历史累积进 git」，那是后端的事
 export-split limit="500" dest="web/data.json" shards="24":
     cargo run --release -p assay -- --out {{out}} export --limit {{limit}} --dest {{dest}} --split --shards {{shards}}
+
+# 7c) 独立字段基准：外部 CSV 字段清单 vs 证据里的样例表头（旁路，不改判定内核）
+#     CSV 路径需显式传入——它是赛事目录的导出，不进仓库。
+field-baseline csv out output="":
+    cargo run --release -q -p assay -- field-baseline --csv {{csv}} --out {{out}} {{ if output == "" { "" } else { "--output " + output } }}
 
 # 8) 构建 WASM 前端（trunk → crates/web/dist）
 web:

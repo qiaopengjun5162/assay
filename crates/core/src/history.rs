@@ -24,6 +24,17 @@ pub const MAX_POINTS: usize = 260;
 pub struct Point {
     /// `YYYY-MM-DD`，来自跑批的 `run.json`，不是「今天」——补跑旧快照时两者不同
     pub date: String,
+    /// 这条点是**哪个源**的数据。
+    ///
+    /// 曲线的横轴是时间，纵轴是计数——两批不同平台的数据混在同一条线上，
+    /// 画出来的「涨跌」是两种东西相减。日志原来没有这个字段，唯一的防线是
+    /// 「大概看一眼条数差得多不多」（相差 2 倍就拒），那是启发式：两个平台都
+    /// 是几千条时它什么都拦不住。
+    ///
+    /// 老日志没有这个字段（`None`）：旧的浙江那一轮。读的时候按「身份未知」处理，
+    /// 不猜成这一批，也不猜成别的源。
+    #[serde(default)]
+    pub platform: Option<String>,
     pub audited: u64,
     pub with_preview: u64,
     /// 超过 90 天未更新
@@ -44,12 +55,16 @@ impl Point {
     /// 任何必需字段缺失就返回 `None`：**宁可不记，也不记 0**。
     /// 缺字段时补 0 会在曲线上画出一个「问题降到 0」的假好消息，
     /// 而它实际含义是「这个数我们不知道」。
-    pub fn from_summary(date: &str, summary: &Value) -> Option<Self> {
+    pub fn from_summary(date: &str, summary: &Value, platform: Option<&str>) -> Option<Self> {
         if !is_iso_date(date) {
             return None;
         }
         Some(Self {
             date: date.to_string(),
+            platform: platform
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
             audited: num(summary, "audited")?,
             with_preview: num(summary, "withPreview")?,
             lag_over90: num(summary, "lagOver90Days")?,
@@ -114,10 +129,37 @@ pub fn write_log(path: &str, points: &[Point]) -> Result<()> {
 }
 
 /// 追加一条并写回，返回合并后的全量（方便调用方打印「共 N 点」）。
+///
+/// **拒绝把两个源的数据写进同一份日志**：日志的身份取自已有的第一条带源标注的记录。
+/// 来源不同时直接报错，不回退到「差不多就这样」——曲线把两批数据的计数连成一条线，
+/// 画出来的是两种东西的差，而读图的人无从知道。
 pub fn append(path: &str, point: Point) -> Result<Vec<Point>> {
-    let merged = merge(read_log(path)?, point);
+    let existing = read_log(path)?;
+    if let Some(log_platform) = log_platform(&existing) {
+        let incoming = point.platform.as_deref();
+        if incoming != Some(log_platform) {
+            return Err(Error::Unusable(format!(
+                "历史日志 {path} 记的是「{log_platform}」，这一轮是「{}」：两个源的数据画在同一条曲线上，涨跌没有意义。\
+                 每个源用一份 --log，或确认这一轮确实属于同一源再写。",
+                incoming.unwrap_or("未标注（--out 旁边没有 run.json）")
+            )));
+        }
+    }
+    let merged = merge(existing, point);
     write_log(path, &merged)?;
     Ok(merged)
+}
+
+/// 日志的身份：第一条带源标注的记录的 `platform`。
+///
+/// 老日志（这一份字段还不存在时写的）没有标注——返回 `None`，此时不拦：
+/// 拿不到身份就没法证明它属于谁，硬拦会把「补一条旧快照」这种正常操作也挡掉。
+/// 真正防线在 `export`：它按批次身份过滤，不放身份不符的点进 `data.json`。
+pub fn log_platform(points: &[Point]) -> Option<&str> {
+    points
+        .iter()
+        .find_map(|p| p.platform.as_deref())
+        .filter(|s| !s.trim().is_empty())
 }
 
 fn num(v: &Value, key: &str) -> Option<u64> {
@@ -148,6 +190,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 测试里的源身份：浙江那一批的真实平台名。
+    const SOME_ZJ: Option<&str> = Some("浙江省公共数据开放平台");
+
     fn summary() -> Value {
         json!({
             "audited": 24322,
@@ -163,6 +208,7 @@ mod tests {
     fn point(date: &str, lag: u64) -> Point {
         Point {
             date: date.into(),
+            platform: Some("浙江省公共数据开放平台".into()),
             audited: 100,
             with_preview: 90,
             lag_over90: lag,
@@ -175,7 +221,7 @@ mod tests {
 
     #[test]
     fn reads_all_seven_metrics() {
-        let p = Point::from_summary("2026-11-14", &summary()).expect("应当能读");
+        let p = Point::from_summary("2026-11-14", &summary(), SOME_ZJ).expect("应当能读");
         assert_eq!(p.audited, 24322);
         assert_eq!(p.with_preview, 19830);
         assert_eq!(p.lag_over90, 13665);
@@ -190,15 +236,32 @@ mod tests {
         // 少一个字段就整条不记：补 0 会在曲线上画出假的「降到 0」
         let mut s = summary();
         s.as_object_mut().unwrap().remove("schemaMismatch");
-        assert!(Point::from_summary("2026-11-14", &s).is_none());
+        assert!(Point::from_summary("2026-11-14", &s, SOME_ZJ).is_none());
+    }
+
+    #[test]
+    fn blank_platform_is_unknown_not_its_own_source() {
+        // 全空白的 platform 与 `None` 同义：它证明不了「这条是哪个源的」。
+        // 留着 `Some("")` 会让两个空串互相认出对方，来自两个不同批次。
+        let p =
+            Point::from_summary("2026-11-14", &summary(), Some("   ")).expect("指标齐全就该读出点");
+        assert_eq!(p.platform, None, "空白身份必须回落成未知");
+
+        let p = Point::from_summary("2026-11-14", &summary(), Some(" 浙江省公共数据开放平台 "))
+            .expect("指标齐全就该读出点");
+        assert_eq!(
+            p.platform.as_deref(),
+            Some("浙江省公共数据开放平台"),
+            "两侧空白要剪掉"
+        );
     }
 
     #[test]
     fn bad_date_is_rejected() {
-        assert!(Point::from_summary("2026-11", &summary()).is_none());
-        assert!(Point::from_summary("2026-13-01", &summary()).is_none());
-        assert!(Point::from_summary("2026-11-32", &summary()).is_none());
-        assert!(Point::from_summary("14/11/2026", &summary()).is_none());
+        assert!(Point::from_summary("2026-11", &summary(), SOME_ZJ).is_none());
+        assert!(Point::from_summary("2026-13-01", &summary(), SOME_ZJ).is_none());
+        assert!(Point::from_summary("2026-11-32", &summary(), SOME_ZJ).is_none());
+        assert!(Point::from_summary("14/11/2026", &summary(), SOME_ZJ).is_none());
     }
 
     #[test]
@@ -327,5 +390,68 @@ mod tests {
         assert!(!dir.join("nested").exists(), "起点必须是没有子目录的");
         write_log(p, &[point("2026-11-21", 3)]).unwrap();
         assert_eq!(read_log(p).unwrap().len(), 1);
+    }
+
+    /// 两个源不许写进同一份日志。
+    ///
+    /// 根因是日志点原来没有身份：唯一的防线是「条数差 2 倍就当不是一批」，
+    /// 而深圳（2,781）与浙江（24,322）差得够多能拦住，换成两个几千条的源就失效。
+    /// 现在身份跟着点走，写之前就能判。
+    #[test]
+    fn appending_a_different_source_is_refused() {
+        let dir = crate::testtmp::TmpDir::new("history-cross-source");
+        let path = dir.join("summary.json");
+        let p = path.to_str().unwrap();
+
+        // 先记一条浙江的。
+        append(p, point("2026-11-14", 5)).unwrap();
+
+        // 深圳的点写进来必须失败，且日志保持原样（不能写一半）。
+        let mut sz = point("2026-11-21", 6);
+        sz.platform = Some("深圳市政府数据开放平台（opendata.sz.gov.cn）".into());
+        let err = append(p, sz).expect_err("不同源必须拒绝");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("浙江省公共数据开放平台"),
+            "要点名日志里的源：{msg}"
+        );
+        assert!(msg.contains("深圳"), "要点名这一轮的源：{msg}");
+        assert!(msg.contains("--log"), "要给出下一步：{msg}");
+
+        let after = read_log(p).unwrap();
+        assert_eq!(after.len(), 1, "拒绝之后日志不许被改动：{after:?}");
+        assert_eq!(after[0].date, "2026-11-14");
+    }
+
+    /// 同一源继续写：照常合并。别把「不拦」和「拦」写反。
+    #[test]
+    fn appending_the_same_source_still_works() {
+        let dir = crate::testtmp::TmpDir::new("history-same-source");
+        let path = dir.join("summary.json");
+        let p = path.to_str().unwrap();
+        append(p, point("2026-11-14", 5)).unwrap();
+        let two = append(p, point("2026-11-21", 6)).unwrap();
+        assert_eq!(two.len(), 2);
+        assert!(two.iter().all(|x| x.platform.is_some()));
+    }
+
+    /// 老日志（没有 `platform`）能读出来，但身份是「未知」——`log_platform` 返回 `None`，
+    /// 读的一方据此决定「不证明它属于任何一批」。
+    #[test]
+    fn legacy_log_without_platform_reads_as_unknown_identity() {
+        let dir = crate::testtmp::TmpDir::new("history-legacy");
+        let path = dir.join("summary.json");
+        let p = path.to_str().unwrap();
+        std::fs::write(
+            p,
+            r#"[{"date":"2026-11-14","audited":24322,"withPreview":19830,
+                 "lagOver90":13665,"mismatch":1284,"allEmpty":3976,
+                 "stopped":8843,"emptyOver30":1097}]"#,
+        )
+        .unwrap();
+        let points = read_log(p).unwrap();
+        assert_eq!(points.len(), 1, "缺 platform 不该让整条读不出来");
+        assert!(points[0].platform.is_none());
+        assert!(log_platform(&points).is_none(), "没有标注就是身份未知");
     }
 }

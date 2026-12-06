@@ -215,6 +215,18 @@ pub fn render(
         s.push_str("## AI 解读（数字已核对）\n\n");
         s.push_str(t);
         s.push_str("\n\n");
+        // 显式标识是上面那行标题；这一块是**隐式**标识：渲染时看不见，源文件里在。
+        // 报告会被下载、贴进评审材料、转给别人——离开站点后，这段文字就没有
+        // 任何东西说明它是 AI 写的了（标识办法要求能回答「哪一段、谁提供的」）。
+        // 编号算的就是上面那段正文，读者重新算一遍即可验证是否被改过。
+        let id = crate::aigc::content_id_of(t);
+        s.push_str(&crate::aigc::label_block(&crate::aigc::Label::new(
+            crate::aigc::KIND_EXPLANATION,
+            &id,
+        )));
+        // 注释块与后面的小节之间留一行空行：紧贴 `## 证据` 时，有些 Markdown
+        // 渲染器会把标题吞进注释块（注释以 `-->` 结尾，但换行边界不稳）。
+        s.push('\n');
     }
 
     if let Some(e) = ev {
@@ -417,6 +429,49 @@ mod tests {
         assert_eq!(
             proof_url("a+b=="),
             format!("{SITE_ROOT}#/proof/a%2Bb%3D%3D")
+        );
+    }
+
+    /// 带 AI 解读的报告必须留下隐式标识，且编号对得上那段正文。
+    ///
+    /// 这条守的是「离开站点之后」：报告会被贴进评审材料、转给别人，
+    /// 那时页面上那个「AI 解读」徽标已经不在了，只剩文件本身。
+    #[test]
+    fn report_with_ai_text_carries_a_verifiable_implicit_label() {
+        let d = Dataset {
+            id: "id/1".into(),
+            name: "样例数据集".into(),
+            ..Default::default()
+        };
+        let ai = "样例空值率偏高，取用时先确认字段含义。建议先联系提供部门补说明。";
+        let md = render(&d, None, None, None, Some(ai));
+
+        let label = crate::aigc::parse_label(&md).expect("带 AI 解读的报告必须有隐式标识");
+        assert_eq!(label.kind, crate::aigc::KIND_EXPLANATION);
+        assert_eq!(label.provider, crate::aigc::PROVIDER);
+        crate::aigc::verify(ai, &label).expect("标识里的编号必须对得上正文");
+        assert!(md.contains("## AI 解读"), "显式标识也要在：{md}");
+        assert!(
+            md.contains("-->\n\n"),
+            "注释块后面要留空行，别和下一节粘在一起：{md}"
+        );
+    }
+
+    /// 没有 AI 正文的报告**不能**带这个标识。
+    ///
+    /// 给确定性算出来的数字盖上「AI 生成」的章，是虚假标识——
+    /// 它会让读者合理地怀疑整份报告，比不标更糟。
+    #[test]
+    fn report_without_ai_text_has_no_label() {
+        let d = Dataset {
+            id: "id/2".into(),
+            name: "纯规则报告".into(),
+            ..Default::default()
+        };
+        let md = render(&d, None, None, None, None);
+        assert!(
+            crate::aigc::parse_label(&md).is_none(),
+            "没有 AI 正文就别盖章：{md}"
         );
     }
 }

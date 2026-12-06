@@ -18,9 +18,20 @@
 #
 # 现状（2026-11-30）：411 个变异体（385 可杀 + 26 不可编译），21 条存活：
 # 等价变异 3、只能靠超时 8、待补 10（按条数 21，按唯一键 19），杀死率 94.5%。
+# 2026-12-05 追加 1 条 checks.rs 等价变异（parse_cycle 的长度守卫），
+# 并把可能让未知周期被误判的 `&&`→`||` 用反例「每周数据」杀掉，不登记。
 # 上一版快照是 11-29 的 348 个 / 21 条存活 / 94.0%；变异体总数涨是因为
 # `export.rs` 抽出了 `SideTables` / `read_list` / `load_update_times` / `sort_by_score_desc`
 # 四个函数，判定范围没变宽、存活条数没变多。
+# 2026-12-06 重判（逐文件实跑，不照抄上一版）：三处口径变了——
+# ① `proof.rs` 的 `* with +` / `* with /` / `evidence_exists -> bool with true` /
+#    `match guard !r.is_empty() with true` 四条被新断言杀死（数据集注释必须印出空值率、
+#    `LiveSource` 逼出「没有快照就标 live」），删除；
+# ② `proof.rs` 的 `&&`→`||` 与 `==`→`!=` 从「待补」改判「只能靠超时」：去重判定恒真后
+#    循环不前进，这种错误不给错答案、只挂起，为它改判定结构不值得；
+# ③ `checks.rs` 的同一条 `parse_cycle` 曾登记两遍（两个 tail 各一行），合并为一条。
+# 「白名单过期」是硬红，所以每一条都是按本轮实际存活者核过的，不是历史遗留。
+crates/core/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：只有 `s` 恰好等于尾巴本身（`更新` / `一次`，长度 2）时才有分歧，此时变异体把 `trimmed` 削成空串、`lookup("")` 与 `lookup("更新")` 同为 None，结局都是 Unknown；词表里没有长度正好 2 且以这两个尾巴结尾的键。（同一条只登记一次：旧条目说「两个 tail 都是 6 字节」，那只是同一判定的另一半。）⚠ 将来若把 `更新` 这类两字写法加进 `CYCLE_TABLE`，这条要重新判，不能沿用
 crates/core/src/drift.rs: replace < with <= in DriftReport::to_markdown  # 待补：`drop_pp.abs() < 0.005` 的等号边界没有用例——要构造正好 0.005 的跌幅，验证「半个百分点以下不显示」
 crates/core/src/drift.rs: replace > with >= in compare  # 等价变异：计数非负，`b == 0` 时右侧乘积恒为 0，`c < 0` 永假；两种写法都不告警
 crates/core/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
@@ -31,10 +42,8 @@ crates/core/src/guard.rs: replace < with == in extract  # 只能靠超时：同�
 crates/core/src/guard.rs: replace < with > in extract  # 只能靠超时：同上
 crates/core/src/guard.rs: replace || with && in extract  # 只能靠超时：同上
 crates/core/src/history.rs: replace > with >= in merge  # 等价变异：len == MAX_POINTS 时 drop = 0，drain 是空操作
-crates/core/src/proof.rs: replace * with + in prove_top_with  # 待补：定理批量大小的换算只在真跑 lean 时才有结果，需假二进制
-crates/core/src/proof.rs: replace * with / in prove_top_with  # 待补：同上
-crates/core/src/proof.rs: replace evidence_exists -> bool with true  # 待补：缺「证据缺失时不生成证明」的用例，现有用例只覆盖「存在」
-crates/core/src/proof.rs: replace match guard !r.is_empty() with true in prove_top_with  # 待补：需要假 lean 输出，才能区分「空行」与「非空行」
+crates/core/src/proof.rs: replace && with || in prove_top_with  # 只能靠超时：分片重名去重的判定变成恒真，循环不前进（`taken` 非空就回不来）；这种错误不会给出错答案，只会挂起
+crates/core/src/proof.rs: replace == with != in prove_top_with  # 只能靠超时：`*s == stem` 翻成 `!=` 后，已有两条不同 stem 时判定恒真，同上
 crates/core/src/proof.rs: replace require_lean -> Result<()> with Ok(())  # 待补：查的是 lean 可执行文件是否存在，要假 PATH 才能注入
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, "xyzzy".into())  # 待补：run_lean 要起真实 lean 进程，需假二进制才能注入返回值
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, String::new())  # 待补：同上

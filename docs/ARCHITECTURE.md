@@ -103,7 +103,7 @@ impl Client {
 ```
 
 - 分页参数必须是 `current` / `size`；`page` 会被服务端静默忽略并返回第一页。
-- 失败重试 3 次，退避 300/600/900ms。
+- 失败重试 3 次，退避 300/600/900 ms。
 - `post_raw` 是给证据包用的：哈希必须算在原始字节上，不能算二次序列化结果。
 
 ### 3.2 `audit.rs`
@@ -114,7 +114,25 @@ pub fn audit(opts, client) -> Result<AuditOutcome>;
 pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
 ```
 
-- `done.txt` 记录已完成条数，用于续跑；结果按索引写回，最后顺序落盘。
+- `done.txt` 记录已完成条数，用于续跑（跳过按 ID 判，见下）；结果按索引写回，最后顺序落盘。
+- `run.json` 记「这批是怎么跑出来的」（T036）：`platform` / `catalogTotal` / `limit` /
+  `threads` / `resume` / `ids`（不单取时写 `null`，不写空数组）+ `engine`：
+  `version`（`CARGO_PKG_VERSION`）、`commit`（`build.rs` 构建时注入，工作区有未提交
+  改动时带 `-dirty` 后缀，拿不到 git 时写 `unknown`）、`checks`（规则表指纹：
+  阈值 / 权重 / 计分方式或顺序任一处变化，这个值就变）。
+- **落盘是原子的**（T035，D80）：`catalog_snapshot.json` / `run.json` / `done.txt` 走
+  「同目录临时文件 + rename」；`items.jsonl` 是「旧内容 + 新批次」写进临时文件后
+  **一次 rename 提交**。中断只会得到「上一批」或「这一批」，不会得到半批 + 重复行。
+- 续跑以**实际行数**为准：`done.txt` 只是账本缓存。上一轮在「写 items」与「写 done.txt」
+  之间被杀时，行数会多于账本；下次开跑按行数修正并说出来。末尾没写完的半行会被截掉
+  （它不是记录，留着会让读取层拒绝整批）。
+- **续跑按 ID 跳过，不按「第几条」**（T054，D85）：目录顺序在两次请求之间会变
+  （接口按更新时间排序、中途有增量），按位置跳过会重复体检一批、漏掉另一批，
+  而条数看起来仍对得上。跳过集合来自 `items.jsonl` 里已有的 `id`；序号接着账本编号，
+  所以「一次跑完」与「断点后续跑」的 `items.jsonl` 逐字节相同（有测试钉着）。
+- **续跑只许续同一批**：开跑前读 `run.json`，`platform` / `limit` / `ids` 与当前不一致
+  就报 `Unusable` 并点名两边各是多少——硬续会把两批拼成一个条数正常、内容混着的产物。
+  与 D83 的混源守卫同一条道理：事实在 `run.json` 里，所以必须在**写入之前**查。
 - **必须同时写 `catalog_snapshot.json`**——否则新环境跑 `report` 时滞后天数全空。
 - 分类用的 `missing_fields` / `extra_fields` 保持声明顺序与表头顺序（与旧产物一致）。
 
@@ -123,7 +141,8 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
 ```rust
 pub fn classify(d: &Dataset) -> SchemaKind;  // 五类，见 REQUIREMENTS 4.1
 pub fn score(d: &Dataset) -> f64;            // 仅排序
-pub const STOPPED_CYCLES: [&str; 3];
+// 「停更」的写法表在 checks::CYCLE_TABLE，判定只有 checks::is_stopped_cycle 一处；
+// 这里原来有 STOPPED_CYCLES 三字符串副本，前端还有第二份，已合并（D66）。
 ```
 
 唯一口径来源。任何地方要判断「字段是否一致」，都调这里，不要自己写比较。
@@ -173,6 +192,19 @@ theorem empty_0_3 : countEmpty rows_0 3 = 2 := by decide
   `json.dumps(rows, ensure_ascii=False)` 一致（分隔符带空格），否则历史哈希全变。
 - 定理数 = 每个数据集列数之和（当前 4,970，覆盖 391 个可证数据集）。
 
+### 3.4.1 规则规格：`lean/FiresSpec.lean`
+
+上面的定理证「这批数据满足阈值」，规则本身是前提——`fires_core` 把 `>` 写成 `>=`，
+定理照样全过。规则的独立描述在 `lean/FiresSpec.lean`：十个分支只写 Bool 语义，
+不引用 Rust。`lean/Parity.lean` 在纯事实域的全部 640 组输入上求值
+（5 类 schema × 2^7 个 Bool / 边界取值，× 10 条规则 = 6,400 条结论），
+`crates/core/tests/rule_parity.rs` 用 `checks::fires_core` 逐条重算，不一致就打印反例。
+
+`just check-rule-parity` 串起三段（`lake build` → 生成对照表 → 对账），
+`--selftest` 用「改一条结论 / 抽一条规则 / 空表」三种破坏证明门禁会红；
+CI 是独立的 `rule-parity` job。对照表不入库：它唯一合法的来源是规格的现算结果。
+规格侧刻意复制 `DESC_MIN = 10`——规格若引用实现的常量，就退化成「实现和自己相等」。
+
 ### 3.5 `evidence.rs`
 
 ```rust
@@ -192,6 +224,18 @@ pub fn hex(bytes: &[u8]) -> String;
   唯一定义在 `util::safe_id`；前端 `model.rs::report_path` 持一份规则副本，
   由 `scripts/check-safe-id.sh` 守逐字一致（进 `just check`，见 D58）。
 - 线程并发，索引按原顺序落盘。
+- **每条证据交代三样**（D79）：从哪来、什么时候、取了哪一段。
+  - `detailRequest` / `previewRequest`：`{method, url, body}`。POST 必须连请求体一起记，
+    只记 URL 等于让复核方猜参数。地址里**不许出现 key**——`tests/source_contract.rs`
+    对四个注册源逐条检查（方法只能是 GET/POST、地址必须是绝对地址、不许带 `key=`）。
+  - `fetchedAt`：ISO8601，抓取当时的时间。
+  - `sealRanges`：`{detail: [start, end), preview: [start, end)}`，指这两段字节在封条输入里的位置。
+    **记区间而不是只记长度**：长度相同的两段可以内容不同，区间能回答「哈希覆盖的是
+    整个文件，还是只覆盖了前 N 字节」。`verify-evidence` 拿文件实际长度重算，对不上就点名。
+  - 适配器给不出请求地址时 `capture_one` **直接拒绝**（在落盘之前）：宁可抓不到，
+    也不要一份只有哈希、说不清从哪来的证据。
+- 老产物没有这三个字段（那时只记哈希和长度）。复核**不补、不猜、不判这一项**——
+  给历史证据编一个地址，比缺字段更坏。
 - `verify-evidence` 是这个哈希的**逆操作**，进 `just check` 与 CI：改证据里一个字节就红。
   网站详情页把等价命令（`shasum -a 256`）直接印在证据面板上，评委不用装任何东西就能自己验。
 
@@ -266,6 +310,25 @@ pub fn load_explanations(out_dir) -> HashMap<String, String>;
   （`has_preview == 1` + `score` 降序 + 截前 N），这四份产物因此挑中同一批数据集；
   文件名走 `util::safe_id`，前端用同一映射拼链接。见 D59。
 - 只收 `status == "pass"` 的解读，与页面同口径。
+
+### 3.8a `aigc.rs`
+
+```rust
+pub fn content_id_of(text: &str) -> String;   // sha256:<64 hex>
+pub fn label_block(label: &Label) -> String;  // Markdown HTML 注释块
+pub fn parse_label(md: &str) -> Option<Label>;
+pub fn verify(text: &str, label: &Label) -> Result<(), String>;
+```
+
+- 生成合成内容的**隐式标识**（《人工智能生成合成内容标识办法》2025-09-01 施行）：
+  显式标识是「## AI 解读」这个标题，隐式标识是正文后面的注释块
+  （`kind` / `provider` / `content-id`），渲染时看不见、源文件里在。
+- **内容编号用正文的 SHA-256，不用流水号**：流水号只能证明「我发过一条」，
+  证明不了「你手上这条就是我发的那条」。算的是去首尾空白后的正文——复制一段话时
+  首尾空白不可控，算进去会让「原样复制」也验不过。
+- 只有真的含 AI 正文的报告才盖章。给确定性算出来的数字盖「AI 生成」章是虚假标识，
+  比不标更糟（`report_without_ai_text_has_no_label` 钉住这一条）。
+- 解释层每条 `pass` 的正文在 `explain.rs` 里补 `content_id`，与落盘的那份正文同源。
 
 ### 3.9 `export.rs`
 
@@ -421,12 +484,15 @@ GET /v1/datasets/{ext_id}/history
 | 文件 | 生产者 | 消费者 | 稳定性 |
 |---|---|---|---|
 | `items.jsonl` | audit | aggregate / export / evidence / proof | 可重建 |
-| `catalog_snapshot.json` | audit | aggregate / export / explain | 可重建 |
+| `catalog_snapshot.json` | audit | aggregate / export / explain | 可重建；**带 `schema`（`assay-catalog/v1`），未知版本读即报错** |
 | `summary.json` | aggregate | export / data/ 快照 | **口径敏感** |
 | `explanations.json` | explain | export | 需 API |
 | `evidence.json` | evidence | export / proof | **哈希敏感** |
 | `proofs.json` | proof | export | **哈希敏感** |
+| `proofs_skipped.json` | proof | doctor / 人 | 可重生成；**全量账**，四格之和必须等于 `audited` |
 | `TopProofs.lean` | proof | lean | 可重生成 |
+| `proofs/<safe_id>.lean` | proof | lean（单数据集复核） | 可重生成；**合并入口仍是 `TopProofs.lean`** |
+| `proofs/index.json` | proof | check-proofs 目录模式 / 人 | 可重生成 |
 | `reports/<safe_id>.md` | single | 浏览器 / Pages | 可重生成 |
 | `web/data.json` | export | 前端 | 可重生成 |
 | `web/manifest.json` | bundle-manifest | verify-bundle / 人 | **批次身份**：产物变一个字节它就变 |
@@ -436,13 +502,52 @@ GET /v1/datasets/{ext_id}/history
 | `baseline/summary.json` | drift（`--write-baseline`） | drift | **对照系，只随 PR 合并前进** |
 | `docs/audit/latest.md` | drift（`--md-out`） | 周度巡检 PR 正文 | 可重生成 |
 | `dist/assay-audit-<日期>.tar.gz` | pack | 交付给买方 / 评审 | **可重现：同输入字节一致**，含 `MANIFEST.sha256` |
+| `dist/assay-audit-<日期>.tar.gz.asc` | pack `--sign` | 与包一起交付 | detached 签名（包外）；缺它就只有「没被改」这一层 |
 
 **为什么要有 `--split`（2026-11-18 实测）**：全量 24,322 条下，`data.json` 只带 500 条
-（732KB）；全量索引 `index.json` 是 **7.3MB**（每行 276 字节），详情分片合计 **12MB**。
-共用一份单文件意味着首屏要拉 19MB，分层后首屏只拉索引（gzip 后约 1.5MB），
-详情按片 500KB 懒加载。
+（732 KB）；全量索引 `index.json` 是 **7.3 MB**（每行 276 字节），详情分片合计 **12 MB**。
+共用一份单文件意味着首屏要拉 19 MB，分层后首屏只拉索引（gzip 后约 1.5 MB），
+详情按片 500 KB 懒加载。
 
-**但分层解决不了历史**：每周存一份全量是 19MB，只存索引也要 7.3MB，一年 380MB 进 git。
+**证明分片为什么不取代合并入口（T022）**：`proofs/<safe_id>.lean` 让人只挑一个
+数据集单独 `lean` 一遍，不必先啃 5,000 条定理的合并文件。但它不能成为唯一的交付
+形式——「这批证了什么」必须有一个**单文件**能回答，否则「证了 391 个」就退化成
+「目录里有 391 个文件，你自己数」。于是两条约束同时成立：
+
+- 分片保留**全局编号** `k`（`def rows_7` 与 `theorem empty_7_0` 同在一份分片里），
+  所以分片是合并入口的字节子集，定理名逐字对得上，不做任何重映射；
+- 落盘之后按**磁盘字节**比较「分片定理多重集 == 合并入口定理多重集」，不等就写
+  `FAIL` 并不跑 Lean——这是生成缺陷，不是数据问题，不能让它混进 `verify.txt`。
+
+分片不进审计包：合并入口已含全部定理，分片是派生便捷件，多打一遍只会让包翻倍。
+上一批遗留在 `proofs/` 的 `.lean` 会在本次生成前清掉——否则「30 份全通过」会被
+读成「上一批的 500 份也还证着」。
+
+**`check-proofs` 传目录（T023）**：传产物目录或 `proofs/` 目录，就按
+`proofs/index.json` 逐片跑内核并汇总，三种情况各报各的——
+
+- 清单版本认不得 → 直接失败（不退回旧版本读，否则新产物会被旧程序静默放行）；
+- 清单里登记了、磁盘上没有 → 点名那一片（缺片不算通过）；
+- 磁盘上有、清单里没登记 → 点名那个孤儿（「多证了几个数据集」比缺片更危险）。
+
+一片都不红时才比「分片定理多重集 == `TopProofs.lean`」：缺片或内核拒绝时集合
+当然对不上，再报一条「不一致」只会把真正的原因埋到第二行。
+
+**「没进证明」也是一笔账（T030）**：`proofs.json` 里只有证成了的条目，于是
+「N 个可证」背后那几百条为什么不可证没人说得清，最容易被读成挑着证。所以另立
+`proofs_skipped.json`（不改 `proofs.json` 的裸数组契约，理由见 D68），四格之和
+必须等于全量：
+
+```text
+全量 = 平台没给样例 + 被 --top 截断 + 纳入证明（= 生成定理 + 按原因跳过）
+```
+
+账不平比内核拒绝更该红——内核至少会报错，账不平只会安静地把「没交代的那几条」藏起来。
+“没给样例”在进循环**之前**数：`pick_top` 先把它过滤掉了，在循环里数只会数到 0。
+「空表」（解析出 0 行或 0 列）与「只有表头」分开记：线上实测前者多半是适配器与快照
+对不上，后者才是平台没给记录。
+
+**但分层解决不了历史**：每周存一份全量是 19 MB，只存索引也要 7.3 MB，一年 380 MB 进 git。
 「时间序列」这件事静态托管天生装不下——它是后续引入查询后端的硬理由，
 而不是「项目变大了所以要后端」这种模糊说法。
 
@@ -457,8 +562,19 @@ GET /v1/datasets/{ext_id}/history
   证明「同一条数据的两个响应来自同一次抓取」。单文件哈希证明不了这件事——把别人家的
   两个响应拼在一起，单文件哈希照样全对。
 
+这两级都只回答「**没被改**」，答不了「**谁给的**」——任何人都能重新打一个同样自洽的包，
+哈希照样全对。所以 `pack --sign <GPG 密钥>` 会对整包做 detached 签名，产物是同目录的
+`dist/assay-audit-<日期>.tar.gz.asc`；不签名时，包内 `MANIFEST.json` 的 `signature.state`
+写 `unsigned`、`VERIFY.md` 里明写「本包未签发」，不让人把「哈希全绿」误当成「来源可信」。
+
+签名在**包外**是必须的：签完再改包就破坏签名，所以签名文件不可能装进包里，包里写的
+只是一份声明（`signature.sigFile` 指哪个文件、`gpg --verify` 怎么跑）。校验侧对应地
+是 `verify-release.sh --package` 的第 ④ 层：同目录有 `.asc` 就验，交付前可用
+`--require-signature` 把「没有签名」判成红。
+
 包是**可重现**的：mtime/uid/gid 全固定 0，文件顺序排序，两次打包字节一致
 （实测 `c6f4c23b…`）。所以包哈希本身也能当批次指纹，不入库也不会丢信息。
+加了签名不影响这一点：`.asc` 是对包字节的签名，同样的包 + 同样的密钥签名结果稳定。
 
 ## 5. 不变量（改动时最容易踩坏）
 
@@ -506,11 +622,22 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   **不要在 `meta`、`rows` 之外把平台原始 JSON 递出去**——那等于让 `audit` 重新认识
   一家平台的结构，抽象就白抽了。`tests/pipeline.rs` 里的 `FixtureSource` 只返回
   字段名和行、完全不带任何平台的 JSON，它跑通就说明下游确实没耦合（D25）。
+  第二个外部平台（深圳，2026-12-05）就是这条边界的外部检验：`shenzhen_source.rs`
+  把 `resId / resTitle / officeName / openLevelName / recordTotal / updateCycle /
+  dataUpdateTime` 归一化成 `CatalogRecord`，`audit` 一行没改；匿名实抓 2,781 条、
+  取数方式与平台自报市级 + 区级计数一致。它的 `meta()` **故意**返回 `Unusable`——
+  目录只给 `openFieldCount`（数量），给不出字段名与说明字数，硬跑会把 2,781 条
+  全判成「说明过短」：抽象没漏，是尺子缺一格（任务图 T003）。
+  证据请求也故意不给：把 `appKey` 写进 `EvidenceRequest` 等于把凭据随产物提交。
+  接法是 `--source sz:`（与其他源一样的前缀路由，`make_source` 是唯一认平台名单的地方）；
+  `appKey` 只从环境变量 `SZ_APPKEY` 读——写进参数会留在 shell 历史与 `ps` 里，
+  而这个 key 还会随调试输出扩散。实测：不带 key 枚举 2,781 条 + 落快照，
+  随后每条的 `detailError` 点名缺什么，不返回空结论。
 - **加指标**：在 `Dataset` 增加字段 → `audit` 计算 → `aggregate` 统计 → `export` 透出 → 前端展示。
 - **扩证明**：`prove --top N`。实测（2026-11-18，M2 Pro，D23）：
-  500 条 → 4,970 定理 / 19.7s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、
-  没有数据行，`body.is_empty()` 直接跳过。抓 500 份证据另需 46 秒、14MB。
+  500 条 → 4,970 定理 / 19.7 s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、
+  没有数据行，`body.is_empty()` 直接跳过。抓 500 份证据另需 46 秒、14 MB。
   **扩证明必须同时扩证据包**，否则前 100 之外的定理会依赖现场抓取，破坏
-  「证明对象 = 存证对象」。500 份 14MB，Pages 与仓库都吃得下；全量 24,322 份约 780MB，
+  「证明对象 = 存证对象」。500 份 14 MB，Pages 与仓库都吃得下；全量 24,322 份约 780 MB，
   那才该进对象存储（D20）。
 - **接交易所门禁**：把 `threshold` 做成配置，`prove` 的输出作为准入证据。

@@ -141,6 +141,16 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         m.insert("evidenceCount".into(), json!(tables.evidence.len()));
         m.insert("explainCount".into(), json!(tables.explanations.len()));
     }
+    // 产物向读者声称的「数据来源」与「调过的接口」。
+    //
+    // 原来这两项在下面 `json!` 里是字面量（浙江平台的名字 + 浙江平台的接口路径）。
+    // 对浙江批次恰好是对的，对深圳 2,781 条就是把深圳数据标成浙江平台的——页面
+    // 页脚也跟着说「数据来源 浙江省公共数据开放平台」。这不是笔误，是**产物谎报来源**，
+    // 而 `docs/FINAL_SPEC_ZH.md` 第 5 条明确要求「页脚写实际调用的接口，来源必须与
+    // 适配器真实调用一致」——同一条已经修过一次（12-05 的 hzdata），这里又漏了一处。
+    //
+    // 拿不到就不写（`null`）：页面显示「未标注来源」。宁可承认不知道，也不能默认成浙江。
+    let origin = source_of(opts.items_path);
     // 检查项清单：把「尺子」本身也发布出去。
     //
     // 之前这些阈值只存在于 Rust 源码里，读者想问「你们凭什么说它有问题、门槛多少」
@@ -156,14 +166,23 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 曲线数据：只读日志。日志坏了就让导出失败——静默当成空数组会在页面上
     // 表现成「历史被清空」，而人往往先看到图、后去查原因。
     let history_json: Vec<crate::history::Point> = match opts.history_path {
-        Some(p) => crate::history::read_log(p)?,
+        Some(p) => {
+            let points = crate::history::read_log(p)?;
+            let batch = keep_only_this_batch(points, origin.0.as_deref(), p, total);
+            // 提示只在这里打印，取舍结果从上面的返回值来：
+            // 判了什么、为什么判，测试能直接断言，不用去 grep 终端。
+            if let Some(msg) = batch.notice.as_deref() {
+                crate::ui::progress(format_args!("{msg}"));
+            }
+            batch.kept
+        }
         None => Vec::new(),
     };
     let out = json!({
         "generatedAt": snapshot_date,
         "generatedAtFrom": snapshot_from,
-        "source": "浙江省公共数据开放平台（data.zjzwfw.gov.cn）",
-        "api": "/dopServer/dataCatalog/{dataQueryPage,catalogDetail,catalogDataPreview}",
+        "source": origin.0,
+        "api": origin.1,
         "summary": summary,
         "checks": checks_json,
         "history": history_json,
@@ -297,6 +316,89 @@ fn captured_at_of(items_path: &str) -> Option<String> {
     v["capturedAt"].as_str().map(str::to_string)
 }
 
+/// 取舍的结果：留下的点 + 一句该不该说的话。
+///
+/// 提示文案以前直接在函数里打印，于是「排除了几条」「该不该警告」这两件事
+/// 只存在于终端里——改坏 `before - kept.len()` 或把 `> 0` 写错，没有任何测试
+/// 看得见。落成返回值之后，条数和文案都能断言（`ui.rs` 的规矩：结论走返回值）。
+struct BatchHistory {
+    kept: Vec<crate::history::Point>,
+    notice: Option<String>,
+}
+
+/// 只留**属于这一批**的历史点：按源身份过滤，不按条数猜。
+///
+/// 起点是一个真事故：`--history` 的默认值曾是 CWD 相对的 `history/summary.json`，
+/// 从仓库根导出深圳批次时，浙江那一轮巡检点（`audited = 24,322`）被嵌进深圳的
+/// `data.json`，页面上「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条
+/// 深圳数据上方。两批数字在一句话里，读者不可能知道它们不是一回事。
+///
+/// 第一版修法用「条数差 2 倍就拒」——那是启发式，两个平台都是几千条时什么都拦不住。
+/// 根因是日志点没有**身份**：现在 `Point.platform` 记着「这条是哪个源的」，
+/// 过滤就变成判定而不是猜测：
+///
+/// - 身份一致 → 留；
+/// - 身份不同 → 丢，并说清两边各是谁；
+/// - 任一侧身份未知（老日志 / 没有 run.json）→ 丢。**「不知道」不等于「同一批」**，
+///   把身份不明的东西塞进这一页，等于用版面替它背书。
+fn keep_only_this_batch(
+    points: Vec<crate::history::Point>,
+    current: Option<&str>,
+    path: &str,
+    total: usize,
+) -> BatchHistory {
+    let Some(current) = current.map(str::trim).filter(|s| !s.is_empty()) else {
+        let n = points.len();
+        return BatchHistory {
+            kept: Vec::new(),
+            notice: (n > 0).then(|| {
+                format!(
+                    "⚠ 警告：本批没有源标注（{path} 旁边没有 run.json 的 platform），{n} 条历史点一律不嵌进 data.json——无法证明它们属于这一批。"
+                )
+            }),
+        };
+    };
+    let before = points.len();
+    let kept: Vec<_> = points
+        .into_iter()
+        .filter(|p| p.platform.as_deref().map(str::trim) == Some(current))
+        .collect();
+    let dropped = before - kept.len();
+    BatchHistory {
+        kept,
+        notice: (dropped > 0).then(|| {
+            format!(
+                "⚠ 警告：历史日志 {path} 里 {dropped} 条记录不属于「{current}」，已排除（本批 {total} 条）。页面上那句「本周已记下第一条」会把两批数字并排说，读者没法知道它们不是一回事。"
+            )
+        }),
+    }
+}
+
+/// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
+///
+/// 只认这次跑批的 `run.json`——它是「这批怎么跑出来的」唯一记录。
+/// **不许有默认值**：默认值一旦存在，换源之后没人会记得改，而产物会安静地
+/// 继续声称自己是上一个平台的数据。`null` 是诚实的，浙江不是默认值。
+fn source_of(items_path: &str) -> (Option<String>, Option<String>) {
+    let Some(dir) = Path::new(items_path).parent() else {
+        return (None, None);
+    };
+    let Some(v) = read_json(dir.join("run.json").to_str().unwrap_or_default())
+        .ok()
+        .flatten()
+    else {
+        return (None, None);
+    };
+    let text = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    (text("platform"), text("api"))
+}
+
 /// 取 ISO-8601 的日期部分；形状不对就当没有。
 ///
 /// 宁可让 `export` 报错，也不要写出 `2026-11` 这种半截日期——页面上它会被当成
@@ -397,7 +499,7 @@ fn light_row(v: &Value, shard: Option<usize>) -> Value {
 /// 供 `assay ingest` 复用：算出与 `index.json` 单行同形的行（不带 `shard`）。
 ///
 /// 为什么不另写一份：字段分类（`scoring::classify`）、评分（`scoring::score`）、
-/// 停更判定（`STOPPED_CYCLES`）、部门取末段这些规则一旦在「导出静态文件」和
+/// 停更判定（`checks::is_stopped_cycle`）、部门取末段这些规则一旦在「导出静态文件」和
 /// 「写数据库」两处各写一遍，迟早分叉——而分叉后表现是前端和接口对同一条数据
 /// 给出不同分数，最难查。所以这里直接走 `row()` + `light_row()`。
 ///
@@ -442,7 +544,9 @@ fn row(
         })
         .unwrap_or(false);
     let cycle = d.cycle_str();
-    let stopped = crate::scoring::STOPPED_CYCLES.contains(&cycle.as_str());
+    // 停更判定只有 `checks::is_stopped_cycle` 一处。前端不再自己判，
+    // 直接读这个字段——两套尺子必然有一天给出两个数。
+    let stopped = crate::checks::is_stopped_cycle(&cycle);
     json!({
         "id": d.id,
         "name": d.name,
@@ -455,6 +559,10 @@ fn row(
         "overdue": overdue,
         "stopped": stopped,
         "declaredCols": d.declared_cols,
+        // 「声明这一列从哪来」必须跟着行走：详情页要据此判断这次对照是不是
+        // 重言式（声明与实际同源时，schema 三条规则的 0 命中不算结论）。
+        // 旧产物没有这个字段，前端就不显示徽标——不猜。
+        "declaredSource": d.declared_source,
         "sampleCols": d.sample_cols,
         "sampleRows": d.sample_rows,
         "emptyRate": d.empty_rate,
@@ -498,6 +606,33 @@ mod tests {
     fn ids(n: usize) -> Vec<String> {
         // 前缀高度相似，模拟平台 base64 id 的形状
         (0..n).map(|i| format!("Y2F0YWxvZ0lk{i:08}==")).collect()
+    }
+
+    /// 「声明从哪来」必须跟着行走到页面上：详情页据此判断这次对照是不是重言式。
+    /// 丢了这个字段，页面就只能沉默——而沉默会被读成「字段全对」。
+    #[test]
+    fn row_carries_declared_source() {
+        let mut d = Dataset {
+            id: "x".to_string(),
+            name: "样例".to_string(),
+            declared_cols: 2,
+            sample_cols: 2,
+            ..Default::default()
+        };
+        let tables = SideTables::default();
+        // 基准日不影响 `declaredSource`：这里只验「来源有没有原样带走」。
+        const BASE: crate::aggregate::Ymd = (2026, 11, 14);
+        let v = row(&d, &HashMap::new(), &tables, None, BASE);
+        assert!(
+            v["declaredSource"].is_null(),
+            "没记录来源时是 null，前端据此不显示徽标：{v}"
+        );
+        d.declared_source = Some("sample-header".to_string());
+        let v = row(&d, &HashMap::new(), &tables, None, BASE);
+        assert_eq!(
+            v["declaredSource"], "sample-header",
+            "来源必须原样进 data.json，别在导出时丢掉"
+        );
     }
 
     #[test]
@@ -667,6 +802,256 @@ mod tests {
             index_ids.iter().all(|i| shard_ids.contains(*i)),
             "分片丢了索引里的某些 id"
         );
+    }
+
+    /// 产物里的「数据来源」和「调过的接口」只能来自这次跑批的 `run.json`。
+    ///
+    /// 这两项原来是字面量（浙江平台名 + 浙江平台接口路径）。对浙江批次碰巧是对的，
+    /// 对深圳 2,781 条就是**产物谎报来源**，而且会一路走到页脚：「数据来源
+    /// 浙江省公共数据开放平台」。规格（`FINAL_SPEC_ZH` 第 5 条）要求页脚写
+    /// 实际调用的接口——这条已经修过一次（hzdata），`data.json` 这一处一直漏着。
+    ///
+    /// 两个方向都要验：认得出的照抄，认不出的**不许补默认值**。
+    #[test]
+    fn source_comes_from_run_json_and_never_defaults_to_zhejiang() {
+        let dir = crate::testtmp::TmpDir::new("export-origin");
+        let items_path = dir.join("items.jsonl");
+        let d = Dataset {
+            id: "sz/1".to_string(),
+            name: "深圳样例".to_string(),
+            ..Default::default()
+        };
+        fs::write(&items_path, serde_json::to_string(&d).unwrap() + "\n").unwrap();
+        // 基准日取自 `items.jsonl` 旁边的 `run.json`（不变量 4）：缺了就不算滞后。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"schema":"assay-run/v1","platform":"测试平台","capturedAt":"2026-11-14T00:00:00+08:00"}"#,
+        )
+        .unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
+        let out_path = dir.join("data.json");
+
+        let run = |out: &Path| {
+            export(&ExportOptions {
+                items_path: items_path.to_str().unwrap(),
+                summary_path: summary_path.to_str().unwrap(),
+                proofs_path: None,
+                catalog_path: None,
+                evidence_path: None,
+                explanations_path: None,
+                reports_dir: None,
+                out_path: out.to_str().unwrap(),
+                limit: 5,
+                snapshot_date: Some("2026-12-05"),
+                history_path: None,
+                shards: None,
+            })
+            .unwrap();
+            let v: Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+            (v["source"].clone(), v["api"].clone())
+        };
+
+        // ① 跑批清单说是深圳 → 产物必须说深圳，接口路径也一样。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-12-05T20:14:38+08:00",
+                "platform":"深圳市政府数据开放平台（opendata.sz.gov.cn）",
+                "api":"/sz/{catalog,detail,preview}"}"#,
+        )
+        .unwrap();
+        let (source, api) = run(&out_path);
+        assert_eq!(
+            source,
+            json!("深圳市政府数据开放平台（opendata.sz.gov.cn）"),
+            "来源必须照抄 run.json"
+        );
+        assert_eq!(api, json!("/sz/{catalog,detail,preview}"), "接口路径同理");
+
+        // ② 没有 run.json（老产物 / 手搓 items）→ 导出直接拒：基准日缺了，
+        //    「滞后多少天」整列都无从算起，而滞后又决定问题分与排序。
+        //    以前这里能过、只是来源写成 null；换口径之后「猜一个基准日」比「不导出」更糟。
+        fs::remove_file(dir.join("run.json")).unwrap();
+        let err = export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: Some("2026-12-05"),
+            history_path: None,
+            shards: None,
+        })
+        .unwrap_err();
+        assert!(
+            format!("{err}").contains("run.json"),
+            "缺基准日要明说缺的是 run.json，不能退回一个猜的日期：{err}"
+        );
+    }
+
+    /// 历史日志串批要拦下来。
+    ///
+    /// 素材照抄真实误用：从仓库根导出深圳批次，`--history` 默认值指向浙江的
+    /// `history/summary.json`（最后一轮 24,322 条），于是 `data.json` 里嵌进一条
+    /// 浙江的巡检点，页面上「本周已记下第一条：滞后 > 90 天 13,665 个」压在
+    /// 2,781 条深圳数据上方。两批数字在同一句话里，读者不可能知道它们不是一回事。
+    #[test]
+    fn history_from_another_batch_is_not_embedded() {
+        let dir = crate::testtmp::TmpDir::new("export-history-batch");
+        let items_path = dir.join("items.jsonl");
+        let mut body = String::new();
+        for i in 0..5 {
+            let d = Dataset {
+                id: format!("id/{i}"),
+                name: format!("数据集 {i}"),
+                ..Default::default()
+            };
+            body.push_str(&serde_json::to_string(&d).unwrap());
+            body.push('\n');
+        }
+        fs::write(&items_path, body).unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":5}"#).unwrap();
+        // 这一批的源身份（`source_of` 只认 run.json）。
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-12-05T20:14:38+08:00",
+                "platform":"深圳市政府数据开放平台（opendata.sz.gov.cn）"}"#,
+        )
+        .unwrap();
+        let log = dir.join("history.json");
+        let point = |audited: u64, platform: &str| {
+            json!({
+                "date": "2026-11-14", "audited": audited, "withPreview": 0,
+                "lagOver90": 0, "mismatch": 0, "allEmpty": 0, "stopped": 0,
+                "emptyOver30": 0, "platform": platform
+            })
+        };
+        let run = |log_path: &str| {
+            let out_path = dir.join("data.json");
+            export(&ExportOptions {
+                items_path: items_path.to_str().unwrap(),
+                summary_path: summary_path.to_str().unwrap(),
+                proofs_path: None,
+                catalog_path: None,
+                evidence_path: None,
+                explanations_path: None,
+                reports_dir: None,
+                out_path: out_path.to_str().unwrap(),
+                limit: 5,
+                snapshot_date: Some("2026-12-05"),
+                history_path: Some(log_path),
+                shards: None,
+            })
+            .unwrap();
+            let v: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+            v["history"].as_array().unwrap().len()
+        };
+
+        // ① 日志标的是浙江，本批是深圳 → 不嵌。
+        fs::write(
+            &log,
+            serde_json::to_string(&vec![point(24322, "浙江省公共数据开放平台")]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            run(log.to_str().unwrap()),
+            0,
+            "另一个源的历史不许嵌进这批的 data.json"
+        );
+
+        // ② 同一源（条数差 8 倍也照嵌：身份一致就不是串批，涨跌是真实变化）。
+        fs::write(
+            &log,
+            serde_json::to_string(&vec![point(
+                24322,
+                "深圳市政府数据开放平台（opendata.sz.gov.cn）",
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            run(log.to_str().unwrap()),
+            1,
+            "同一源的历史要照嵌，不许拿条数当身份"
+        );
+
+        // ③ 身份未知的老日志 → 也不嵌：不知道不等于同一批。
+        fs::write(
+            &log,
+            serde_json::to_string(&vec![json!({
+                "date": "2026-11-14", "audited": 5, "withPreview": 0,
+                "lagOver90": 0, "mismatch": 0, "allEmpty": 0, "stopped": 0,
+                "emptyOver30": 0
+            })])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            run(log.to_str().unwrap()),
+            0,
+            "没有源标注的历史点不许嵌：无法证明它属于这一批"
+        );
+    }
+
+    /// 取舍结果要能从返回值看出来：留下几条、排除了几条、什么情况下不吭声。
+    ///
+    /// 这段文案以前只打印到终端，「排除了 1 条」与「排除了 3 条」在测试眼里
+    /// 一模一样——现在条数进返回值，改坏减法或比较符当场红。
+    #[test]
+    fn batch_history_reports_what_it_dropped() {
+        let p = |platform: Option<&str>| {
+            crate::history::Point::from_summary(
+                "2026-11-14",
+                &json!({
+                    "audited": 5, "withPreview": 5, "lagOver90Days": 0,
+                    "schemaMismatch": 0, "allEmptyColumnDatasets": 0,
+                    "stoppedUpdate": 0, "emptyRateOver30": 0
+                }),
+                platform,
+            )
+            .expect("字段齐全")
+        };
+        let sz = "深圳市政府数据开放平台（opendata.sz.gov.cn）";
+
+        // 同源照留，别源排掉，并在提示里说清排掉几条。
+        let batch = keep_only_this_batch(
+            vec![p(Some(sz)), p(Some("浙江省公共数据开放平台")), p(Some(sz))],
+            Some(sz),
+            "history.json",
+            2781,
+        );
+        assert_eq!(batch.kept.len(), 2);
+        let notice = batch.notice.expect("排掉了一条就必须说");
+        assert!(notice.contains("1 条记录不属于"), "{notice}");
+        assert!(notice.contains("本批 2781 条"), "{notice}");
+
+        // 全是同源 → 没什么可说的。
+        let batch = keep_only_this_batch(vec![p(Some(sz))], Some(sz), "history.json", 1);
+        assert_eq!(batch.kept.len(), 1);
+        assert!(
+            batch.notice.is_none(),
+            "一条都没排掉就不该吭声：{:?}",
+            batch.notice
+        );
+
+        // 本批没有源身份（None 或全空白）→ 一条都不嵌，并说明几条被挡在外面。
+        for unknown in [None, Some("   ")] {
+            let batch =
+                keep_only_this_batch(vec![p(Some(sz)), p(None)], unknown, "history.json", 1);
+            assert!(batch.kept.is_empty(), "身份未知时不许嵌任何历史点");
+            let notice = batch.notice.expect("挡下了点就必须说");
+            assert!(notice.contains("2 条历史点一律不嵌"), "{notice}");
+        }
+
+        // 没有点、也没有身份 → 连提示都不必有。
+        let batch = keep_only_this_batch(Vec::new(), None, "history.json", 0);
+        assert!(batch.kept.is_empty());
+        assert!(batch.notice.is_none(), "空日志不该报警");
     }
 
     #[test]

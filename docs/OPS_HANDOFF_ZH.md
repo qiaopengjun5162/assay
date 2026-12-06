@@ -182,3 +182,162 @@ bash scripts/news-check.sh --export --gate -o out-news-real
 门禁立刻变 `GATE=BLOCK`、exit 1，并指出具体超标数。说明它真的在判数据，不是一律放行。
 
 > `config.toml` 含凭据，实测时只传路径、未读取或打印内容。
+
+## 10. 三套环境的差异与规避（2026-12-05 实测）
+
+同一条命令在 macOS / CI / 服务器上失败的原因不一样，而且都不在代码里。
+这张表的目标是：**照着复制就能过**，不用重新踩一遍。
+
+| 差异 | macOS（本机） | CI（ubuntu-latest） | 服务器 | 规避 |
+|---|---|---|---|---|
+| shell 初始化报 `ERROR: GVM_ROOT not set` | 会。zsh 启动脚本里的 GVM 钩子在非交互 shell 下爆错，能直接打断命令 | 不会 | 不会 | `env -u GVM_ROOT /bin/zsh -c "cd <repo> && <原命令>"` |
+| 拉 RustSec 库（`cargo deny`） | 直连 GitHub 报 `HTTP2 framing layer` | 正常 | 视出口而定 | `https_proxy=http://127.0.0.1:7890 cargo deny check` |
+| `git push` | 同上，直连超时 | — | — | `https_proxy=http://127.0.0.1:7890 GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=1 git push` |
+| `tar` 打包 / 解包 | 会塞 `._*` 影子条目：5 个文件能数出 11 个，`verify-release --package` 的「孤儿文件」判定全是误报 | 不会 | 不会 | `COPYFILE_DISABLE=1 tar czf ...` / `COPYFILE_DISABLE=1 tar xzf ...` |
+| Lean 4 内核 | 有（`~/.elan/bin/lean`，v4.27.0） | 由独立 `lean` job 的 setup 提供 | **未验证**——不要假设有 | 先 `command -v lean`；没有就跳过 `--prove`，只跑到封条 |
+| 无头 Chrome（`verify-ui` / `a11y` / `ui-shots`） | 有（`/Applications/Google Chrome.app/...`） | 有 | 未验证 | 脚本找不到 Chrome 会 `exit 2`，那是「环境问题」，不是「门禁通过」 |
+| `gh` CLI | 有且已登录 | token 注入 | 视部署 | 先 `gh auth status`，`verify-release` 缺它会 `exit 2` |
+| 换行 | LF（由 `.gitattributes` 管） | LF | 在 Windows 上编辑过会变 CRLF | 复原用 `git checkout -- <file>`，别手改 |
+| 中间产物 | `out-*` 一天堆十几个 | 每次干净 | 累积 | `just clean-out --keep out-hzdata-20261204`（默认 dry-run，`--yes` 才删） |
+
+### 三条最容易误判的
+
+1. **`cargo deny` 失败 ≠ 依赖有问题**。先看报错里有没有 `failed to fetch advisory database`；
+   有就是网络，套代理重跑，别去动 `deny.toml`。
+2. **`tar` 数出来多几个文件 ≠ 包被污染**。看文件名有没有 `._` 前缀；
+   我们自己的 `pack` 是 Rust 写的，不会带这些。
+3. **Lean 缺失时不要「假装证明了」**。`--prove` 是可选的：不加就停在封条（`⑥ 封条复核`），
+   产出的审计包照样可交；加了但没装 Lean 会直接报错——那是**正确行为**，
+   不要为了让链路跑通去注释掉证明步骤。
+
+### 一条命令跑三平台共用的子集（32 道）
+
+```bash
+just check-local          # 跑子集，逐项打印耗时
+just check-local --list   # 只看清单：哪些跑、哪些跳过、为什么跳过
+```
+
+判据不是「我觉得它能跑」，而是三条硬条件：**只用 bash / python3 / cargo**、
+**不联网**、**不读平台专有路径、不依赖 Lean / Chrome / gh / tar 的影子文件行为**。
+清单外用一张表写明理由，新增门禁不给归类时这条命令会直接红（`exit 2`）——
+防止「新加了一道门禁，子集里悄悄少跑一道」这种事没人发现。
+
+| 不进子集 | 理由 |
+|---|---|
+| `clippy` | 要编整个 workspace，本机预算 300 秒；CI 有独立 job |
+| `deny` | 要联网拉 RustSec advisory 库，国内直连会挂在 HTTP2 framing |
+| `proofs` | 要 Lean 4 内核，Windows / 服务器都不保证有（缺了是 exit 2，不是通过） |
+| `gate-negative` | 破坏性用例依赖 tar 与 sed 细节；macOS 的 `._` 影子条目与 Linux 行为不同 |
+| `verify-package-selftest` | 同上要 tar；同一个包在两平台数出来的文件数就不一样 |
+| `offline-selftest` | 靠网络命名空间断网，macOS 没有对应的东西，三平台不可比 |
+| `wasm-offline-selftest` | 要 `wasm32-unknown-unknown` target 与模型缓存，新环境得先装一轮 |
+
+**Windows 两条路**（本仓库没有 Windows runner，所以务必按下面走，别硬试）：
+
+1. **WSL2**（推荐，和 Linux 等价）：进 Ubuntu 发行版，`cd` 到仓库，直接
+   `bash scripts/check-local.sh`。`env -u GVM_ROOT` 那一层不需要——那是 macOS
+   zsh 启动脚本的 GVM 钩子；但**必须在 WSL 的文件系统里** clone（`/mnt/c/...`
+   下跑 git 会带 CRLF，`.gitattributes` 管不到 checkout 之后被编辑器改过的文件）。
+2. **GitHub Actions `windows-latest`**：目前 CI 只有 `ubuntu-latest`。要在
+   Windows runner 上验，得先解决三件事——`just` 的安装（`extractions/setup-just`）、
+   换行（`git config core.autocrlf false` 必须在 checkout 前生效，或在 job 里显式
+   `git config` 后重跑受影响的门禁）、以及 `shasum` 不存在（用 `sha256sum` 或
+   PowerShell 的 `Get-FileHash`，`VERIFY.md` 已给等价命令）。这三件没落地之前，
+   Windows 只能靠 WSL2 覆盖。
+
+```bash
+brew install just cargo-nextest cargo-deny taplo typos-cli gh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+```
+
+Lean 4（可选，只影响 `--prove`）：
+
+```bash
+curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y
+```
+
+装完自检（每条都该打印 `ok`）：
+
+```bash
+for t in just cargo-nextest cargo-deny taplo typos gh trunk; do
+  printf "%s: " "$t"; command -v "$t" >/dev/null && echo ok || echo missing
+done
+```
+
+## 11. 备份与恢复（2026-12-05 实做一次）
+
+冻结快照和 `dist/` 一旦丢了，演示当天没法重建。这一节把「备什么、怎么恢复、
+恢复完怎么算成功」写成能干完的步骤，并且**真跑过一遍**，耗时照实记。
+
+### 11.1 三个备份单元，只有一个不可再生
+
+| 单元 | 路径 | 体积 | 在 git 里吗 | 丢了怎么办 |
+|---|---|---|---|---|
+| 冻结审计包 | `dist/assay-audit-<日期>.tar.gz` | 1.3 MB（两个包） | **不在**（被 `.gitignore` 的 `dist` 覆盖，`git ls-files dist` 为空） | 只能重新抓数重跑，且要求上游当天还活着——**这是唯一不可再生的** |
+| 仓库本体 | `.git` | 50 MB（`--mirror`） | 它就是 | 能从远端重拉；远端也没了就只能靠镜像 |
+| 单份证据 | `web/evidence/`（1,000 个文件）、`web/reports/` | 随包 | 在 | `git checkout` 就回来 |
+| 原始抓取 | `out-full/` 等 `out-*` | 每次跑批几十 MB | 不在 | 能重打包，但同样依赖当时的字节 |
+
+结论：**真正要备的是 `dist/*.tar.gz`**；其余都能从 git 或重跑得到。
+`out-*` 不备，因为它既大又能扔（`just clean-out`）。
+
+### 11.2 备份命令（三条，别只做第一条）
+
+```bash
+git clone --mirror . /备份/assay.git                    # 2.1s / 50MB
+cp dist/assay-audit-*.tar.gz /备份/                      # 1.3MB
+shasum -a 256 dist/assay-audit-*.tar.gz > /备份/SHA256SUMS
+```
+
+第三行不是仪式：`dist/` 不在 git 里，**没有任何东西会替你发现它被改过或拷坏了**。
+
+### 11.3 从零恢复（实测，三步走完 5 秒）
+
+在一台没有原始工作目录的机器上：
+
+```bash
+git clone /备份/assay.git work && cd work               # 实测 2.4s
+COPYFILE_DISABLE=1 tar xzf /备份/assay-audit-<日期>.tar.gz -C /tmp/drill   # 实测 0.1s
+cd /tmp/drill/assay-audit-<日期> && shasum -a 256 -c MANIFEST.sha256       # 实测 0.11s
+```
+
+第三步的期望输出是 72 行 `OK`、零行不匹配（清单 73 个文件，不列自己）：
+
+```bash
+shasum -a 256 -c MANIFEST.sha256 | grep -c ": OK$"   # 应为 72
+```
+
+**这一步不需要装 Rust、不需要联网**——`shasum` 是 macOS / Linux 自带的。包里
+的 `VERIFY.md` 也写了 PowerShell 版本。
+
+恢复后还能跑与二进制无关的门禁（在克隆出来的 `work/` 里）：
+
+```bash
+python3 scripts/task-graph.py --check      # 实测 0.1s
+bash scripts/check-doc-facts.sh            # 实测 0.3s
+```
+
+### 11.4 「恢复成功」的判据（别用「文件都在」当判据）
+
+1. `shasum -c` 全 `OK`——72/72；
+2. `check-doc-facts` 的结尾**没有**这句警告：
+
+   ```text
+   ⚠ 未与真包对账：本机没有 dist/ 里那一份
+   ```
+
+   这句是**降级不是通过**：计数断言还在（73 文件 / 30 证据 / 30 数据集 / 671 定理），
+   但「文档里的数字 ↔ 真包字节」那一段对账没了。看到它就说明 `dist/` 没恢复到位。
+
+实测记录（2026-12-05，本机，克隆到 `/tmp/restore`）：上面两道门禁 `rc=0`，
+并且**打印了那条警告**——因为演练时只恢复了 git，没恢复 `dist/`。这不是演练失败，
+是演练正好演练出了「只备 git 不够」这件事。
+
+### 11.5 这次演练**没**覆盖的
+
+- **干净编译耗时没测**：`target/` 里有缓存，测出来的不是真数字。给人承诺
+  「恢复要多久」时，把编译单独算，别把 5 秒当成端到端。
+- **只演练了从本地 mirror 恢复**，没演练从 GitHub 远端拉。
+- Lean / Chrome / `gh` 不参与恢复；缺了对应门禁会 `exit 2`，那是环境问题，
+  不是通过（见第 10 节表格）。

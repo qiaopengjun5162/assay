@@ -92,6 +92,58 @@ pub fn needs_jump(pages: usize) -> bool {
     pages > MAX_NUMBERS
 }
 
+// ---------------------------------------------------------------------------
+// 三种「没有数据」的态：空数据 / 读取失败 / 页码越界。
+//
+// 三者都说「没有」，但**原因不同、下一步动作也不同**。把它们都写成「0 条」或干脆
+// 不显示，读者只会得到同一个错误结论：「这里没问题」。而「0 条」本身从来不是结论，
+// 可能是筛得太窄、可能是这一批本就没有、也可能根本没读到——这三种必须分开说。
+//
+// 文案抽成纯函数放在这里：页面上写的就是测试里断言的那一句，不会各写一份然后分叉。
+// ---------------------------------------------------------------------------
+
+/// 空态：确实读到了数据，但这一屏没有任何行。
+///
+/// 返回 `(标题, 说明)`。说明里**必须**带「不代表」这个限定语——「0 条」不能读成
+/// 「数据没问题」。调用方把两段一起渲染即可，不要自己再拼一句结论。
+pub fn empty_state_notice() -> (&'static str, &'static str) {
+    (
+        "这里没有可显示的数据",
+        "这一屏没有任何记录。没有数据不代表数据没问题——可能是筛选太窄、这一批本就没有，\
+         也可能是取数时就为空；请先确认筛选条件和数据来源，再下结论。",
+    )
+}
+
+/// 读取失败：**根本没读到**，与「读到了但没有」是两码事。
+///
+/// `detail` 是具体原因（网络、HTTP 状态、JSON 结构……）。带上它读者才知道能不能
+/// 靠重试解决、该去找谁；只写一句「加载失败」等于没说。句子里显式保留
+/// 「没读到，不是没有」——这是这一态唯一要防的误读。
+pub fn load_failed_notice(detail: &str) -> String {
+    format!("没读到，不是没有：{detail}。这不是「还在加载」，是这一次真的没读到。")
+}
+
+/// 页码越界：请求的页 > 实际页数时，给一条**可执行**的信息（共几页、实际显示哪页）。
+///
+/// 在范围内返回 `None`，调用方不必自己再判一遍。`total == 0`（0 页）时，任何页号都
+/// 算越界并返回 `Some`：「`?p=3` 落在一个空目录上」必须显示「共 0 页」，
+/// 而不是被静默夹成第 1 页、看起来像有内容。
+pub fn out_of_range_notice(page: usize, total: usize) -> Option<String> {
+    let pages = page_count(total);
+    if (1..=pages).contains(&page) {
+        return None;
+    }
+    if pages == 0 {
+        return Some(format!(
+            "页码超出范围：你要第 {page} 页，实际共 0 页（没有任何数据；空不等于没问题）。"
+        ));
+    }
+    let shown = page.clamp(1, pages);
+    Some(format!(
+        "页码超出范围：你要第 {page} 页，实际共 {pages} 页；已为你显示第 {shown} 页。"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,7 +188,7 @@ mod tests {
         // 行首序号靠 start，切片靠同一个 start：两处必须同源。
         let items: Vec<usize> = (0..500).collect();
         let (start, here) = slice(&items, 2);
-        assert_eq!(start, 25, "第 2 页首行的全局名次是 26，下标是 25");
+        assert_eq!(start, 25, "第 2 页首行的全局序号是 26，下标是 25");
         assert_eq!(here.len(), PAGE_SIZE);
         assert_eq!(here[0], 25, "切片首元素必须就是 start 那个");
         // 末页短于整页，且不从别处补
@@ -236,5 +288,62 @@ mod tests {
                 .count();
             assert_eq!(marks, 1, "当前页 {cur}/{pages} 应恰好出现一次");
         }
+    }
+
+    /// 空态文案不能把「0 条」说成「没问题」。
+    #[test]
+    fn empty_state_never_reads_as_all_clear() {
+        let (title, body) = empty_state_notice();
+        let text = format!("{title}{body}");
+        assert!(
+            text.contains("不代表"),
+            "空态必须带「不代表」限定语，否则会被读成结论：{text}"
+        );
+        for lie in ["一切正常", "无异常", "可以放心"] {
+            assert!(
+                !text.contains(lie),
+                "空态出现了把「空」读成结论的措辞「{lie}」：{text}"
+            );
+        }
+    }
+
+    /// 读取失败必须说「没读到」，而不是「没有」。
+    #[test]
+    fn load_failure_says_not_read_not_absent() {
+        let text = load_failed_notice("服务器返回 HTTP 404");
+        assert!(text.contains("没读到"), "失败态没说清没读到：{text}");
+        assert!(
+            text.contains("不是没有"),
+            "失败态必须区分「没读到」和「没有」：{text}"
+        );
+        assert!(
+            text.contains("HTTP 404"),
+            "要带上具体原因，读者才知道能不能重试：{text}"
+        );
+        assert!(!text.contains("一切正常"), "失败态不能显得一切正常：{text}");
+    }
+
+    /// 页码越界要报「共几页、实际显示哪页」，在范围内则不打扰。
+    #[test]
+    fn out_of_range_page_is_reported_with_total_pages() {
+        // 500 条 = 20 页，第 21 页越界
+        let msg = out_of_range_notice(21, 500).expect("越界必须给文案");
+        assert!(msg.contains("页码超出范围"), "{msg}");
+        assert!(
+            msg.contains("共 20 页"),
+            "必须报出总页数，读者才知道能翻到哪：{msg}"
+        );
+        // 在范围内：不显示越界提示
+        assert_eq!(out_of_range_notice(20, 500), None);
+        assert_eq!(out_of_range_notice(1, 500), None);
+        // 空目录（0 页）：任何页号都越界，且必须说出「共 0 页」
+        let msg = out_of_range_notice(3, 0).expect("空目录上任何页都越界");
+        assert!(msg.contains("共 0 页"), "{msg}");
+        assert!(msg.contains("页码超出范围"), "{msg}");
+        // 0 页没有第 1 页：p=1 也要如实报越界，而不是假装有内容
+        assert!(
+            out_of_range_notice(1, 0).is_some(),
+            "0 页时第 1 页同样越界，不能静默夹成「有数据」"
+        );
     }
 }

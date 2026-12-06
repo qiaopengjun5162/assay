@@ -222,7 +222,7 @@ where
                     attempts: attempt,
                     illegal: vec![e.to_string()],
                     ..Default::default()
-                }
+                };
             }
         };
         if !is_complete(&text) {
@@ -237,6 +237,10 @@ where
         if ok {
             println!("  PASS {}  {} 字", short(&d.name), text.chars().count());
             let numbers: Vec<String> = extract(&text).into_iter().collect();
+            // 内容编号跟着**这一份正文**走：通过护栏的文本就是最终落盘的那份。
+            // 只在 pass 分支编号——rejected 条目虽有残留文本，但页面上不展示，
+            // 给它编号等于给一份没人看的内容发身份证。
+            let content_id = crate::aigc::content_id_of(&text);
             return Explanation {
                 id: d.id.clone(),
                 name: d.name.clone(),
@@ -245,6 +249,7 @@ where
                 attempts: attempt,
                 numbers,
                 illegal: Vec::new(),
+                content_id,
             };
         }
         eprintln!(
@@ -262,6 +267,7 @@ where
         attempts: 2,
         numbers: Vec::new(),
         illegal: last_illegal,
+        content_id: String::new(),
     }
 }
 

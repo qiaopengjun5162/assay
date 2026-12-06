@@ -37,10 +37,9 @@
 //! 这条行为有单测钉住——它一旦被改成「只认空格分隔」，超期检查会静默失效。
 
 use crate::api::{CatalogSource, DatasetMeta};
-use crate::model::CatalogRecord;
+use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
@@ -76,6 +75,9 @@ struct NewsItem {
 pub struct NewsSource {
     by_id: BTreeMap<String, NewsItem>,
     catalog: Vec<CatalogRecord>,
+    /// 这份条目数组是从哪个文件读来的。证据里的请求地址要靠它交代出处：
+    /// 条目没有原文链接时（上游允许缺 `url`），只能指回本地那份文件。
+    origin: String,
 }
 
 impl NewsSource {
@@ -124,7 +126,11 @@ impl NewsSource {
             by_id.insert(id, item);
         }
 
-        Ok(Self { by_id, catalog })
+        Ok(Self {
+            by_id,
+            catalog,
+            origin: path.display().to_string(),
+        })
     }
 
     /// 一条条目 → 样例表格：第一行是「实际非空」的字段，第二行是值。
@@ -198,6 +204,10 @@ impl CatalogSource for NewsSource {
         PLATFORM
     }
 
+    fn api_label(&self) -> &'static str {
+        "本地 news 条目（qunmind 公众号日报，非公开平台接口）"
+    }
+
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
         const PER_PAGE: usize = 100;
         let total = self.catalog.len();
@@ -244,32 +254,9 @@ impl CatalogSource for NewsSource {
     }
 
     /// 从已存证的原始字节解析表格——证明必须针对快照，不能重新读上游。
+    /// 格式与 `fixture_source` 共用 [`crate::raw_table`]，两源不能各写一份。
     fn rows_from_raw(&self, raw: &[u8]) -> Result<Vec<Vec<String>>> {
-        let v: Value = serde_json::from_slice(raw)
-            .map_err(|e| Error::Other(format!("新闻条目快照不是合法 JSON: {e}")))?;
-        let header = v["columns"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|c| c.as_str().unwrap_or("").to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut out = vec![header];
-        if let Some(rows) = v["rows"].as_array() {
-            for r in rows {
-                out.push(
-                    r.as_array()
-                        .map(|a| {
-                            a.iter()
-                                .map(|c| c.as_str().unwrap_or("").to_string())
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                );
-            }
-        }
-        Ok(out)
+        crate::raw_table::parse(raw, "新闻条目")
     }
 
     fn detail_raw(&self, id: &str) -> Result<Vec<u8>> {
@@ -277,18 +264,27 @@ impl CatalogSource for NewsSource {
     }
 
     fn preview_raw(&self, id: &str, _size: usize) -> Result<Vec<u8>> {
-        let table = self.table(self.item(id)?);
-        // rows 必须是「行的数组」：table[1] 是单行，要再包一层，
-        // 否则 rows_from_raw 会把每个单元格当成一行。
-        let body = match table.get(1) {
-            Some(row) => vec![row.clone()],
-            None => Vec::new(),
+        crate::raw_table::encode(&self.table(self.item(id)?))
+    }
+
+    fn detail_request(&self, id: &str) -> Option<EvidenceRequest> {
+        let item = self.by_id.get(id)?;
+        let url = if item.url.trim().is_empty() {
+            // 条目本身没有原文链接：证据的出处只能是这份本地条目文件。
+            format!("fixture://{}#{id}", self.origin)
+        } else {
+            item.url.trim().to_string()
         };
-        let v = serde_json::json!({
-            "columns": table.first().cloned().unwrap_or_default(),
-            "rows": body,
-        });
-        Ok(serde_json::to_vec(&v)?)
+        Some(EvidenceRequest {
+            method: "GET".into(),
+            url,
+            body: None,
+        })
+    }
+
+    /// 样例与详情同源：都是从这条新闻条目派生的表，没有第二个请求。
+    fn preview_request(&self, id: &str, _size: usize) -> Option<EvidenceRequest> {
+        self.detail_request(id)
     }
 }
 

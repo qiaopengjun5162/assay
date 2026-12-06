@@ -56,11 +56,21 @@ def parse_agents(path: Path) -> dict[int, str]:
 
 
 def check_deps(root: Path) -> set[str]:
-    """`just check` 的依赖集合。解析失败就说明 Justfile 结构变了。"""
+    """`just check` 的门禁清单。
+
+    清单现在写在 Justfile 的 `gates := "..."` 变量里（`check` 只负责把它交给
+    计时脚本），所以先读变量；读不到再退回旧的 `check:` 依赖写法——负向自测
+    用的小 Justfile 就是旧写法，两条路都得能解析。
+    """
     text = (root / "Justfile").read_text(encoding="utf-8")
+    m = re.search(r'^gates[ \t]*:=[ \t]*"([^"]+)"', text, re.M)
+    if m:
+        if not m.group(1).split():
+            raise BadInput("Justfile 的 `gates` 变量是空的：空清单上的「全部通过」是假绿")
+        return set(m.group(1).split())
     m = re.search(r"^check:[ \t]*(.+)$", text, re.M)
     if not m:
-        raise BadInput("Justfile 里找不到 `check:` 目标")
+        raise BadInput("Justfile 里既没有 `gates := \"...\"`，也没有 `check:` 目标")
     return set(m.group(1).split())
 
 

@@ -7,7 +7,12 @@
 //! 判定顺序与生产 `explain::run_one_with` 严格一致：空 → 截断 → 数字护栏。
 //! 顺序写反会把「截断且越界」算成不同类别，失败分布就对不上线上。
 //! 阈值不在这里定义：`is_complete` 与 `check` 用的是 `explain` 的公开常量。
+//!
+//! 另含「规则集变更影响面」（T098）：同一批事实分别过旧、新两个规则集，报出
+//! 命中集合变了的数据集。它只比**规则集成员**，不比阈值——阈值改动要拿两次跑批的
+//! 产物跑 `diff`，别把这里的「零变化」读成「改阈值安全」。
 
+use crate::checks::{fires_core, Facts, PureFacts, RuleSet, ALL};
 use crate::explain::{is_complete, MAX_EXPLANATION_NUMBERS};
 use crate::guard::{check, extract, facts_text};
 use serde::Serialize;
@@ -192,9 +197,126 @@ pub fn evaluate(inputs: &[EvalInput], facts: &FactsMap) -> EvalReport {
     }
 }
 
+/// 一个规则集相对另一个的命中数变化。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleDelta {
+    pub id: String,
+    /// 旧规则集里这条规则命中多少条。
+    pub old: usize,
+    /// 新规则集里这条规则命中多少条。
+    pub new: usize,
+    /// `new - old`，正数表示新规则集多命中。
+    pub delta: i64,
+}
+
+/// 一条结论发生变化的数据集：多了哪些规则、少了哪些规则。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleImpactRow {
+    pub id: String,
+    pub name: String,
+    /// 新规则集里命中、旧规则集里不命中（含「旧集根本没有这条规则」）。
+    pub added: Vec<String>,
+    /// 旧规则集里命中、新规则集里不命中（含「新集去掉了这条规则」）。
+    pub removed: Vec<String>,
+}
+
+/// 规则集变更的影响面。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleImpact {
+    pub total: usize,
+    /// 命中集合发生变化的数据集条数。
+    pub changed: usize,
+    pub unchanged: usize,
+    /// 所有条目新增 / 减少的「数据集 × 规则」命中总数。
+    pub added_hits: usize,
+    pub removed_hits: usize,
+    /// 登记表里的每一条规则都出现，顺序与 `ALL` 一致；不涉及的规则两列为 0。
+    pub by_rule: Vec<RuleDelta>,
+    /// 只列发生变化的条目；没变的不进清单。
+    pub rows: Vec<RuleImpactRow>,
+}
+
+/// 同一批事实分别过旧、新两个规则集，谁命中的规则变了。
+///
+/// 输入是 `Facts` 而不是 `Dataset`：逾期类规则依赖目录快照里的更新时间。
+/// 只传 `Dataset` 会把「没有目录、算不了」悄悄当成 false——两边都不命中，
+/// 报告看起来像「没有变化」，其实是没有比较。调用方拿不到目录时间时必须显式
+/// 用 `Facts::of`，让这个前提留在类型上。
+///
+/// 空输入返回 `total = 0`：调用方要能区分「没有可比的数据」和「比过了，没变化」。
+pub fn compare_rulesets<'a, I>(items: I, old: RuleSet, new: RuleSet) -> RuleImpact
+where
+    I: IntoIterator<Item = Facts<'a>>,
+{
+    let mut old_counts = vec![0usize; ALL.len()];
+    let mut new_counts = vec![0usize; ALL.len()];
+    let mut rows = Vec::new();
+    let mut total = 0usize;
+    let mut added_hits = 0usize;
+    let mut removed_hits = 0usize;
+
+    for f in items {
+        total += 1;
+        let pf = PureFacts::from_facts(&f);
+        let mut added = Vec::new();
+        let mut removed = Vec::new();
+        for (i, c) in ALL.iter().enumerate() {
+            if !fires_core(c.kind, &pf) {
+                continue;
+            }
+            let in_old = old.contains(c);
+            let in_new = new.contains(c);
+            if in_old {
+                old_counts[i] += 1;
+            }
+            if in_new {
+                new_counts[i] += 1;
+            }
+            match (in_old, in_new) {
+                (true, false) => removed.push(c.id.to_string()),
+                (false, true) => added.push(c.id.to_string()),
+                _ => {}
+            }
+        }
+        if !added.is_empty() || !removed.is_empty() {
+            added_hits += added.len();
+            removed_hits += removed.len();
+            rows.push(RuleImpactRow {
+                id: f.d.id.clone(),
+                name: f.d.name.clone(),
+                added,
+                removed,
+            });
+        }
+    }
+
+    let by_rule = ALL
+        .iter()
+        .enumerate()
+        .map(|(i, c)| RuleDelta {
+            id: c.id.to_string(),
+            old: old_counts[i],
+            new: new_counts[i],
+            delta: new_counts[i] as i64 - old_counts[i] as i64,
+        })
+        .collect();
+
+    RuleImpact {
+        total,
+        changed: rows.len(),
+        unchanged: total - rows.len(),
+        added_hits,
+        removed_hits,
+        by_rule,
+        rows,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checks;
+    use crate::model::Dataset;
 
     fn facts() -> Vec<(&'static str, String)> {
         vec![
@@ -342,5 +464,162 @@ mod tests {
         inputs[0].id = "not-in-map".into();
         let r = evaluate(&inputs, &map());
         assert!(!r.rows[0].agrees);
+    }
+
+    // ---- 规则集变更影响面（T098） ----
+
+    fn ds(id: &str) -> Dataset {
+        Dataset {
+            id: id.into(),
+            declared_cols: 3,
+            sample_cols: 3,
+            has_preview: 1,
+            sample_rows: 5,
+            desc_len: 40,
+            ..Default::default()
+        }
+    }
+
+    fn impact(items: &[Dataset], old: RuleSet, new: RuleSet) -> RuleImpact {
+        compare_rulesets(items.iter().map(Facts::of), old, new)
+    }
+
+    fn deltas(r: &RuleImpact) -> std::collections::HashMap<&str, i64> {
+        r.by_rule.iter().map(|d| (d.id.as_str(), d.delta)).collect()
+    }
+
+    #[test]
+    fn identical_rulesets_report_no_change() {
+        let items = vec![ds("a"), ds("b")];
+        let r = impact(&items, RuleSet::Default, RuleSet::Default);
+        assert_eq!((r.total, r.changed, r.unchanged), (2, 0, 2));
+        assert!(r.rows.is_empty());
+        assert!(r.by_rule.iter().all(|d| d.old == d.new && d.delta == 0));
+    }
+
+    /// hard-facts 不含「说明过短 / 停更 / 空值率」，换到 default 后这三条各多命中一条；
+    /// 两边都含的 schema-count 不算变化——它命中与否不随规则集变。
+    #[test]
+    fn hard_facts_to_default_names_every_newly_fired_rule() {
+        let mut short = ds("short");
+        short.desc_len = 5;
+        let mut stopped = ds("stopped");
+        stopped.update_cycle = Some(serde_json::json!("-1"));
+        let mut empty = ds("empty-rate");
+        empty.empty_rate = 0.5;
+        let mut mismatch = ds("mismatch");
+        mismatch.sample_cols = 2;
+        let r = impact(
+            &[short, stopped, empty, mismatch],
+            RuleSet::HardFacts,
+            RuleSet::Default,
+        );
+
+        assert_eq!(r.total, 4);
+        assert_eq!(r.changed, 3, "只有 desc / stopped / empty-rate 变了");
+        assert_eq!(r.unchanged, 1);
+        assert_eq!(r.added_hits, 3);
+        assert_eq!(r.removed_hits, 0);
+        let by_id = deltas(&r);
+        assert_eq!(by_id["desc-too-short"], 1);
+        assert_eq!(by_id["stopped-update"], 1);
+        assert_eq!(by_id["empty-rate-high"], 1);
+        assert_eq!(by_id["schema-count"], 0, "两边都含的规则不算变化");
+        assert!(r.rows.iter().all(|row| row.removed.is_empty()));
+        assert!(
+            r.rows
+                .iter()
+                .any(|row| row.id == "short" && row.name.is_empty()),
+            "受影响条目要带 id，不是只给一个总数"
+        );
+    }
+
+    #[test]
+    fn default_to_completeness_removes_rules_that_no_longer_apply() {
+        let mut mismatch = ds("mismatch");
+        mismatch.sample_cols = 2;
+        let mut stopped = ds("stopped");
+        stopped.update_cycle = Some(serde_json::json!("-1"));
+        let mut hidden = ds("no-preview");
+        hidden.has_preview = 0;
+        hidden.sample_rows = 0;
+        let r = impact(
+            &[mismatch, stopped, hidden],
+            RuleSet::Default,
+            RuleSet::Completeness,
+        );
+
+        assert_eq!(r.changed, 3);
+        assert_eq!(r.removed_hits, 3);
+        assert_eq!(r.added_hits, 0);
+        assert!(r.rows.iter().all(|row| row.added.is_empty()));
+        let by_id = deltas(&r);
+        assert_eq!(by_id["schema-count"], -1);
+        assert_eq!(by_id["stopped-update"], -1);
+        assert_eq!(by_id["no-preview"], -1);
+    }
+
+    /// 逾期依赖目录快照的时间。给了时间才算；没有目录就老实返回「不命中」，
+    /// 不能把「算不了」报成「没有变化」。
+    #[test]
+    fn overdue_only_counts_when_the_catalog_gives_a_date() {
+        // 基准日在这里只当「一个写死的刻度」用：分支只看「有日期 / 没日期」，
+        // 不看逾期了多少天。具体取值不影响结论，和 `checks` 测试里的同一个值。
+        const TEST_BASE: crate::aggregate::Ymd = (2026, 11, 14);
+        let mut stale = ds("stale");
+        stale.update_cycle = Some(serde_json::json!(7));
+        let with_date = Facts::with_catalog(&stale, Some("2025-01-01"), TEST_BASE);
+        let r = compare_rulesets([with_date], RuleSet::HardFacts, RuleSet::Default);
+        assert_eq!(r.rows[0].added, vec!["overdue-claim"]);
+
+        let r = compare_rulesets([Facts::of(&stale)], RuleSet::HardFacts, RuleSet::Default);
+        assert!(r.rows.is_empty(), "没有目录时间就不猜逾期");
+    }
+
+    /// 一条数据集同时掉三条规则时，清单顺序必须跟登记表一致——
+    /// 换实现顺序会让报告字节漂移，读者以为数据变了。
+    #[test]
+    fn affected_rows_keep_the_registry_order() {
+        let mut d = ds("all-three");
+        d.sample_cols = 2;
+        d.update_cycle = Some(serde_json::json!("-1"));
+        d.has_preview = 0;
+        d.sample_rows = 0;
+        let r = compare_rulesets([Facts::of(&d)], RuleSet::Default, RuleSet::Completeness);
+        assert_eq!(
+            r.rows[0].removed,
+            vec!["schema-count", "stopped-update", "no-preview"]
+        );
+    }
+
+    /// 空输入要给出 total=0：调用方才能区分「没有可比的数据」和「比过了，没变化」。
+    #[test]
+    fn empty_input_is_visible_as_zero_not_as_no_change() {
+        let r = compare_rulesets(
+            std::iter::empty::<Facts<'_>>(),
+            RuleSet::Default,
+            RuleSet::Completeness,
+        );
+        assert_eq!(r.total, 0);
+        assert_eq!(r.changed, 0);
+        assert!(r.rows.is_empty());
+        assert_eq!(
+            r.by_rule.len(),
+            checks::ALL.len(),
+            "表头不能因为空输入就少几行"
+        );
+        assert!(r.by_rule.iter().all(|d| d.old == 0 && d.new == 0));
+    }
+
+    #[test]
+    fn by_rule_keeps_registry_order() {
+        let r = compare_rulesets(
+            std::iter::empty::<Facts<'_>>(),
+            RuleSet::Default,
+            RuleSet::Completeness,
+        );
+        let got: Vec<&str> = r.by_rule.iter().map(|d| d.id.as_str()).collect();
+        let want: Vec<&str> = checks::ALL.iter().map(|c| c.id).collect();
+        assert_eq!(got, want);
     }
 }

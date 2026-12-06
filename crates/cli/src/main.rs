@@ -13,23 +13,49 @@ mod serve;
 mod term;
 
 use assay_core::api::{CatalogSource, Client};
-use assay_core::{fixture_source::FixtureSource, news_source::NewsSource};
+use assay_core::{
+    fixture_source::FixtureSource, hzdata_source::HzdataSource, news_source::NewsSource,
+    shenzhen_source::SzSource,
+};
 use clap::{Parser, Subcommand};
 use std::path::Path;
+
+/// 退出码语义表。`--help` 末尾原样打印，文档里说的是同一段。
+///
+/// 为什么要有这张表：0/1/2 的语义原先散在 drift 的 `Verdict`、六道门禁的返回值、
+/// 以及各处的 IO 失败分支里。脚本化调用方看到 1 只能猜「是结论不通过，还是我参数
+/// 写错了」——这两件事的处置完全相反：前者要去看数据，后者要去看命令行。
+///
+/// 三类分法：
+/// - **0 通过**：门禁全绿、drift 判 Healthy、首跑落基线（首跑不报 Healthy，
+///   因为「没比过」和「比过且正常」必须能区分）。
+/// - **1 结论为不通过**：这是**正常产出**，不是程序出错——门禁红、漂移越界、
+///   证据/报告/证明复核发现不一致，都属于这一类。
+/// - **2 跑批不可信 / 读不出**：输入缺失、格式坏、drift 判 Suspect。
+///   这一档**不给结论**，也**不写基线**——脏数据进对照系，之后所有漂移判断全废。
+pub(crate) const EXIT_CODES_HELP: &str = "\
+退出码：
+  0  通过           门禁全绿 / drift 判 Healthy / 无基线首跑（只落基线，不判漂移）
+  1  结论为不通过     门禁红 / drift 判 Drifted / verify-evidence·verify-reports·check-proofs
+                    发现不一致 / Lean 内核拒绝。这是正常产出，不是程序出错。
+  2  跑批不可信       输入文件缺失或格式坏 / drift 判 Suspect。这一档不给结论，
+                    也不写基线——脏数据一进对照系，之后所有漂移判断全废。
+";
 
 #[derive(Parser, Debug)]
 #[command(
     name = "assay",
     version,
-    about = "给公共开放数据做体检，并让结论可被机器复核"
+    about = "给公共开放数据做体检，并让结论可被机器复核",
+    after_help = EXIT_CODES_HELP
 )]
 pub(crate) struct Cli {
     /// 产物目录
     #[arg(long, global = true, default_value = "out-full")]
     out: String,
 
-    /// 数据源：本地 JSON fixture 路径。省略则用内置浙江平台客户端。
-    /// 给路径即走离线适配器（不触网），用于复用演示与接自有数据。
+    /// 数据源：本地 JSON fixture 路径 / `news:`新闻源 / `hzdata:`赛事接口 /
+    /// `sz:`深圳开放平台。省略则用内置浙江平台客户端。前缀显式声明，不靠嗅探猜格式。
     #[arg(long, global = true)]
     source: Option<String>,
 
@@ -45,8 +71,14 @@ pub(crate) enum Command {
         threads: usize,
         #[arg(long, default_value_t = 0)]
         limit: usize,
+        /// 显式续跑：`done.txt` 里已有 N 条时从第 N 条接着跑。
+        ///
+        /// 不加就直接报错，不替人决定——静默续跑会让下游拿上一轮的 items
+        /// 算出「新结论」（12-05 踩过：audited=0 却照样报 671 条定理）。
+        #[arg(long)]
+        resume: bool,
     },
-    /// 聚合榜单，产出 summary.json / leaderboard.md
+    /// 聚合测评结果，产出 summary.json / leaderboard.md
     Report,
     /// 解释层：模型写人话，数字必须过护栏
     Explain {
@@ -89,9 +121,14 @@ pub(crate) enum Command {
         /// 快照日期（YYYY-MM-DD）。默认从 `<out>/run.json` 推，没有就从证据时间推
         #[arg(long)]
         snapshot_date: Option<String>,
-        /// 跑批历史日志（默认 history/summary.json）。只读，嵌进 data.json 的 history
-        #[arg(long, default_value = "history/summary.json")]
-        history: String,
+        /// 跑批历史日志。只读，嵌进 data.json 的 history。
+        ///
+        /// 默认是 `<out>/history/summary.json`（跟着产物目录走，不是跟着当前目录）。
+        /// 原来默认 `history/summary.json` 是 CWD 相对的：从仓库根导出深圳批次时，
+        /// 它安静地把浙江那一轮巡检嵌进深圳的 data.json，页面上就会出现
+        /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条深圳数据上方。
+        #[arg(long)]
+        history: Option<String>,
     },
     /// 批量生成单数据集报告（前 N 名，Markdown，写进站点目录）
     Reports {
@@ -119,7 +156,24 @@ pub(crate) enum Command {
         evidence_dir: Option<String>,
     },
 
+    /// 独立字段基准：拿外部目录 CSV 的字段清单当「声明」，与证据里的样例表头对照。
+    /// 旁路增强——不改判定内核、不碰冻结产物；CSV 查不到的条目明确标 notFound，不猜。
+    FieldBaseline {
+        /// 字段基准 CSV（sourceCode + 字段1..字段N）
+        #[arg(long)]
+        csv: String,
+        /// 产物目录（含 items.jsonl 与 evidence/<id>/preview.json）
+        #[arg(long)]
+        out: String,
+        /// 输出 JSON 路径；省略则打到 stdout
+        #[arg(long)]
+        output: Option<String>,
+    },
+
     /// 证明门禁：拒绝 sorry/admit，只接受 Lean 内核 PASS
+    ///
+    /// 传单个 `.lean` 就查那一份；传产物目录（或 `proofs/` 目录）就按
+    /// `proofs/index.json` 逐片校验并汇总，缺一片、多一片都算失败。
     CheckProofs {
         #[arg(required = true)]
         files: Vec<String>,
@@ -131,6 +185,9 @@ pub(crate) enum Command {
         index: String,
         /// 证据根目录
         evidence_dir: String,
+        /// 机器可读输出：一个 JSON 文档（汇总 + 逐条结果）；退出码与文本模式一致
+        #[arg(long)]
+        json: bool,
     },
     /// 报告复核：报告里印的 SHA-256 必须等于证据文件重算的结果
     ///
@@ -143,6 +200,9 @@ pub(crate) enum Command {
         reports_dir: String,
         /// 证据根目录
         evidence_dir: String,
+        /// 只输出一个 JSON 文档（便于喂给 CI）；退出码与文本模式一致
+        #[arg(long)]
+        json: bool,
     },
     /// 生成产物清单：把站点目录里的产物列成一份可按哈希判定的快照
     ///
@@ -170,6 +230,11 @@ pub(crate) enum Command {
         #[arg(long, default_value = "web")]
         root: String,
     },
+    /// 产物自检：拿到一批产物先看「缺什么、能不能复核」
+    ///
+    /// 只读，不改任何文件。缺必需件退出码 1；只有「提醒」（缺快照、证明来自实时抓取等）
+    /// 时退出码 0——提醒是结论会变弱，不是产物坏了。
+    Doctor,
     /// 篡改演示：把一条定理的计数 +1，确认内核会拒绝
     Tamper {
         /// 证明文件（默认读 --out 下的 TopProofs.lean）
@@ -208,6 +273,25 @@ pub(crate) enum Command {
         #[arg(long)]
         empty_rate: Option<f64>,
     },
+    /// 生成 shell 补全脚本（bash / zsh / fish），输出到标准输出
+    ///
+    /// 补全项由本命令自身的定义生成，不是另抄的一份子命令表——新增子命令时
+    /// 补全自动跟上；抄一份的话，缺的那一项没有任何人会察觉。
+    Completions {
+        /// bash / zsh / fish
+        #[arg(long, default_value = "bash")]
+        shell: String,
+    },
+    /// 两份产物逐字段对照：哪些 ID 只在一边、哪条记录的哪个字段变了、一致率多少
+    ///
+    /// 只说「变没变」，不说「谁对」——一致率 100% 不等于数据正确。
+    /// 退出码：0 逐字段一致 / 1 有差异 / 2 比不了（缺 items.jsonl、空产物、ID 重复）。
+    Diff {
+        /// 第一份产物目录（含 items.jsonl）
+        a: String,
+        /// 第二份产物目录
+        b: String,
+    },
     /// 打审计包：把一次体检的产物压成可交付的单文件
     ///
     /// 包内自带 VERIFY.md 与标准 shasum 清单，解压后一条系统命令验完全部文件，
@@ -216,12 +300,23 @@ pub(crate) enum Command {
         /// 输出文件；省略则 dist/assay-audit-<captured-at>.tar.gz
         #[arg(long)]
         dest: Option<String>,
-        /// 体检基准日 YYYY-MM-DD（写进包内目录名与清单）
+        /// 体检基准日 YYYY-MM-DD（写进包内目录名与清单）。
+        ///
+        /// 省略则取 `<out>/run.json` 的 `capturedAt`——**产物自己记着它是哪天抓的**。
+        /// 让人手抄日期，抄错一次包内目录名就和内容对不上（12-05 实际踩到：
+        /// run.json 写 12-05、包名写 12-04）。
         #[arg(long)]
-        captured_at: String,
+        captured_at: Option<String>,
         /// 产出这批数据的 commit，写进清单供追溯
         #[arg(long)]
         commit: Option<String>,
+        /// 用 GPG 对这个包做 detached 签名（值是密钥 ID / 邮箱）。
+        ///
+        /// 签名对象是打好的整包，产物是同目录的 `<包文件名>.asc`。
+        /// **省略就不签名**——包内会明写「未签发」：哈希只能证明「没被改」，
+        /// 证明不了「谁给的」，不写清楚，读的人会把两者当成一件事。
+        #[arg(long)]
+        sign: Option<String>,
     },
     /// 跑批历史：把这一轮的指标追加进日志，攒成曲线
     ///
@@ -238,6 +333,24 @@ pub(crate) enum Command {
         /// 采集日期 YYYY-MM-DD；省略则从 run.json 推
         #[arg(long)]
         date: Option<String>,
+    },
+    /// 生成第三方复算最小包：原始字节 + 清单 + 复算说明，不含二进制
+    ///
+    /// 对方只要系统自带的 `shasum`：先验包内每个字节，再用同一条命令复算合成封条。
+    /// 装不了 Rust、也不想读我们的代码，也能把结论自己算一遍。
+    Kit {
+        /// 输出目录；省略则 dist/assay-kit-<captured-at>
+        #[arg(long)]
+        dest: Option<String>,
+        /// 只挑这些 id（可重复）。省略则取证据索引里的全部条目
+        #[arg(long = "id")]
+        ids: Vec<String>,
+        /// 从文件读 id（一行一个），与 --id 合并
+        #[arg(long)]
+        id_file: Option<String>,
+        /// 产出这批数据的 commit，写进清单供追溯
+        #[arg(long)]
+        commit: Option<String>,
     },
     /// 本地静态服务（替代 python -m http.server）
     Serve {
@@ -260,7 +373,7 @@ pub(crate) enum Command {
         /// 只输出 JSON（便于喂给别的工具）
         #[arg(long)]
         json: bool,
-        /// 预置规则集：default / hard-facts / completeness。默认 default（与线上榜单同源）。
+        /// 预置规则集：default / hard-facts / completeness。默认 default（与线上默认同源）。
         /// 只选检查项子集，不改阈值、不开放自定义表达式（见 docs/RULESET_PRESETS_PROPOSAL.md）。
         #[arg(long, default_value = "default")]
         ruleset: String,
@@ -284,13 +397,84 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// 尺子：一条命令拿任意数据源跑完体检→聚合→检查项→封存→复核
+    ///
+    /// `--source` 指向本地 fixture（真实数据集或 AI mock 均可），省略则用内置浙江客户端。
+    /// 全程只用 core 的既有判定，不另写一套；产物写 <--out>，不碰 web/ 冻结快照。
+    Check {
+        /// 预置规则集：default / hard-facts / completeness
+        #[arg(long, default_value = "default")]
+        ruleset: String,
+        /// 只体检前 N 条详情（0 = 全量）。赛事接口 23,897 条全量拉详情不现实，
+        /// 现场用 --limit 抽样；目录快照仍全量落盘。
+        #[arg(long, default_value_t = 0)]
+        limit: usize,
+        /// 整条输出为一个 JSON 文档：每阶段一条事件，失败挂在对应阶段的 errors 上
+        ///
+        /// 不是「检查项那一坨是 JSON」——那样 stdout 是中文散文夹一段数组，
+        /// 编排方得先剥人话再解析。加了它 stdout 只有这个文档，进度行按静默处理。
+        #[arg(long)]
+        json: bool,
+        /// 跳过证据封存与复核（只想快速看结论时）
+        #[arg(long)]
+        no_evidence: bool,
+        /// 开启准入模式（应用层判断，非尺子结论）。默认关闭。
+        #[arg(long)]
+        admission: bool,
+        /// 准入阈值：id=N[,id=N...]，如 all-empty-column=1。不给则用演示阈值。
+        /// 必须与 --admission 同用。
+        #[arg(long)]
+        thresholds: Option<String>,
+        /// 外部字段清单 CSV（赛事目录导出，含 `sourceCode,字段1..字段N`）。
+        ///
+        /// 只对 `--source hzdata:` 生效：赛事详情接口没有 `columnList`，
+        /// 不挂这份基准时「声明」取自样例表头，schema 三条规则恒为 0 命中。
+        /// 挂上之后，声明来自外部目录、实际来自样例，对照才成立。
+        #[arg(long)]
+        field_baseline: Option<String>,
+        /// 只体检这些 sourceCode（输入路径 C：按 ID 单取），可重复。
+        ///
+        /// 仍会先拉全量目录再过滤——目录快照是「距上次更新多少天」的唯一来源，
+        /// 单取也不能缺。ID 不在目录里直接报错，不产出空结果。
+        #[arg(long = "id", value_name = "sourceCode")]
+        ids: Vec<String>,
+        /// 从文件读 sourceCode（每行一个，空行与 `#` 开头的整行注释忽略），可与 `--id` 叠加。
+        ///
+        /// 为什么要有它：上百个 ID 走 `--id` 会先撞命令行长度上限
+        /// （macOS 约 256 KB / Linux 约 2 MB），而溢出的报错是
+        /// `Argument list too long`，和「ID 写错」完全不像——人会去查 ID，
+        /// 其实只是参数太长。文件里读就没有这个上限。
+        #[arg(long = "id-file", value_name = "PATH")]
+        id_file: Option<String>,
+        /// 封存后接着跑 Lean 证明（默认不跑：不是每台机器都有 Lean）。
+        ///
+        /// 加了它，同一个输出目录可以直接 `pack` 成审计包——`pack` 要求 proofs.json。
+        #[arg(long)]
+        prove: bool,
+        /// 显式续跑（同 `audit --resume`）：默认拒绝在已有结果的目录上重跑。
+        #[arg(long)]
+        resume: bool,
+    },
+}
+
+/// 错误 → 退出码。**不再是「一律 1」**。
+///
+/// 码 1 是「结论为不通过」，意思是「我们看过这批数据，判它不合格」。
+/// 输入跑空了、文件里混着坏行、快照版本认不得——这些是**没有结论**，
+/// 拿 1 报出去，等于用错的方式说一件对的事：自动化会把它记成一次「判红」，
+/// 而实际上我们连看都没看成。这一档按帮助里写的「2 跑批不可信」走。
+fn exit_code_for(e: &assay_core::Error) -> i32 {
+    match e {
+        assay_core::Error::Unusable(_) => 2,
+        _ => 1,
+    }
 }
 
 fn main() {
     let cli = Cli::parse();
     if let Err(e) = run(cli) {
         eprintln!("错误: {e}");
-        std::process::exit(1);
+        std::process::exit(exit_code_for(&e));
     }
 }
 
@@ -299,6 +483,18 @@ fn main() {
 /// 内核（audit/evidence/prove）只认 `&dyn CatalogSource`，所以这里是我们唯一
 /// 需要知道「有哪几种数据源」的地方——换平台时只动这一处。
 pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn CatalogSource>> {
+    make_source_with_baseline(source, None)
+}
+
+/// 同 `make_source`，额外可选挂一份**外部字段清单**（CSV）。
+///
+/// 只对 `hzdata:` 生效：赛事详情接口没有 `columnList`，不挂基准时 schema 三条规则
+/// 恒为 0 命中（声明和实际同源），挂了才有真正的「声明 vs 实际」。
+/// 其他源忽略该参数——它们的声明本来就来自平台自己的字段定义。
+pub(crate) fn make_source_with_baseline(
+    source: Option<&str>,
+    field_baseline: Option<&str>,
+) -> assay_core::Result<Box<dyn CatalogSource>> {
     match source {
         // `news:` 前缀读上游原样导出的条目数组（qunmind 的 PublicNewsItem 形状：
         // snake_case、无 id、Option 字段），id 由 assay 派生，上游不用改结构。
@@ -306,7 +502,26 @@ pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn Ca
         // 能给出更准确的报错，也不会改变现有 fixture 的行为。
         Some(s) => match s.strip_prefix("news:") {
             Some(path) => Ok(Box::new(NewsSource::open(Path::new(path))?)),
-            None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+            None => match s.strip_prefix("hzdata:") {
+                // `hzdata:` 后的串忽略（可写备注），走赛事受限数据接口适配器。
+                // 与 `news:` 一样显式前缀，不和本地文件路径混淆。
+                Some(_) => {
+                    let src = HzdataSource::new();
+                    match field_baseline {
+                        Some(csv) => Ok(Box::new(
+                            src.with_declared(assay_core::field_baseline::load(csv)?),
+                        )),
+                        None => Ok(Box::new(src)),
+                    }
+                }
+                None => match s.strip_prefix("sz:") {
+                    // `sz:` 后的串同样忽略。深圳的目录匿名可读、样例要 `appKey`
+                    // （环境变量 `SZ_APPKEY`）——没 key 时 `meta()` 会直接报错，
+                    // 不会产出「声明 0 列 / 样例 0 行」的假结论。
+                    Some(_) => Ok(Box::new(SzSource::new())),
+                    None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+                },
+            },
         },
         None => Ok(Box::new(Client::new())),
     }
@@ -321,6 +536,37 @@ fn run(cli: Cli) -> assay_core::Result<()> {
 mod tests {
     use super::*;
 
+    /// 补全与 `--help` 必须同源：补全里缺一个子命令，用户就永远敲不到它，
+    /// 而这件事没有任何地方会报错。所以逐个对账，不只抽查一两个。
+    #[test]
+    fn completions_cover_every_subcommand_that_help_lists() {
+        use clap::CommandFactory;
+        let mut cmd = Cli::command();
+        let mut out: Vec<u8> = Vec::new();
+        clap_complete::generate(clap_complete::Shell::Bash, &mut cmd, "assay", &mut out);
+        let script = String::from_utf8(out).expect("补全脚本要是 UTF-8");
+        let names: Vec<String> = Cli::command()
+            .get_subcommands()
+            .map(|c| c.get_name().to_string())
+            .collect();
+        assert!(names.len() > 10, "子命令数看起来不对：{}", names.len());
+        for n in names {
+            assert!(
+                script.contains(&n),
+                "补全里没有子命令「{n}」——补全与 --help 已经不同源了"
+            );
+        }
+    }
+
+    #[test]
+    fn completions_defaults_to_bash_and_parses() {
+        let cli = Cli::try_parse_from(["assay", "completions"]).expect("completions 应能解析");
+        match cli.command {
+            Command::Completions { shell } => assert_eq!(shell, "bash"),
+            _ => panic!("解析成了别的子命令"),
+        }
+    }
+
     fn temp_fixture(tag: &str, body: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!(
             "assay-cli-source-{tag}-{}",
@@ -331,6 +577,99 @@ mod tests {
         ));
         std::fs::write(&p, body).unwrap();
         p
+    }
+
+    /// `check` 是「尺子」对外的单一入口：一条命令串起体检→聚合→检查项→封存→复核。
+    /// 这条测试锁住它能被解析、且默认选项与显式选项都成立——漏接子命令的话
+    /// 现场 demo 会直接失败，core 单测全绿也发现不了。
+    #[test]
+    fn check_subcommand_parses_with_defaults_and_flags() {
+        let base = vec!["assay", "check"];
+        let cli = Cli::try_parse_from(base.clone()).expect("check 应能解析");
+        match cli.command {
+            Command::Check {
+                ruleset,
+                limit,
+                json,
+                no_evidence,
+                admission,
+                thresholds,
+                field_baseline,
+                ids,
+                id_file,
+                prove,
+                resume,
+            } => {
+                assert!(id_file.is_none(), "默认不读 ID 文件");
+                assert_eq!(ruleset, "default");
+                assert!(!resume, "默认不在已有目录上续跑");
+                assert_eq!(limit, 0, "默认全量");
+                assert!(!json && !no_evidence, "默认都关闭");
+                assert!(!admission && thresholds.is_none(), "准入默认关闭");
+                assert!(field_baseline.is_none(), "默认不挂外部字段基准");
+                assert!(ids.is_empty(), "默认不限定 sourceCode");
+                assert!(!prove, "默认不跑 Lean");
+            }
+            _ => panic!("解析成了别的子命令"),
+        }
+        let cli = Cli::try_parse_from([
+            "assay",
+            "check",
+            "--ruleset",
+            "hard-facts",
+            "--limit",
+            "30",
+            "--json",
+            "--no-evidence",
+            "--admission",
+            "--thresholds",
+            "all-empty-column=1",
+        ])
+        .expect("带 flag 的 check 应能解析");
+        match cli.command {
+            Command::Check {
+                ruleset,
+                limit,
+                json,
+                no_evidence,
+                admission,
+                thresholds,
+                field_baseline,
+                ids,
+                id_file,
+                prove,
+                resume,
+            } => {
+                assert!(id_file.is_none(), "不传就不读文件");
+                assert_eq!(ruleset, "hard-facts");
+                assert!(!resume, "默认不续跑");
+                assert_eq!(limit, 30, "赛事抽样 limit 应解析");
+                assert!(json && no_evidence);
+                assert!(admission);
+                assert_eq!(thresholds.as_deref(), Some("all-empty-column=1"));
+                assert_eq!(field_baseline, None, "不传基准时不挂基准");
+                assert!(ids.is_empty());
+                assert!(!prove, "证明要显式加 --prove，默认不跑");
+            }
+            _ => panic!("解析成了别的子命令"),
+        }
+
+        // 输入路径 C：按 ID 单取（可重复），解析成 ids 列表。
+        let cli = Cli::try_parse_from([
+            "assay",
+            "check",
+            "--source",
+            "hzdata:",
+            "--id",
+            "S330000TAB0220210528000532",
+            "--id",
+            "S330000TAB0220210528000533",
+        ])
+        .expect("--id 应能解析");
+        match cli.command {
+            Command::Check { ids, .. } => assert_eq!(ids.len(), 2, "可重复传多个 sourceCode"),
+            _ => panic!("解析成了别的子命令"),
+        }
     }
 
     /// --source 是赛后接真实业务的唯一入口，但 CLI 层此前零测试：
@@ -396,6 +735,31 @@ mod tests {
         std::fs::remove_file(&p).unwrap();
     }
 
+    /// `hzdata:` 前缀必须切到赛事适配器，不触网（构造不发起请求）。
+    #[test]
+    fn make_source_switches_to_hzdata_prefix() {
+        let src = make_source(Some("hzdata:")).expect("hzdata: 前缀应走赛事适配器");
+        assert!(
+            src.platform().contains("hzdata"),
+            "应切到 HzdataSource，实际 platform={}",
+            src.platform()
+        );
+    }
+
+    /// `sz:` 前缀必须切到深圳适配器，且**构造阶段不触网**。
+    ///
+    /// 这条测试在 CI 上跑，所以只验「选对了适配器」——真去请求目录会让网络
+    /// 成为单测的依赖，那种测试迟早变成「本机绿、CI 红」。
+    #[test]
+    fn make_source_switches_to_shenzhen_prefix() {
+        let src = make_source(Some("sz:")).expect("sz: 前缀应走深圳适配器");
+        assert!(
+            src.platform().contains("深圳"),
+            "应切到 SzSource，实际 platform={}",
+            src.platform()
+        );
+    }
+
     /// 裸数组不带 `news:` 前缀仍走 fixture，并明确报错——两种格式不能混，
     /// 否则「路径写错」会被静默解释成另一种数据源。
     #[test]
@@ -406,5 +770,78 @@ mod tests {
             .expect("裸数组走 fixture 应报错");
         assert!(err.to_string().contains("fixture"), "{err}");
         std::fs::remove_file(&p).unwrap();
+    }
+
+    // ---- T052：退出码语义 ----
+
+    /// `--help` 末尾必须有退出码表。表是给人查的，缺了就等于没定义语义。
+    #[test]
+    fn help_documents_the_exit_codes() {
+        let err = Cli::try_parse_from(["assay", "--help"]).unwrap_err();
+        let text = err.to_string();
+        for must in ["退出码", "0", "1", "2", "结论为不通过", "跑批不可信"] {
+            assert!(text.contains(must), "--help 里缺「{must}」：\n{text}");
+        }
+    }
+
+    /// 三类各有**真实触发路径**，不是把数字写死再断言等于自己。
+    /// 每条都取自实际会被返回的那个函数。
+    #[test]
+    fn exit_codes_each_have_a_trigger() {
+        use assay_core::drift::Verdict;
+
+        // 0：判定正常
+        assert_eq!(Verdict::Healthy.exit_code(), 0);
+        // 1：结论不通过——门禁红也是这一档，不是 2
+        assert_eq!(Verdict::Drifted.exit_code(), 1);
+        assert_eq!(
+            crate::gates::check_proofs(&["/nonexistent/assay-no-such.lean".to_string()]),
+            1,
+            "文件不存在属于「结论不通过」，脚本据此去查产物而不是查命令行"
+        );
+        assert_eq!(crate::gates::doctor("/nonexistent/assay-doctor"), 1);
+        // 2：跑批不可信（这一档不给结论，也不写基线）
+        assert_eq!(
+            Verdict::Suspect {
+                reason: "样例覆盖率骤降".into()
+            }
+            .exit_code(),
+            2
+        );
+        // 2 还有第二条触发路径：输入本身不可用（T038）。空批次曾被聚合成
+        // 一排 0，退出码 1——那等于「判了它」，而实际连看都没看成。
+        assert_eq!(
+            exit_code_for(&assay_core::Error::Unusable("跑空了".into())),
+            2
+        );
+        assert_eq!(
+            exit_code_for(&assay_core::Error::Other("别的问题".into())),
+            1
+        );
+    }
+
+    /// 表里的数字必须和真实取值一致：文档写 0/1/2、代码却返回 0/1/3 这种漂移，
+    /// 只要有人对着表写脚本就会中招。
+    #[test]
+    fn the_help_table_matches_the_real_codes() {
+        use assay_core::drift::Verdict;
+        for (want, line) in [
+            (Verdict::Healthy.exit_code(), "0  通过"),
+            (Verdict::Drifted.exit_code(), "1  结论为不通过"),
+            (
+                Verdict::Suspect {
+                    reason: String::new(),
+                }
+                .exit_code(),
+                "2  跑批不可信",
+            ),
+        ] {
+            // 行首数字与 want 一致（表是「数字 + 两空格 + 名称」的固定形状）。
+            let expected = format!("{want}  ");
+            assert!(
+                EXIT_CODES_HELP.contains(&expected) && EXIT_CODES_HELP.contains(line),
+                "表与代码漂开了：want={want} line={line}\n{EXIT_CODES_HELP}"
+            );
+        }
     }
 }

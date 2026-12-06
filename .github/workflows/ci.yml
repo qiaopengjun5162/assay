@@ -9,6 +9,13 @@ on:
 permissions:
   contents: read
 
+# 同一分支上只跑最新一轮：以前每次 push 都起一整轮（8 个 job），几轮并行之后
+# 4 核运行器被抢光，mutants 排队到 40 分钟被 timeout 砍掉——日志看着像
+# 「变异测试不过」，其实是**根本没跑完**。取消旧的比让它烂尾诚实。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   # `.cargo/config.toml` 给本机加了 `-C target-cpu=native`（macOS 上编得快）。
@@ -41,6 +48,61 @@ jobs:
 
       - name: Format（TOML）
         run: taplo fmt --check
+
+      # 100 项任务图：ID 唯一、依赖无环、同波不撞文件、验收非空、文档不陈旧。
+      # 亚秒级、不联网、不编译，所以放进最便宜的 job 里每次推送都跑。
+      - name: 任务图自检
+        run: python3 scripts/task-graph.py --check
+
+      # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
+      # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。
+      - name: 文档死链与选项漂移
+        run: |
+          python3 scripts/check-links.py
+          python3 scripts/check-help-docs.py
+
+      # README 的三条命令是陌生人第一次接触的全部。这条会真的执行其中能离线跑的，
+      # 其余逐条列出 SKIP 理由——不静默跳过，也不把「0 条通过」当通过。
+      - name: README 命令实跑
+        run: ./scripts/check-readme-commands.sh
+
+      # `check --json` 的契约是「stdout 是一个 JSON 文档，每阶段一条事件」。
+      # 破了它，编排方 json.loads(stdout) 会失败在「这次体检到底过没过」上——
+      # 看起来只是脚本报错，实际是结论传不出去。先自测：三类破法都要红。
+      - name: check --json 单文档契约
+        run: |
+          bash scripts/check-cli-json.sh --selftest
+          bash scripts/check-cli-json.sh
+
+      # 定位是「对照，不是判断」：文案里出现榜单 / 排名 / 打分，读者立刻读成排行榜产品。
+      # 先自测（字符串里的词要抓到，注释 / 测试 / 否定句要放过），再扫全仓。
+      - name: 术语门禁
+        run: |
+          python3 scripts/check-terms.py --selftest
+          python3 scripts/check-terms.py
+
+      # 「零容忍」里的每一个例外都要留姓名和理由。散落的 unsafe / #[allow] 不登记，
+      # 等于零容忍悄悄开了口子——而且开的口子没人知道在哪。
+      - name: unsafe 与 allow 登记表
+        run: |
+          ./scripts/check-unsafe.sh --selftest
+          ./scripts/check-unsafe.sh
+
+      # 对方下载回去的是审计包，不是我们的 web 产物。这条在临时目录里造最小包，
+      # 证明「改一个字节」「多一个孤儿文件」都会判红——包自身的验法也要有约束力。
+      - name: 审计包自验的负向自测
+        run: ./scripts/verify-release.sh --package-selftest
+
+      # 现场断网是既定场景。trunk 的工具下载管不到 cargo 的 --offline，
+      # 所以脚本把代理指到死端口再构建——这条自测只查「版本不一致会不会红」，
+      # 真构建留给需要时手动跑（just wasm-offline --compare）。
+      # 「断网当天能跑」是既定要求。先证明死代理确实挡住出网，
+      # 否则所谓断网演练只是演给自己看的。
+      - name: 断网演练的环境自测
+        run: ./scripts/offline-rehearsal.sh --selftest
+
+      - name: wasm 离线构建的版本检查自测
+        run: ./scripts/build-wasm-offline.sh --selftest
 
       - name: Clippy（零容忍）
         run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
@@ -183,14 +245,140 @@ jobs:
           chmod +x scripts/coverage.sh
           ./scripts/coverage.sh
 
+  # 「这次改动会不会影响变异结果」——只有纯文档/纯任务图改动才跳过 mutants。
+  #
+  # 为什么需要这一关：mutants 在 CI 的 4 核上要 25~40 分钟，而 D89 的
+  # `cancel-in-progress: true` 会让下一次 push 取消上一轮。多人并行时这个「下一次」
+  # 往往在 5 分钟内就到。2026-12-05 实测 refactor/raw-table 最近 100 轮 ci：
+  # 5 次 success、38 次 cancelled、48 次 failure，而**最近 20 轮全部**停在 mutants——
+  # 那 20 轮的 mutants 日志里没有一条失败用例，它们是没跑完。门禁没跑完和门禁不通过
+  # 长得一样，代价是：主干上一次完整的绿都不存在，谁也没法说「这批是验过的」。
+  #
+  # 判据只放行一种情况：改动全部落在 `docs/`、`tasks/` 下，或全是不含目录的 `*.md`。
+  # 别的一律照跑——这里用**排除法**而不是列举「哪些算代码」，列举漏一项就是悄悄
+  # 把门禁关掉；而排除法漏的那一项只会让它多跑一次。
+  #
+  # 基线怎么取（2026-12-06 二次修正）：**先认出「本次推送的那个提交」，再看它自己改了什么。**
+  # 两次实跑教训：
+  #   ① `pull_request.base.sha` 可能停在 PR 创建时的 trunk，于是 `base..HEAD` 把别人几分钟前
+  #      刚合进来的改动也算成本次改动；
+  #   ② 更根本的一条：`pull_request` 事件检出的**不是**被推的那个提交，而是 merge ref
+  #      （父1 = base、父2 = 被推的 head）。所以连「HEAD 的第一个父提交」也不对——主干
+  #      `refactor/raw-table` 上开着 #163(-> main)，它的 merge ref 第一父是 `main`，于是每次
+  #      往主干合一个纯文档 PR 都判出「166 个改动 / 110 个非文档」→ 白跑 75 分钟。
+  #      证据：run 47552357274 的 changes 日志 `基线：HEAD^1 (ce86eb4)；改动 166 个文件`，
+  #      而那次合并（de840db）自己只改了 3 个文档。
+  # 现在的取法：
+  #   · 判据提交 = `pull_request` 事件下的 `HEAD^2`（merge ref 的第二个父 = 被推的 head）；
+  #     其它事件（push / workflow_dispatch）就是 `HEAD`；
+  #   · 基线优先 `event.before`（仅 `push`），且必须是被推提交的祖先；
+  #   · 兜底用判据提交的第一个父提交——squash / merge 合并提交、以及 PR head 的最新一个
+  #     提交，它们的第一父都正好是「本次改动之前」的状态；
+  #   · 都拿不到 → 按「要跑」处理：判不出来不等于放行。
+  # 已知口径边界：一次 push 含多个提交时，这里只覆盖**最后一个**提交。主干只走 squash
+  # （每轮一个提交），所以主干上的判定是准的；feature 分支多提交 push 若「最后一个提交是
+  # 纯文档、更早的提交改了代码」，这一轮会跳过——那份代码在合入主干那一轮仍会照跑。
+  changes:
+    name: changes · 这次改动要不要跑变异
+    runs-on: ubuntu-latest
+    outputs:
+      mutants: ${{ steps.diff.outputs.mutants }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 判改动类型
+        id: diff
+        run: |
+          set -euo pipefail
+          # 本次推送的是哪个提交：pull_request 事件检出的是 merge ref，HEAD 不是被推的那个。
+          target="HEAD"
+          parent_count=$(git rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "$parent_count" -eq 3 ]; then
+            target="HEAD^2"
+          fi
+          files=""
+          base=""
+          if [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            if [ -n "$before" ] \
+               && [ "$before" != "0000000000000000000000000000000000000000" ] \
+               && git cat-file -e "${before}^{commit}" 2>/dev/null \
+               && git merge-base --is-ancestor "$before" "$target" 2>/dev/null; then
+              base="event.before ($before)"
+              files=$(git diff --name-only "$before" "$target")
+            fi
+          fi
+          # PR 上按**整个 PR 的差异**判，不按最后一条提交判。
+          # 只判末条提交的旧写法有个静默漏洞：196 个提交的发布 PR，只要最后一条提交是
+          # 文档，`non_doc` 就是空的，整轮变异门禁被 skip；而 GitHub 把 skipped 的必需
+          # 检查算作通过（不算失败），分支保护照样放行。实测本分支 #163 就踩过：
+          # 8 片刚在 d536a42 上真跑起来，下一个 c214f5f 只改了 PROGRESS.md 就被判成
+          # “这轮不用跑”。跳过不等于通过，但只有日志里这么写，状态栏只有一个灰色的对勾。
+          if [ -z "$base" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            pr_base="${{ github.event.pull_request.base.sha }}"
+            if [ -n "$pr_base" ] && git cat-file -e "${pr_base}^{commit}" 2>/dev/null; then
+              base="PR 基线 $pr_base ($(git rev-parse --short "$pr_base"))"
+              files=$(git diff --name-only "$pr_base" "$target")
+            fi
+          fi
+          if [ -z "$base" ]; then
+            if git rev-parse --verify -q "${target}^1" >/dev/null; then
+              base="${target}^1 ($(git rev-parse --short "${target}^1"))"
+              files=$(git diff --name-only "${target}^1" "$target")
+            else
+              echo "判不出基线（判据提交没有父提交），按「要跑」处理。"
+              echo "mutants=true" >> "$GITHUB_OUTPUT"
+              echo "判不出基线（判据提交没有父提交），按「要跑」处理。" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          total=$(printf '%s\n' "$files" | grep -vc '^$' || true)
+          non_doc=$(printf '%s\n' "$files" \
+            | grep -vE '^(docs/|tasks/)' | grep -vE '\.md$' | grep -v '^$' || true)
+          echo "判据提交：$(git rev-parse --short "$target") $(git log -1 --format=%s "$target")"
+          echo "基线：$base；改动 $total 个文件"
+          if [ -n "$non_doc" ]; then
+            echo "mutants=true" >> "$GITHUB_OUTPUT"
+            echo "非文档改动 $(printf '%s\n' "$non_doc" | wc -l | tr -d ' ') 个，变异门禁照跑：" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' "$non_doc" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::变异门禁照跑（存在非文档改动）"
+          else
+            echo "mutants=false" >> "$GITHUB_OUTPUT"
+            echo "这次只有文档 / 任务图改动（$total 个文件），变异门禁**跳过**。跳过不等于通过：这批改动没有跑过变异测试。" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::notice::变异门禁跳过（纯文档改动），跳过不等于通过"
+          fi
+
   # 覆盖率问「这行被执行过吗」，变异测试问「断言抓得住错误吗」。
   # 首跑实测：371 个变异体里 46 个存活 + 8 个超时——`scoring::score` 那条测试
   # 让所有扣分项同时触发并撞上封顶，把 `+=` 改成 `*=` 也全绿。
   # 独立成 job 而不是塞进 check：它比其余门禁慢两个数量级，混在一起只会被绕过。
+  # 变异测试为什么要分片：单跑一轮的实测数据（2026-12-05）
+  #   · 缓存命中（`Cache restored successfully`）：458~604 个变异体 22~34 分钟；
+  #   · 缓存回退到只含依赖的小包（`Cache hit for restore-key`、`~65 MB`）：跑到
+  #     `timeout-minutes: 75` 被杀，日志停在编译 —— run 47552357274 就是这种；
+  #   · 被杀的那轮不会把热缓存存下来，下一轮继续冷 —— 自锁。
+  # 所以不是「偶尔慢」，是**冷缓存 + 单进程 604 个变异体**必然撞 75 分钟。
+  # 分成 8 片：首轮实测单片 230 个变异体要 37 分钟（变异体总数已涨到 ~920），
+  # 4 片只把 75 分钟压到 37~50，还是会撞超时。8 片每片 ~115 个，墙钟 ~20 分钟；
+  # 顺带每片的 target 目录只有原来的 1/8，缓存更容易在 10 GB 配额里活下来。
+  # 判定不放在各片里做：单片「看着还行」没有意义，必须并起来判一次。
   mutants:
-    name: mutants · 测试集有效性（变异测试）
+    name: mutants · 分片 ${{ matrix.shard }}/8
+    needs: changes
+    # changes 自己失败 / 没产出时照跑（`result != 'success'`）：判不出来不该等于放行。
+    if: needs.changes.outputs.mutants == 'true' || needs.changes.result != 'success'
     runs-on: ubuntu-latest
+    # 首轮实测（4 片）：单片 37 分钟 / 230 个变异体。8 片预期 ~20 分钟，
+    # 40 是给冷缓存 + 拥挤留余量，不是给「跑不完」留借口。
     timeout-minutes: 40
+    strategy:
+      # 一片失败不取消其他片：没有其它三片的结果，合并那一步判不了，只会得出
+      # 「不可信」，看不出是第几片出的问题。
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
 
@@ -204,8 +392,47 @@ jobs:
         with:
           tool: cargo-mutants
 
-      - name: 变异测试门禁
-        run: ./scripts/check-mutants.sh --jobs 4
+      - name: 变异测试（本片）
+        run: ./scripts/check-mutants.sh --shard-only ${{ matrix.shard }}/8 --jobs 4
+
+      # 跑失败也要传：合并那一步靠「文件在不在」判断这一片跑完没有。
+      - name: 上传本片结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-shard-${{ matrix.shard }}
+          path: target/mutants-shard${{ matrix.shard }}/mutants.out/outcomes.json
+          if-no-files-found: warn
+
+  mutants-judge:
+    name: mutants · 判定（合并各片结果）
+    needs: mutants
+    # 分片被 changes 判成跳过时（纯文档改动），判定没有东西可判，跟着 skipped；
+    # 但分片真失败的轮次必须跑——那样「缺片 / 没跑完」才会被说出来，而不是静默放过。
+    # 只用 always() 会让纯文档轮红在「分片 skipped」上（实测 run 47570871801 那轮的 #193）。
+    if: always() && (needs.mutants.result == 'success' || needs.mutants.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # 少一片就是少一批变异体，而判定只会看「并起来的结果够不够硬」——
+      # 它不会自己发现「本来该有 4 片」。`--merge-from` 缺一片直接退出 2。
+      - name: 收取各片结果
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-shard-*
+          path: shards
+
+      - name: 合并并判定
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.mutants.result }}" != "success" ]; then
+            echo "分片 job 没跑完（${{ needs.mutants.result }}）：结果不可信，不予判定。" >&2
+            ls -R shards 2>/dev/null | head -40 || true
+            exit 2
+          fi
+          ./scripts/check-mutants.sh --merge-from shards/mutants-shard-*/
 
   wasm:
     name: wasm · Leptos 前端构建
@@ -267,8 +494,18 @@ jobs:
 
       # axe-core（WCAG 2.1 A/AA）扫七个视图。同一个前提——有 Chrome、有网络——
       # verify-ui 满足，它就满足；额外依赖只是 curl 一次 ~100KB 的 axe.min.js。
-      - name: 无障碍扫描（axe-core，七个视图）
-        run: bash scripts/a11y.sh
+      #
+      # `--selftest` 先证明扫描器抓得住一个已知违规（往页面里注入一个没有 alt 的
+      # img，axe 必须报 image-alt），再相信它对七个视图说出的 0。不加这一关，
+      # 「violations=0」既可能是页面真的没问题，也可能是 axe 压根没跑起来——
+      # 两种情况的输出一模一样。
+      - name: 无障碍扫描（axe-core，七个视图，含负向自测）
+        run: bash scripts/a11y.sh --selftest
+
+      # 390px 窄屏回归：手机上横向溢出会让右侧内容直接消失，而这种问题
+      # 桌面浏览器永远不会暴露。「无横向溢出」原来是人工看过一次，改完没人再验。
+      - name: 390px 窄屏不溢出（七个视图）
+        run: bash scripts/ui-shots.sh
 
   lean:
     name: lean · 证明内核校验
@@ -305,6 +542,39 @@ jobs:
       # 所以整套自测放在本 job（rust job 没装 lean）。全在临时副本上做。
       - name: 门禁负向自测（坏产物必须被拒）
         run: bash scripts/gate-negative.sh
+
+  # 规则规格 ↔ 实现的对账。与 lean job 分开：这里要同时装 Lean 和 Rust，
+  # 而且结论不同——lean job 证明「数据满足阈值」，本 job 证明「阈值判定本身
+  # 与独立规格一致」。两条都红才是真红，合并会把两类失败混成一种。
+  rule-parity:
+    name: rule-parity · 规则规格 ↔ 实现穷举对账
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 缓存 elan 工具链
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: 安装 elan（工具链由 lean-toolchain 指定）
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # 规格是规则的独立描述；这一步证明它与 checks::fires_core 在 640 组输入上逐条一致。
+      - name: 规格 ↔ 实现穷举对账
+        run: python3 scripts/check-rule-parity.py
+
+      # 门禁自己会不会红：改一条结论 / 抽一条规则 / 空表，三种都必须让上一步失败。
+      - name: 对账门禁的负向自测
+        run: python3 scripts/check-rule-parity.py --selftest
 
   secret-scan:
     name: 密钥扫描
@@ -347,13 +617,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # 22 不是随便挑的：markdownlint-cli2@0.23.2 要求 node >= 22。
+          # 用 node 20 时它会「0 issues」然后**退出码 2**——2026-12-05 就这样
+          # 红了好几次，日志看着像没事，实际是引擎不满足。改 lint 版本时一起看这里。
+          node-version: "22"
       - name: Lint
         run: |
           chmod +x scripts/lint-docs.sh
           # 版本钉死且与本地一致：本地 `just lint-docs` 用的是已安装的那版，
           # 之前 CI 钉 0.18.1、本地跑 0.23.2，两边规则集不同 —— 会出现
           # 「本地绿 CI 红」或更糟的「CI 绿本地红」。改版本两边一起改。
+          # ⚠️ 「0 issues 却红」先看 node 版本，别急着找哪一行写得不对。
           npx --yes markdownlint-cli2@0.23.2
 
       # `just typos` 曾经一直是红的：它写在 Justfile 里，但 CI 不跑，本地也没人

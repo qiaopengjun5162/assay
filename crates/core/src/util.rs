@@ -69,6 +69,18 @@ pub fn round_to(x: f64, digits: u32) -> f64 {
 }
 
 /// 文件名安全化：只保留字母数字与 `- _`。
+///
+/// # 示例
+///
+/// ```
+/// use assay_core::util::safe_id;
+///
+/// // 平台的 id 带 `==`、`/`，直接当目录名会出问题；一律折成 `_`。
+/// assert_eq!(safe_id("HuZoVx_QGmxtyEgbHu_Ulw=="), "HuZoVx_QGmxtyEgbHu_Ulw__");
+/// assert_eq!(safe_id("a/b"), "a_b");
+/// // 超过 64 字符会截断：文件名长度有上限，截断规则必须是确定的。
+/// assert_eq!(safe_id(&"x".repeat(80)).len(), 64);
+/// ```
 pub fn safe_id(id: &str) -> String {
     id.chars()
         .map(|c| {

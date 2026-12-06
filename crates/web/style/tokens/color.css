@@ -1,0 +1,21 @@
+/* 色彩令牌：全站颜色的唯一定义。
+ *
+ * W008 会把这份值搬进 ui/tokens.rs，由 Rust 生成这一份 CSS；届时这里只留生成物，
+ * 手改会被测试拦下。现在它还只是把散在 :root 里的颜色归到一处。
+ */
+:root {
+  --bg: #f5f4f1;
+  --panel: #ffffff;
+  --ink: #14161a;
+  --ink-2: #3b4048;
+  --muted: #4d5462;
+  --line: #d9dde4;
+  --line-strong: #b9c0cb;
+  --bad: #b3261e;
+  --bad-bg: #fdecea;
+  --warn: #8a5300;
+  --warn-bg: #fff4dd;
+  --ok: #0b6b3a;
+  --ok-bg: #e7f5ec;
+  --accent: #1f4ed8;
+}

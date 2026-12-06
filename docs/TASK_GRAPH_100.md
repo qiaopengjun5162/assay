@@ -72,7 +72,7 @@
 |---|---|---|---|---|---|
 | T001 | ✅ 深圳目录适配器（匿名部分） | 补缺口 | 中 | — | cargo nextest run -p assay-core shenzhen 全绿；无 key 时样例路径报明确错误，不返回空结果 |
 | T002 | ✅ resId 斜杠规范化 | 补缺口 | 小 | T001 | 单测：斜杠→下划线；断言解析出的 shape 不是 HTML；错形状必须归类为错误而非空 |
-| T003 | ✅ 拼音缩写 vs 中文字段口径决策 | 口径 | 中 | T002 | 新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。剩余：映射表未经真实响应核验（无 appKey），D96 标「未验证」——拿到 key 后第一件事是用一条完整真实响应核映射表。 |
+| T003 | ✅ 拼音缩写 vs 中文字段口径决策 | 口径 | 中 | T002 | 新增 D 条目含反例（同一字段两种写法不算不一致）+ 不误判测试；check-doc-facts 绿。【2026-12-06 实测】D96 已含三条反例：NF↔年份不算不一致 / 声明 12 个样例 11 个算不一致 / 缩写猜成「名称」算不一致；`cargo test -p assay-core --lib` 429 passed 0 failed；check-doc-facts 50 份一致。**口径已定**：适配器不做映射比对、只比字段数，所以映射准不准不影响结论——这是边界不是待办。 |
 | T004 | ✅ 适配器契约测试套件 | 加固 | 中 | — | cargo nextest run -p assay-core --test source_contract 全绿；新适配器只要加一行注册即可复用 |
 | T005 | ✅ rows_from_raw 与 rows 同源 | 加固 | 小 | — | 同一份快照两种入口得到逐字节相同的 Dataset；故意改一个解析分支测试必须红 |
 | T006 | ✅ declared_origin 改枚举 | 加固 | 小 | — | 改为 enum 且序列化值仍是 catalog-csv/detail/sample-header；产物字段一字不变 |

@@ -19,6 +19,13 @@ web-sys = { version = "0.3", features = [
   "Location",
   "Event",
   "EventTarget",
+  # 离线壳（W093）：`navigator.service_worker()` 的返回类型、注册结果与
+  # worker 发来的 message 事件；`Node` 用于把状态条插进 body。
+  "ServiceWorkerContainer",
+  "ServiceWorkerRegistration",
+  "ServiceWorker",
+  "MessageEvent",
+  "Node",
   "Navigator",
   "Clipboard",
   "Document",

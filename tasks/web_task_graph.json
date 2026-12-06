@@ -1783,13 +1783,14 @@
       "area": "quality",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "断网仍可打开",
       "why": "会场没网是既定场景。离线演练脚本已经在跑，但页面本身没有缓存策略，断网刷新就白屏。",
       "files": [
         "crates/web/src/platform/sw.rs",
         "crates/web/sw.js",
-        "crates/web/Trunk.toml"
+        "crates/web/Trunk.toml",
+        "scripts/verify-offline.sh"
       ],
       "accept": "断网后刷新仍能打开榜单与详情；缓存版本随构建号变化；bash scripts/offline-rehearsal.sh 退出 0",
       "deps": [

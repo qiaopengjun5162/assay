@@ -535,6 +535,15 @@ jobs:
       - name: 真实入口走查（无头 Chrome）
         run: bash scripts/verify-ui.sh
 
+      # 断网壳：装一次站点，然后 503 与「关监听」两段断网各重载一次，都必须仍然
+      # 渲染出条目并标着「离线 · 存档，不是新数据」。离线是既定场景，但「断网还能
+      # 不能开」只有真断网跑一遍才知道——单测只能钉住占位符与缓存名。
+      # 先跑负向自测：站点里删掉 sw.js 必须判红，证明这一关不是橡皮图章。
+      - name: 断网仍可打开（含负向自测）
+        run: |
+          bash scripts/verify-offline.sh --selftest
+          bash scripts/verify-offline.sh
+
       # axe-core（WCAG 2.1 A/AA）扫七个视图。同一个前提——有 Chrome、有网络——
       # verify-ui 满足，它就满足；额外依赖只是 curl 一次 ~100KB 的 axe.min.js。
       #

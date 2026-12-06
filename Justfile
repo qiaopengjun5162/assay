@@ -434,6 +434,13 @@ ui-geom *ARGS:
 verify-ui *ARGS:
     bash scripts/verify-ui.sh {{ARGS}}
 
+# 断网壳实测：装一次站点 → 503 断网重载 → 关监听断网重载，两段都必须仍能打开、
+# 且明确标着「离线 · 存档，不是新数据」。离线是既定场景，但离线能不能开只有这里验。
+# 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# --selftest 是门禁的负向自测：站点里删掉 sw.js，必须判红。
+verify-offline *ARGS:
+    bash scripts/verify-offline.sh {{ARGS}}
+
 # 1) 全量体检（真实网络，约 12 分钟；limit=0 表示全部）
 audit threads="8" limit="0":
     cargo run --release -p assay -- --out {{out}} audit --threads {{threads}} --limit {{limit}}

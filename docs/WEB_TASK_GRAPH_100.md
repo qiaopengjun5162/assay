@@ -94,8 +94,8 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 62 |
-| 待办 | 38 |
+| 已完成 | 65 |
+| 待办 | 35 |
 | 波次深度 | 11 |
 | 规模分布 | 小 48 / 中 41 / 大 11 |
 
@@ -185,7 +185,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W077 | 文本截断按字素簇 | 小 | `crates/web/src/format/text.rs` | 单测：组合字符与 emoji 不被切断；全角字符计两列宽；截断后长度不超过列宽上限 |
 | W083 | 纯函数目录覆盖率门禁 | 小 | `scripts/web-coverage.sh` | bash scripts/web-coverage.sh 输出三个目录行覆盖率均不低于 90%；低于地板时退出 1；--selftest 证明地板真会红 |
 | W085 | 首屏体积预算 | 小 | `scripts/web-budget.sh` | 脚本对 wasm、css、data.json 的 gzip 体积各设上限并在超限时退出 1；--selftest 用假数字证明会红；输出实测值便于更新预算 |
-| W093 | 断网仍可打开 | 中 | `crates/web/src/platform/sw.rs` 等 3 个 | 断网后刷新仍能打开榜单与详情；缓存版本随构建号变化；bash scripts/offline-rehearsal.sh 退出 0 |
+| W093 | 断网仍可打开 | 中 | `crates/web/src/platform/sw.rs` 等 4 个 | 断网后刷新仍能打开榜单与详情；缓存版本随构建号变化；bash scripts/offline-rehearsal.sh 退出 0 |
 
 ### 第 4 波
 

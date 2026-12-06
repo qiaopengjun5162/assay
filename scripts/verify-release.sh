@@ -143,7 +143,12 @@ evdir = os.path.join(top, "evidence")
 dirs = set()
 if os.path.isdir(evdir):
     dirs = {d for d in os.listdir(evdir) if os.path.isdir(os.path.join(evdir, d))}
-ids = {str(e.get("id") or "") for e in entries}
+# 目录名走的是 safe_id（`+ / =` 换成 `_`），不是原始 id，清单里也没有单独的
+# 映射字段：拿 id 去比目录，只要批次里有带 `=` 的接口 id（base64 形态很常见），
+# 「目录缺失」和「孤儿目录」就会整批一起报，而包其实是好的。从条目自己列的
+# files 里取父目录名来对账，跟布局同源，也不会因为以后换目录名再错一次。
+ids = {os.path.basename(os.path.dirname(str(rel))) for e in entries for rel in (e.get("files") or [])}
+ids.discard("")
 
 for eid in sorted(ids - dirs):
     bad.append(f"entries 里有 {eid}，但 evidence/ 下没有它的目录")
@@ -200,9 +205,9 @@ package_selftest() {
   build() { # build <目录> [--orphan] [--tamper]
     local dir="$1" mode="${2:-}"
     rm -rf "$dir"
-    mkdir -p "$dir/evidence/aaaaaaaa"
-    printf '{"a":1}\n' >"$dir/evidence/aaaaaaaa/detail.json"
-    printf '{"p":1}\n' >"$dir/evidence/aaaaaaaa/preview.json"
+    mkdir -p "$dir/evidence/aaaaaaaa__"
+    printf '{"a":1}\n' >"$dir/evidence/aaaaaaaa__/detail.json"
+    printf '{"p":1}\n' >"$dir/evidence/aaaaaaaa__/preview.json"
     printf '{"audited":1}\n' >"$dir/summary.json"
     printf 'theorem t : 1 = 1 := by decide\n' >"$dir/TopProofs.lean"
     python3 - "$dir" <<'PY'
@@ -212,7 +217,7 @@ import os
 import sys
 
 d = sys.argv[1]
-files = ["evidence/aaaaaaaa/detail.json", "evidence/aaaaaaaa/preview.json"]
+files = ["evidence/aaaaaaaa__/detail.json", "evidence/aaaaaaaa__/preview.json"]
 combo = hashlib.sha256
 h = combo()
 for rel in files:
@@ -223,7 +228,7 @@ manifest = {
     "capturedAt": "2026-01-01",
     "commit": "deadbee",
     "entries": [
-        {"id": "aaaaaaaa", "name": "自测样本", "files": files, "sha256": h.hexdigest()}
+        {"id": "aaaaaaaa==", "safe": "aaaaaaaa__", "name": "自测样本", "files": files, "sha256": h.hexdigest()}
     ],
 }
 with open(os.path.join(d, "MANIFEST.json"), "w", encoding="utf-8") as fh:
@@ -232,7 +237,7 @@ with open(os.path.join(d, "MANIFEST.json"), "w", encoding="utf-8") as fh:
 PY
     printf '# 自测包\n' >"$dir/VERIFY.md"
     ( cd "$dir" && shasum -a 256 MANIFEST.json VERIFY.md summary.json TopProofs.lean \
-      evidence/aaaaaaaa/detail.json evidence/aaaaaaaa/preview.json >MANIFEST.sha256 )
+      evidence/aaaaaaaa__/detail.json evidence/aaaaaaaa__/preview.json >MANIFEST.sha256 )
     if [[ "$mode" == "--orphan" ]]; then
       printf '多余的一份\n' >"$dir/orphan.txt"
     fi

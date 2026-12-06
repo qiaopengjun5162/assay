@@ -66,3 +66,26 @@
   `26 通过 / 0 失败`、末行「每道门禁都真的会红，且没有一道漏登记」；
   同一份脚本并发两份（间隔 1 秒）也是 26/0 对 26/0。
 - 陈旧锁：锁内 PID 指向已退出进程时被自动收走（`kill -0` 探活），不会永久堵死。
+
+## 补记（当晚 00:16）：锁本身在链接工作树里把每个人都堵了
+
+修复上线后，凡是 `git worktree add vendor/wt-*` 起来的工作树（本项目常规做法，
+最多同时开四个），`gate-negative` 一律等满 600 秒后 `exit 2`，输出还是那句
+「等待另一份 gate-negative 让出工作树（**pid ?**）」。
+
+根因不在并发，在锁的路径：链接工作树里 `$ROOT/.git` 是一个 66 字节的**文件**
+（内容是 `gitdir: …/worktrees/wt-w033`），`mkdir "$ROOT/.git/assay-gate-negative.lock"`
+每次都 ENOTDIR 失败；而 `mkdir` 失败在原逻辑里**只可能**意味着「有人持有锁」，
+于是每 2 秒重试一次，直到超时。`pid ?` 就是提示——那条路径里永远读不到 `pid`
+文件。
+
+判据：`ls -ld .git` 印出文件而不是目录，`ls .git/assay-…` 报 `Not a directory`。
+
+改法：锁放 `git rev-parse --absolute-git-dir` 里。主树仍是 `$ROOT/.git`（行为不变），
+链接工作树拿到的是 `.git/worktrees/<name>`——既是真目录，也天然按工作树分开记锁。
+实测（`vendor/wt-lock`）：acquire 印出
+`/Users/…/.git/worktrees/wt-lock/assay-gate-negative.lock`，写入 PID 正常。
+
+教训与 004 正文同源：**「等锁」和「锁路径根本建不出来」长得一模一样**，
+而后者每 2 秒重试、600 秒放弃、还印一个空 PID，读起来就像有人在跑。
+一条失败信息只有一种解释时，环境里的第二种解释就会伪装成它。

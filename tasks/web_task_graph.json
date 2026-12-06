@@ -307,7 +307,7 @@
       "area": "design",
       "kind": "gap",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "色彩令牌单一来源",
       "why": "颜色散在 CSS 里，深色模式就一定是补丁。令牌先进 Rust，再由它生成 CSS 变量，两边不一致时测试当场红。",
       "files": [

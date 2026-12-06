@@ -990,7 +990,7 @@
       "area": "detail",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "AI 解读区块的边界标注",
       "why": "模型生成的文字最容易被读成结论。区块必须固定标注来源与「不是结论」，且不能不显示。",
       "files": [

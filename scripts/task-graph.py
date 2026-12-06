@@ -314,9 +314,7 @@ def emit_md(doc: dict) -> str:
         blocked_now = [t for t in ready if t.get("external")]
         out.append(f"### 此刻就能开工（{len(ready)} 项：依赖都已完成）")
         out.append("")
-        out.append(
-            "可派给 Agent 的：" + (" ".join(t["id"] for t in open_now) or "无")
-        )
+        out.append("可派给 Agent 的：" + (" ".join(t["id"] for t in open_now) or "无"))
         if blocked_now:
             out.append("")
             out.append(
@@ -471,14 +469,18 @@ def emit_packet(tasks: list[dict], ids: list[str], wave: dict[str, int]) -> str:
             f"规模：{SIZES[t['size']]} / 波次：{wave[tid]}"
         )
         out.append(f"- 为什么做：{t['why']}")
-        out.append("- 只许改这些文件（越界即退回）：" + "、".join(f"`{p}`" for p in t["files"]))
+        out.append(
+            "- 只许改这些文件（越界即退回）：" + "、".join(f"`{p}`" for p in t["files"])
+        )
         out.append(f"- 依赖：{dep_txt}")
         out.append(f"- 验收：{t['accept']}")
         if t.get("steps"):
             out.append("- 中间检查点（做到哪算到哪，卡住时先说卡在第几步）：")
             for i, s in enumerate(t["steps"], 1):
                 out.append(f"  {i}. [ ] {s}")
-        out.append("- 交活时贴：验收命令的真实输出 + `just check` 的最终一行（不接受「已完成」）")
+        out.append(
+            "- 交活时贴：验收命令的真实输出 + `just check` 的最终一行（不接受「已完成」）"
+        )
         if t.get("external"):
             out.append(f"- 外部阻塞：{t['externalWhy']}")
         out.append("")
@@ -563,9 +565,22 @@ def main(argv: list[str]) -> int:
         left = [t for t in doc["tasks"] if t["status"] != "done"]
         print(f"  还剩 {len(left)} 项 —— {' '.join(t['id'] for t in left)}")
         for w in sorted({wave[t["id"]] for t in doc["tasks"]}):
-            group = [t for t in doc["tasks"] if wave[t["id"]] == w and t["status"] != "done"]
+            group = [
+                t for t in doc["tasks"] if wave[t["id"]] == w and t["status"] != "done"
+            ]
             if group:
-                print(f"  第 {w} 波未完成：{len(group)} 项 —— {' '.join(t['id'] for t in group)}")
+                print(
+                    f"  第 {w} 波未完成：{len(group)} 项 —— {' '.join(t['id'] for t in group)}"
+                )
+        # 这个数字的出处必须由它自己说出来。`status` 是人写的 todo/done，
+        # `--check` 只校验取值合法，不校验「done 是否成立」；分母 `EXPECTED` 也是常量。
+        # 所以完成率证明的是「清单没漏填」，不是「每项的执行结果真到位」。
+        # 走 stderr：不污染上面两行的 stdout（别人可能在解析它）。
+        print(
+            f"  ⚠ 计数来自 {GRAPH.relative_to(ROOT)} 的 status 字段（人工维护）："
+            "证明清单填满了，不证明每一项的执行结果",
+            file=sys.stderr,
+        )
         return 0
 
     if "--check" in args:

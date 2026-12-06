@@ -6,7 +6,7 @@
  */
 .crumb {
   padding: var(--p-22) var(--p-0) var(--p-6);
-  font-size: 14px;
+  font-size: var(--fs-px-14);
   color: var(--muted);
 }
 .crumb ol {

@@ -13,6 +13,7 @@ h2.section {
   letter-spacing: -0.01em;
   margin: var(--s-7) 0 var(--s-3);
   font-weight: 700;
+  text-wrap: balance;
 }
 
 .scroll-hint {

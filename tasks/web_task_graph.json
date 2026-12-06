@@ -324,7 +324,7 @@
       "area": "design",
       "kind": "gap",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "排版尺度与中文行高",
       "why": "中文正文行高与西文不同，现在全站只有一套行高。把字号、行高、字重做成单调阶梯，中文标题才不挤。",
       "files": [
@@ -412,7 +412,7 @@
       "area": "design",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "字体回退链与零外链",
       "why": "离线演练是这个项目的既定场景，任何外链字体都会让它白屏或降级成另一种字。字体栈必须自带中文回退且不外呼。",
       "files": [
@@ -868,7 +868,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "结论卡只下两种判断",
       "why": "项目口径是「准确性明确不评价」，细节页却容易写出「质量差」。结论卡把可说与不可说钉死在文案常量里。",
       "files": [
@@ -990,7 +990,7 @@
       "area": "detail",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "AI 解读区块的边界标注",
       "why": "模型生成的文字最容易被读成结论。区块必须固定标注来源与「不是结论」，且不能不显示。",
       "files": [
@@ -1256,7 +1256,7 @@
       "area": "viz",
       "kind": "a11y",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "色盲安全色板",
       "why": "默认序列色在红绿色觉异常下会并成一条。色板要按模拟矩阵验两两可分，并给深色模式另配一套。",
       "files": [
@@ -1398,7 +1398,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "章节滚动导航",
       "why": "详情页变成五个区块后，滚到一半就不知道自己在哪。侧边章节导航是长页面的必需品。",
       "files": [
@@ -1515,7 +1515,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "文本截断按字素簇",
       "why": "按字节截断会把 emoji 和组合字符切成乱码，按字符截断在中文里又不准宽度。",
       "files": [
@@ -1631,7 +1631,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "阈值口径保持单点",
       "why": "前端刻意不依赖 core，阈值就必然存在两份。现有的跨 crate 阈值比对门禁不能因为重构被绕开。",
       "files": [

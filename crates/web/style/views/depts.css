@@ -31,11 +31,11 @@ a.deptcard:focus-visible {
 }
 .deptcard .dname {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-px-14);
   line-height: 1.35;
   margin-bottom: 6px;
 }
 .deptcard .dmeta {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-px-12);
 }

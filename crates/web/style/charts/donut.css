@@ -24,7 +24,7 @@
   fill: var(--ink);
 }
 .donut-cap {
-  font-size: 10px;
+  font-size: var(--fs-px-10);
   fill: var(--muted);
 }
 

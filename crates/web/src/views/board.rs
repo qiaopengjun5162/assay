@@ -422,14 +422,18 @@ pub(crate) fn list_view(
 
         {/* 红色只给第五格。前三个是「数据本身差」——竞品的常规指标，琥珀就够；
             第五格是「平台说的和给的不是一回事」——这是这一页真正的主张，也是
-            别的工具不做的，所以它拿全站唯一的红。 */}
+            别的工具不做的，所以它拿全站唯一的红。
+
+            颜色都挂条件：值为 0 就是「这一条没问题」，不该染色。以前这里
+            写死 class，于是「不符 0 个」也是红的——红表示存在不符，0 不是。
+            同理 schema_no_basis 时显示的是「—」（0/0 不可判定），也不是坏消息。 */}
         <section class="stats">
             <div class="stat"><div class="num">{fmt_num(s.audited)}</div><div class="lbl">"纳入体检的数据集"</div></div>
-            <div class="stat warn"><div class="num">{format!("{:.1}%", if s.audited > 0 { s.lag_over90_days as f64 / s.audited as f64 * 100.0 } else { 0.0 })}</div>
+            <div class={if s.lag_over90_days > 0 { "stat warn" } else { "stat" }}><div class="num">{format!("{:.1}%", if s.audited > 0 { s.lag_over90_days as f64 / s.audited as f64 * 100.0 } else { 0.0 })}</div>
                 <div class="lbl">{format!("超过 90 天未更新（{} 个）", fmt_num(s.lag_over90_days))}</div></div>
-            <div class="stat warn"><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
-            <div class="stat warn"><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
-            <div class="stat bad"><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
+            <div class={if s.empty_rate_over30 > 0 { "stat warn" } else { "stat" }}><div class="num">{fmt_num(s.empty_rate_over30)}</div><div class="lbl">"样例空值率 > 30%"</div></div>
+            <div class={if s.all_empty_column_datasets > 0 { "stat warn" } else { "stat" }}><div class="num">{fmt_num(s.all_empty_column_datasets)}</div><div class="lbl">"存在整列为空"</div></div>
+            <div class={if s.schema_mismatch > 0 && !s.schema_no_basis { "stat bad" } else { "stat" }}><div class="num">{mismatch_num}</div><div class="lbl">{mismatch_label}</div></div>
             <div class="stat"><div class="num">{fmt_num(s.stopped_update)}</div><div class="lbl">"标注停更"</div></div>
             <div class="stat"><div class="num">{empty_pct}</div><div class="lbl">{empty_pct_label}</div></div>
             <div class="stat"><div class="num">{lag_median}</div><div class="lbl">{lag_median_label}</div></div>

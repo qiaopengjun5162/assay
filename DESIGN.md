@@ -449,8 +449,19 @@ box-shadow: var(--shadow-1)       /* 0 1px 2px rgba(0,0,0,.6)，几乎看不见 
 - **CSS 特异性会打架**：`html[data-theme="dark"] .stat .num` 是 `(0,3,1)`，
   高于 `.stat.warn .num` 的 `(0,3,0)`。装饰性规则必须显式排除语义变体
   （`:not(.warn)`），并在需要时把被覆盖的属性显式复位。
-- **`overflow: hidden` 只裁后代，不裁自身的 `box-shadow`。** 所以给区块加它
-  来兜负定位装饰是安全的，不会破坏区块自己的出血阴影。
+- **`overflow: hidden` 会裁掉元素自身的 `box-shadow` 出血。** 它建立的裁剪区会与
+  `clip-path` 取交集，于是首屏那条 `box-shadow: 0 0 0 100vmax` 的全宽底色被
+  收回元素宽度（实测右边缘断在 1280）。给区块加它来兜负定位装饰是安全的，
+  但**不能加在靠阴影出血铺满全宽的区块上**——那种区块的纵向超出只能交给
+  `clip-path: inset(0 -100vmax)`。
+- **扫描器要等入场动画结束再量。** `motion.css` 的 `assay-rise` 是 0.52s，
+  `.board` / `.deptboard` 还有 0.3–0.37s 延迟；动画半途时文字 `opacity` 接近 0，
+  axe 会把这种透明当成 `color-contrast` 违规（实测一次 25 处），而不是报
+  「无法判定」。`scripts/a11y.sh` 现在先把动画 `finish()` 再扫。
+- **浏览器退出码不等于扫描结果。** 桌面 Chrome 在 `--dump-dom` 写完 stdout
+  之后会因 watchdog 超时以 2 退出。门禁的判据是报告里的 `violations=0` /
+  `===== DONE`，不是子进程退出码；用 `set -e` 直接接命令替换会让扫描在第二个
+  视图后静默中断，且已经缓冲的输出一起丢掉。
 
 ## 11. 已知边界
 

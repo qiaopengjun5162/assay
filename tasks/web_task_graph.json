@@ -1498,7 +1498,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "数字与日期格式化收口",
       "why": "页面上有手写千分位、手写百分号、手写日期截断。格式化一旦散写，同一个数会出现两种样子。",
       "files": [

@@ -114,10 +114,20 @@ pub(crate) fn hash_query_page(key: &str) -> Option<usize> {
     query_page(&hash_query_string(), key)
 }
 
+/// 地址栏里单个值的显示列宽上限。
+///
+/// 用 `format::text::truncate` 而不是自己按字节或 `char` 切：W077 已经把字素簇
+/// 边界处理好了（组合重音、ZWJ emoji、国旗都不会被切开），再造一套会在
+/// 中文/emoji 上切出半个字——`decode` 拿到的是替换字符，链接发出去对方搜不到。
+/// 64 列是预算不是精度：六个筛选键加页码都顶格也还在浏览器地址栏长度内。
+/// 截断在 `urlencoding` **之前**：先编码再切会把 `%E4%B8%AD` 切成 `%E4%B8`，
+/// 读回来就是半个汉字；先切再编码，写出去的永远是完整的 `%XX` 三元组。
+pub(crate) const MAX_VALUE_COLS: usize = 64;
+
 /// 在 `hash` 上替换或删除若干查询键，返回新的 hash。**纯函数**，native 可测。
 ///
-/// `pairs` 里的值是**未编码**的原值（中文、空格都行），编码在这里做——调用方
-/// 只关心「这个筛选是什么值」，不该各自记得先 `encodeURIComponent`。
+/// `pairs` 里的值是**未编码**的原值（中文、空格都行），编码与超长截断都在这里做
+/// ——调用方只关心「这个筛选是什么值」，不该各自记得先编码、先限长。
 /// 值是 `None` 表示删掉该键；删空了连 `?` 一起去掉，不留 `#/?` 这种半截尾巴。
 ///
 /// 已有但不在这批里的键**原样保留**：写筛选时不能把页码扔了，翻页时也不能把
@@ -138,7 +148,8 @@ pub(crate) fn merge_query(hash: &str, pairs: &[(&str, Option<&str>)]) -> String 
         .collect();
     for (k, v) in pairs {
         if let Some(v) = v {
-            kept.push(format!("{k}={}", urlencoding(v)));
+            let clamped = crate::format::text::truncate(v, MAX_VALUE_COLS);
+            kept.push(format!("{k}={}", urlencoding(&clamped)));
         }
     }
     if kept.is_empty() {
@@ -273,5 +284,95 @@ mod tests {
         assert_eq!(query_value("q=", "q").as_deref(), Some(""));
         assert_eq!(query_value("", "q"), None);
         assert_eq!(merge_query("#/?q=&dept=x", &[("q", None)]), "#/?dept=x");
+    }
+
+    /// 筛选六键 + 排序 + 分页一次写回，再从 query 逐键读回来：每一键都必须
+    /// 落在自己身上。这里只用纯函数，不碰 `board.rs` 的 `RwSignal`——
+    /// 键与字段的映射在 `FilterValues::parse` 里另有测试，这里测的是
+    /// 「编码 → 解码 → 再编码」这条路本身不丢东西。
+    #[test]
+    fn filter_sort_page_round_trip() {
+        let pairs: &[(&str, Option<&str>)] = &[
+            ("q", Some("宁波 统计")),
+            ("dept", Some("宁波市统计局")),
+            ("sort", Some("lag")),
+            ("st", Some("1")),
+            ("em", None), // 缺省删键，不写 `em=0` 这种噪音
+            ("mm", None),
+            ("p", Some("3")),
+        ];
+        let written = merge_query("#/", pairs);
+        let query = written.split_once('?').unwrap().1;
+
+        assert_eq!(query_value(query, "q").as_deref(), Some("宁波 统计"));
+        assert_eq!(query_value(query, "dept").as_deref(), Some("宁波市统计局"));
+        assert_eq!(query_value(query, "sort").as_deref(), Some("lag"));
+        assert!(query_flag(query, "st"));
+        assert!(!query_flag(query, "em"), "删掉的键读回来是没写");
+        assert!(!query_flag(query, "mm"));
+        assert_eq!(query_page(query, "p"), Some(3));
+
+        // 从 URL 恢复后再写一次，逐字不变——否则「刷新」本身就是一次状态漂移。
+        assert_eq!(merge_query(&written, pairs), written);
+    }
+
+    /// 地址栏是人手改得动的地方。陌生键既不能让解析报错，也不能在写回时被
+    /// 顺手删掉：删了就等于「这条链接的作者写的东西，被我们静默吞了」。
+    #[test]
+    fn unknown_keys_are_ignored_not_fatal() {
+        assert_eq!(
+            query_value("bogus=x&q=ok&zzz=1", "q").as_deref(),
+            Some("ok"),
+            "未知键不影响已知键"
+        );
+        assert_eq!(query_page("bogus=7&p=2", "p"), Some(2));
+        assert!(!query_flag("bogus=1", "st"), "不能把陌生键当成开关");
+        assert_eq!(
+            merge_query("#/?bogus=x&q=a", &[("q", Some("b"))]),
+            "#/?bogus=x&q=b",
+            "写自己的键要留住别人的键"
+        );
+        // 缺 '=' 的片段也不能 panic：它只是没有值，不是坏 URL。
+        assert_eq!(query_value("=x&q=a", "q").as_deref(), Some("a"));
+    }
+
+    /// 超长值截断后必须还能解析：先按字素簇截、再编码，所以既不会切出半个
+    /// 汉字/emoji，也不会把 `%E4%B8%AD` 切成 `%E4%B8`。
+    #[test]
+    fn overlong_values_truncate_but_stay_parseable() {
+        let long_cn = "中".repeat(100);
+        let written = merge_query("#/", &[("q", Some(&long_cn))]);
+        let query = written.split_once('?').unwrap().1;
+        let read = query_value(query, "q").expect("截断后仍要读得到");
+        assert_eq!(
+            read.matches('中').count(),
+            31,
+            "64 列 = 31 个汉字 + 2 列省略号"
+        );
+        assert!(read.ends_with('…'));
+        assert!(
+            read.chars().all(|c| c == '中' || c == '…'),
+            "不能切出半个汉字：{read}"
+        );
+
+        // ZWJ emoji 是一个字素簇，截断只能整个拿掉，不能留下裸露的连接符。
+        let long_emoji = "👩‍💻".repeat(50);
+        let written = merge_query("#/", &[("q", Some(&long_emoji))]);
+        let query = written.split_once('?').unwrap().1;
+        let read = query_value(query, "q").expect("emoji 截断后仍要读得到");
+        for g in crate::format::text::graphemes(&read) {
+            assert!(g == "👩‍💻" || g == "…", "emoji 被切开成 {g:?}：{read}");
+        }
+
+        // `&` 在截断后编码，不能把一个值劈成两个参数。
+        let long_amp = format!("{}&tail", "a".repeat(100));
+        let written = merge_query("#/", &[("q", Some(&long_amp))]);
+        let query = written.split_once('?').unwrap().1;
+        assert_eq!(query_value(query, "tail"), None, "& 已编码，不能变成新键");
+        assert!(query_value(query, "q").unwrap().ends_with('…'));
+
+        // 截断后的值再写一次仍然逐字相同（可解析性包含幂等）。
+        let read = query_value(query, "q").unwrap();
+        assert_eq!(merge_query("#/", &[("q", Some(&read))]), written);
     }
 }

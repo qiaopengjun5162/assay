@@ -721,7 +721,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "筛选状态编码进 URL",
       "why": "现在只有页码进 URL，筛选进不去，导致「我看到的那一屏」发不出去，也没法贴进评审材料。",
       "files": [

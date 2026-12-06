@@ -973,7 +973,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "证明与数据互跳",
       "why": "证明是数据的子集，但页面上两者互不相认。定理能跳回它证的那一行，证明才不是装饰。",
       "files": [

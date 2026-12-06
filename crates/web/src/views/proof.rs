@@ -16,6 +16,7 @@
 use crate::model::Data;
 use crate::shell::{hash_query_string, query_value, scroll_to_id_instant, urlencoding, Route};
 use crate::ui::breadcrumb::Breadcrumb;
+use crate::views::proof_links::BackToDataLink;
 use leptos::prelude::*;
 
 /// Lean 文件里的一行，`no` 是它在 `TopProofs.lean` 里的真实行号（1 起）。
@@ -323,6 +324,8 @@ fn section_view(
                 "ln theorem-line"
             };
             let id = theorem_id(&t.name);
+            // W046：定理要能跳回它证的那条数据，否则「已证」只是一枚印章。
+            // 链接落在详情页证明段，地址里的 id 由 Section::href 统一编码。
             view! {
                 <li class=class data-ln=line_no>
                     <code>
@@ -338,6 +341,7 @@ fn section_view(
                            }>{name}</a>
                         <span class="theorem-tail">{tail}</span>
                     </code>
+                    <BackToDataLink dataset=dataset.to_string() />
                 </li>
             }
             .into_any()

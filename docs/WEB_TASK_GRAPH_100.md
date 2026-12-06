@@ -94,8 +94,8 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | 指标 | 值 |
 |---|---|
 | 任务总数 | 100 |
-| 已完成 | 66 |
-| 待办 | 34 |
+| 已完成 | 68 |
+| 待办 | 32 |
 | 波次深度 | 11 |
 | 规模分布 | 小 48 / 中 41 / 大 11 |
 
@@ -228,7 +228,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 | W087 | 首屏关键样式内联 | 中 | `crates/web/index.html` | 内联关键样式不超过 4 KB；无非关键样式阻塞渲染；public_url 与分享卡片标签未被破坏；首屏无样式闪烁 |
 | W089 | 无障碍基线复位 | 小 | `crates/web/src/ui/skip_link.rs`、`crates/web/style/base/a11y.css` | just a11y 七视图 violations 均为 0；首个 Tab 命中跳转链接；焦点环在明暗两主题下都可见 |
 | W090 | 纯键盘全流程门禁 | 中 | `scripts/verify-ui-keys.sh` | 从顶栏 Tab 到表格、分页、详情、返回全流程无键盘陷阱；--selftest 证明去掉 tabindex 后会红；退出码 0 |
-| W091 | 几何基线覆盖三档断点 | 小 | `scripts/ui-geom.sh` | 七视图乘三档宽度全量建基线；改动一处间距后脚本退出 1；--selftest 仍绿 |
+| W091 | 几何基线覆盖三档断点 | 小 | `scripts/ui-geom.sh` 等 3 个 | 七视图乘三档宽度全量建基线；改动一处间距后脚本退出 1；--selftest 仍绿 |
 | W095 | 双主题矩阵门禁 | 小 | `scripts/ui-theme.sh` | 两主题乘七视图 axe 扫描 0 violations 且无横向溢出；--selftest 证明故意调低对比度后会红 |
 | W096 | 文字放大 200% 不重叠 | 小 | `scripts/ui-zoom.sh` | 200% 文字缩放下七视图无重叠与溢出；截图落 target 目录；--selftest 证明固定高度容器会红 |
 

@@ -259,6 +259,9 @@ pub fn check(manifest: &Manifest, actual: &[Entry]) -> Check;
   `verify-evidence` 只覆盖「引用 → 文件」一个方向，孤儿文件只有这里看得见。
 - 范围固定：`data.json`、`TopProofs.lean`、`evidence/**`、`reports/**`。清单不登记自己
   （哈希不收敛），不登记 favicon / og.png（换图会让整仓哈希动，淹没真信号）。
+  代价是这两张图不在双向闭包里，于是各有另一条约束：`og.png` 由 `scripts/og-render.sh`
+  从当批 `data.json` 重渲，PNG 里嵌着输入摘要，`og-check` 对不上就红（手放的图没有摘要，
+  同样红）；`favicon.svg` 只靠 diff 里看得见。
 - 纯函数：扫描目录在 CLI，判定在 core。所以它进 `check-arch` 的纯模块清单，
   也进变异测试的取样范围。
 
@@ -424,16 +427,19 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
 - 浏览器前进/后退通过 `hashchange` 监听同步。`scripts/verify-ui.sh`（`just verify-ui`）
   在无头 Chrome 里逐条点真实入口；`scripts/a11y.sh`（`just a11y`）跑 axe-core 扫七个视图；
   `scripts/ui-shots.sh`（`just ui-shots`）在 390×844 断言七视图无横向溢出；
-  `scripts/ui-geom.sh`（`just ui-geom`）在 1280×900 把七视图关键元素的盒模型与
-  `crates/web/geometry-baseline.json` 逐项比（W006）。
+  `scripts/ui-geom.sh`（`just ui-geom`）在 1280×900 / 820×1180 / 390×844 三档各自
+  把七视图关键元素的盒模型与 `crates/web/geometry-baseline.json` 逐项比（W006/W091）。
   **CI 的 wasm job 四关都跑**——`ubuntu-latest` 自带 `google-chrome`，dist 也已经在同一步
   构建好，代价只是多几十秒（D53）。四关各管一件事：`a11y` 只扫描不点击、证明不了按钮
-  有用；`ui-shots` 只看窄屏会不会溢出；`ui-geom` 只看桌面尺寸有没有被顺手改掉。
+  有用；`ui-shots` 只看窄屏会不会溢出；`ui-geom` 只看盒模型有没有被顺手改掉——容器查询
+  上线后一个视图至少三套布局，只量一档等于只验了三分之一。
 
   几何基线只记由 CSS 算出来的量（宽度、内边距、外边距、字号、行高、圆角、边框），
   不记高度与命中数，行内元素的宽度也不比——否则数据集改个名、或换一台机器字体不同，
   就会红一片，而那种红与「布局真写坏了」长得一模一样。门禁一旦红在噪音上，几天后
-  就没人看输出了。改对了要前进基线（`just ui-geom --update`），并在提交里说明为什么。
+  就没人看输出了。每档各带一份容差（桌面 0.5 / 平板 0.8 / 窄屏 1.0，越窄的档百分比
+  轨道取整越明显），遇到「这一档本来就没有这块内容」时如实记跳过并计数，不按缺失判死。
+  改对了要前进基线（`just ui-geom --update --tier <档>`），并在提交里说明为什么。
 
 ### 3.12 `crates/api`
 

@@ -1697,7 +1697,7 @@
       "area": "quality",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "分享卡片随数据重生成",
       "why": "分享卡现在是一张手放的图片，换批次后卡片上的数字就不再对。让它从当批数据渲出来。",
       "files": [
@@ -1748,11 +1748,13 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "几何基线覆盖三档断点",
       "why": "容器查询上线后，一个视图至少三种布局。只量一种等于只验了三分之一。",
       "files": [
-        "scripts/ui-geom.sh"
+        "scripts/ui-geom.sh",
+        "scripts/ui-geom-diff.py",
+        "crates/web/geometry-baseline.json"
       ],
       "accept": "七视图乘三档宽度全量建基线；改动一处间距后脚本退出 1；--selftest 仍绿",
       "deps": [

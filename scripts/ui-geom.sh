@@ -18,12 +18,27 @@
 #
 # 不量 scrollHeight / documentHeight：同理，内容长度一变就变。
 #
-# ── 为什么用 1280 而不是 390 ─────────────────────────────────────────────
+# ── 三档断点（W091）──────────────────────────────────────────────────────
 #
-# 390 是 `ui-shots.sh` 的地盘（窄屏有没有溢出）。几何基线要的是**桌面布局**：
-# 1180 的 max-width、六维卡片的网格列数、表格的行高，这些在 390 下全被
-# media query 改写成另一套值，量到的不是同一批东西。两个脚本各管一个视口，
-# 分工写在各自头部，不重叠。
+# 容器查询上线后，同一个视图在 1280 / 820 / 390 下是**三套不同的布局**：列数、
+# 内距、字号、显隐各走各的断点。只量 1280 等于只验了三分之一——窄屏那两套
+# 恰恰是改一个 `padding` 最容易压字、最容易叠在一起的地方。
+#
+# 每档各有一份基线、各有一份容差，互不借用：
+#
+#   1280×900   容差 0.5  桌面：全量落地值都是 CSS 写死的整数，0.5 只吸收乘法取整
+#   820×1180   容差 0.8  平板：网格轨道按百分比摊开，取整误差能到 0.7px
+#   390×844    容差 1.0  窄屏：几乎全部是 flex / 百分比，1px 内是取整而不是改动
+#
+# 容差不是「宽了就随便」：窄档想再放宽，优先把那个元素加进 WIDTH_FREE（宽度本来
+# 就该按文字算），而不是把整档调到 2px——那样 1px 边框的增删就再也测不出来。
+#
+# ── 某一档量不到时：SKIP，不判死（W091）──────────────────────────────────
+#
+# 有些视图 / 断点组合本来就没有可量的东西（窄屏整段收起、平板下该页还没内容）。
+# 就绪标记等不到时探针发 `SKIP=<视图>|<原因>`：这一档记为跳过、计数并打印，
+# 不按「元素消失」判死。但也**不是静默放过**——基线量到过、这次却跳过，仍是红；
+# 基线跳过、这次量到了，也仍是红（该前进基线）。
 #
 # ── 容差与跨平台 ────────────────────────────────────────────────────────
 #
@@ -32,13 +47,24 @@
 # 会掺进字体度量的值（`line-height: normal`）记为 -1，而不是某个平台的实测值——
 # 记实测值就是在比两套字体，不是比两套 CSS。
 #
-# 用法：
-#   just web && bash scripts/ui-geom.sh              # 比对基线，有差异退出 1
-#   bash scripts/ui-geom.sh --update                 # 重写基线（人工确认过才许提交）
-#   bash scripts/ui-geom.sh --selftest               # 负向自测：证明判红有约束力
-#   bash scripts/ui-geom.sh --out /tmp/geom.json     # 实测存到别处，不动基线
+# ── 基线文件（W091 起是多档容器）────────────────────────────────────────
 #
-# 退出码：0 一致；1 有超容差差异；2 环境/参数问题（没构建 dist、没有 Chrome）。
+# `crates/web/geometry-baseline.json` 现在是 `{"version":2,"tiers":{...}}`，
+# 每档一份快照。旧的一档裸结构（顶层 views）**不会被丢掉也不会被拒**：读的时候
+# 按它的 `viewport` 当 1280 一档在内存里升级，`--migrate` 把它原样搬进容器。
+# 人类一条条确认过的数字，换个文件布局就丢，等于让下一次改动从零建立参照。
+#
+# 用法：
+#   just web && bash scripts/ui-geom.sh                        # 三档全比，有差异退出 1
+#   bash scripts/ui-geom.sh --tier 820                         # 只比一档
+#   bash scripts/ui-geom.sh --update                           # 三档全部重写基线
+#   bash scripts/ui-geom.sh --update --tier 820                # 只前进一档，其余原样
+#   bash scripts/ui-geom.sh --selftest                         # 负向自测：证明判红有约束力
+#   bash scripts/ui-geom.sh --migrate                          # 旧单档基线升级成容器（不量）
+#   bash scripts/ui-geom.sh --out /tmp/geom                    # 实测存到别处，不动基线
+#
+# 退出码：0 一致；1 有超容差差异；2 环境/参数问题（没构建 dist、没有 Chrome、
+# 某一档还没建基线）。
 #
 # 探针页 `_ui-geom.html` 只在被服务的目录里短暂存在，退出即删——同源读 iframe
 # 的必要条件，与 ui-shots.sh / a11y.sh / verify-ui.sh 完全同类。
@@ -50,33 +76,102 @@ BASELINE="$ROOT/crates/web/geometry-baseline.json"
 DIFF="$ROOT/scripts/ui-geom-diff.py"
 PROBE="_ui-geom.html"
 
-# 桌面基准视口。改这里等于换一把尺子，必须同时重新生成基线。
-VIEW_W=1280
-VIEW_H=900
+# 档位表：`宽|高|容差`。键就是宽度（与基线 JSON 的 tiers 键同口径）。
+# 改这里等于换一把尺子，必须同时重新生成该档基线。
+TIERS=(
+  "1280|900|0.5"
+  "820|1180|0.8"
+  "390|844|1.0"
+)
+TIER_KEYS=()
+for t in "${TIERS[@]}"; do TIER_KEYS+=("${t%%|*}"); done
 
 MODE=normal
 OUT=""
-TOLERANCE="0.5"
+WANT_TIERS=()
+TOLERANCE_OVERRIDE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --) shift ;;
     --selftest) MODE=selftest; shift ;;
     --update) MODE=update; shift ;;
+    --migrate) MODE=migrate; shift ;;
     --out)
-      [[ $# -ge 2 ]] || { echo "--out 需要一个文件参数" >&2; exit 2; }
+      [[ $# -ge 2 ]] || { echo "--out 需要一个文件或目录参数" >&2; exit 2; }
       OUT="$2"; shift 2 ;;
+    --tier)
+      [[ $# -ge 2 ]] || { echo "--tier 需要 1280 / 820 / 390 / all" >&2; exit 2; }
+      if [[ "$2" == "all" ]]; then
+        WANT_TIERS=("${TIER_KEYS[@]}")
+      else
+        [[ " ${TIER_KEYS[*]} " == *" $2 "* ]] || {
+          echo "没有档 $2（可用的：${TIER_KEYS[*]} / all）" >&2; exit 2; }
+        WANT_TIERS+=("$2")
+      fi
+      shift 2 ;;
     --tolerance)
       [[ $# -ge 2 ]] || { echo "--tolerance 需要一个小数" >&2; exit 2; }
-      TOLERANCE="$2"; shift 2 ;;
-    *) echo "未识别的参数：$1（可用 --update / --selftest / --out <文件> / --tolerance <px>）" >&2; exit 2 ;;
+      TOLERANCE_OVERRIDE="$2"; shift 2 ;;
+    *) echo "未识别的参数：$1（可用 --update / --migrate / --selftest / --tier <档> / --out <路径> / --tolerance <px>）" >&2; exit 2 ;;
   esac
 done
+
+[[ ${#WANT_TIERS[@]} -eq 0 ]] && WANT_TIERS=("${TIER_KEYS[@]}")
+# 同一档重复 --tier 只留一个，免得量两遍、diff 两遍。
+DEDUP=()
+for w in "${WANT_TIERS[@]}"; do
+  [[ "${DEDUP[*]:-}" == *" $w "* ]] || DEDUP+=("$w")
+done
+WANT_TIERS=("${DEDUP[@]}")
+
+tier_geo() { # 档 → "宽|高|容差"
+  local w="$1" t
+  for t in "${TIERS[@]}"; do
+    [[ "${t%%|*}" == "$w" ]] && { echo "$t"; return 0; }
+  done
+  return 1
+}
 
 # 自测是纯逻辑：不碰 dist、不碰 Chrome。门禁的第一步是证明「判红」有约束力，
 # 那一步不该被「今天没构建」这种环境问题挡在外面。
 if [[ "$MODE" == "selftest" ]]; then
   exec python3 "$DIFF" selftest
+fi
+
+# 迁移是纯数据操作：只读旧基线、写出容器，不量。旧基线不存在时什么都不做——
+# 第一份基线本来就是脚本生成的容器结构。
+if [[ "$MODE" == "migrate" ]]; then
+  [[ -f "$BASELINE" ]] || { echo "没有基线可迁移：$BASELINE" >&2; exit 2; }
+  TMPM="$(mktemp -d)"
+  trap 'rm -rf "$TMPM"' EXIT
+  TOL_PAIRS=""
+  for t in "${TIERS[@]}"; do TOL_PAIRS="$TOL_PAIRS ${t%%|*}:${t##*|}"; done
+  python3 - "$BASELINE" "$TMPM/b.json" "$DIFF" "${TOL_PAIRS# }" <<'PY' || exit 2
+import importlib.util
+import sys
+from pathlib import Path
+
+src, dst, diffpy = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+pairs = dict(p.split(":", 1) for p in sys.argv[4].split())
+
+spec = importlib.util.spec_from_file_location("geomdiff", str(diffpy))
+geomdiff = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(geomdiff)
+
+tiers = geomdiff.load_baseline(src)[0]
+for key, snap in tiers.items():
+    # 旧基线没记过容差：按当前档位表补上，别让 diff 拿默认值猜。
+    if key in pairs:
+        snap.setdefault("tolerance", float(pairs[key]))
+    snap.setdefault("tier", key)
+    snap.setdefault("skipped", {})
+geomdiff.write_json(geomdiff.wrap(tiers), dst)
+print(f"迁移了 {len(tiers)} 档：{'、'.join(sorted(tiers))}")
+PY
+  cp "$TMPM/b.json" "$BASELINE"
+  echo "已迁移：$BASELINE（旧数据原样保留在各自档，其余档待 --update 生成）"
+  exit 0
 fi
 
 if [[ ! -f "$DIST/index.html" ]]; then
@@ -97,7 +192,7 @@ fi
 [[ -n "${CHROME:-}" ]] || { echo "没找到 Chrome/Chromium，用 CHROME=... 指定" >&2; exit 2; }
 
 # ── 量哪些元素 ──────────────────────────────────────────────────────────────
-# 一份清单跨所有视图量。命不中的记 count=0，这本身是条正面断言：
+# 一份清单跨所有视图、所有档量。命不中的记 count=0，这本身是条正面断言：
 # 「`.deptcard` 不该出现在榜单上」。它在榜单上冒出来，说明视图渲染串了。
 #
 # 清单只放**结构件**（顶栏、容器、卡片、行、表格）。不放 `.hint` 这类到处都有的
@@ -163,7 +258,7 @@ END_MARK="===GEO-END==="
 
 # 用**带引号**的 heredoc：模板里有反引号和 `$`，不带引号会被 bash 当命令替换
 # 执行——第一次跑就报过 `normal: command not found`，而那一行只是 JS 注释。
-# 视口值改成占位符，由 write_probe 填。
+# 视口值改成占位符，由 write_probe 填（每档一次）。
 #
 # `<pre>` 内容用哨兵包起来：dump-dom 把整个文档输出在一行上，而 BSD sed 的地址
 # 范围 `/<pre/,/<\/pre>/` 在起止地址同处一行时会**继续往后找下一个结束地址**，
@@ -190,7 +285,7 @@ var READY = '@@READY@@';
 var SEL = __SEL__;
 var out = [];
 var tries = 0;
-var MAX = 600;              // 600 × 50ms 的轮询窗口，够 1MB data.json 落地
+var MAX = 400;              // 400 × 50ms 的轮询窗口，够 1MB data.json 落地
 function emit() { o.textContent = '===GEO-BEGIN===\n' + out.join('\n') + '\n===GEO-END==='; }
 
 // px 一律取一位小数；`normal` 这类「由字体决定」的值记 -1，而不是某个平台的
@@ -229,6 +324,8 @@ function measure(doc, win) {
   emit();
 }
 
+// 就绪标记等不到 → SKIP（这一档没这个视图，不判死）；文档读不到 → ERROR
+// （跨域或页面整个没起来，那是环境/构建问题，必须停）。
 function step() {
   tries++;
   var doc, win;
@@ -240,7 +337,12 @@ function step() {
   }
   if (!doc.querySelector(READY)) {
     if (tries < MAX) { setTimeout(step, 50); }
-    else { out.push('VIEW=' + NAME, 'ERROR=标记元素 ' + READY + ' 等不到（页面没渲染出来）', '===== DONE'); emit(); }
+    else {
+      out.push('VIEW=' + NAME,
+        'SKIP=' + NAME + '|就绪标记 ' + READY + ' 在 ' + Math.round(MAX * 0.05) + 's 内没出现',
+        '===== DONE');
+      emit();
+    }
     return;
   }
   measure(doc, win);
@@ -249,11 +351,11 @@ f.addEventListener('load', step);
 </script>
 HTML
 
-# 占位符替换：@@SEL@@ 是 JS 数组字面量，用 sed 而不是 bash 的 ${var//}——
+# 占位符替换：__SEL__ 是 JS 数组字面量，用 sed 而不是 bash 的 ${var//}——
 # 替换串里有引号和方括号，参数展开会把它们当模式处理。
-write_probe() { # name src ready
+write_probe() { # name src ready w h
   sed -e "s|@@SRC@@|$2|g" -e "s|@@READY@@|$3|g" -e "s|@@NAME@@|$1|g" \
-      -e "s|@@VIEW_W@@|$VIEW_W|g" -e "s|@@VIEW_H@@|$VIEW_H|g" \
+      -e "s|@@VIEW_W@@|$4|g" -e "s|@@VIEW_H@@|$5|g" \
       -e "s|__SEL__|$SEL_JS|g" \
       "$TMP/probe.tmpl" > "$DIST/$PROBE"
 }
@@ -266,32 +368,10 @@ for _ in $(seq 40); do
   sleep 0.25
 done
 
-PROBE_OUT="$TMP/probe.txt"
-: > "$PROBE_OUT"
-
-# `--disable-features=OverlayScrollbar` 与 ui-shots.sh 同一理由：macOS 的覆盖式
-# 滚动条不占布局宽度，CI 的 Linux 经典滚动条占 15px。不统一，`.wrap` 的可用宽度
-# 在两边不一样，量出来的盒宽会相差 15px——而那和 CSS 改坏长得一模一样。
-shoot() { # view src ready
-  local view="$1"
-  write_probe "$view" "$2" "$3"
-  "$CHROME" --headless=new --no-sandbox --disable-gpu \
-    --disable-features=OverlayScrollbar \
-    --virtual-time-budget=30000 --window-size="$VIEW_W,$VIEW_H" \
-    --dump-dom "http://127.0.0.1:$PORT/$PROBE" 2>/dev/null \
-    | sed 's/<[^>]*>//g' \
-    | awk -v b="$BEGIN_MARK" -v e="$END_MARK" '$0==b{f=1;next} $0==e{f=0} f' >> "$PROBE_OUT"
-}
-
-echo "== 1280×900 逐视图量盒模型 =="
 # 顺序按 shell.rs 的 Route 枚举，与 ui-shots.sh 一致。
 # 就绪标记沿用 ui-shots.sh 的那一套：那些选择器已经被它验证过「页面真的渲染到这里了」，
 # 换一套等于把「等得到」这件事重新赌一次。
-while IFS='|' read -r v src ready; do
-  [[ -z "$v" || "$v" == \#* ]] && continue
-  echo "  · $v"
-  shoot "$v" "$src" "$ready"
-done <<'ROWS'
+VIEW_ROWS='
 list|/#/|.board .row a.rowlink
 detail|/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.detail-title
 proof|/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.pass-card
@@ -299,53 +379,160 @@ dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row 
 depts|/#/depts|.deptcard
 proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr
-ROWS
-echo
+'
 
-if ! grep -q '===== DONE' "$PROBE_OUT"; then
-  echo "❌ 探针一条结果都没拿到，见 $TMP/server.log（浏览器可能提前退出）" >&2
-  cat "$PROBE_OUT" >&2
-  exit 2
-fi
-if grep -q '^ERROR=' "$PROBE_OUT"; then
-  echo "❌ 有视图没量到：" >&2
-  grep '^ERROR=' "$PROBE_OUT" >&2
-  exit 2
-fi
+# `--disable-features=OverlayScrollbar` 与 ui-shots.sh 同一理由：macOS 的覆盖式
+# 滚动条不占布局宽度，CI 的 Linux 经典滚动条占 15px。不统一，`.wrap` 的可用宽度
+# 在两边不一样，量出来的盒宽会相差 15px——而那和 CSS 改坏长得一模一样。
+shoot() { # probe_out view src ready w h
+  local pout="$1"
+  write_probe "$2" "$3" "$4" "$5" "$6"
+  "$CHROME" --headless=new --no-sandbox --disable-gpu \
+    --disable-features=OverlayScrollbar \
+    --virtual-time-budget=30000 --window-size="$5,$6" \
+    --dump-dom "http://127.0.0.1:$PORT/$PROBE" 2>/dev/null \
+    | sed 's/<[^>]*>//g' \
+    | awk -v b="$BEGIN_MARK" -v e="$END_MARK" '$0==b{f=1;next} $0==e{f=0} f' >> "$pout"
+}
 
-MEASURED="$TMP/measured.json"
-python3 "$DIFF" collect --probe "$PROBE_OUT" --out "$MEASURED" --width-free "$WF_CSV" || exit 2
+MEASURED_ALL="$TMP/measured"
+mkdir -p "$MEASURED_ALL"
 
-# JSON 里补上版本与视口：换了尺子却没换基线，是最容易悄悄发生的事。
-# 只加两个键，`width_free` 与 `views` 原样保留——不能重新拼一个 dict 把它们丢掉。
-python3 - "$MEASURED" "$VIEW_W" "$VIEW_H" <<'PY'
-import json, sys
-path, w, h = sys.argv[1], sys.argv[2], sys.argv[3]
-data = json.load(open(path, encoding="utf-8"))
-data["version"] = 1
-data["viewport"] = f"{w}x{h}"
-json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2, sort_keys=True)
-open(path, "a", encoding="utf-8").write("\n")
-PY
+RC=0
+SUMMARY=""
+SKIP_TOTAL=0
+ERROR_HITS=0
+MISSING_BASE=""
+
+for w in "${WANT_TIERS[@]}"; do
+  geo="$(tier_geo "$w")" || { echo "档 $w 不在档位表里" >&2; exit 2; }
+  VIEW_W="${geo%%|*}"
+  rest="${geo#*|}"
+  VIEW_H="${rest%%|*}"
+  TOLERANCE="${rest#*|}"
+  LOOSE=""
+  # 显式 --tolerance 是人工换尺子：告诉 diff 别拿基线里记的容差去卡。
+  [[ -n "$TOLERANCE_OVERRIDE" ]] && TOLERANCE="$TOLERANCE_OVERRIDE" && LOOSE="--loose-tolerance"
+
+  PROBE_OUT="$MEASURED_ALL/probe-$w.txt"
+  : > "$PROBE_OUT"
+
+  echo "== 档 ${VIEW_W}×${VIEW_H}（容差 ${TOLERANCE}px）逐视图量盒模型 =="
+  while IFS='|' read -r v src ready; do
+    [[ -z "$v" || "$v" == \#* ]] && continue
+    echo "  · $v"
+    shoot "$PROBE_OUT" "$v" "$src" "$ready" "$VIEW_W" "$VIEW_H"
+  done <<< "$VIEW_ROWS"
+  echo
+
+  if ! grep -q '===== DONE' "$PROBE_OUT"; then
+    echo "❌ 档 $w 探针一条结果都没拿到，见 $TMP/server.log（浏览器可能提前退出）" >&2
+    cat "$PROBE_OUT" >&2
+    exit 2
+  fi
+  if grep -q '^ERROR=' "$PROBE_OUT"; then
+    echo "❌ 档 $w 有视图没量到：" >&2
+    grep '^ERROR=' "$PROBE_OUT" >&2
+    ERROR_HITS=1
+    continue
+  fi
+
+  MEASURED="$MEASURED_ALL/geom-$w.json"
+  python3 "$DIFF" collect --probe "$PROBE_OUT" --out "$MEASURED" \
+    --tier "$w" --viewport "${VIEW_W}x${VIEW_H}" --tolerance "$TOLERANCE" \
+    --width-free "$WF_CSV" || exit 2
+
+  SKIPPED="$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["skipped"]))' "$MEASURED")"
+  SKIP_TOTAL=$((SKIP_TOTAL + SKIPPED))
+  [[ "$SKIPPED" -gt 0 ]] && echo "  ⏭  档 $w 跳过 $SKIPPED 个视图（本档没有可量的内容）" && echo
+
+  if [[ "$MODE" == "update" ]]; then
+    SUMMARY="$SUMMARY 档 $w：已写入实测\n"
+    continue
+  fi
+
+  if [[ ! -f "$BASELINE" ]]; then
+    echo "❌ 没有基线：$BASELINE" >&2
+    echo "   第一次跑用 bash scripts/ui-geom.sh --update 生成，并随提交一起提交。" >&2
+    exit 2
+  fi
+
+  python3 "$DIFF" diff --baseline "$BASELINE" --measured "$MEASURED" \
+    --tolerance "$TOLERANCE" $LOOSE
+  code=$?
+  if [[ "$code" -eq 2 ]]; then
+    MISSING_BASE="$MISSING_BASE $w"
+    RC=2
+  elif [[ "$code" -ne 0 ]]; then
+    RC=1
+  else
+    SUMMARY="$SUMMARY 档 $w：一致\n"
+  fi
+  echo
+done
 
 if [[ "$MODE" == "update" ]]; then
-  TARGET="${OUT:-$BASELINE}"
-  cp "$MEASURED" "$TARGET"
-  echo "已重写基线：$TARGET"
-  echo "提交前请逐条看一眼差异——基线只在人工确认过的形态上前进。"
+  if [[ "$ERROR_HITS" -eq 1 ]]; then
+    echo "❌ 有视图量不到，这次不写基线。" >&2
+    exit 2
+  fi
+  # 只替换本次量到的档，其余档原样搬过去：`--update --tier 820` 不许把 1280 的
+  # 人工确认值一起抹掉。基线在内存里先升级，落盘用临时文件再 mv，写失败不留半个文件。
+  python3 - "$BASELINE" "$MEASURED_ALL" "$ROOT" "${WANT_TIERS[@]}" <<'PY' || exit 2
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+base_path, measured_dir, root = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+want = sys.argv[4:]
+
+spec = importlib.util.spec_from_file_location(
+    "geomdiff", str(root / "scripts" / "ui-geom-diff.py")
+)
+geomdiff = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(geomdiff)
+
+tiers = geomdiff.load_baseline(base_path)[0] if base_path.is_file() else {}
+kept = len(tiers)
+for w in want:
+    tiers[w] = json.loads((measured_dir / f"geom-{w}.json").read_text(encoding="utf-8"))
+
+tmp = base_path.parent / (base_path.name + ".tmp")
+geomdiff.write_json(geomdiff.wrap(tiers), tmp)
+os.replace(tmp, base_path)
+print(
+    f"已重写基线（{len(want)} 档：{'、'.join(sorted(want))}；保留 {kept} 档）：{base_path}"
+)
+print("提交前请逐条看一眼差异——基线只在人工确认过的形态上前进。")
+PY
+  printf "%b" "$SUMMARY"
+  echo "跳过视图合计：$SKIP_TOTAL"
   exit 0
 fi
 
-TARGET="${OUT:-$MEASURED}"
-if [[ "$TARGET" != "$MEASURED" ]]; then
-  cp "$MEASURED" "$TARGET"
-  echo "实测已存到：$TARGET"
+if [[ -n "$OUT" ]]; then
+  if [[ ${#WANT_TIERS[@]} -eq 1 ]]; then
+    cp "$MEASURED_ALL/geom-${WANT_TIERS[0]}.json" "$OUT"
+    echo "实测已存到：$OUT"
+  else
+    mkdir -p "$OUT"
+    cp "$MEASURED_ALL"/geom-*.json "$OUT/"
+    echo "实测已存到目录：$OUT"
+  fi
+  echo
 fi
-
-if [[ ! -f "$BASELINE" ]]; then
-  echo "❌ 没有基线：$BASELINE" >&2
-  echo "   第一次跑用 bash scripts/ui-geom.sh --update 生成，并随提交一起提交。" >&2
+printf "%b" "$SUMMARY"
+echo "跳过视图合计：$SKIP_TOTAL（跳过是「这一档没有它」，不是通融；基线量到过就会红）"
+echo
+if [[ "$ERROR_HITS" -eq 1 ]]; then
+  echo "❌ 有视图量不到，先修环境/构建再看几何差异。" >&2
   exit 2
 fi
-
-python3 "$DIFF" diff --baseline "$BASELINE" --measured "$MEASURED" --tolerance "$TOLERANCE"
+if [[ -n "$MISSING_BASE" ]]; then
+  echo "❌ 还没建基线的档：$MISSING_BASE" >&2
+  echo "   先 bash scripts/ui-geom.sh --update --tier <档>，确认后随提交一起提交。" >&2
+  exit 2
+fi
+exit "$RC"

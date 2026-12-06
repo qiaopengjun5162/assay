@@ -704,7 +704,7 @@
       "area": "board",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "分面筛选",
       "why": "复选框只有四个布尔值，筛不了「哪些部门 + 哪类问题」。分面要能多选、联动计数，并且选完还能看见别的选项。",
       "files": [

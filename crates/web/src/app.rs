@@ -7,6 +7,7 @@ use crate::model::Data;
 use crate::pager;
 use crate::shell::{fmt_num, hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::footer::SiteFooter;
+use crate::ui::skeleton::skeleton_view;
 use crate::ui::topbar::Topbar;
 use crate::views::board::{list_view, Filters};
 use crate::views::dashboard::{checks_page, dept_view, depts_index};
@@ -262,19 +263,9 @@ pub fn App() -> impl IntoView {
                     // 上面的骨架屏。用户分不出「还在加载」和「已经失败」，只能一直等。
                     let err = boot_error.get();
                     if err.is_empty() {
-                        view! {
-                            <div class="skeleton" role="status" aria-label="正在加载数据集目录">
-                                <div class="sk-line sk-title"></div>
-                                <div class="sk-line sk-lede"></div>
-                                <div class="sk-card"></div>
-                                <div class="sk-grid">
-                                    <div class="sk-stat"></div><div class="sk-stat"></div>
-                                    <div class="sk-stat"></div><div class="sk-stat"></div>
-                                </div>
-                                <p class="hint">"正在加载数据集目录…"</p>
-                            </div>
-                        }
-                        .into_any()
+                        // 形状由 `ui::skeleton` 按当前路由给（目录 / 详情两种），
+                        // 用真实行高列宽占位；这里只管「还没有数据」这一个分支。
+                        skeleton_view(&route.get_untracked()).into_any()
                     } else {
                         // 先算好句子，再让它进视图：`{err}` 会在视图里被移动，
                         // 之后再借 `err` 就编译不过了。

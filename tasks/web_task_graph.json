@@ -586,7 +586,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "骨架屏贴合真实布局",
       "why": "现在的骨架块与真实内容尺寸不同，加载完成会跳一下。骨架的意义是消除布局位移，不是画几个灰条。",
       "files": [

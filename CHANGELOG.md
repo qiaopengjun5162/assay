@@ -3,6 +3,39 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.19](https://github.com/qiaopengjun5162/assay/compare/v0.2.18...v0.2.19) (2026-12-06)
+
+
+### Features
+
+* **web:** W007 前端分层门禁（views/web_sys、纯函数层/Leptos、ui/views） ([#254](https://github.com/qiaopengjun5162/assay/issues/254)) ([ce98439](https://github.com/qiaopengjun5162/assay/commit/ce98439b63946566505a868e58c72533eeab554f))
+* **web:** W008 色彩令牌单一来源门禁 ([#252](https://github.com/qiaopengjun5162/assay/issues/252)) ([918b3d5](https://github.com/qiaopengjun5162/assay/commit/918b3d52b4d8cee7104ad9ee7a5c6999f1580cd9))
+* **web:** W010 间距与栅格门禁 ([#257](https://github.com/qiaopengjun5162/assay/issues/257)) ([e5c6451](https://github.com/qiaopengjun5162/assay/commit/e5c6451536b989d2f72b069719f9958798fc4b08))
+* **web:** W012 层级与阴影四级门禁 ([#258](https://github.com/qiaopengjun5162/assay/issues/258)) ([8bb2d17](https://github.com/qiaopengjun5162/assay/commit/8bb2d17acd2d348170b64b496098a3e9a7ff01da))
+* **web:** W020 阅读节奏与栏宽门禁 ([#259](https://github.com/qiaopengjun5162/assay/issues/259)) ([7e03f81](https://github.com/qiaopengjun5162/assay/commit/7e03f81bed9a222ebbeea96428b78b7e984af7d8))
+* **web:** 搜索按命中字段排序（W029） ([#253](https://github.com/qiaopengjun5162/assay/issues/253)) ([776b55d](https://github.com/qiaopengjun5162/assay/commit/776b55d51d5b0798eabc40dba3f9da7d374e8937))
+* **web:** 搜索换成倒排索引（W028） ([4288857](https://github.com/qiaopengjun5162/assay/commit/42888577b3bda677096f55b6bddfebd6b1d372e2))
+* **web:** 搜索换成倒排索引（W028） ([2ed1238](https://github.com/qiaopengjun5162/assay/commit/2ed1238d6d5d695ee92508044250f2b015b80aa2))
+
+
+### Bug Fixes
+
+* **ci:** 拼写检查跳过生成的 CHANGELOG.md ([d0cc983](https://github.com/qiaopengjun5162/assay/commit/d0cc98392a44efda839592e69996aaf570e7f210))
+* **ci:** 拼写检查跳过生成的 CHANGELOG.md ([cf4633c](https://github.com/qiaopengjun5162/assay/commit/cf4633c2644acb7438b6c9f0251d2ec07f63286a))
+* **ci:** 拼写检查跳过生成的 CHANGELOG.md ([#249](https://github.com/qiaopengjun5162/assay/issues/249)) ([d0cc983](https://github.com/qiaopengjun5162/assay/commit/d0cc98392a44efda839592e69996aaf570e7f210))
+* **verify-live:** 取不到与缺失分开算——网络抖一下不再判成「站点不可信」 ([#247](https://github.com/qiaopengjun5162/assay/issues/247)) ([148ea8d](https://github.com/qiaopengjun5162/assay/commit/148ea8d99e66183ff1abe79e9b59db9c796e83e2))
+
+
+### Refactoring
+
+* **source:** 移除深圳适配器，第二平台统一走赛事接口 hzdata ([d4b415e](https://github.com/qiaopengjun5162/assay/commit/d4b415e5c29dfc9e5bf07113be49145a171519f5))
+* **source:** 移除深圳适配器，第二平台统一走赛事接口 hzdata ([3ddf6dd](https://github.com/qiaopengjun5162/assay/commit/3ddf6dd527885d07f5e35cf620efe68d89253a94))
+
+
+### Reverts
+
+* **typos:** 撤销 thm 白名单——同一行已由 [#246](https://github.com/qiaopengjun5162/assay/issues/246) / [#248](https://github.com/qiaopengjun5162/assay/issues/248) / [#249](https://github.com/qiaopengjun5162/assay/issues/249) 处理，避免重复补丁 ([22c29f0](https://github.com/qiaopengjun5162/assay/commit/22c29f0bde958663836cab3df758103085079dab))
+
 ## [0.2.18](https://github.com/qiaopengjun5162/assay/compare/v0.2.17...v0.2.18) (2026-12-06)
 
 

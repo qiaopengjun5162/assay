@@ -42,16 +42,21 @@
 # ③ `checks.rs` 的同一条 `parse_cycle` 曾登记两遍（两个 tail 各一行），合并为一条。
 # 「白名单过期」是硬红，所以每一条都是按本轮实际存活者核过的，不是历史遗留。
 #
-# 2026-12-06 第三轮（PR #214 的 8 片结局，实测）：871/891 杀死（97.8%），20 条存活
-# （错过 9 + 超时 11），白名单 18 键。这一轮动了两处：
-# ① 删掉 drift.rs 的 `> with >= in compare`（等价变异）——它已被新断言杀死；
-# ② eval.rs 的 `delete match arm (true, false) in compare_rulesets` **不登记**：
+# 2026-12-06 第三轮（PR #214，两轮 8 片结局实测）：871/891 杀死（97.8%），20 条存活。
+# ① eval.rs 的 `delete match arm (true, false) in compare_rulesets` **不登记**：
 #    它被判 TIMEOUT，但把这条 arm 删掉后全量 `cargo test -p assay-core --lib`
 #    1.17s 内就有两个测试失败——是被抓住的，不是挂起。根因是测试超时下限
-#    （41s）贴着正常耗时（32~33s），已把下限提到 90s，见 scripts/check-mutants.py。
-# 因此白名单现在是 17 键：等价变异 3、只能靠超时 8、待补 6。
+#    （41s）贴着正常耗时（32~33s），已把下限提到 90s，见 scripts/check-mutants.py；
+#    下一轮它真的被判 CaughtMutant，从存活里消失，验证了这个判断。
+# ② drift.rs 的 `> with >= in compare` 曾被删（报「白名单已过期」），是**误判**：
+#    同一份代码在下一轮又 MISSED。手工注入 `b >= 0` 后全量
+#    `cargo test -p assay-core --lib` 473 passed / 0 failed——`audited` 是
+#    `Option<u64>`，计数非负，`b == 0` 时右侧乘积恒为 0.0、`c < 0.0` 永假，
+#    两种写法都不告警。条目恢复。
+# 白名单是 18 键：等价变异 4、只能靠超时 8、待补 6。
 crates/core/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：只有 `s` 恰好等于尾巴本身（`更新` / `一次`，长度 2）时才有分歧，此时变异体把 `trimmed` 削成空串、`lookup("")` 与 `lookup("更新")` 同为 None，结局都是 Unknown；词表里没有长度正好 2 且以这两个尾巴结尾的键。（同一条只登记一次：旧条目说「两个 tail 都是 6 字节」，那只是同一判定的另一半。）⚠ 将来若把 `更新` 这类两字写法加进 `CYCLE_TABLE`，这条要重新判，不能沿用
 crates/core/src/drift.rs: replace < with <= in DriftReport::to_markdown  # 待补：`drop_pp.abs() < 0.005` 的等号边界没有用例——要构造正好 0.005 的跌幅，验证「半个百分点以下不显示」
+crates/core/src/drift.rs: replace > with >= in compare  # 等价变异：`audited` 是 `Option<u64>`，计数非负；`b == 0` 时右侧乘积恒为 0.0、`c < 0.0` 永假，两种写法都不告警。⚠ 2026-12-06 两轮判定里它一轮 Caught 一轮 MISSED（同一代码），判「过期」前先确认不是这种来回摆
 crates/core/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
 crates/core/src/guard.rs: replace + with - in extract  # 等价变异：`i - 1` 恒指向刚消费掉的数字，分支进入后 raw 与原文一致
 crates/core/src/guard.rs: replace += with *= in extract  # 只能靠超时：同上（三处 `i += 1` 归一成同一条键）

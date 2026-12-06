@@ -2,8 +2,18 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # 必须列出**真主干**。这里长期只有 `main`，而所有 PR 都往 `refactor/raw-table` 合：
+    # 于是主干合并之后从来没有一轮 CI，白名单在两个发布周期里悄悄烂成了
+    # 「6 条已过期 + 2 条未登记」，发现它的是三个无关 PR（#209 / #215 / #216）。
+    # 门禁只在 PR 的 merge ref 上跑一次，被 cancel（concurrency）或带着红合入之后，
+    # 就再没有任何轮次会重问一遍——逃掉的缺陷不是「测试没抓住」，是「没人再问」。
+    branches: [main, refactor/raw-table]
   pull_request:
+  # 定时把主干整套门禁重跑一遍：PR 那一轮是「这次改动」的证据，不是「主干现在」的。
+  # 纯文档轮会把 mutants 判成跳过（合理），于是代码态可以连着几十轮没人复核；
+  # 定时轮强制要求跑变异（下面的 changes 对 schedule 一律给 true）。
+  schedule:
+    - cron: "0 18 * * *" # UTC 18:00 = 北京 02:00
   workflow_dispatch:
 
 permissions:
@@ -292,6 +302,14 @@ jobs:
         id: diff
         run: |
           set -euo pipefail
+          # 定时 / 手动触发没有「这次改动」可言，要问的是「主干现在这套代码还过不过」：
+          # 这里一律给 true。曾经只在 push/PR 上判，纯文档轮跳过是合理的，
+          # 但连续多次跳过之后就没人知道代码态还成立不成立（见 on.push 的注释）。
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mutants=true" >> "$GITHUB_OUTPUT"
+            echo "${{ github.event_name }} 轮：无「本次改动」，按「整套门禁照跑」处理。" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # 本次推送的是哪个提交：pull_request 事件检出的是 merge ref，HEAD 不是被推的那个。
           target="HEAD"
           parent_count=$(git rev-list --parents -n 1 HEAD | wc -w | tr -d ' ')

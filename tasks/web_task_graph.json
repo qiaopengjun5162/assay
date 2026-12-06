@@ -868,7 +868,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "结论卡只下两种判断",
       "why": "项目口径是「准确性明确不评价」，细节页却容易写出「质量差」。结论卡把可说与不可说钉死在文案常量里。",
       "files": [

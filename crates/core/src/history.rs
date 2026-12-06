@@ -239,6 +239,22 @@ mod tests {
         assert!(Point::from_summary("2026-11-14", &s, SOME_ZJ).is_none());
     }
 
+    /// 空白标注等于没有标注：把它当成一个「源名」会让两批数据判成同源，
+    /// 也会让「本批没有源标注」这条警告永远不触发。
+    #[test]
+    fn a_blank_platform_is_no_platform() {
+        for blank in ["", "   ", "\t"] {
+            let p = Point::from_summary("2026-11-14", &summary(), Some(blank)).expect("能读");
+            assert_eq!(p.platform, None, "{blank:?} 不该被当成源名");
+        }
+        let p = Point::from_summary("2026-11-14", &summary(), Some(" 浙江 ")).expect("能读");
+        assert_eq!(
+            p.platform.as_deref(),
+            Some("浙江"),
+            "真名字要 trim 后原样留着"
+        );
+    }
+
     #[test]
     fn blank_platform_is_unknown_not_its_own_source() {
         // 全空白的 platform 与 `None` 同义：它证明不了「这条是哪个源的」。

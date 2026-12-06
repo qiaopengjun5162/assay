@@ -1,16 +1,157 @@
-/* 迷你折线（sparkline）与它的卡片壳的图内部分。
+/* line.css：归 W053 历史折线图 所有。
  *
- * W053 会用带轴的历史折线替换它——那时这份文件会变成正式的折线图样式。
- * 现在先把原有的 .spark 规则收进来，图形本身由 spark.rs 生成 path。
+ * 这张图只有一个位置编码：**右＝更晚，上＝读数更大**。所以线和点必须一眼压得住，
+ * 别的元素全部往回让。四条写死的规矩：
+ *
+ *  - 缺测处是断笔，不是落到底：两段之间那段空白就是「没测到」，不画任何连线，
+ *    也不画一个 0 点在轴上（charts/line.rs 的分段函数已经断开，样式不把缺口接回去）。
+ *  - 孤点换成实心圆点，半径比线上的记号大三倍：一个点连不成线，不改大小就是
+ *    一个看不见的像素。
+ *  - 网格比线细、比线淡，虚线；描边区一条实线就够，不加投影与渐变——渐变会把
+ *    「值大」读成「颜色深」，而颜色在这张图上不编码任何数。
+ *  - 颜色只走 token：这一份样式里没有色值字面量（单测逐个字符扫）。
+ *
+ * 缩略图区块（`.spark`）留在这里：它的路径与主图共用同一套分段函数，
+ * 样式也放在同一个文件，缩略图与主图不会各长一副样子。
  */
+
+.chart-line {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 绘图区边框：一条实线，把「图内」和轴的标签分开。 */
+.chart-line__frame {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+/* 网格是背景，不是数据：虚线，压在折线下面。 */
+.chart-line__grid {
+  stroke: var(--line);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-1) var(--p-2);
+}
+
+/* 轴刻度：短促的一竖，比网格重一点，表示「这里是刻度」。 */
+.chart-line__tick {
+  stroke: var(--line-strong);
+  stroke-width: var(--p-1);
+}
+
+.chart-line__tick-label {
+  fill: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-10);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 轴标题印在轴外侧；完整说法在图注里，这里只留最短的一个词。 */
+.chart-line__axis-label {
+  fill: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-px-11);
+  font-weight: 600;
+}
+
+/* 折线本身：实线、圆角接头。缺口由路径里的第二笔 M 产生，样式不参与断开。 */
+.chart-line__line {
+  fill: none;
+  stroke: var(--chart-1);
+  stroke-width: var(--p-2);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 线内的点很小：它标的是「这里有一次跑批」，不是重点，重点是线。 */
+.chart-line__pt {
+  fill: var(--chart-1);
+  stroke: var(--panel);
+  stroke-width: var(--p-1);
+}
+
+/* 孤点：整段只有它一个。半径大、实心，落在图心——一个点也必须看得见。 */
+.chart-line__pt--isolated {
+  fill: var(--chart-1);
+  stroke: var(--panel);
+  stroke-width: var(--p-2);
+  r: 4;
+}
+
+/* 键盘焦点落在哪个点上：只把描边换成墨色，不换填充——颜色不编码数值。 */
+.chart-line__pt--active {
+  fill: var(--chart-1);
+  stroke: var(--ink);
+  stroke-width: var(--p-2);
+}
+
+/* 断线处的两条短竖线：提醒「这里是缺口，不是线没画完」。 */
+.chart-line__gap {
+  stroke: var(--muted);
+  stroke-width: var(--p-1);
+  stroke-dasharray: var(--p-2) var(--p-2);
+}
+
+/* 抽稀说明与缺测图注：都是弱化的一行字，放在图下。 */
+.chart-line__note {
+  margin-top: var(--p-6);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--fs-px-12);
+  line-height: var(--lh-snug);
+}
+
+/* 悬停与聚焦的读数：等宽数字，位置跟着点走。 */
+.chart-line__readout {
+  font-family: var(--font-mono);
+  font-size: var(--fs-px-12);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+/* ── 缩略图区块：主图的分段函数在这里也生效，只是不画轴 ────────────────── */
+
 .spark {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  padding: var(--p-12) var(--p-14) var(--p-10); color: var(--bad);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: var(--p-12) var(--p-14) var(--p-10);
+  color: var(--bad);
 }
-.spark .spark-h { color: var(--ink-2); font-size: var(--fs-px-13); }
+.spark .spark-h {
+  color: var(--ink-2);
+  font-size: var(--fs-px-13);
+}
 .spark .spark-num {
-  font-family: var(--mono); font-size: var(--fs-px-20); font-weight: 700; margin-top: 2px;
-  font-variant-numeric: tabular-nums; color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-px-20);
+  font-weight: 700;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
-.spark svg { display: block; width: 100%; height: 44px; margin: 6px 0 2px; }
-.spark .spark-trend { color: var(--muted); font-size: var(--fs-px-12); }
+.spark svg {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 6px 0 2px;
+}
+.spark .spark-trend {
+  color: var(--muted);
+  font-size: var(--fs-px-12);
+}
+
+/* 缩略图里缺口同样是断笔：路径已经有第二笔 M，这里不再补任何连线。 */
+.spark svg path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

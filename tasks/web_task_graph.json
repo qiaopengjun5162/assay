@@ -1096,7 +1096,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "历史折线图重构",
       "why": "现在的历史图是一条没有坐标的 sparkline，看不出降了多少。折线图要带轴、带区间、带可读的悬停值。",
       "files": [

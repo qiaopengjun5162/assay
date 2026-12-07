@@ -10,6 +10,7 @@
 use crate::model::Data;
 use crate::platform::{dom, http, url};
 use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route};
+use crate::ui::command::CommandPalette;
 use crate::ui::error_panel::Failure as LoadFailure;
 use crate::ui::navigation::{
     fetch_site_data, read_own_data, BootFailure, EmptyCatalog, LoadErrorBanner, LoadNotice,
@@ -207,6 +208,10 @@ pub fn App() -> impl IntoView {
                 // 顺带让「载入自己的 data.json」也能比自己的两批。
                 (Some(d), Route::Compare) => compare_view(d.history.clone(), route).into_any(),
             }}
+            // 命令面板（W063）挂在组合根、跟着根组件活：窗口级 ⌘K 监听只挂一次，
+            // 跳转与索引都读同一份 `data`。放在视图之外——它跳的是别的视图，
+            // 不该因为当前这一页重渲染而跟着卸载重建。
+            <CommandPalette data=data />
             // 复制、导出这类操作的回执挂在这里，一次就够：跟着视图走的话，
             // 跳页会把还在读的那一条一起带走（W065 / W071）。
             <ToastHost />

@@ -530,6 +530,11 @@ history date="":
 checks:
     cargo run --release -p assay -- --out {{out}} checks
 
+# 确权预检卡与合规自查表：只列机器可验的事实与留白项，不打分、不给结论。
+# 必须排在 export 之前——导出读它写进 data.json，页面在检查项页底部照印。
+provenance:
+    cargo run --release -p assay -- --out {{out}} provenance
+
 # AI 解读评测台：拿已有解读文本，用生产的同一把尺子重判（不调模型、不触网）。
 # 刻意不进 `check` 门禁：通过率随模型/提示词/样本批次变化，设硬阈值只会制造假红。
 # 加 --json 供脚本消费：just eval-json
@@ -614,9 +619,9 @@ api-ingest date out="out-full":
 api-e2e:
     bash scripts/api-e2e.sh
 
-# 全流水线：体检 → 榜单 → 历史 → 解释 → 证据 → 证明 → 报告 → 导出 → 产物清单 → 前端
+# 全流水线：体检 → 榜单 → 历史 → 解释 → 证据 → 证明 → 报告 → 确权/合规 → 导出 → 产物清单 → 前端
 # 清单必须排在导出/报告之后：它登记的是那些步骤的产物。
-all: audit report history explain evidence prove reports export bundle web
+all: audit report history explain evidence prove reports provenance export bundle web
     echo "完成：just serve 预览"
 
 # 小样本端到端自检（不覆盖正式产物）

@@ -92,6 +92,9 @@ bash scripts/demo-onstage.sh 你的数据.json
 
 # ③ 逐项列出检查命中
 ./assay checks --items out-mine/items.jsonl --catalog out-mine/catalog_snapshot.json
+
+# ④ 确权预检卡与合规自查表（只列机器可验的事实与留白项，不评分）
+./assay --out out-mine provenance
 ```
 
 不想下载二进制、本机有 Rust？在仓库根目录跑 `just reuse-demo`，用内置演示数据走完整条链。
@@ -338,7 +341,7 @@ source ~/.assay-completion.bash
 - 令牌的取值仍只在 CSS；Rust 侧只持逻辑要用的数字与关系，用三处测试回查样式表（D107）。
 
 跑门禁先 `just web`（末尾七项读 `crates/web/dist`，没构建过会退 2），再 `just check`。
-53 项里没有「以后补」的那种：新增一道门要同时进 `Justfile` 的 `gates`、
+54 项里没有「以后补」的那种：新增一道门要同时进 `Justfile` 的 `gates`、
 `scripts/gate-negative.sh` 的 `GATES`、`scripts/gate-timing.py` 的 `BUDGET_S`；要浏览器
 还得在 `scripts/check-local.sh` 写清跳过理由并挂进 CI——少一处就是一道不存在的门。
 

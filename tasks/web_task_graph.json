@@ -1919,7 +1919,7 @@
       "area": "gate",
       "kind": "verify",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "新界面交付演练",
       "why": "所有门禁都是分项证据，只有一次从头到尾的演练能证明它们合起来还能用。",
       "files": [

@@ -367,6 +367,18 @@ mod tests {
         assert!(q.validate().is_err());
     }
 
+    /// 指纹为空时 `validate` 只剩规则表这一道门。不补这条，把整个
+    /// `validate_ids` 换成 `Ok(())` 也能过测试——缺规则先被「指纹与内容
+    /// 不符」拦下，规则表的缺失被盖住（CI 实测该变异体存活着）。
+    #[test]
+    fn validate_rejects_missing_rule_when_digest_is_blank() {
+        let mut q = Policy::current();
+        q.checks.pop();
+        q.digest = String::new();
+        let e = q.validate().unwrap_err().to_string();
+        assert!(e.contains("条规则"), "缺规则要报条数对不上，实得 {e}");
+    }
+
     #[test]
     fn replay_reports_flip_counts_and_samples() {
         let rows = vec![row(9, 0.1), row(11, 0.1), row(9, 0.5)];

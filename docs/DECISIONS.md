@@ -115,6 +115,7 @@
 | D109 | 编译器属于证明链：run.json 记工具链身份，不回问复核环境 | 有效 |
 | D110 | 政策是产物：改阈值先看翻面，再谈理由 | 有效 |
 | D111 | 百分比只有一种单位：比例是 0–1，页面上才乘 100 变成字面量 | 有效 |
+| D112 | 纯版本 bump 跳过变异：版本号不参与判定，白跑占的是共享配额 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -3250,3 +3251,35 @@ RustChinaConf 2026 那场《Why Compiler Certification Matters》讲的正是这
 - 「首页大数对不对」仍然没有浏览器门禁。`just a11y`、`just ui-shots`、`just verify-ui`
   查的是可访问性、溢出与文案指纹，不查数值本身合不合理。加一条「页面上出现的百分比
   必须落在 0–100」的断言，比逐格写期望值更通用，但同样属于赛后。
+
+## D112 纯版本 bump 跳过变异：版本号不参与判定，白跑占的是共享配额
+
+**背景**：release-please 每轮版本 PR 只改版本记账文件——根 `Cargo.toml` 的
+version 行（带 `# x-release-please-version` 标记）、`Cargo.lock` 里 assay* 各包的
+version 行、`.release-please-*`，另加 CHANGELOG / ROADMAP 两份 `.md`。但
+`Cargo.toml` / `Cargo.lock` 不在 D104 的排除清单里，这类 PR 每次白跑 8 片变异
+（实测墙钟 30~40 分钟），并占掉全仓库共享的 runner 配额：2026-12-07 实测
+主干依赖升级的变异分片与 #327 / #328 / main 部署 run 同时抢配额，#327 排队
+15+ 分钟未开跑。0.2.18→0.2.22 一天数轮，白跑的时间以小时计。
+
+**结论**：`ci.yml` 的 changes job 增加一道**内容级**判定——当改动集合
+⊆ {`Cargo.toml`, `Cargo.lock`, `.release-please-manifest.json`,
+`.release-please-version`}（外加任意 `.md`）且 diff 内容只含版本行时，
+`mutants=false`，理由写进 step summary。判据实现与 9 例自测在
+`scripts/version-only-diff.py`（`--selftest`）。
+
+**理由**：变异测试测的是「920 个注入错误里测试集抓住几个」。版本号是常量，
+不进任何判定分支——从 0.2.21 改成 0.2.22，不可能改变任何一个变异体的捕获
+结果。这是确定性的白跑，不是「差不多可以不跑」。
+
+**边界**：判据是内容级而非路径级。`Cargo.lock` 里任何非 assay 包的
+version / `name` / `checksum` 变化（依赖升级、新增依赖、feature 开关）一律
+照跑——换依赖等于换代码形态，变异结论真可能变，那恰是最该跑变异的情形
+（serde_json 1.0.154→1.0.157 那条安全修复就该跑，也确实跑了）。自测把
+「依赖升级必须照跑」「新增依赖必须照跑」钉成硬性用例；混入任何源码文件即
+照跑。`.md` 放行是因为 non_doc 口径本来就不让文档触发变异（D104），且
+release-please 必改 CHANGELOG / ROADMAP。
+
+**代价与风险**：一个判据脚本（含 9 例自测）+ changes job 一个分支。风险是
+判定写松了会把依赖升级也放进来，所以那两例负向自测不是可选项。跳过仍然
+打在 summary 里、状态栏仍是 skipped——跳过不等于通过，这条口径不变。

@@ -614,8 +614,13 @@ jobs:
       # 问题，所以用无头 Chrome 真打 PDF，再从纸面上数五条判据（控件没上纸 / 白底黑字 /
       # 折叠全展开 / 外链印 URL / 宽表没截断）。要 poppler 取文本与灰度。
       # 同样先跑 --selftest：三条假例各自判红在对应判据上，干净站点不误杀。
-      - name: 安装 poppler
-        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # 中文字体不是「锦上添花」，是这把尺子的量程：runner 的预装字体里只有
+      # `fonts-noto-color-emoji`（Ubuntu2404-Readme.md 的包清单），一个 CJK 字体都没有。
+      # 缺了它，PDF 的**文本层**照常抽得出汉字（③④⑤ 全绿），纸面上却一个字都画不出来——
+      # ② 量到的暗像素只剩拉丁字母与边框：实测 0.14%~0.46%，同一份产物本机 1.04%~1.74%。
+      # 差别不在样式，在「这台机器画不画得出中文」。先给量尺装上量程，再谈红绿。
+      - name: 安装 poppler 与中文字体
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils fonts-noto-cjk
 
       - name: 打印产出（八视图 × 亮暗，含负向自测）
         run: |

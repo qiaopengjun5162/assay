@@ -86,6 +86,18 @@ if [[ -z "${CHROME:-}" ]]; then
 fi
 [[ -n "${CHROME:-}" ]] || { echo "没找到 Chrome/Chromium，用 CHROME=... 指定" >&2; exit 2; }
 
+# 中文字体是这把尺子的量程，先报一句。缺了它，PDF 的**文本层**照样抽得出汉字
+# （③④⑤ 全绿），纸面上却一个字都画不出来，只剩拉丁字母与边框——② 只会报
+# 「暗像素 0.18%」，看起来像样式坏了。macOS 的字体走 CoreText、没有 fc-list，跳过。
+if command -v fc-list >/dev/null 2>&1; then
+  zh_fonts="$(fc-list :lang=zh 2>/dev/null | wc -l | tr -d ' ')"
+  echo "中文字体：${zh_fonts:-0} 个（fc-list :lang=zh）"
+  if [[ "${zh_fonts:-0}" -eq 0 ]]; then
+    echo "  注意：这台机器没有中文字体，汉字在纸上会是空白，② 会异常偏低。" \
+         "Linux 上装 fonts-noto-cjk；这不是样式坏了。"
+  fi
+fi
+
 TMP="$(mktemp -d)"
 cleanup() {
   if [[ "$KEEP" -eq 1 && -n "${OUT:-}" ]]; then

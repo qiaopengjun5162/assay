@@ -413,6 +413,15 @@ pub(crate) enum Command {
         #[arg(long, default_value = "default")]
         ruleset: String,
     },
+    /// 确权预检卡与合规自查表：写 <--out>/provenance.json
+    ///
+    /// 与 `check` 里那一步同一份实现。`check` 会重抓数据，只想给已有的批补这张卡时用它：
+    /// 事实取自 <--out>/items.jsonl，判不了的项留白。导出读到它就嵌进 `data.json`。
+    Provenance {
+        /// items.jsonl；省略则用 <--out>/items.jsonl
+        #[arg(long)]
+        items: Option<String>,
+    },
     /// AI 解读评测台：拿已有解读文本，用生产的同一把尺子重判
     ///
     /// 不调模型、不触网、不读 key。默认读 <--out>/explanations.json，

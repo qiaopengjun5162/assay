@@ -255,7 +255,7 @@ fn provenance_section(p: Option<&Provenance>) -> impl IntoView {
             <section class="panel boundary" aria-label="确权与合规清单">
                 <h2>"确权预检卡与合规自查表"</h2>
                 <p class="explain">
-                    "这批没生成清单——`check` 还没跑到这一步，或这是一批老产物。"
+                    "这批没生成清单——「check」还没跑到这一步，或这是一批老产物。"
                     "没有清单不等于没有问题。"
                 </p>
             </section>

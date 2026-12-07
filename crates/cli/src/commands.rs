@@ -404,18 +404,10 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 }
 
                 if !no_evidence {
+                    // 产品包第 5、6 项：确权预检卡 + 合规自查表。
+                    // 逐项事实 + 留白、不给结论的实现只在 `write_provenance` 一处。
                     let items = audit::read_items(&items_path)?;
-                    // 产品包第 5、6 项：确权预检卡 + 合规自查表。逐项事实 + 留白，
-                    // 不给结论。来源/开放级别的声明按平台标注的事实勾选，
-                    // 授权声明默认「未提供」——工具不替人宣称有授权。
-                    let decl = provenance::Declarations {
-                        source_declared: true,
-                        open_level_declared: true,
-                        authorization_declared: false,
-                    };
-                    let prov = provenance::build(&items, &decl)?;
-                    let prov_path = Path::new(&out).join("provenance.json");
-                    std::fs::write(&prov_path, provenance::to_json(&prov)?)?;
+                    let prov = write_provenance(&out, None)?;
                     let manual = prov
                         .rights
                         .items
@@ -1103,6 +1095,22 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
             print_checks(&items_path, &catalog_path, json, ruleset)?;
         }
+        Command::Provenance { items } => {
+            let prov = write_provenance(&out, items.as_deref())?;
+            let manual = prov
+                .rights
+                .items
+                .iter()
+                .chain(prov.compliance.items.iter())
+                .filter(|i| i.state == provenance::CheckState::Manual)
+                .count();
+            println!(
+                "确权卡 {} 项 / 合规表 {} 项（留白 {} 项）→ {out}/provenance.json",
+                prov.rights.items.len(),
+                prov.compliance.items.len(),
+                manual
+            );
+        }
         Command::Eval {
             file,
             items,
@@ -1127,6 +1135,33 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
 ///
 /// 完全复用生产路径的函数——`load_catalog` / `lag_days`（aggregate）与 `facts_for`（explain），
 /// 不在 CLI 里另写一遍部门截取或滞后计算。差一点，评测出的失败分布就和线上对不上。
+/// 写确权预检卡与合规自查表到 `<out>/provenance.json`。
+///
+/// `check` 与 `provenance` 子命令共用这一份实现：两处各写一遍的话，
+/// 「哪些项留白、声明怎么勾」迟早会分叉，而分叉的表现只是产物悄悄变样。
+///
+/// 声明口径：平台标了来源与开放级别就算「已标注」，授权声明默认「未提供」——
+/// 工具不替人宣称有授权。
+fn write_provenance(
+    out: &str,
+    items: Option<&str>,
+) -> assay_core::Result<assay_core::provenance::Provenance> {
+    let items_path = items.map_or_else(|| format!("{out}/items.jsonl"), str::to_string);
+    let items = audit::read_items(&items_path)?;
+    let decl = provenance::Declarations {
+        source_declared: true,
+        open_level_declared: true,
+        authorization_declared: false,
+    };
+    let prov = provenance::build(&items, &decl)?;
+    std::fs::write(
+        Path::new(out).join("provenance.json"),
+        provenance::to_json(&prov)?,
+    )?;
+    Ok(prov)
+}
+
+/// 从 items + catalog 重建事实字典（评测用）。
 fn build_eval_facts(items_path: &str, catalog_path: &str) -> assay_core::Result<eval::FactsMap> {
     let all = audit::read_items(items_path)?;
     // load_catalog 对「文件不存在 / 坏 JSON」都静默返回空 vec——生产的 explain 能容忍

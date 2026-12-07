@@ -92,6 +92,9 @@ bash scripts/demo-onstage.sh 你的数据.json
 
 # ③ 逐项列出检查命中
 ./assay checks --items out-mine/items.jsonl --catalog out-mine/catalog_snapshot.json
+
+# ④ 确权预检卡与合规自查表（只列机器可验的事实与留白项，不评分）
+./assay --out out-mine provenance
 ```
 
 不想下载二进制、本机有 Rust？在仓库根目录跑 `just reuse-demo`，用内置演示数据走完整条链。

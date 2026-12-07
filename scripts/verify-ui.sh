@@ -141,7 +141,7 @@ f.onload = async () => {
     const pressedMode = () => ts().filter(b => b.getAttribute('aria-pressed') === 'true')
       .map(b => b.dataset.mode);
     const rootTheme = () => doc.documentElement.getAttribute('data-theme');
-    const stored = () => { try { return w.localStorage.getItem('assay.theme'); } catch { return null; } };
+    const stored = () => { try { return w.localStorage.getItem('assay.v1.theme'); } catch { return null; } };
     const byMode = m => ts().find(b => b.dataset.mode === m);
     const state = () => 'theme=' + rootTheme() + ' pressed=' + pressedMode().join(',') +
       ' stored=' + stored();

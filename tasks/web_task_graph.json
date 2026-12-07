@@ -1714,7 +1714,7 @@
       "area": "quality",
       "kind": "a11y",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "无障碍基线复位",
       "why": "视觉改造最容易破坏的就是焦点顺序与跳转链接。改造完成后必须把基线重新钉一次。",
       "files": [

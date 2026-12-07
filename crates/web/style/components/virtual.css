@@ -1,0 +1,84 @@
+/* 虚拟滚动列表。
+ *
+ * 归 W034 所有。这层样式只管三件事，都在为「滚动时不白、不抽」服务。
+ *
+ * 1. **滚动由容器自己吃**（`overflow-y: auto` + `overscroll-behavior: contain`）。
+ *    滚到底不把整页带走，读者在列表里怎么甩都还停在列表里；不带 `contain` 时
+ *    触控板一甩到底，页面跟着往下滑，回来还得重新找位置。
+ * 2. **行不许被压扁**（`flex-shrink: 0`，列表用竖向 flex）。行高是量出来又写回几何的，
+ *    浏览器若因为容器定高而压缩行，几何与实际就对不上，越滚越偏。
+ * 3. **行壳的轨道与真实行同形**（48px 1fr auto，同 `views/board-row.css` 的 `.row`）。
+ *    W039 把真行接进来时，量到的行高就是真行高，不会突然换一套。
+ *
+ * `scrollbar-gutter: stable` 常留一条槽。不留的话，内容从「不满一屏」长到「超过一屏」
+ * 那一刻滚动条一出现，内容宽度骤减 15px，整列文字横移一次——那正是「抽动」。
+ *
+ * 焦点环走 `--ring`，与被聚焦的行/容器贴在同一个元素上：行不进 Tab 序列（组件给
+ * `tabindex="-1"`），所以进入列表靠容器上的焦点环确认「已经进来了」，随后方向键搬焦点，
+ * 环跟着走。行上再补一条左侧短横线，即使焦点环被裁掉半圈也看得出落在哪一行。
+ *
+ * 颜色只走令牌，红不参与——这张表本身不下判断。
+ */
+
+.vlist {
+  position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-1);
+  /* 吸顶筛选条之下留出余量，键盘跳进来时行不会被压到条后面 */
+  scroll-margin-top: 76px;
+}
+
+/* 键盘进来时给容器一圈环；鼠标点进来不给（`:focus-visible` 自己会分）。
+ * 容器本身没有边框变化，环是唯一能看出「焦点在列表上」的东西。 */
+.vlist:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.vlist-track {
+  display: flex;
+  flex-direction: column;
+}
+
+.vlist-row {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  gap: var(--s-3);
+  align-items: center;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--line);
+  color: inherit;
+  /* 定高容器里行会被压缩，压过之后量到的行高与实际显示的不是一回事 */
+  flex-shrink: 0;
+}
+
+/* 第一行不画上边框。判的是**行号**（组件给 `first`）而不是 `:first-child`——
+ * 滚到中间时渲染出来的第一个节点是第 300 行，它上面确实有行，那条线要留着。 */
+.vlist-row.first {
+  border-top: 0;
+}
+
+.vlist-row:focus-visible {
+  outline: none;
+  border-radius: var(--radius);
+  box-shadow: var(--ring);
+}
+
+/* 当前焦点行（不靠 `:focus-visible` 判，两者互补）：左侧一条短横线，
+ * 一环被裁掉半圈时也能定位。 */
+.vlist-row-focus:not(:focus-visible) {
+  box-shadow: inset 2px 0 0 var(--line-strong);
+}
+
+.vlist-empty {
+  margin: 0;
+  padding: var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}

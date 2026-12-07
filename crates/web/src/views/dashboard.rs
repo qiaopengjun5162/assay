@@ -1,12 +1,13 @@
-//! 概览图与判定规则，以及部门索引 / 部门页。
+//! 概览图与判定规则，以及部门索引。
+//!
+//! 部门页（`#/dept/<名>`）归 W048，实现落在 `views::dept`；部门索引（`#/depts`）归 W049。
 
 use crate::charts::{self, Bar};
-use crate::model::{Data, Row};
-use crate::pager;
-use crate::shell::{
-    boundary_notice, checks_section, fmt_num, pager_nav, row_view, urlencoding, Route,
-};
+use crate::model::Data;
+use crate::shell::{boundary_notice, checks_section, fmt_num, Route};
 use crate::ui::breadcrumb::Breadcrumb;
+use crate::ui::copy::dashboard as text;
+use crate::ui::kpi;
 use leptos::prelude::*;
 
 /// 把更新周期的原始码值翻成人话。data.json 里 key 是 `-1` / `999` / `6` 这类码，
@@ -18,16 +19,16 @@ use leptos::prelude::*;
 /// 和纯文字 key（`每年`）分得开，也让人看得懂这个码是什么意思。
 fn cycle_label(key: &str) -> String {
     let human = match key {
-        "-1" => Some("不更新"),
-        "999" => Some("长期停更"),
-        "1" => Some("每日"),
-        "6" => Some("每周"),
-        "30" => Some("每月"),
-        "365" => Some("每年"),
+        "-1" => Some(text::CYCLE_NEVER),
+        "999" => Some(text::CYCLE_LONG_STOPPED),
+        "1" => Some(text::CYCLE_DAILY),
+        "6" => Some(text::CYCLE_WEEKLY),
+        "30" => Some(text::CYCLE_MONTHLY),
+        "365" => Some(text::CYCLE_YEARLY),
         _ => None,
     };
     match human {
-        Some(h) => format!("{h}（{key}）"),
+        Some(h) => text::cycle_with_code(h, key),
         None => key.to_string(),
     }
 }
@@ -64,7 +65,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
     if cycles.len() > SLICE_CLASSES {
         let rest: u64 = cycles[SLICE_CLASSES..].iter().map(|(_, v)| *v).sum();
         cycles.truncate(SLICE_CLASSES);
-        cycles.push(("其他".to_string(), rest));
+        cycles.push((text::CYCLE_OTHER.to_string(), rest));
     }
     let cycle_slices = charts::slices(&cycles);
     let cycle_bounds = charts::arc_bounds(&cycle_slices);
@@ -83,7 +84,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
             (
                 format!("s{}", i % SLICE_CLASSES + 1),
                 s.label.clone(),
-                format!("{:.1}%", s.pct),
+                kpi::percent_text(s.pct),
             )
         })
         .collect();
@@ -119,21 +120,21 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
     let lag_max = lag_bars.iter().map(|b| b.value).max().unwrap_or(0);
 
     view! {
-        <section class="dash" aria-label="体检结果概览图">
+        <section class="dash" aria-label=text::REGION_LABEL>
             <div class="dash-head">
-                <h2>"一眼看懂这批数据"</h2>
-                <p class="hint">"下面四张图只读本页数据，不重新抓、不重新算；点部门条可直接筛到该部门。"</p>
+                <h2>{text::TITLE}</h2>
+                <p class="hint">{text::LEDE}</p>
             </div>
             <div class="dashgrid">
                 <div class="dcard">
-                    <h3>"更新周期分布"</h3>
+                    <h3>{text::CARD_CYCLE}</h3>
                     <div class="donut-row">
-                        <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="更新周期分布环形图">
+                        <svg class="donut" viewBox="0 0 120 120" role="img" aria-label=text::CARD_CYCLE_LABEL>
                             {cycle_arcs.into_iter().enumerate().map(|(i, d)| view! {
                                 <path d=d class=format!("slice s{}", i % SLICE_CLASSES + 1) />
                             }).collect_view()}
                             <text x="60" y="56" text-anchor="middle" class="donut-num">{fmt_num(data.summary.audited)}</text>
-                            <text x="60" y="70" text-anchor="middle" class="donut-cap">"个数据集"</text>
+                            <text x="60" y="70" text-anchor="middle" class="donut-cap">{text::DONUT_UNIT}</text>
                         </svg>
                         <ul class="legend">
                             {cycle_legend.into_iter().map(|(cls, label, pct)| view! {
@@ -144,8 +145,8 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                 </div>
 
                 <div class="dcard">
-                    <h3>"字段与声明对不对得上"</h3>
-                    <p class="dsub">"分母是全部 "{fmt_num(data.summary.audited)}" 条，不是榜上前 "{data.datasets.len()}" 条"</p>
+                    <h3>{text::CARD_MISMATCH}</h3>
+                    <p class="dsub">{text::MISMATCH_DEN_PRE}{fmt_num(data.summary.audited)}{text::MISMATCH_DEN_MID}{data.datasets.len()}{text::MISMATCH_DEN_SUF}</p>
                     <div class="bars">
                         {mism_bars.into_iter().map(|b: Bar| {
                             let w = charts::bar_pct(b.value, mism_max);
@@ -161,8 +162,8 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                 </div>
 
                 <div class="dcard">
-                    <h3>"停更最多的部门"</h3>
-                    <p class="dsub">"点部门名即可筛到该部门，看它的具体条目"</p>
+                    <h3>{text::CARD_DEPT}</h3>
+                    <p class="dsub">{text::CARD_DEPT_SUB}</p>
                     <div class="bars">
                         {dept_bars.into_iter().map(|b: Bar| {
                             let w = charts::bar_pct(b.value, dept_max);
@@ -181,8 +182,8 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                 </div>
 
                 <div class="dcard">
-                    <h3>"更新滞后分布"</h3>
-                    <p class="dsub">"只统计榜上 "{data.datasets.len()}" 条有日期的明细；无日期单列，不当成 0 天"</p>
+                    <h3>{text::CARD_LAG}</h3>
+                    <p class="dsub">{text::LAG_DEN_PRE}{data.datasets.len()}{text::LAG_DEN_SUF}</p>
                     <div class="bars hist">
                         {lag_bars.into_iter().map(|b: Bar| {
                             let w = charts::bar_pct(b.value, lag_max);
@@ -214,18 +215,18 @@ pub(crate) fn checks_page(data: Data, route: RwSignal<Route>) -> impl IntoView {
     }
     view! {
         <Breadcrumb route=route />
-        <h1 class="detail-title">"判定规则：每条结论的出处"</h1>
+        <h1 class="detail-title">{text::CHECKS_TITLE}</h1>
         <p class="lede">
-            "这里列出全部检查项、阈值、命中数和它在排序里的权重。"
-            "目录里任何一条，都能在这张表里找到它命中了哪些检查项。"
+            {text::CHECKS_LEDE_A}
+            {text::CHECKS_LEDE_B}
         </p>
-        <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
+        <p class="verify"><a class="btn" href="#/">{text::BACK_CATALOG}</a></p>
         {checks_section(&data.checks, total_checked, shown)}
-        <section class="panel boundary" aria-label="边界声明">
-            <h2>"这份报告不声称什么"</h2>
+        <section class="panel boundary" aria-label=text::BOUNDARY_LABEL>
+            <h2>{text::BOUNDARY_TITLE}</h2>
             <p class="explain">
-                "尺子的边界和尺子本身一样重要。下面四条是我们刻意不做的事——"
-                "看目录时请连这几条一起看，别把体检结论当成担保。"
+                {text::BOUNDARY_LEDE_A}
+                {text::BOUNDARY_LEDE_B}
             </p>
             <dl class="boundary-list">
                 {boundary_notice().iter().map(|(title, detail)| view! {
@@ -237,222 +238,4 @@ pub(crate) fn checks_page(data: Data, route: RwSignal<Route>) -> impl IntoView {
             </dl>
         </section>
     }
-}
-
-/// 部门索引 `#/depts`：首页只放前 12 个部门，这里放全量部门表。
-/// 数字全部来自 `byDept`（覆盖全量），榜单条目仍只列前 500 名。
-///
-/// 2,500 张卡片一次铺开，手机上要滑好几分钟才能找到一个部门；分页只控制
-/// **渲染多少张**，排序和「共 N 个部门」仍是全量——分页不改口径，只改一屏放几行。
-pub(crate) fn depts_index(
-    data: Data,
-    route: RwSignal<Route>,
-    page: RwSignal<usize>,
-    dept_page: RwSignal<usize>,
-) -> impl IntoView {
-    let by_dept = data.summary.by_dept.clone();
-    let mut names: Vec<String> = by_dept.keys().cloned().collect();
-    names.sort_by(|a, b| {
-        let sa = by_dept.get(a).map(|v| v.stopped).unwrap_or(0);
-        let sb = by_dept.get(b).map(|v| v.stopped).unwrap_or(0);
-        sb.cmp(&sa).then(a.cmp(b))
-    });
-    let count = names.len();
-    view! {
-        <Breadcrumb route=route />
-        <h1 class="detail-title">"全部部门"</h1>
-        <p class="lede">
-            "共 "{fmt_num(count as u64)}" 个部门，按停更数据集数量排序。"
-            "点部门看它的全量体检数字——这里统计覆盖全部数据集，不只是榜上前 500 名。"
-        </p>
-        <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
-        {move || {
-            let cur = pager::clamp_page(page.get(), count);
-            let (_, here) = pager::slice(&names, cur);
-            let cards = here
-                .iter()
-                .map(|name| {
-                    let d = by_dept.get(name).cloned();
-                    let href = format!("#/dept/{}", urlencoding(name));
-                    let pick = name.clone();
-                    let label = name.clone();
-                    let meta = d
-                        .map(|v| {
-                            format!(
-                                "{} 个数据集 · 停更 {} · 字段对不上 {}",
-                                v.n, v.stopped, v.mismatch
-                            )
-                        })
-                        .unwrap_or_default();
-                    view! {
-                        <a class="deptcard" href=href on:click=move |_| {
-                            // 换部门从第一页看起：接着上一个部门的页码，会让人以为点错了。
-                            dept_page.set(1);
-                            route.set(Route::Dept(pick.clone()));
-                        }>
-                            <div class="dname">{label}</div>
-                            <div class="dmeta">{meta}</div>
-                        </a>
-                    }
-                })
-                .collect_view();
-            view! {
-                <div class="deptgrid" id="board">{cards}</div>
-                {pager_nav(count, cur, page, "board", "部门分页", "dp")}
-            }
-        }}
-    }
-    .into_any()
-}
-
-/// 部门页：全量数字来自 `byDept`（覆盖全部部门），列表只能列出**榜上前 500 名**里的那几条。
-///
-/// 两个数不是一回事，必须在页面上说清：N 是全量，M 是榜上能看到的。
-/// 没进榜不等于没问题——榜单只发布前 500 名。上一轮「部门卡点进去只剩 1 条」
-/// 就是没说这句话，被读成「藏了 268 条」。
-pub(crate) fn dept_view(
-    data: Data,
-    name: &str,
-    route: RwSignal<Route>,
-    page: RwSignal<usize>,
-) -> impl IntoView {
-    let Some(d) = data.summary.by_dept.get(name).cloned() else {
-        return view! {
-            <Breadcrumb route=route />
-            <section class="panel">
-                <h1 class="detail-title">"找不到这个部门"</h1>
-                <p class="hint">"部门名要和数据集登记的一致。回目录用下拉框选，链接一定对。"</p>
-                <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
-            </section>
-        }
-        .into_any();
-    };
-
-    // 停更数量的名次：并列时按部门名定先后，写清楚，免得被当成「并列第 3」
-    let mut order: Vec<(&String, u64)> = data
-        .summary
-        .by_dept
-        .iter()
-        .map(|(k, v)| (k, v.stopped))
-        .collect();
-    order.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    let total_depts = order.len();
-    let rank = order
-        .iter()
-        .position(|(k, _)| k.as_str() == name)
-        .map(|i| i + 1)
-        .unwrap_or(0);
-
-    // 榜上属于这个部门的行。保留全局名次，行首数字要和榜单一致。
-    let listed: Vec<(usize, Row)> = data
-        .datasets
-        .iter()
-        .cloned()
-        .enumerate()
-        .filter(|(_, r)| r.dept == name)
-        .collect();
-    let shown = listed.len();
-    let audited = data.summary.audited;
-    let share = if audited == 0 {
-        String::new()
-    } else {
-        format!("{:.2}%", d.n as f64 / audited as f64 * 100.0)
-    };
-    let pct = |a: u64| {
-        if d.n == 0 {
-            String::new()
-        } else {
-            format!("{:.1}%", a as f64 / d.n as f64 * 100.0)
-        }
-    };
-    let empty_avg = d
-        .empty_avg
-        .map(|v| format!("{:.1}%", v * 100.0))
-        .unwrap_or_else(|| "无样例".to_string());
-    let dept_href = format!("#/?dept={}", urlencoding(name));
-    let hidden = d.n.saturating_sub(shown as u64);
-
-    view! {
-        <Breadcrumb route=route />
-        <h1 class="detail-title">{name.to_string()}</h1>
-        <p class="kicker">
-            "该部门共 "{fmt_num(d.n)}" 个数据集，占全量 "{share}" · 体检于 "
-            <span class="nw">{data.generated_at.clone()}</span>
-        </p>
-
-        {/* 与首页同一套语义：红只给「声明与实际不符」，停更降为琥珀。
-
-            两格都挂条件：值为 0 时是「这条没问题」，保持中性不染色。部门页
-            尤其明显——宁波这类部门不符数就是 0，写死 class 只会把 0 染成红。 */}
-        <section class="stats">
-            <div class={if d.stopped > 0 { "stat warn" } else { "stat" }}>
-                <div class="num">{fmt_num(d.stopped)}</div>
-                <div class="lbl">{format!("标了停更（占部门内 {}）", pct(d.stopped))}</div>
-            </div>
-            <div class={if d.mismatch > 0 { "stat bad" } else { "stat" }}>
-                <div class="num">{fmt_num(d.mismatch)}</div>
-                <div class="lbl">{format!("声明列数与实际不符（占 {}）", pct(d.mismatch))}</div>
-            </div>
-            <div class="stat">
-                <div class="num">{empty_avg}</div>
-                <div class="lbl">"样例级平均空值率"</div>
-            </div>
-            <div class="stat">
-                <div class="num">{fmt_num(rank as u64)}</div>
-                <div class="lbl">{format!("停更数量（共 {} 个部门）", fmt_num(total_depts as u64))}</div>
-            </div>
-        </section>
-
-        <p class="filter-note">
-            "这些是全量统计（"{fmt_num(audited)}" 个数据集都查过）。下面只列"
-            <b>"榜上前 500 名"</b>"里属于这个部门的 "<b>{shown.to_string()}</b>" 条；"
-            {(!name.is_empty() && hidden > 0).then(|| format!(
-                "另外 {hidden} 条未列入——目录只发布前 500 条，未列入不代表没问题，只代表事实标记没排进前 500。"
-            ))}
-            " 标记相同时按部门名定先后。"
-        </p>
-
-        {if shown == 0 {
-            view! {
-                <section class="panel">
-                    <h2>"这个部门的目录条目"</h2>
-                    <p class="hint">
-                        "该部门的 "{fmt_num(d.n)}" 个数据集都不在前 500 名内，所以这里没有可列的条目。"
-                        "这不等于它们没问题：目录只发布前 500 条。"
-                    </p>
-                    <p class="verify"><a class="btn" href="#/">"← 回目录"</a></p>
-                </section>
-            }
-            .into_any()
-        } else {
-            view! {
-                // 一个部门最多能占几十条榜上行（慈溪市 43 条），整段铺开在手机上
-                // 要滑很久才见到页脚；和榜单、部门索引共用同一套分页。
-                {move || {
-                    let cur = pager::clamp_page(page.get(), shown);
-                    let (_, here) = pager::slice(&listed, cur);
-                    let rows_view = here
-                        .iter()
-                        .map(|(i, r)| row_view(*i, r.clone(), route, ""))
-                        .collect_view();
-                    view! {
-                        <section class="board" id="board">
-                            <h2 class="section">"榜上前 500 名里的这个部门"</h2>
-                            {rows_view}
-                        </section>
-                        {pager_nav(shown, cur, page, "board", "部门目录分页", "gp")}
-                    }
-                }}
-                <p class="verify">
-                    <a class="btn" href=dept_href.clone()>"在目录里只看这 "{shown.to_string()}" 条"</a>
-                    <a class="btn" href="#/">"← 回目录"</a>
-                </p>
-            }
-            .into_any()
-        }}
-        <p class="hint">
-            "平均空值率只统计拿到样例的数据集（每份 5 行左右），拿不到样例的记作「无样例」，不是 0。"
-        </p>
-    }
-    .into_any()
 }

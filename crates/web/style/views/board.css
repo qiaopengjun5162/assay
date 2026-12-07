@@ -291,3 +291,20 @@
 .deptboard {
   margin: var(--s-6) 0 var(--s-2);
 }
+
+/* ---------- 导出条 ---------- */
+/* 表格上方那一行：一句「只带走筛出来的这 N 条」+ 两个按钮。
+ * 放在表里而不是页面顶部——导出的是这张表的内容，离开这张表去点它，
+ * 读者得自己确认一遍「它带走的是我刚筛的这批吗」，而那正是这条最容易错的地方。
+ * `flex-wrap` 是给 390 宽的：两个按钮宁可折行，也不把带条数的那句挤掉，
+ * 那句话才是判据。 */
+.board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-4);
+  margin: 0 0 var(--s-2);
+}
+.board-tools .coverage {
+  margin: 0;
+}

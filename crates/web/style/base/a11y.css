@@ -1,6 +1,6 @@
 /* 键盘与读屏：整站的焦点约定只写在这里。
  *
- * W089 会再补一次基线（焦点顺序、跳转链接），但规则本身现在就归位了：
+ * W089 会再补一次基线（焦点顺序、落点），但规则本身现在就归位了：
  * 焦点环散在各组件里时，同一种按钮会出现三种描边。
  */
 /* 键盘焦点：整站只认这一套描边。以前只有下拉框和部门卡有，链接/按钮靠浏览器
@@ -13,26 +13,5 @@ button:focus-visible,
   border-radius: 3px;
 }
 
-/* 跳过导航：平时藏起来，键盘按到才出现。榜单分页后一页 25 行，
- * 连上筛选条和页码条也有 60 来个焦点，一行行 Tab 过去没人受得了。 */
-.skip {
-  position: absolute;
-  left: 12px;
-  top: -48px;
-  z-index: 10;
-  background: var(--ink);
-  color: var(--bg);
-  padding: var(--p-10) var(--p-14);
-  border-radius: 0 0 8px 8px;
-  font-size: var(--fs-px-14);
-  font-weight: 600;
-}
-.skip:focus {
-  top: 0;
-  text-decoration: none;
-}
-
-/* main 被程序化聚焦时不要画描边——跳过来是为了读内容，不是为了看框 */
-main:focus {
-  outline: none;
-}
+/* 跳过导航与 main 的聚焦描边在 `layout/shell.css`：它们与骨架的几何绑在一起
+ * （绝对定位挂在 .wrap 上、落下来要压住顶栏），放在这里就与标记分家。 */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 无障碍复查：对七个视图跑 axe-core（WCAG 2.1 A/AA + best-practice）。
+# 无障碍复查：对八个视图 + 一个错误态跑 axe-core（WCAG 2.1 A/AA + best-practice）。
 #
 # **CI 的 wasm job 会跑这一关**（D53）：`ubuntu-latest` 自带 google-chrome，dist 在同一步
 # 已经构建好，额外代价只是一次 ~100KB 的 axe.min.js 下载。原来「CI 没有浏览器」的前提
@@ -9,7 +9,7 @@
 # 用法：just a11y            （或 scripts/a11y.sh）
 #       just a11y --selftest （先证明扫描抓得住一个已知违规，再相信它说出的 0）
 #       CHROME=/path/to/chrome scripts/a11y.sh
-# 退出码：0 = 七个视图 violations 均为 0；非 0 = 有违规或扫描没跑完。
+# 退出码：0 = 九个状态 violations 均为 0；非 0 = 有违规或扫描没跑完。
 set -euo pipefail
 
 PORT="${PORT:-8098}"
@@ -52,10 +52,12 @@ cat > "$DIST/_a11y.html" <<'HTML'
 <script>
 const ID = 'HuZoVx_QGmxtyEgbHu_Ulw%3D%3D';
 const D = '%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80';  // 宁波市统计局
-const MAP = {list:['/','榜单'],checks:['/#/checks','判定规则'],
+const MAP = {list:['/','目录'],checks:['/#/checks','判定规则'],
   detail:['/#/detail/'+ID,'详情'],proof:['/#/proof/'+ID,'证明'],
   dept:['/#/dept/'+D,'部门'],depts:['/#/depts','部门索引'],
-  proofs:['/#/proofs','证明索引']};
+  proofs:['/#/proofs','证明索引'],compare:['/#/compare','对比'],
+  // 错误态不是一条路由，得先造一次失败才挂得出来（见下面的探针）。
+  error:['/#/','错误面板']};
 const [path,name] = MAP[new URLSearchParams(location.search).get('r')||'list'];
 const f = document.getElementById('f');
 const sleep = ms => new Promise(r => setTimeout(r,ms));
@@ -70,6 +72,21 @@ f.onload = async () => {
   // 用户看到的帧同一帧。
   for (const a of doc.getAnimations()) { try { a.finish(); } catch (e) {} }
   await sleep(50);
+  // 配色（W013）：亮暗两套都得扫。一套里量到的对比度不能替另一套作保——深底上
+  // 过 AA 的灰搬到亮底上可能只剩 3:1，反过来也一样。直接写 data-theme 把页面钉在
+  // 某一档：这与读者点下那一格之后的静止帧是同一帧，不必去点按钮。
+  // 不写 `theme` 参数时保持页面自己的解析结果（缺省跟随系统）。
+  const theme = new URLSearchParams(location.search).get('theme');
+  if (theme === 'light' || theme === 'dark') {
+    doc.documentElement.setAttribute('data-theme', theme);
+    await sleep(60);
+    // 换色走的是 color / background 的过渡，`--virtual-time-budget` 下这些过渡帧
+    // 一步都不走：不推到底就会量到**上一档**的颜色（实测 light 档量出 #7aa2ff，
+    // 那是深色的强调色，报出一整页假违规）。上面那次 finish 发生在换色之前，
+    // 所以这里必须再推一次。
+    for (const a of doc.getAnimations()) { try { a.finish(); } catch (e) {} }
+    await sleep(60);
+  }
   await new Promise((res,rej)=>{const s=doc.createElement('script');
     s.src='/_axe.min.js'; s.onload=res; s.onerror=rej; doc.head.appendChild(s);});
   await sleep(400);
@@ -83,9 +100,93 @@ f.onload = async () => {
     img.id = 'a11y-probe-img';
     doc.body.appendChild(img);
   }
+  // 对话框探针（W067）：关着的 <dialog> 是 display:none，axe 会直接跳过——
+  // 不打开就等于没扫。所以先点开演示入口，**扫打开态**，并当场核两件人眼以外
+  // 才算得清的事：
+  //   1. 焦点跑不出框：Tab 走满一圈、Shift+Tab 再倒着走，每一步都必须还在 dialog 里，
+  //      且确实换过落点（原地不动也可能是陷阱没生效）。
+  //   2. Esc 关掉后焦点回到触发者。留在 <body> 上就是「读者得从头 Tab」。
+  // 用合成的 keydown 而不是真人按键：这里验的正是我们自己的处理函数（它们
+  // 自己搬焦点并 preventDefault），浏览器默认的 Tab 位移在这套扫描里不存在。
+  const KX = doc.defaultView.KeyboardEvent;
+  const press = (shift) => dlg.dispatchEvent(new KX('keydown',{key:'Tab',shiftKey:shift,bubbles:true}));
+  const focusable = (n) => n ? (n.id || n.className || n.nodeName) : 'null';
+  let trap = 'n/a';
+  let restore = 'n/a';
+  let aria = 'n/a';
+  let modalViolations = [];
+  const trig = doc.getElementById('modal-demo-trigger');
+  let dlg = null;
+  if (trig) {
+    trig.focus();
+    trig.click();
+    await sleep(150);
+    dlg = doc.querySelector('dialog[open]');
+    if (!dlg) {
+      trap = 'not-open';
+      aria = 'not-open';
+    } else {
+      const labelled = dlg.getAttribute('aria-labelledby');
+      aria = (dlg.getAttribute('aria-modal') === 'true' && labelled && doc.getElementById(labelled))
+        ? 'ok' : 'missing';
+      const seen = new Set([focusable(doc.activeElement)]);
+      let inside = dlg.contains(doc.activeElement);
+      for (let i = 0; i < 8; i++) {
+        press(false);
+        await sleep(8);
+        inside = inside && dlg.contains(doc.activeElement);
+        seen.add(focusable(doc.activeElement));
+      }
+      for (let i = 0; i < 5; i++) {
+        press(true);
+        await sleep(8);
+        inside = inside && dlg.contains(doc.activeElement);
+        seen.add(focusable(doc.activeElement));
+      }
+      trap = (inside && seen.size > 1) ? 'ok' : 'escaped:' + focusable(doc.activeElement);
+      const mr = await doc.defaultView.axe.run(dlg,{runOnly:{type:'tag',
+        values:['wcag2a','wcag2aa','wcag21a','wcag21aa','best-practice']}});
+      modalViolations = mr.violations;
+      dlg.dispatchEvent(new KX('keydown',{key:'Escape',bubbles:true}));
+      await sleep(80);
+      restore = (!doc.querySelector('dialog[open]') && doc.activeElement === trig) ? 'ok'
+        : 'lost:' + focusable(doc.activeElement);
+    }
+  }
+
+  // 错误面板探针（W025）：面板只在失败时挂载，不上传就打开这一档，扫到的是
+  // 一页正常目录——「错误态」等于没验。用一份缺 name 的最小坏文件调出它，
+  // 再展开折叠的诊断串：`<pre>` 平时是 display:none，axe 会直接跳过。
+  // File / DataTransfer 必须从 iframe 自己的 realm 造，跨 realm 的事件收不到。
+  // 面板有没有挂出来也进输出：`--dump-dom` 只导顶层文档，iframe 里的东西在
+  // 结果里看不见，不记一行就分不出「扫过错误面板」和「扫了一页正常目录」。
+  let panel = 'n/a';
+  if (new URLSearchParams(location.search).get('r') === 'error') {
+    const dt = new doc.defaultView.DataTransfer();
+    dt.items.add(new doc.defaultView.File(['{"datasets":[{"id":"a"}]}'], 'broken.json',
+      { type: 'application/json' }));
+    const inp = doc.querySelector('.load-btn input');
+    inp.files = dt.files;
+    inp.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
+    for (let i = 0; i < 200; i++) { await sleep(30); if (doc.querySelector('.load-error')) break; }
+    const raw = doc.querySelector('.errpanel-raw');
+    if (raw) raw.open = true;
+    await sleep(80);
+    panel = (raw && doc.querySelector('.load-error .errpanel-head')) ? 'ok' : 'missing';
+  }
+
+  // 主题切换会重新起一遍颜色过渡（topbar 的 `color`），关对话框也会留下正在跑的
+  // 过渡帧。扫描前再推一次终点：不推的话 light 档会间歇量到中间色，报出一批
+  // 页面本身并不存在的对比度违规。
+  for (const a of doc.getAnimations()) { try { a.finish(); } catch (e) {} }
+  await sleep(60);
+
   const r = await doc.defaultView.axe.run(doc,{runOnly:{type:'tag',
     values:['wcag2a','wcag2aa','wcag21a','wcag21aa','best-practice']}});
-  const out = ['===== '+name+' '+path, 'violations='+r.violations.length];
+  // 框内那一遍的违规并进总数：`violations` 是硬判据，不能只报页面那一遍。
+  r.violations = r.violations.concat(modalViolations);
+  const out = ['===== '+name+' '+path+' ['+(theme||'系统')+']', 'violations='+r.violations.length,
+    'focus_trap='+trap, 'focus_restore='+restore, 'dialog_aria='+aria, 'panel='+panel];
   for (const v of r.violations){
     out.push('- ['+v.impact+'] '+v.id+': '+v.help+' ('+v.nodes.length+' 处)');
     for (const n of v.nodes.slice(0,3)){
@@ -123,7 +224,7 @@ done
 
 fail=0
 
-# 负向自测：先证明这套扫描抓得住一个已知违规，再相信它对七个视图说出的 0。
+# 负向自测：先证明这套扫描抓得住一个已知违规，再相信它对九个状态说出的 0。
 # 不加这一关，「violations=0」既可能是页面没问题，也可能是 axe 压根没跑起来。
 if [ "${1:-}" == "--selftest" ]; then
   probe="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
@@ -139,7 +240,8 @@ if [ "${1:-}" == "--selftest" ]; then
   fi
 fi
 
-for r in list checks detail proof dept depts proofs; do
+for r in list checks detail proof dept depts proofs compare error; do
+ for t in light dark; do
   # `|| true` 不是「忽略错误」，是「不把退出码当判据」。桌面 Chrome 在 --dump-dom
   # 写完 stdout 之后会因 "Teardown watchdog expired" 以 2 退出（实测本机 100% 复现，
   # DOM 字节数完全正常）；`set -e` + `pipefail` 会把这个「写完才崩」当成失败，
@@ -147,20 +249,34 @@ for r in list checks detail proof dept depts proofs; do
   # 真正的判据是下面三条 grep，不是进程退出码。
   dom="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
         --virtual-time-budget=30000 --window-size=1300,1200 \
-        --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=$r" 2>/dev/null \
+        --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=$r&theme=$t" 2>/dev/null \
         | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')" || true
   echo "$dom"
   if ! echo "$dom" | grep -q '^violations=0$'; then
     fail=1
   fi
   if ! echo "$dom" | grep -q '^stray_placeholders=0'; then
-    echo "!! $r 渲染出未替换的占位符（Leptos 里把 {var} 写进了字符串字面量）" >&2
+    echo "!! $r（$t）渲染出未替换的占位符（Leptos 里把 {var} 写进了字符串字面量）" >&2
     fail=1
   fi
   if ! echo "$dom" | grep -q '===== DONE'; then
-    echo "!! $r 没跑完（页面没渲染出内容或浏览器提前退出）" >&2
+    echo "!! $r（$t）没跑完（页面没渲染出内容或浏览器提前退出）" >&2
     fail=1
   fi
+  # 错误态：面板没挂出来就说明这一档扫的是别的页面，等于没验。
+  if [ "$r" = "error" ] && ! echo "$dom" | grep -q '^panel=ok$'; then
+    echo "!! $r（$t）面板没有挂出来：$(echo "$dom" | grep '^panel=' || true)" >&2
+    fail=1
+  fi
+  # 对话框：焦点陷阱、归还、aria 三条都必须是 ok。缺入口（not-open）也算红——
+  # 那说明组件没挂进页面，这一轮等于没验。
+  for probe in focus_trap focus_restore dialog_aria; do
+    if ! echo "$dom" | grep -q "^$probe=ok$"; then
+      echo "!! $r（$t）$probe 不是 ok：$(echo "$dom" | grep "^$probe=" || true)" >&2
+      fail=1
+    fi
+  done
+ done
 done
 
 if [ "$fail" -ne 0 ]; then
@@ -169,5 +285,5 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 echo
-echo "✅ 七个视图 violations=0，无渲染残留。incomplete 项要人工确认，不能当通过——"
+echo "✅ 九个状态 × 亮暗两套 violations=0，无渲染残留。incomplete 项要人工确认，不能当通过——"
 echo "   四项的实测值见 docs/HANDOFF.md「incomplete 不等于通过」那张表（D54）。"

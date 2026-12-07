@@ -62,6 +62,7 @@ pub(crate) fn trail(route: &Route) -> Vec<Crumb> {
         Route::Depts => vec![root(), here("crumb.depts")],
         Route::Proofs => vec![root(), here("crumb.proofs")],
         Route::Checks => vec![root(), here("crumb.checks")],
+        Route::Compare => vec![root(), here("crumb.compare")],
         // 404 挂在根下面一级：读者至少能一眼看到「回数据集目录」这一级。
         Route::NotFound => vec![root(), here("crumb.notfound")],
         Route::Detail(_) => vec![root(), here("crumb.detail")],
@@ -107,6 +108,8 @@ pub(crate) fn href_for(route: &Route) -> String {
         Route::Depts => "#/depts".to_string(),
         Route::Proofs => "#/proofs".to_string(),
         Route::Checks => "#/checks".to_string(),
+        // 对比页的两批在查询串里，这里给的是不带批次的入口；视图会补上缺省的两批。
+        Route::Compare => "#/compare".to_string(),
         // `#/404` 自己也会解析成 NotFound（`404` 不是任何已知前缀），所以它是个稳定地址。
         Route::NotFound => "#/404".to_string(),
         Route::Detail(id) => format!("#/detail/{}", urlencoding(id)),
@@ -181,6 +184,7 @@ mod tests {
             Route::Depts,
             Route::Proofs,
             Route::Checks,
+            Route::Compare,
             Route::Detail("ds-42".into()),
             Route::Proof("prf-7".into()),
             Route::Dept("宁波市统计局".into()),
@@ -241,6 +245,7 @@ mod tests {
             Route::Depts,
             Route::Proofs,
             Route::Checks,
+            Route::Compare,
             Route::Detail("6qd_iu5TE26TThQaLD1zmA__".into()),
             Route::Detail("a/b c+d=e".into()),
             Route::Proof("prf-7".into()),
@@ -266,6 +271,7 @@ mod tests {
             "crumb.proof",
             "crumb.proofs",
             "crumb.checks",
+            "crumb.compare",
             "crumb.depts",
             "crumb.dept",
         ];

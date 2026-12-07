@@ -98,6 +98,13 @@ check-web-layers:
     python3 scripts/check-web-layers.py --selftest
     python3 scripts/check-web-layers.py
 
+# 平台边界零容忍：platform/ 之外出现 web_sys、或裸摸 window / document 就红，并给该搬去的
+# platform 出口。与 check-web-layers 分工：那边是分层基线（计数 / Leptos / 反向依赖），
+# 这边是入口唯一性（连 `use web_sys::…` 之后的裸调用一起挡）。分工写在脚本头。
+check-web-platform:
+    bash scripts/check-web-platform.sh --selftest
+    bash scripts/check-web-platform.sh
+
 # 变异测试：往源码里塞微小错误，考测试集抓不抓得住（覆盖率看不出这个）。
 # 不进 check：约 11 分钟，比其余门禁慢两个数量级；CI 有独立 job 必须跑。
 # 本机若单进程跑不满整轮（实测约 10 分钟会被中断）：just mutants --shards 2 --jobs 8
@@ -130,6 +137,17 @@ coverage:
 coverage-html:
     ./scripts/coverage.sh --html
 
+# 前端纯函数目录（charts / format / select）的行覆盖率地板：低于 95% 即红。
+# 为什么只盯这三个目录：它们不碰 DOM、不碰 Leptos，是前端唯一能在 native 上便宜测完
+# 的部分，也是「前端到底有没有被自动验证过」唯一可测的窗口；视图层另有浏览器走查兜底，
+# 纯函数层没有借口。地板值与依据写在脚本头部，只许往上抬。
+# 自带 --selftest：跌破地板 / 整目录消失 / 零可计行 / 空表都必须红，边界不许误杀。
+web-coverage:
+    ./scripts/web-coverage.sh
+
+web-coverage-selftest:
+    ./scripts/web-coverage.sh --selftest
+
 # 证明门禁：拒绝 sorry，内核必须 PASS
 proofs file="fixtures/expected.lean":
     cargo run --release -q -p assay -- check-proofs {{file}}
@@ -153,6 +171,20 @@ bundle:
 # 这个查「目录里的文件集合对不对」（文件 → 清单），孤儿文件只有这里能发现
 verify-bundle:
     cargo run --release -q -p assay -- verify-bundle --root web
+
+# 分享卡片：从当批 web/data.json 重渲 1200×630 的 og.png。换批次后跑一次——
+# 图上的数字和页面正文同一个来源，手抄的那份迟早停在上一批。
+# `--check` 只验不写盘（PNG 里嵌的输入摘要 / 尺寸 / index.html 的 og: meta 三样），
+# `--selftest` 证明它抓得住过期、无摘要、尺寸不对、meta 不同步四种坏卡。
+# 不进 `just bundle`：清单刻意不收 og.png，重渲不该动一次整仓哈希。
+og:
+    ./scripts/og-render.sh
+
+og-check:
+    ./scripts/og-render.sh --check
+
+og-selftest:
+    ./scripts/og-render.sh --selftest
 
 # 门禁负向自测：故意破坏产物，确认每道门禁真的会红（全在临时副本上做）。
 # 附带覆盖对账：`just check` 里新挂一道门禁，却没说清它靠什么证明会红，直接红。
@@ -217,7 +249,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-unsafe check-pr-target test check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -227,7 +259,7 @@ check:
     python3 scripts/gate-timing.py {{gates}}
     echo "全部通过"
 
-# 跨平台子集：macOS / Linux / WSL 都能跑的那 32 道，一条命令过一遍。
+# 跨平台子集：macOS / Linux / WSL 都能跑的那 36 道，一条命令过一遍。
 # 清单外的每一道都写了跳过理由（`bash scripts/check-local.sh --list`）；
 # 新增门禁不给归类，这条命令会直接红——不会悄悄少跑一道。
 check-local *ARGS:
@@ -407,6 +439,14 @@ wasm-offline-selftest:
 ui-shots *ARGS:
     bash scripts/ui-shots.sh {{ARGS}}
 
+# 200% 文字：七视图 × 两模式（字号 ×2 / 视口折半 + 2 倍像素比），判重叠、横向溢出、
+# 文字被截。前两道视觉门都假定字号是 15px，字放大一倍后容器写死的高度、并排挤着的
+# 标题与数字、ellipsis 兜着的长串才是出事的地方。跑前先 `just web`；
+# --selftest 给三条判据各造一个假例（固定高度截断 / 负外边距重叠 / 不换行溢出），
+# 外加一个省略号截断的警告例和一个干净页做正向对照——「永远红」的门禁也一样没用。
+ui-zoom *ARGS:
+    bash scripts/ui-zoom.sh {{ARGS}}
+
 # 桌面布局几何回归：1280px 视口把七个视图关键元素的盒模型量成数字，与基线逐项比。
 # 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
 # 它管 `ui-shots` 看不见的那一类：不溢出、不报错、截图「看着差不多」，
@@ -422,6 +462,13 @@ ui-geom *ARGS:
 # --selftest 是门禁的负向自测。
 verify-ui *ARGS:
     bash scripts/verify-ui.sh {{ARGS}}
+
+# 断网壳实测：装一次站点 → 503 断网重载 → 关监听断网重载，两段都必须仍能打开、
+# 且明确标着「离线 · 存档，不是新数据」。离线是既定场景，但离线能不能开只有这里验。
+# 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# --selftest 是门禁的负向自测：站点里删掉 sw.js，必须判红。
+verify-offline *ARGS:
+    bash scripts/verify-offline.sh {{ARGS}}
 
 # 1) 全量体检（真实网络，约 12 分钟；limit=0 表示全部）
 audit threads="8" limit="0":

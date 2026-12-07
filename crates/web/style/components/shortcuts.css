@@ -1,5 +1,114 @@
-/* shortcuts.css：归 W064 快捷键 所有，现在是空占位。
+/* shortcuts.css：归 W064 快捷键 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 两块：正文之后那一行入口 + 它打开的面板。
+ *
+ *   - 入口**入流**，不悬浮：悬浮在任何滚动位置都会压住一截正文（`ui-zoom` 的重叠
+ *     判定就是这么红的），落在正文之后、页脚之前则谁也盖不到，位置也不随滚动跳。
+ *   - 键帽用 `<kbd>` 的默认语义 + 一层浅底，深浅主题都跟着令牌翻；单键与组合键
+ *     用描边区分（组合键带修饰符号，读一眼就知道「这个在输入框里也能用」）。
+ *   - 说明表按「键帽 | 一句说明」两列排，键帽列给固定下限宽度，长短不一的行不会
+ *     把说明推得忽左忽右；窄屏下改为上下排，避免横向溢出。
+ *   - 颜色一律走令牌（`--panel` / `--line-strong` / `--ink-2` / `--bg-sunk`），
+ *     不写字面色值，暗色主题才跟着一起变。
  */
+
+.shortcuts-help {
+  display: flex;
+  margin: var(--s-5) 0 var(--s-3);
+}
+
+.shortcut-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--p-2) var(--s-3);
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  line-height: 1;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.shortcut-open:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.shortcut-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.shortcuts-lead {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.shortcuts-platform {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  background: var(--bg-sunk);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.shortcuts-list {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  gap: var(--s-2) var(--s-4);
+  align-items: baseline;
+  margin: 0;
+}
+
+.shortcuts-row {
+  display: contents;
+}
+
+.shortcuts-row dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* 关闭按钮那一行不是 dl 的成员，单独摆回块级。 */
+.shortcuts-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.shortcut-key {
+  display: inline-block;
+  min-width: 2.5rem;
+  padding: var(--p-2) var(--s-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-13);
+  text-align: center;
+  color: var(--ink);
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+}
+
+/* 组合键：输入框里也让路的那一类，描边深一档。 */
+.shortcut-key[data-single="false"] {
+  border-color: var(--line-strong);
+}
+
+@media (max-width: 520px) {
+  /* 窄屏：键帽自己占一行，说明另起一行，长短说明都不会被挤到屏外。 */
+  .shortcuts-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-1);
+  }
+
+  .shortcuts-row dd {
+    padding-bottom: var(--s-2);
+  }
+}

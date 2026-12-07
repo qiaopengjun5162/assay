@@ -259,6 +259,9 @@ pub fn check(manifest: &Manifest, actual: &[Entry]) -> Check;
   `verify-evidence` 只覆盖「引用 → 文件」一个方向，孤儿文件只有这里看得见。
 - 范围固定：`data.json`、`TopProofs.lean`、`evidence/**`、`reports/**`。清单不登记自己
   （哈希不收敛），不登记 favicon / og.png（换图会让整仓哈希动，淹没真信号）。
+  代价是这两张图不在双向闭包里，于是各有另一条约束：`og.png` 由 `scripts/og-render.sh`
+  从当批 `data.json` 重渲，PNG 里嵌着输入摘要，`og-check` 对不上就红（手放的图没有摘要，
+  同样红）；`favicon.svg` 只靠 diff 里看得见。
 - 纯函数：扫描目录在 CLI，判定在 core。所以它进 `check-arch` 的纯模块清单，
   也进变异测试的取样范围。
 
@@ -386,12 +389,13 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   `pub(crate)`，`#[component]` 的可见性随之带出 props 结构体。
   测试随被测函数搬到 shell（路由）与 board（导语）的 `mod tests`。见 D43、D58。
 - 数据只读 `data.json`；不做任何写操作、不调平台接口。
-- 七个视图：榜单（搜索/部门/排序/三个筛选，每页 25 条分页）、详情（六维体检卡 + 字段差异 +
+- 八个视图：榜单（搜索/部门/排序/三个筛选，每页 25 条分页）、详情（六维体检卡 + 字段差异 +
   AI 解读 + 证据 + 证明入口 + 报告下载）、证明（PASS、哈希、`TopProofs.lean` 原文按行号排版
   与定理名深链接、下载）、判定规则
   （10 条检查项与全量命中数）、部门（全量统计 + 本部门榜上条目分页）、部门索引 `#/depts`
-  （全量 2,500 个部门，分页）、证明索引 `#/proofs`（全部可证条目，分页）。后两个复用同一份
-  `data.json`，不是新口径。
+  （全量 2,500 个部门，分页）、证明索引 `#/proofs`（全部可证条目，分页）、批次对比
+  `#/compare?a=…&b=…`（两批七项计数并排，差值方向与「变好了／变坏了／没变」由纯函数判，
+  方向与结论是两个独立信号，不只靠颜色）。对比页只吃 `data.json` 的 `history`，不新增口径。
 - 分页的页数、区间、页码条是 `crates/web/src/pager.rs` 里的纯函数，native 可测
   （`just test` 覆盖 web）。三处列表共用同一套：榜单 500 条、部门索引 2,500 个、证明索引
   391 条。行号用**全局名次**，页码信号提升到根组件——从详情页返回时视图会重建，信号留在
@@ -414,7 +418,9 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   而 `depts` / `proofs` / `checks` 拿的是精确相等——`#/depts?dp=2` 会一路滑到 `Route::List`，
   症状是「点了部门页的下一页，页面跳回榜单」，而链接看着完全正常。
 - 首屏「点这里，现场验一条」与详情页「跳到证据，当场重算」只做路由切换 + 滚动到
-  `#evidence` 锚点，不碰证据链；验证按钮的行为不变。
+  `#d-evidence` 锚点，不碰证据链；验证按钮的行为不变。详情页七段的锚点统一带 `d-`
+  前缀（`d-verdict` / `d-dims` / `d-explain` / `d-schema` / `d-evidence` / `d-proof` /
+  `d-raw`），旧链接里的裸名字仍由 `state::anchors` 的 `LEGACY` 认。见 D106。
 - 变了的东西要说出来：`.pager-count` 与榜单的筛选命中数（`.filter-note` 里的
   `<span role="status">`）是 live region，改动后会播报。筛选那处只包数字、不包
   「清除筛选」按钮——整段包进去会把按钮文本一起读出来。见 D52。
@@ -422,18 +428,21 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   非 2xx / 不是展板数据），并给「重试」按钮。`verify-ui.sh` 用一份**没有** `data.json`
   的临时站点做负向验证——正向测试永远证明不了「失败时会怎样」。见 D51。
 - 浏览器前进/后退通过 `hashchange` 监听同步。`scripts/verify-ui.sh`（`just verify-ui`）
-  在无头 Chrome 里逐条点真实入口；`scripts/a11y.sh`（`just a11y`）跑 axe-core 扫七个视图；
-  `scripts/ui-shots.sh`（`just ui-shots`）在 390×844 断言七视图无横向溢出；
-  `scripts/ui-geom.sh`（`just ui-geom`）在 1280×900 把七视图关键元素的盒模型与
-  `crates/web/geometry-baseline.json` 逐项比（W006）。
+  在无头 Chrome 里逐条点真实入口；`scripts/a11y.sh`（`just a11y`）跑 axe-core 扫八个视图；
+  `scripts/ui-shots.sh`（`just ui-shots`）在 390×844 断言八视图无横向溢出；
+  `scripts/ui-geom.sh`（`just ui-geom`）在 1280×900 / 820×1180 / 390×844 三档各自
+  把八视图关键元素的盒模型与 `crates/web/geometry-baseline.json` 逐项比（W006/W091）。
   **CI 的 wasm job 四关都跑**——`ubuntu-latest` 自带 `google-chrome`，dist 也已经在同一步
   构建好，代价只是多几十秒（D53）。四关各管一件事：`a11y` 只扫描不点击、证明不了按钮
-  有用；`ui-shots` 只看窄屏会不会溢出；`ui-geom` 只看桌面尺寸有没有被顺手改掉。
+  有用；`ui-shots` 只看窄屏会不会溢出；`ui-geom` 只看盒模型有没有被顺手改掉——容器查询
+  上线后一个视图至少三套布局，只量一档等于只验了三分之一。
 
   几何基线只记由 CSS 算出来的量（宽度、内边距、外边距、字号、行高、圆角、边框），
   不记高度与命中数，行内元素的宽度也不比——否则数据集改个名、或换一台机器字体不同，
   就会红一片，而那种红与「布局真写坏了」长得一模一样。门禁一旦红在噪音上，几天后
-  就没人看输出了。改对了要前进基线（`just ui-geom --update`），并在提交里说明为什么。
+  就没人看输出了。每档各带一份容差（桌面 0.5 / 平板 0.8 / 窄屏 1.0，越窄的档百分比
+  轨道取整越明显），遇到「这一档本来就没有这块内容」时如实记跳过并计数，不按缺失判死。
+  改对了要前进基线（`just ui-geom --update --tier <档>`），并在提交里说明为什么。
 
 ### 3.12 `crates/api`
 

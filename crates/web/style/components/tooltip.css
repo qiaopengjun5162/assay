@@ -1,5 +1,87 @@
-/* tooltip.css：归 W061 图表提示框 所有，现在是空占位。
+/* 图表提示框（Tooltip）：归 W061 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 层本身 `pointer-events: none`：鼠标从锚点划进框不会经过 `pointerleave`，
+ * 框不会在半路上自己关掉。层里没有可点的东西，吃点击只会挡住图。
+ *
+ * 只动 `left` / `top` 两个属性做定位（由 Rust 算好再写进行内样式），这里不设
+ * `transform`：翻转时圆角与投影要真的换边，靠 transform 做的翻转对读屏与
+ * 命中框都不友好。
+ *
+ * 刻意不挂过渡：提示框是「瞄准就读」的东西，淡入的 120ms 会让连续扫读的读者
+ * 每次都慢半拍。也不受 `prefers-reduced-motion` 影响——显隐本来就是瞬时的。
+ *
+ * 颜色、间距、字号全部走令牌；没有 `--surface` 这一组，面板底色用 `--panel`。
  */
+.tip-anchor {
+  /* 相对定位只是兜底：层其实是 fixed，锚点自身不占额外空间。 */
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  /* 长按时手机会顺手选中标题文字，出现一片蓝底把提示框盖花。 */
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* 自己进 Tab 序列的那一版才有焦点环；锚点是链接时交给链接自己的 :focus-visible。 */
+.tip-anchor--focusable {
+  border-radius: var(--radius);
+  cursor: help;
+}
+
+.tip-anchor--focusable:focus-visible {
+  outline: var(--p-2) solid var(--accent);
+  outline-offset: var(--p-2);
+}
+
+.tip-layer {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: var(--s-1);
+  /* 216px：够放下一条完整标题，又不至于横跨半屏；上限之内由标题自己截断。 */
+  max-width: calc(var(--s-8) * 3);
+  padding: var(--s-2) var(--s-3);
+  border: var(--p-1) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-13);
+  line-height: var(--lh-snug);
+  /* 层不吃指针：划进框里仍算在锚点上。 */
+  pointer-events: none;
+}
+
+/* 翻转后投影跟着换边：投影永远朝着「锚点在的那一侧」投。 */
+.tip-layer[data-flip-x="true"] {
+  border-top-right-radius: 0;
+}
+
+.tip-layer[data-flip-y="true"] {
+  border-bottom-left-radius: 0;
+}
+
+.tip-title {
+  margin: 0;
+  font-weight: 600;
+  /* 纯函数已经按字符截断；这里再兜一层，避免超长单词把层撑宽。 */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tip-value {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-15);
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-12);
+}

@@ -1,8 +1,26 @@
-/* 可交互元素的三态：描边按钮、主按钮、文字按钮。
+/* 可交互元素的三态与禁用态：描边按钮、主按钮、文字按钮，以及全站兜底层。
  *
  * 按钮只承担两件事：给一个明确的下一步，给一条退路。所以全站只有一个实心按钮，
  * 其余一律描边——实心多了就没有主次，读者反而不知道该点哪儿，最后每个都点一遍。
+ *
+ * 三态编码顺序：焦点靠「环」，悬停靠「抬」，按下靠「沉」，禁用靠「不动」。
+ * 一态一种形状，不只换颜色：可变的颜色只有强调蓝一条，蓝用完了就无话可说；
+ * 位移与内阴影在灰阶截图里也读得出来，开高对比度时同样还在。
+ *
+ * 兜底层全部用 `:where()` 把特异性压到 0：组件自己写了同一个属性（`.pgbtn`、`a.chip`、
+ * `.row`、图表里的点与图例）就自动赢，这一层只补它们都没写的那一块。所以它跟局部
+ * 特殊态是叠加关系，不是覆盖关系——`.verify button[disabled]` 的 `cursor: progress`
+ * （进行中的那排按钮不是「不可用」）照样在。
  */
+
+/* 这一层的四个量。抬升量用令牌算，不写 `-1px`：位移跟着间距刻度走。 */
+:root {
+  --press-lift: calc(var(--p-1) * -1);
+  --press-sink: var(--p-1);
+  --ring-w: var(--p-2);
+  --ring-gap: var(--p-2);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -17,16 +35,30 @@
   line-height: 1.2;
   transition:
     background var(--dur-1) var(--ease-out),
-    border-color var(--dur-1) var(--ease-out);
+    border-color var(--dur-1) var(--ease-out),
+    translate var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
 }
-.btn:hover {
+.btn:hover:not(:disabled) {
   text-decoration: none;
   border-color: var(--ink-2);
   background: var(--bg-sunk);
+  translate: 0 var(--press-lift);
+}
+/* 按下时沉到基线以下，并用内阴影吃掉一点高度——按钮像被按进去，而不是只换了底色。 */
+.btn:active:not(:disabled) {
+  translate: 0 var(--press-sink);
+  box-shadow: inset 0 var(--p-1) var(--p-2) var(--line);
 }
 .btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: var(--ring-w) solid var(--accent);
+  outline-offset: var(--ring-gap);
+}
+/* 点不动的按钮：降对比度 + `not-allowed`。原生 `disabled` 本身已让读屏报「不可用」，
+ * 这里只负责让眼睛也知道——两件事都得有，缺一件就有一边被骗。 */
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* 主按钮用墨底而不是强调蓝：蓝色在这一页只表示「这里可以点（链接）」，
@@ -39,11 +71,14 @@
   font-size: var(--fs-15);
   padding: var(--p-11) var(--p-20);
 }
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: var(--ink-2);
   border-color: var(--ink-2);
   color: var(--bg);
   text-decoration: none;
+}
+.btn-primary:active:not(:disabled) {
+  box-shadow: inset 0 var(--p-1) var(--p-2) var(--line-strong);
 }
 
 .linkbtn {
@@ -56,7 +91,123 @@
   font-weight: 600;
   cursor: pointer;
   text-decoration: underline;
+  transition: translate var(--dur-1) var(--ease-out);
 }
-.linkbtn:hover {
+.linkbtn:hover:not(:disabled) {
   text-decoration-thickness: 2px;
+}
+.linkbtn:active:not(:disabled) {
+  translate: 0 var(--press-sink);
+}
+.linkbtn:focus-visible {
+  outline: var(--ring-w) solid var(--accent);
+  outline-offset: var(--ring-gap);
+  border-radius: var(--p-2);
+}
+.linkbtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---------- 全站兜底 ---------- */
+
+/* 兜底层认的是「可点」这一类元素：有去处（`a[href]`）、能按（`button`）、能展开
+ * （`summary`）、自称按钮（`[role="button"]`）、包着可切换控件的 label。
+ *
+ * 不带 `[tabindex="0"]` 进场：可滚动的 `role="region"` 区（预览表、命令块、表格壳）
+ * 整块抬 1px 会在自己的滚动容器里蹭边，它们只需要焦点环，而 reset 的全局环已经给到。 */
+:where(
+  a[href],
+  button:not(:disabled),
+  summary,
+  [role="button"]:not([aria-disabled="true"]),
+  label[class]:has(input:not(:disabled))
+) {
+  transition: translate var(--dur-1) var(--ease-out);
+}
+
+/* 悬停：抬 1px。只挂在 `(hover: hover)` 上——触屏点完会留一个「悬停」状态，
+ * 那时抬起是假信号。 */
+@media (hover: hover) {
+  :where(
+    button:not(:disabled),
+    summary,
+    [role="button"]:not([aria-disabled="true"]),
+    label[class]:has(input:not(:disabled))
+  ):hover {
+    translate: 0 var(--press-lift);
+  }
+}
+
+/* 按下：立刻沉回基线。`:active` 与 `:hover` 同时成立时必须给不同的形，
+ * 否则「按住了」和「划过」在屏幕上没有区别，点没点中只能等跳转才知道。 */
+:where(
+  a[href],
+  button:not(:disabled),
+  summary,
+  [role="button"]:not([aria-disabled="true"]),
+  label[class]:has(input:not(:disabled))
+):active {
+  translate: 0 var(--press-sink);
+}
+
+/* 焦点环：形状先于颜色。环是一圈 2px 实线，外侧再垫一圈底色当隔离带——
+ * 悬在强调蓝链接、深色按钮、红底告警块上时，蓝色环可能和底色贴色，垫一圈底色
+ * 才保证环永远有一侧可读。特异性按元素写（`button:focus-visible` 是 0,1,1）：
+ * 更高的组件级 `:focus-visible` 赢，更低的 `outline: none` 会被这一层重新画出来。 */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+label[class]:has(input:focus-visible) {
+  outline: var(--ring-w) solid var(--accent);
+  outline-offset: var(--ring-gap);
+  box-shadow: 0 0 0 var(--ring-gap) var(--panel);
+}
+
+/* 禁用：不可点、读屏知道。原生 `disabled` 由浏览器宣布；`aria-disabled` 只有属性、
+ * 拦不住点击，所以补 `pointer-events: none`——顺手也停掉了悬停抬起，「不动」本身
+ * 就是禁用最直白的形状。两个选择器都压在 `:where()` 里，`.facet-opt.off` 的
+ * 0.45 透明度与 `not-allowed` 仍是它自己的值。 */
+:where(button:disabled, [aria-disabled="true"]) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+:where([aria-disabled="true"]) {
+  pointer-events: none;
+}
+
+/* 减弱动效：环与底色的变化是瞬时的，位移取消后按钮也不再动。
+ * `transition: none` 要写在基础规则之后才盖得住它们（同特异性靠后者胜）。 */
+@media (prefers-reduced-motion: reduce) {
+  :where(
+    a[href],
+    button:not(:disabled),
+    summary,
+    [role="button"]:not([aria-disabled="true"]),
+    label[class]:has(input:not(:disabled))
+  ),
+  .btn,
+  .linkbtn {
+    transition: none;
+  }
+  :where(
+    a[href],
+    button:not(:disabled),
+    summary,
+    [role="button"]:not([aria-disabled="true"]),
+    label[class]:has(input:not(:disabled))
+  ):hover,
+  :where(
+    a[href],
+    button:not(:disabled),
+    summary,
+    [role="button"]:not([aria-disabled="true"]),
+    label[class]:has(input:not(:disabled))
+  ):active,
+  .btn:hover:not(:disabled),
+  .btn:active:not(:disabled),
+  .linkbtn:active:not(:disabled) {
+    translate: none;
+  }
 }

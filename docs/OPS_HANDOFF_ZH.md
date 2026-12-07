@@ -210,7 +210,7 @@ bash scripts/news-check.sh --export --gate -o out-news-real
    产出的审计包照样可交；加了但没装 Lean 会直接报错——那是**正确行为**，
    不要为了让链路跑通去注释掉证明步骤。
 
-### 一条命令跑三平台共用的子集（32 道）
+### 一条命令跑三平台共用的子集（36 道）
 
 ```bash
 just check-local          # 跑子集，逐项打印耗时

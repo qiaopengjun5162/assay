@@ -13,6 +13,7 @@ pub mod http;
 pub mod keys;
 pub mod media;
 pub mod raf;
+pub mod selection;
 pub mod storage;
 pub mod sw;
 pub mod url;

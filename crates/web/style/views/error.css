@@ -1,5 +1,125 @@
-/* error.css：归 W025 错误面板 所有，现在是空占位。
+/* error.css：载入失败面板。归 W025 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这一块只在出事时出现，所以它的第一职责不是好看，是**让人在三秒内知道该动手
+ * 的是谁**。骨架固定五行：归哪一边（徽标）→ 发生了什么的标题 → 机制 → 文件与地址
+ * → 下一步 + 两个动作。次序不许改：下一步必须压在机制下面，读者读完「为什么」
+ * 再读「怎么办」；反过来会先读到一句没有前提的指令。
+ *
+ * 红只给「你的文件」——那是要动手改的一边。环境问题一律警告色：同一份文件重发
+ * 一次可能就好，涂成红等于宣布「东西坏了」。
+ *
+ * 类名保留 `load-error`：`verify-ui` 的既有断言语义上读的是这块面板，换名字等于
+ * 让一条真实入口走查静默失效。`topbar.css` 里的 `.load-error` 仍是底色与文字的
+ * 兜底，这里按档覆盖。
+ *
+ * 原文折在 <details> 里，`pre` 必须能横滚：浏览器的异常栈没有换行点，
+ * 只靠折行会把面板顶成一条细长的高压线。
  */
+
+.errpanel {
+  max-width: var(--prose);
+  border-left-width: 4px;
+}
+
+/* 两档色调。红在 `.load-error` 兜底里已经是默认，这里补齐警告档。 */
+.errpanel.warn {
+  color: var(--ink-2);
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
+  border-left-color: var(--warn);
+}
+
+/* 标题行：徽标 + 标题。窄屏整行折到标题下方，标题自己不许被压成竖排。 */
+.errpanel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--p-8);
+  margin: 0 0 var(--p-6);
+}
+
+.errpanel-title {
+  font-size: var(--fs-15);
+  font-weight: 600;
+  color: var(--ink);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 机制与下一步各占一段，段距相同：合成一段后「下一步」会被读成补充说明。 */
+.errpanel-what,
+.errpanel-next {
+  margin: 0 0 var(--p-6);
+}
+
+.errpanel-next {
+  color: var(--ink);
+}
+
+/* 文件与请求地址：先标签后值，值可以任意位置断行（URL 没有空格）。 */
+.errpanel-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--p-6);
+  margin: 0 0 var(--p-10);
+  color: var(--ink-2);
+}
+
+.errpanel-label {
+  font-size: var(--fs-12);
+  letter-spacing: 0.02em;
+  opacity: 0.75;
+}
+
+.errpanel-where code {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+/* 动作行：按钮可以换行，别在窄屏上挤出容器。 */
+.errpanel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--p-8);
+  margin: 0 0 var(--p-6);
+}
+
+/* 复制本身失败时单独一行，压在动作下面：它不顶掉上面那条真正的失败。 */
+.errpanel-copyfail {
+  margin: 0 0 var(--p-6);
+}
+
+/* 折叠的原文。summary 是可点的，给焦点环与光标的默认外观之外补一条： */
+.errpanel-raw {
+  margin: 0;
+  border-top: 1px dashed var(--line);
+  padding-top: var(--p-6);
+}
+
+.errpanel-raw > summary {
+  cursor: pointer;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+
+.errpanel-raw > summary:hover {
+  color: var(--ink);
+}
+
+/* 等宽原文：横滚而不是折行，长栈折行会变成一小片读不出边界的东西。 */
+.errpanel-pre {
+  margin: var(--p-6) 0 0;
+  padding: var(--p-8) var(--p-10);
+  max-height: 12rem;
+  overflow: auto;
+  background: var(--bg-sunk);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  line-height: var(--lh-body);
+  color: var(--ink-2);
+  white-space: pre;
+}

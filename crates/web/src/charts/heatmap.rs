@@ -680,7 +680,7 @@ mod tests {
     fn system_dark_ramp_matches_the_manual_one() {
         let css = read_css();
         let media = block(&css, "@media (prefers-color-scheme: dark)");
-        let system = block(&media, ":root");
+        let system = block(&media, "html:not([data-theme=\"light\"])");
         let manual = block(&css, "html[data-theme=\"dark\"]");
         for level in 0..=LEVELS {
             assert_eq!(

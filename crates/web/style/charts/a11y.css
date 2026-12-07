@@ -1,5 +1,114 @@
-/* a11y.css：归 W060 图表等价表格 所有，现在是空占位。
+/* 图表的等价表格：视觉隐藏，但留在 Tab 序里。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 两条不能改的：
+ *   1. **只用 clip 隐藏，不 `display: none`**。`display: none` 的表读屏还能念，
+ *      键盘却到不了；`visibility: hidden` 连同焦点一起藏掉。这里保留盒子（1px），
+ *      聚焦时再把它整个展开——聚焦展开是这一块唯一的存在理由。
+ *   2. **浮层有底色**。展开后表会盖在图上，没有不透明底和边框就与下面的刻度、
+ *      柱条糊在一起，读者还是读不到。
+ *
+ * 表头统一左对齐、数据列统一右对齐：数值长短不齐时，右边缘落在同一条竖线上才比得出来。
+ * 上下标尺一律走 token，不写字面色值。
  */
+.chart-a11y {
+  /* 表格聚焦时绝对定位的锚点。不写 position 的话浮层会跑到最近的定位祖先上去，
+     在卡片里就是整页左下角。 */
+  position: relative;
+}
+
+/* 可见提示：只有键盘读者会先看到它，所以它是可见的而不是又一层视觉隐藏。 */
+.chart-a11y__hint {
+  margin: var(--s-1) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-11);
+}
+
+/* 视觉隐藏但可聚焦：1px 盒子 + clip，绘制不占位、焦点照样落到这里。 */
+.chart-a11y__table {
+  position: absolute;
+  /* 贴住容器左上角而不是原点：展开时不会从屏幕外划进来 */
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: var(--p-0);
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 聚焦（或里面的链接被聚焦）：恢复成一个真表，浮在图上。
+   `max-height` + `overflow: auto` 是给 500 行的散点表的：整表铺开会把页面顶出几屏。 */
+.chart-a11y__table:focus,
+.chart-a11y__table:focus-within {
+  z-index: 30;
+  width: min(100%, 44rem);
+  height: auto;
+  max-height: 70vh;
+  overflow: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-2);
+  clip-path: none;
+  white-space: normal;
+}
+
+/* 展开后的表：2px 强调色描边不够，改成 outline 会与卡片焦点环撞色，所以只留边框。 */
+.chart-a11y__table:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chart-a11y__table caption {
+  margin-block-end: var(--s-2);
+  color: var(--ink);
+  font-size: var(--fs-12);
+  text-align: start;
+}
+
+.chart-a11y__table th,
+.chart-a11y__table td {
+  padding: var(--s-1) var(--s-2);
+  border-block-end: 1px solid var(--line);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+
+.chart-a11y__table thead th {
+  /* 列头压一条粗线：横穿一张宽表时，读者靠它认出这是表头行 */
+  border-block-end: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: var(--fs-11);
+  text-align: start;
+}
+
+/* 行头是这一行的名字，左对齐；数据列右对齐，位数一眼可比。 */
+.chart-a11y__table th[scope="row"] {
+  color: var(--ink);
+  text-align: start;
+  white-space: normal;
+}
+
+.chart-a11y__table td {
+  color: var(--ink-2);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-a11y__note {
+  margin: var(--s-2) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-11);
+  line-height: 1.5;
+}
+
+/* 动效退化：不做展开动画，聚焦时直接出现（展开高度是 auto，动画要量高度）。 */
+@media (prefers-reduced-motion: reduce) {
+  .chart-a11y__table {
+    transition: none;
+  }
+}

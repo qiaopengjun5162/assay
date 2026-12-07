@@ -567,7 +567,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 分享卡片 / favicon | `web/og.png`、`web/favicon.svg`（`index.html` 里 copy-file） |
 | 无障碍门禁 | `scripts/a11y.sh`（`just a11y`） |
 | 390px 窄屏溢出回归 | `scripts/ui-shots.sh`（`just ui-shots`） |
-| 桌面布局几何回归 | `scripts/ui-geom.sh`（`just ui-geom`，基线 `crates/web/geometry-baseline.json`） |
+| 三档布局几何回归（1280 / 820 / 390） | `scripts/ui-geom.sh`（`just ui-geom`，基线 `crates/web/geometry-baseline.json`，每档一份、各带容差） |
 | 真实入口走查（点击 / 翻页 / 上传） | `scripts/verify-ui.sh`（`just verify-ui`，`--live` / `--selftest`） |
 | 发版 PR / 二进制资产 | `.github/workflows/release-please.yml`、`release.yml`、`.release-please-{config,manifest}.json`、`docs/RELEASE_CHECKLIST.md` |
 
@@ -656,7 +656,7 @@ done
 人眼两项：
 
 - 手机宽度（≈390–500px）下：案例卡两栏要上下堆叠，8 张数字卡两列，页面不能左右晃。
-- 分享出去：`index.html` 的 og: 标签要能在微信/Twitter 展开成卡片（改文案后重新生成 `web/og.png`）。
+- 分享出去：`index.html` 的 og: 标签要能在微信/Twitter 展开成卡片。卡片不许手改：`./scripts/og-render.sh` 从当批 `data.json` 重渲 `web/og.png`，`./scripts/og-render.sh --check` 验输入摘要 / 尺寸 / meta 三样；改文案就是改脚本里的模板再重渲。
 
 ### 无障碍复查（改前端结构后必做）
 

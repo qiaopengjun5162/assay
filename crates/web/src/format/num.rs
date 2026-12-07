@@ -33,7 +33,6 @@ pub(crate) fn fmt_num(n: u64) -> String {
 /// 分母为 0 时不算出一个 `NaN` 交给调用方：NaN 参与任何比较都是 false，
 /// 它会安静地穿过「> 阈值」这类判断，把「算不了」变成「没命中」。
 /// 返回 `None` 让调用方必须正面处理这种情况。
-#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。
 pub(crate) fn pct(part: f64, whole: f64) -> Option<f64> {
     if whole == 0.0 || !part.is_finite() || !whole.is_finite() {
         return None;
@@ -43,10 +42,9 @@ pub(crate) fn pct(part: f64, whole: f64) -> Option<f64> {
 
 /// 可选百分比 → 页面上的数字位：`None` 与 NaN 都印 `—`，绝不印 `0.0%`。
 ///
-/// 接口与 `shell::pct_or_dash` **逐字兼容**（收 `Option<f64>`，内部乘 100），
-/// 因为视图侧要到 W037/W039 才换调用；换过来时页面数字不许变样。
-/// 差别只在新增的 NaN 防护：`Some(f64::NAN)` 在旧实现里会印 `NaN%`。
-#[allow(dead_code)] // W037/W039 接视图时启用；本任务只动 format/。
+/// 接口与 `shell::pct_or_dash` **逐字兼容**（收 `Option<f64>`，内部乘 100）：
+/// 换调用时页面上的数字不许变样。差别只在新增的 NaN 防护——
+/// `Some(f64::NAN)` 在旧实现里会印 `NaN%`。
 pub(crate) fn pct_or_dash(v: Option<f64>) -> String {
     match v {
         Some(x) if x.is_finite() => format!("{:.1}%", x * 100.0),

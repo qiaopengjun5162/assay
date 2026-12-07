@@ -32,6 +32,7 @@
 use crate::model::Row;
 use crate::shell::fmt_num;
 use crate::state::anchors::Section;
+use crate::ui::copy::detail_schema as text;
 use leptos::prelude::*;
 
 /// 一个对不上的列属于哪一侧。
@@ -50,16 +51,16 @@ impl Side {
     /// 表里的单字标记。单字是为了让 92 行的表还能扫得动。
     pub(crate) fn mark(self) -> &'static str {
         match self {
-            Side::Missing => "缺",
-            Side::Extra => "多",
+            Side::Missing => text::MARK_MISSING,
+            Side::Extra => text::MARK_EXTRA,
         }
     }
 
     /// 悬停与读屏用的整句。单字离开图例就没有含义，读屏更读不出字形。
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Side::Missing => "声明里有、样例里没有",
-            Side::Extra => "样例里有、声明里没有",
+            Side::Missing => text::LABEL_MISSING,
+            Side::Extra => text::LABEL_EXTRA,
         }
     }
 
@@ -188,42 +189,37 @@ pub(crate) fn same_reading(d: &SchemaDiff) -> bool {
 /// 给它一个确定值会让人照着它算。
 pub(crate) fn counts_line(d: &SchemaDiff) -> String {
     let matched = if d.counts_conflict {
-        format!("约 {}", fmt_num(d.matched as u64))
+        text::about(&fmt_num(d.matched as u64))
     } else {
         fmt_num(d.matched as u64)
     };
-    format!(
-        "声明 {} 列 · 样例 {} 列 · 对上 {} · 缺 {} · 多 {}",
-        fmt_num(d.declared_cols as u64),
-        fmt_num(d.sample_cols as u64),
-        matched,
-        fmt_num(d.missing() as u64),
-        fmt_num(d.extra() as u64),
+    text::counts_line(
+        &fmt_num(d.declared_cols as u64),
+        &fmt_num(d.sample_cols as u64),
+        &matched,
+        &fmt_num(d.missing() as u64),
+        &fmt_num(d.extra() as u64),
     )
 }
 
 /// 冲突说明。列数是真的对不上，就不许让读者自己去做减法。
-pub(crate) const CONFLICT_NOTE: &str =
-    "产物的列数与字段清单对不上：下面按清单逐列列出，缺 / 多的个数以清单为准，总数只作参考。";
+pub(crate) const CONFLICT_NOTE: &str = text::CONFLICT_NOTE;
 
 /// 「对上」到底对上了什么。
-pub(crate) const NAME_ONLY_NOTE: &str =
-    "对上只按列名相等来数，不含类型与含义；名字一样不代表这两列装的是同一种东西。";
+pub(crate) const NAME_ONLY_NOTE: &str = text::NAME_ONLY_NOTE;
 
 /// 没有声明列时的说明。
-pub(crate) const NO_BASIS_NOTE: &str =
-    "平台没给字段清单，这一条没有声明可对照——不是全对，是没得比。";
+pub(crate) const NO_BASIS_NOTE: &str = text::NO_BASIS_NOTE;
 
 /// 全部同名时的说明。
-pub(crate) const SAME_NOTE: &str = "两边逐列同名，没有缺也没有多。";
+pub(crate) const SAME_NOTE: &str = text::SAME_NOTE;
 
 /// 清单是空的、但两边列数不一样时的说明。这时「一列都不差」是假象：
 /// 差的那几列没有名字，清单里也就没有它们。
-pub(crate) const COUNTS_ONLY_NOTE: &str =
-    "清单里一列对不上的都没记，可上行的两个列数并不相等——逐列清单没记全，只能看计数。";
+pub(crate) const COUNTS_ONLY_NOTE: &str = text::COUNTS_ONLY_NOTE;
 
 /// 图例：把两个单字标记摊开说一次。单字离开图例只剩猜。
-pub(crate) const LEGEND: &str = "缺 = 声明里有、样例表头里没有；多 = 样例表头里有、声明里没有。";
+pub(crate) const LEGEND: &str = text::LEGEND;
 
 /// 逐列对照面板。
 ///
@@ -254,12 +250,12 @@ pub(crate) fn SchemaCompare(row: Row) -> impl IntoView {
     let row_count = fmt_num(rows.len() as u64);
 
     view! {
-        <section class="panel schema-compare" id=Section::Mismatch.id()>
+        <section class="panel schema-compare">
             <h2>
                 {title}
                 <a class="sec-link" href=href
-                   aria-label=format!("{title}这一段的直链")
-                   title="这一段的直链：复制地址栏就能把它单独发给别人">"#"</a>
+                   aria-label=text::section_link_label(title)
+                   title=text::SECTION_LINK_TITLE>"#"</a>
             </h2>
             <p class="schema-counts">{counts}</p>
             {conflict.then(|| view! { <p class="schema-note schema-conflict">{CONFLICT_NOTE}</p> })}
@@ -269,14 +265,14 @@ pub(crate) fn SchemaCompare(row: Row) -> impl IntoView {
                     <p class="schema-note schema-empty">{NO_BASIS_NOTE}</p>
                     {(!rows.is_empty()).then(|| view! {
                         <p class="schema-hint">
-                            "样例表头给了 " {sample.clone()} " 列，全是声明里没有的："
+                            {text::sample_only_head(&sample)}
                         </p>
                         <ul class="schema-plain">
                             {rows.iter().map(|r| view! { <li>{r.name.clone()}</li> }).collect_view()}
                         </ul>
                     })}
                     {(rows.is_empty() && d.sample_cols == 0).then(|| view! {
-                        <p class="schema-hint">"样例也没给表头，两样都没有。"</p>
+                        <p class="schema-hint">{text::NOTHING_AT_ALL}</p>
                     })}
                 }.into_any(),
                 Frame::Same => view! {
@@ -285,17 +281,18 @@ pub(crate) fn SchemaCompare(row: Row) -> impl IntoView {
                 Frame::Rows => {
                     // 表本体抽成函数：长表要包一层 `<details>`，而 `AnyView`
                     // 不能 clone，两条分支各画一次更直白。
-                    let caption = format!(
-                        "逐列对照：{declared} 列声明 / {sample} 列样例，缺 {} 列、多 {} 列",
-                        fmt_num(missing as u64),
-                        fmt_num(extra as u64)
+                    let caption = text::caption(
+                        &declared,
+                        &sample,
+                        &fmt_num(missing as u64),
+                        &fmt_num(extra as u64),
                     );
                     // `<details>` 只在长表上出现：12 行以内折叠比内容还占位置。
                     // 长表默认折叠，但表本身仍在 DOM 里，页面内查找与读屏跳转都找得到。
                     if long {
                         view! {
                             <details class="schema-more">
-                                <summary>"展开逐列对照（" {row_count.clone()} " 行）"</summary>
+                                <summary>{text::expand(&row_count)}</summary>
                                 {table_view(&rows, caption)}
                             </details>
                         }
@@ -333,8 +330,8 @@ fn table_view(rows: &[ColumnRow], caption: String) -> impl IntoView {
                 <thead>
                     <tr>
                         <th scope="col" class="schema-no">"#"</th>
-                        <th scope="col">"列名"</th>
-                        <th scope="col" class="schema-mark-col">"标记"</th>
+                        <th scope="col">{text::TH_NAME}</th>
+                        <th scope="col" class="schema-mark-col">{text::TH_MARK}</th>
                     </tr>
                 </thead>
                 <tbody>{body}</tbody>

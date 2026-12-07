@@ -1,7 +1,46 @@
-/* 浏览器内重算哈希的那一排控件。
+/* 浏览器内重算的控件与失败面板。
  *
- * W044 会把失败信息改成「第几步、哪个文件」，但布局归这里：
- * 按钮、状态徽标、复制命令三者必须同行可换行，窄屏下不互相挤压。
+ * 布局归这里：按钮、状态徽标、复制命令三者必须同行可换行，窄屏下不互相挤压。
+ *
+ * 失败面板四类（文件不在 / 读不到字节 / 哈希不同 / 剪贴板不可用）共用一套骨架：
+ * 标题行（徽标 + 第几步 + 文件名）→ 出了什么事 → 下一步做什么 → 两条退路（重试 / 复制）。
+ * 骨架共用是为了让四类看起来是同一件事的四种原因，读者扫一眼就知道该看哪一行，
+ * 而不是每次都重新找「下一步」在哪。
+ *
+ * 红只给哈希不同——只有它意味着声明与实际不一致；文件不在与读不到字节还没走到
+ * 「这份证据被动过」那一步。把四类都涂成红色，红的信号就贬值了。
  */
-.verify { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+.verify { display: flex; gap: var(--p-10); align-items: center; flex-wrap: wrap; margin: var(--p-10) 0; }
 .verify button[disabled] { opacity: .55; cursor: progress; }
+
+.verify-fail {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  padding: var(--p-12) var(--p-14);
+  margin: var(--p-10) 0 var(--s-3);
+  max-width: var(--prose);
+  font-size: var(--fs-px-14);
+  color: var(--ink-2);
+}
+.verify-fail.bad { border-left-color: var(--bad); background: var(--bad-bg); }
+
+/* 标题行：徽标 + 步骤 + 文件名。窄屏逐项换行，文件名按任意位置断，不撑破面板。 */
+.verify-fail-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--p-8);
+  margin: 0 0 var(--p-6);
+}
+.verify-fail-step { font-weight: 600; color: var(--ink); }
+.verify-fail-file { color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* 现象与下一步各占一行：合成一段后「下一步」会被读成现象的补充说明。 */
+.verify-fail-why { margin: 0 0 var(--p-6); }
+.verify-fail-next { margin: 0 0 var(--p-10); }
+
+.verify-fail-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--p-8); margin: 0;
+}
+
+/* 复制命令自己失败时的那一行。单独一行、在动作下方：它不顶掉上面的重算失败。 */
+.verify-fail-copy { margin: var(--p-8) 0 0; }

@@ -22,6 +22,7 @@
 
 #![allow(dead_code)]
 
+use crate::ui::copy::toast as text;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -85,8 +86,8 @@ impl Tone {
     /// 当事人不会只听到一句「已复制」却不知道是成是败。
     pub const fn label(self) -> &'static str {
         match self {
-            Tone::Ok => "完成",
-            Tone::Fail => "失败",
+            Tone::Ok => text::OK,
+            Tone::Fail => text::FAIL,
         }
     }
 }
@@ -235,7 +236,7 @@ pub fn ToastHost() -> impl IntoView {
         <div
             class="toasts"
             role="region"
-            aria-label="操作回执"
+            aria-label=text::REGION_LABEL
             aria-live="polite"
             aria-relevant="additions text"
         >
@@ -315,7 +316,7 @@ fn ToastRow(toast: Toast, on_dismiss: Callback<u64>) -> impl IntoView {
                 <span class="toast-sr">{toast.tone.label()}</span>
                 {toast.message}
             </span>
-            <button class="toast-x" type="button" aria-label="关闭" on:click=move |_| close()>
+            <button class="toast-x" type="button" aria-label=text::CLOSE on:click=move |_| close()>
                 <Icon name="close" />
             </button>
         </div>

@@ -249,7 +249,7 @@
       "area": "foundation",
       "kind": "refactor",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "web_sys 只许出现在 platform 层",
       "why": "「前端只做调用」的前提是有一个能被 grep 验证的收口点。web_sys 散在视图里，任何一次改版都会重新长出直接操作 DOM 的代码。",
       "files": [
@@ -392,7 +392,7 @@
       "area": "design",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "深色模式与三态切换",
       "why": "只有浅色等于把一半使用场景（夜间、投屏、开发终端）排除在外。三态 auto/light/dark 且跟随系统变化，是配得上「工具」而不是「网页」的最低要求。",
       "files": [
@@ -446,7 +446,7 @@
       "area": "shell",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "应用骨架组件化",
       "why": "app.rs 现在同时做组合根、布局与文案，任何一个视图改动都要碰它。骨架抽成组件后，组合根只剩状态与分派。",
       "files": [
@@ -586,7 +586,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "骨架屏贴合真实布局",
       "why": "现在的骨架块与真实内容尺寸不同，加载完成会跳一下。骨架的意义是消除布局位移，不是画几个灰条。",
       "files": [
@@ -603,7 +603,7 @@
       "area": "shell",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "错误面板与可读的失败",
       "why": "加载失败现在只是一行红字加原始错误。失败信息要分清「文件格式不对」和「网络没通」，否则用户只会重试。",
       "files": [
@@ -620,7 +620,7 @@
       "area": "board",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "数据表组件与分页器合一",
       "why": "榜单表头不粘、排序只能靠一个下拉、分页条自成一套。列定义驱动的表格组件才能让排序、密度、虚拟滚动都挂在一个地方。",
       "files": [
@@ -631,7 +631,8 @@
       "accept": "表头粘性且带 aria-sort；列定义到单元格数量的映射有单测；分页器成为表格的一部分，pager.rs 不再被视图直接引用",
       "deps": [
         "W002"
-      ]
+      ],
+      "done": "表头粘性 + aria-sort + 列定义驱动格数；分页器并进 ui::table，pager.rs 只经表格 re-export，视图里 crate::pager 零命中；11 条纯函数单测"
     },
     {
       "id": "W027",
@@ -737,7 +738,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "分段排序控件",
       "why": "三种排序现在是一个下拉框，键盘要按三下才换一次。分段控件一眼看全，左右键即切。",
       "files": [
@@ -756,7 +757,7 @@
       "area": "board",
       "kind": "perf",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "虚拟滚动",
       "why": "分页把 500 行切成 20 页，跨页比较就得来回点。虚拟滚动让一整批数据在同一屏里滚动可读，同时不牺牲首屏速度。",
       "files": [
@@ -774,7 +775,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "榜单行：三个数字对齐",
       "why": "空值率、滞后天数、得分现在是三个各自为政的文本。等宽数字加小数点对齐，扫一眼才能比较。",
       "files": [
@@ -811,7 +812,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "KPI 条组件化",
       "why": "首页六个数字各写一遍格式与标签，改一次口径要改六处。KPI 做成组件后，数字只从格式化模块来。dashboard.rs 自己就是那个「六处拼接」的现场，组件化的落脚点在这里。",
       "files": [
@@ -829,7 +830,7 @@
       "area": "board",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "导出当前筛选为 CSV 与 JSON",
       "why": "评审要带走的是「我看到的那一屏」，不是整批。导出必须等于当前筛选集合，且全程在浏览器里完成。",
       "files": [
@@ -847,7 +848,7 @@
       "area": "detail",
       "kind": "refactor",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "详情页信息架构重排",
       "why": "详情页现在把字段、样例、证据、证明、AI 解读平铺成等权区块，读者不知道先看哪。顺序本身就是结论：先结论，再证据，最后解读。",
       "files": [
@@ -919,7 +920,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "证据时间线",
       "why": "抓取时间、字节数、哈希现在是三行键值对，读不出「什么时候抓的、抓到了什么」。时间线把这些按发生顺序排出来。",
       "files": [
@@ -938,7 +939,7 @@
       "area": "detail",
       "kind": "harden",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "浏览器重算失败的定位",
       "why": "重算失败只显示「不一致」，用户无法判断是文件被改还是命令拼错。失败要说清第几步、哪个文件。",
       "files": [
@@ -1007,7 +1008,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "部门页",
       "why": "部门维度现在是首页一小块卡片，点进去只有名单。部门页要给出这个部门的问题构成与最严重的几条。",
       "files": [
@@ -1024,7 +1025,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "部门索引页",
       "why": "十二个部门卡现在是首页的附属品，没有自己的入口，也没法排序。索引页让「按部门看」成为一条正经路径。",
       "files": [
@@ -1058,7 +1059,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "批次对比页",
       "why": "历史曲线已经记了七项计数，但没有一页能并排看两个批次差在哪。对比页是「这周到底变好了没有」的回答。",
       "files": [
@@ -1096,7 +1097,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "历史折线图重构",
       "why": "现在的历史图是一条没有坐标的 sparkline，看不出降了多少。折线图要带轴、带区间、带可读的悬停值。",
       "files": [
@@ -1215,7 +1216,7 @@
       "area": "viz",
       "kind": "a11y",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "每张图都有等价表格",
       "why": "SVG 对读屏基本等于一张图。图表可访问性的正解不是加 aria-label，而是提供能读的等价数据表。",
       "files": [
@@ -1238,7 +1239,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "图表提示框",
       "why": "图上读数现在只能靠估。提示框要同时支持鼠标、键盘与触摸，而且不能越出容器。",
       "files": [
@@ -1293,7 +1294,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "快捷键系统",
       "why": "快捷键散在 on:keydown 里，冲突与输入框误触都会发生。统一注册表才能查冲突、能展示帮助。",
       "files": [
@@ -1328,7 +1329,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "移动端筛选抽屉",
       "why": "筛选条在 390 宽下挤成三行，比表格还高。抽屉把筛选收起来，但保持键盘可达。",
       "files": [
@@ -1346,7 +1347,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "模态对话框",
       "why": "要放大看一段 Lean 证明或一条样例时没有容器。模态的难点从来不是样式，是焦点与返回。",
       "files": [
@@ -1363,7 +1364,7 @@
       "area": "interaction",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "交互三态一致",
       "why": "链接、按钮、卡片各自实现 hover，focus 环又各不一样。三态统一是「看起来是一个产品」的最低成本。",
       "files": [
@@ -1415,7 +1416,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "统一复制反馈组件",
       "why": "页面上有四处可复制内容：哈希、命令、文件名、链接，每处自己写一套成功提示，语气还不一样。",
       "files": [
@@ -1448,7 +1449,7 @@
       "area": "rustify",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "platform 边界门禁",
       "why": "W005 把 web_sys 收进了一个目录，但没有门禁，半年后视图里又会开始直接操作 DOM。",
       "files": [
@@ -1482,7 +1483,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "视图里的中文字面量清零",
       "why": "文案字典建好了但没人用，就等于没建。这一步把视图层的中文字符串全部改成引用常量。",
       "files": [
@@ -1547,7 +1548,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "媒体查询封装",
       "why": "matchMedia 散在视图里，监听注册了就不注销，切主题多次后回调会叠加。",
       "files": [
@@ -1563,7 +1564,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "请求层：超时、中止、错误归类",
       "why": "现在加载 data.json 失败只有一句原始错误，弱网下会一直挂在骨架屏上。",
       "files": [
@@ -1613,7 +1614,7 @@
       "area": "rustify",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "纯函数目录覆盖率门禁",
       "why": "format、select、charts 三块是纯函数，也是唯一能在 native 上便宜测完的部分。没有地板就全凭自觉。",
       "files": [
@@ -1696,7 +1697,7 @@
       "area": "quality",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "分享卡片随数据重生成",
       "why": "分享卡现在是一张手放的图片，换批次后卡片上的数字就不再对。让它从当批数据渲出来。",
       "files": [
@@ -1747,11 +1748,13 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "几何基线覆盖三档断点",
       "why": "容器查询上线后，一个视图至少三种布局。只量一种等于只验了三分之一。",
       "files": [
-        "scripts/ui-geom.sh"
+        "scripts/ui-geom.sh",
+        "scripts/ui-geom-diff.py",
+        "crates/web/geometry-baseline.json"
       ],
       "accept": "七视图乘三档宽度全量建基线；改动一处间距后脚本退出 1；--selftest 仍绿",
       "deps": [
@@ -1782,13 +1785,14 @@
       "area": "quality",
       "kind": "feat",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "断网仍可打开",
       "why": "会场没网是既定场景。离线演练脚本已经在跑，但页面本身没有缓存策略，断网刷新就白屏。",
       "files": [
         "crates/web/src/platform/sw.rs",
         "crates/web/sw.js",
-        "crates/web/Trunk.toml"
+        "crates/web/Trunk.toml",
+        "scripts/verify-offline.sh"
       ],
       "accept": "断网后刷新仍能打开榜单与详情；缓存版本随构建号变化；bash scripts/offline-rehearsal.sh 退出 0",
       "deps": [
@@ -1833,7 +1837,7 @@
       "area": "quality",
       "kind": "a11y",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "文字放大 200% 不重叠",
       "why": "只用组合框测试的人很多，系统字号放大到 200% 后卡片标题会盖住数字。",
       "files": [

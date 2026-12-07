@@ -1,0 +1,79 @@
+/* 复制按钮：三种结果的统一形状。
+ *
+ * 归 W071 所有。这一层只管「三种状态长什么样」，摆放与字号留给页面类名
+ * （`.tl-copy` 这类）——同一个按钮在时间线上是一枚小描边按钮，在别处未必。
+ *
+ * 两条口径：
+ *
+ *   1. **成功与失败不改结构**，只换颜色与图标。按钮的宽度随文字走，收起勾号时
+ *      不重排：读者刚点过的那个位置必须还在原地，否则下一次点击就落空。
+ *   2. **颜色之外还有图标**：色觉异常与灰度打印下，「勾」与「叹号」是唯一还能
+ *      分辨成败的东西。
+ *
+ * 失败时原文会被选中（`platform::selection`），所以 `user-select` 不能被关掉。
+ */
+
+.cb {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2);
+  max-width: 100%;
+}
+
+.cb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+/* 图标跟着文字色走，尺寸与字号同高：不改行高，也就不推开下一行。 */
+.cb-glyph {
+  display: inline-flex;
+  inline-size: 1em;
+  block-size: 1em;
+}
+.cb-glyph svg {
+  inline-size: 1em;
+  block-size: 1em;
+}
+
+/* 成功：勾 + 绿。 */
+.cb-btn[data-phase="copied"] {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+/* 失败：叹号 + 琥珀色。红只留给「不一致」，复制失败还没到那一步。 */
+.cb-btn[data-phase="failed"] {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+/* 写入途中按钮是禁用的：光标说清「等一下」，手点也不会有第二次写。 */
+.cb-btn:disabled {
+  cursor: progress;
+}
+
+.cb-note {
+  color: var(--warn);
+  font-size: var(--fs-11);
+  line-height: var(--lh-snug);
+}
+
+/* 组件自己渲染的那份原文：等宽、可选中，失败时就是要你选它。 */
+.cb-text {
+  font-family: var(--mono);
+  font-size: var(--fs-11);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* 选区必须看得见：失败的回执说「已选中」，看不见就等于没说。 */
+.cb-text::selection {
+  background: var(--warn-bg);
+  color: var(--ink);
+}

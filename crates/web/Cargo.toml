@@ -14,17 +14,37 @@ gloo-net = { version = "0.6", features = ["http"] }
 console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
+# Blob 的构造函数收一个 JsValue 序列（W038 的导出）：`js_sys::Array` 是拼那个
+# 序列唯一不需要自己在 JS 侧 eval 的办法。
+js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Window",
   "Location",
   "Event",
   "EventTarget",
+  # 离线壳（W093）：`navigator.service_worker()` 的返回类型、注册结果与
+  # worker 发来的 message 事件；`Node` 用于把状态条插进 body。
+  "ServiceWorkerContainer",
+  "ServiceWorkerRegistration",
+  "ServiceWorker",
+  "MessageEvent",
+  "Node",
+  # 虚拟滚动（W034）要一次读出视窗内的行节点：`query_selector_all` 返回 NodeList。
+  "NodeList",
   "Navigator",
   "Clipboard",
   "Document",
   "Element",
+  # 提示框（W061）要把层钳在视窗里：`get_bounding_client_rect` 的返回类型。
+  "DomRect",
   "HtmlElement",
+  # 导出当前筛选（W038）：`Blob` 装正文，`BlobPropertyBag` 给它 MIME，
+  # `Url::create_object_url_with_blob` 造一次性地址，`HtmlAnchorElement` 的
+  # `download` 属性把这次点击交给下载器而不是导航走。
   "Blob",
+  "BlobPropertyBag",
+  "Url",
+  "HtmlAnchorElement",
   "File",
   "FileList",
   "HtmlInputElement",
@@ -33,8 +53,34 @@ web-sys = { version = "0.3", features = [
   # `matches()` 只有这一个用途，`MediaQueryListEvent` 不需要——我们不订阅变化，
   # 每次跳转前现读一次：读者可能在打开页面之后才把开关拨过去。
   "MediaQueryList",
+  # 章节锚点（W039）：跳完段落要把键盘焦点送到落点，`focus_with_options`
+  # 需要 `FocusOptions` 才能传 `preventScroll`——不传的话聚焦会自己再滚一次，
+  # 把滚动动画打断。
+  "FocusOptions",
+  # 模态对话框（W067）：`showModal()` 把背景变 inert 并放进顶层，判定与关闭都要这个类型。
+  "HtmlDialogElement",
+  # 筛选抽屉（W066）的拖拽要算甩动速度：`performance.now()` 的返回类型。用它而不是
+  # `Date.now()` 是因为墙上时钟被校时可跳，`performance` 是单调的。
+  "Performance",
+  # 平台层的失败出口（W005）：`platform::error` 把被吞掉的浏览器错误报进控制台。
+  # 这一条是 web-sys 里少见的全小写特性名（其余都是类型名）。
+  "console",
+  # 复制失败兜底（W071）：`create_range` / `select_node_contents` 是 `Range`，
+  # `remove_all_ranges` / `add_range` 是 `Selection`——要把失败的原文替读者选中。
+  "Range",
+  "Selection",
+  # 偏好存储（W0xx）：`local_storage()` 的返回类型，键值对读写都要它。
+  "Storage",
+  # 请求层（W080）：超时与取消都要把 fetch 打断。`AbortController` 造控制器、
+  # `AbortSignal` 是交给 `gloo_net::…::Request::abort_signal` 的那一半。
+  "AbortController",
+  "AbortSignal",
 ] }
 
 [dev-dependencies]
 # 只给测试用：量 data.json 的 gzip 传输体积。wasm 目标不带它。
 flate2 = "1"
+# `ssr` 只给测试用：表格的格子里装的是 `AnyView`（列是数据，类型没法统一），
+# 而 `AnyView::to_html` 需要 `ssr`。只在 dev 依赖里开，`just web` 的 wasm 构建
+# 仍是纯 csr。别的组件用 `Either` 绕得过去，表格绕不过。
+leptos = { version = "0.7", features = ["ssr"] }

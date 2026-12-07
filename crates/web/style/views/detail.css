@@ -17,6 +17,32 @@
   margin-bottom: 18px;
 }
 
+/* 详情页分段（W039）：每一段是一个 `.dsec`，顺序是结论 → 凭据 → 原始材料。
+ *
+ * 段与段靠下外边距分开，不开分隔线：整页已经被顶栏、面包屑与结论卡切成几块，
+ * 再加线就成了表格。 */
+.dsec {
+  margin-bottom: 18px;
+}
+/* 段内已有的面板自己带下边距，套在段里时不再叠一层。 */
+.dsec > .panel:last-child {
+  margin-bottom: 0;
+}
+
+/* 锚点落点（W039）：跳过来之后焦点会落在这一段的容器上，给一圈紧贴段落的描边。
+ * 用 `:focus` 而不是 `:focus-visible`——这是程序化聚焦，浏览器不保证判成「可见」。 */
+.dsec[id]:focus,
+.panel[id]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+/* 结论后面的范围声明：分隔符是排版不是文案，所以放 CSS。 */
+.verdict-scope::before {
+  content: " · ";
+}
+
 .dims {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -28,6 +54,23 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: var(--p-14) var(--p-16);
+  display: flex;
+  flex-direction: column;
+}
+/* 维度卡上的核对入口：结论看完就能点到凭据，不必先往下滚一遍再找回来。
+ * `margin-top: auto` 把它压在卡底，六张卡的链接排成一条线。 */
+.dim-ev {
+  margin-top: auto;
+  padding-top: var(--p-8);
+  font-size: var(--fs-px-13);
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--line-strong);
+  align-self: flex-start;
+}
+.dim-ev:hover,
+.dim-ev:focus-visible {
+  border-bottom-style: solid;
 }
 .dim h3 {
   margin: 0 0 8px;
@@ -76,13 +119,38 @@
   margin: 8px 0;
   overflow-wrap: anywhere;
 }
-.panel.mismatch {
-  border-left: 4px solid var(--warn);
+/* 原来的 `.panel.mismatch` 警示描边随 W039 的重排去掉了：现在这一段的标题与
+ * 计数行已经把「对不上」说全，再挂一条黄边等于把「有差异」当成问题定性——
+ * 而列数相同、清单不同样也是差异，黄边却照挂。 */
+
+/* 原始响应（W039 最后一段）：两个文件名一行，字节数贴在右边。
+ * 文件名可能是长 id，`anywhere` 是窄屏不横溢的唯一保证。 */
+.raw-files {
+  list-style: none;
+  margin: 8px 0;
+  padding: var(--p-0);
+}
+.raw-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  padding: var(--p-5) var(--p-0);
+  border-bottom: 1px dashed var(--line);
+}
+.raw-file {
+  font-family: var(--mono);
+  font-size: var(--fs-px-14);
+  overflow-wrap: anywhere;
+}
+.raw-files .mono-sm {
+  color: var(--muted);
 }
 
-/* 章节锚点（W022）：`?s=evidence` 滚到这里时，让 sticky 顶栏与它的发丝线
+/* 章节锚点（W022 / W039）：`?s=d-evidence` 滚到这里时，让 sticky 顶栏与它的发丝线
  * 不要盖住标题。76px 与 .board / .deptgrid 的取值一致——那是顶栏高度，
  * 不是随手写的数；改顶栏高度时这两处要一起看。 */
+.dsec[id],
 .panel[id],
 h2.section[id] {
   scroll-margin-top: 76px;

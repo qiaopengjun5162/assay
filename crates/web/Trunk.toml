@@ -12,3 +12,50 @@ cargo_profile = "wasm-size"
 [serve]
 addresses = ["127.0.0.1"]
 port = 8080
+
+# ── W093：service worker 接线 ────────────────────────────────────────────────
+# 为什么要钩子而不是在 index.html 里写一行 `copy-file`：
+# sw.js 必须在 **dist 根目录**（作用域是 `/`，放进子目录就只能管子目录），而且
+# 缓存名里的构建号只有构建完才知道。两件事都只能在产物落盘之后做，所以走
+# post_build。占位符 `__ASSAY_BUILD__` 是版本号的唯一入口：换了产物就换缓存名，
+# activate 里按前缀清旧缓存；占位符没被替换掉时下面的脚本直接让构建失败，
+# 免得「缓存永不失效」悄悄上线。
+#
+# 指纹只取 12 位十六进制，读得出「变没变」就够了，不是安全边界。
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = [
+  "-c",
+  '''
+import hashlib
+import os
+import pathlib
+import sys
+
+root = pathlib.Path.cwd()
+# post_build 之后 trunk 才把暂存目录整体顶替 dist，所以必须写进暂存目录：
+# 写 dist 会被下一次「applying new distribution」原样盖掉（踩过，sw.js 直接消失）。
+stage = pathlib.Path(os.environ.get("TRUNK_STAGING_DIR") or root / "dist")
+src = root / "sw.js"
+if not stage.is_dir():
+    sys.exit("找不到暂存目录（TRUNK_STAGING_DIR）：检查 trunk 版本")
+
+text = src.read_text(encoding="utf-8")
+if "__ASSAY_BUILD__" not in text:
+    sys.exit("sw.js 里没有 __ASSAY_BUILD__：缓存名不会随构建变化")
+
+h = hashlib.sha256()
+for path in sorted(stage.rglob("*")):
+    if path.is_file() and path.name != "sw.js":
+        h.update(path.relative_to(stage).as_posix().encode())
+        h.update(path.read_bytes())
+# sw.js 自己的字节也要进指纹：只改 worker 逻辑时产物哈希不变，
+# 不掺进来的话缓存名原地不动，旧缓存就永远留着。
+h.update(src.read_bytes())
+build = h.hexdigest()[:12]
+
+(stage / "sw.js").write_text(text.replace("__ASSAY_BUILD__", build), encoding="utf-8")
+print(f"sw.js -> dist/sw.js（缓存版本 {build}）")
+''',
+]

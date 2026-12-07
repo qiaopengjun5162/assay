@@ -7,6 +7,8 @@
 
 use crate::model::{CheckRow, Row};
 use crate::pager;
+use crate::ui::copy::table as text;
+use crate::ui::dataset_row;
 use leptos::prelude::*;
 
 // W004：URL 编解码与数字格式化已经搬走，这里只留转发。
@@ -29,6 +31,9 @@ pub(crate) enum Route {
     Depts,
     Proofs,
     Checks,
+    /// 批次对比（`#/compare?a=…&b=…`）。两批的参数走查询串：日期只有数字与连字符，
+    /// 不必占路径段，也让「只有一页」的路由不用再学带参数的形式。
+    Compare,
     /// 认不出来的路径。**不再**落回 `List`：落回榜单会让读者以为地址是有效的，
     /// 只是内容不对；之后他照那个形状再写一遍，还是错。视图在 `views/notfound.rs`。
     NotFound,
@@ -56,6 +61,11 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     if path == "checks" {
         return Route::Checks;
     }
+    // 批次对比：两批在查询串里（`?a=…&b=…`），路径只要认得出这一页。
+    // 缺参数也照样进视图——「缺 A 批」这句话得由视图说，路由不该替它拒绝。
+    if path == "compare" {
+        return Route::Compare;
+    }
     // 列表级视图：部门榜 / 证明索引。放在单条路由之后，避免吃掉 detail/dept 前缀。
     if path == "depts" {
         return Route::Depts;
@@ -70,6 +80,14 @@ pub(crate) fn parse_route(hash: &str) -> Route {
     // 剩下的都认不出来。落 `NotFound`，由 `views/notfound.rs` 明说「这条链接不存在」。
     // 此前这里回 `Route::List`，链接打错和首页长得一模一样，读者只会觉得「页面内容不对」。
     Route::NotFound
+}
+
+/// `platform::dom::window()` 的转发：调用方既有 `shell::window()`，也有平台层直取，
+/// 这里只负责把老的读点留在原处（W039 之后接着做 W005，别为了改名再扫一遍全仓）。
+///
+/// native 下给 `None`——理由见 `platform::dom::window` 的文档。
+pub(crate) fn window() -> Option<crate::platform::dom::Window> {
+    crate::platform::dom::window()
 }
 
 /// 等一帧再滚到某个锚点。路由是 hash、视图是现渲染的，浏览器不会等元素出现，
@@ -91,28 +109,20 @@ pub(crate) fn scroll_to_id_instant(id: impl Into<String>) {
 }
 
 fn scroll_to_id(id: impl Into<String>, smooth: bool) {
-    use wasm_bindgen::prelude::*;
     let id: String = id.into();
-    let cb = Closure::<dyn FnMut()>::new(move || {
-        let el = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id(&id));
-        if let Some(el) = el {
-            let _ = el.dyn_ref::<web_sys::Element>().map(|e| {
-                e.scroll_into_view_with_bool(smooth);
-            });
+    crate::platform::dom::after_tick(move || {
+        if let Some(el) = crate::platform::dom::element_by_id(&id) {
+            crate::platform::dom::scroll_into_view(&el, smooth);
         }
     });
-    if let Some(w) = web_sys::window() {
-        let _ =
-            w.set_timeout_with_callback_and_timeout_and_arguments_0(cb.as_ref().unchecked_ref(), 0);
-    }
-    cb.forget();
 }
 
-/// 首屏 CTA → 详情页的证据锚点。
+/// 首屏 CTA / 目录行 → 详情页的证据锚点。
+///
+/// 段名只写在 `state::anchors` 一处：这里再写一遍字面量，改锚点时这一处就会
+/// 漏掉，而症状是「点按钮什么也不发生」。
 pub(crate) fn scroll_to_evidence() {
-    scroll_to_id_after_render("evidence");
+    crate::state::anchors::scroll_to(crate::state::anchors::Section::Evidence);
 }
 
 /// 规则视图里被 `?hl=` 点名的那一条，滚过去并高亮。
@@ -350,16 +360,23 @@ pub(crate) fn checks_section(
     }
 }
 
-/// 榜单一行。
+/// 一行里可以复用的几段：名称、副行、标签。表格排布与 `<div>` 排布各取所需。
 ///
-/// 行不再是整块 `<a>`：小标签要各自跳到规则表，而 `<a>` 里套 `<a>` 是非法嵌套，
-/// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
-/// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
-/// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
-///
-/// `query` 只用于高亮命中段。没有搜索上下文的列表（详情页相关条目、看板小榜）
-/// 传空串：空查询切出零个命中段，渲染出来的就是原文。
-pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) -> impl IntoView {
+/// 两套排布（`row_view` 的 div 栅格、`row_cells` 的表格格）如果各拼一遍标签，
+/// 文案会先分叉、再由某次「顺手改一处」彻底走岔。所以分的是**壳**，不是内容：
+/// 这里产出的三块视图两种排布共用，谁也不再自己拼一遍 chip。
+pub(crate) struct RowParts {
+    /// 状态类名（`bad` / `warn` / 空串）。左描边用，不是内容是状态。
+    pub flash: &'static str,
+    pub href: String,
+    pub id: String,
+    pub name: AnyView,
+    pub meta: AnyView,
+    pub chips: AnyView,
+}
+
+/// 把一行拆成可复用的几段。`query` 只用于高亮命中段；没有搜索上下文的列表传空串。
+pub(crate) fn row_parts(r: &Row, query: &str) -> RowParts {
     let id = r.id.clone();
     let href = format!("#/detail/{}", urlencoding(&id));
     // 名称与部门是行里唯一可见的两段可搜文本，命中就标在这两段上。
@@ -372,9 +389,9 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) ->
         && !name_runs.iter().any(|s| s.hit)
         && !dept_runs.iter().any(|s| s.hit);
     let flash = if r.score >= 8.0 {
-        " bad"
+        "bad"
     } else if r.score >= 5.0 {
-        " warn"
+        "warn"
     } else {
         ""
     };
@@ -411,32 +428,121 @@ pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) ->
     if r.proof.is_some() {
         chips.push(("chip ok", "已证".into(), None));
     }
+    let cycle = r.cycle_label();
+    let score = format!("{:.1}", r.score);
+    let meta = view! {
+        {marked(dept_runs)} " · " {cycle} " · 事实标记 " {score}
+        {note_only.then(|| view! {
+            <span class="hit-why" title="关键词只出现在 AI 解读正文里，行里只标出能标的两段">
+                " · AI 解读里命中"
+            </span>
+        })}
+    };
+    let chips = view! {
+        <div class="chips">
+            {chips.into_iter().map(|(c, t, rule)| match rule {
+                Some(rule) => view! {
+                    <a class=c href=rule_href(rule) title="这条标签出自哪条判定规则">{t}</a>
+                }.into_any(),
+                None => view! { <span class=c>{t}</span> }.into_any(),
+            }).collect_view()}
+        </div>
+    };
+    RowParts {
+        flash,
+        href,
+        id,
+        name: marked(name_runs),
+        meta: meta.into_any(),
+        chips: chips.into_any(),
+    }
+}
+
+/// 榜单一行。
+///
+/// 行不再是整块 `<a>`：小标签要各自跳到规则表，而 `<a>` 里套 `<a>` 是非法嵌套，
+/// 浏览器会替我们把内层拆出去（于是标签脱离那一行，点哪都不对）。所以行是
+/// `<div>`，可点的东西只剩两个：标题链接和每个标签链接——都是真链接，
+/// 键盘能 Tab 到、能右键「在新标签打开」，不需要额外补 `role`。
+///
+/// `query` 只用于高亮命中段。没有搜索上下文的列表（详情页相关条目、看板小榜）
+/// 传空串：空查询切出零个命中段，渲染出来的就是原文。
+pub(crate) fn row_view(i: usize, r: Row, route: RwSignal<Route>, query: &str) -> impl IntoView {
+    let p = row_parts(&r, query);
+    let id = p.id.clone();
+    let class = if p.flash.is_empty() {
+        "row".to_string()
+    } else {
+        format!("row {}", p.flash)
+    };
+    let RowParts {
+        href,
+        name,
+        meta,
+        chips,
+        flash,
+        ..
+    } = p;
+    let dot = (!flash.is_empty())
+        .then(|| view! { <span class=format!("row-dot {flash}") aria-hidden="true"></span> });
     view! {
-        <div class=format!("row{flash}")>
-            <span class="num">{i + 1}</span>
+        <div class=class>
+            <span class="no-cell">
+                {dot}
+                <span class="num">{i + 1}</span>
+            </span>
             <div class="main">
                 <a class="rowlink" href=href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
-                    <div class="name">{marked(name_runs)}</div>
-                    <div class="meta">
-                        {marked(dept_runs)} " · " {r.cycle_label()} " · 事实标记 " {format!("{:.1}", r.score)}
-                        {note_only.then(|| view! {
-                            <span class="hit-why" title="关键词只出现在 AI 解读正文里，行里只标出能标的两段">
-                                " · AI 解读里命中"
-                            </span>
-                        })}
-                    </div>
+                    <div class="name">{name}</div>
+                    <div class="meta">{meta}</div>
                 </a>
             </div>
-            <div class="chips">
-                {chips.into_iter().map(|(c, t, rule)| match rule {
-                    Some(rule) => view! {
-                        <a class=c href=rule_href(rule) title="这条标签出自哪条判定规则">{t}</a>
-                    }.into_any(),
-                    None => view! { <span class=c>{t}</span> }.into_any(),
-                }).collect_view()}
-            </div>
+            {chips}
         </div>
     }
+}
+
+/// 同一行的表格格：`(状态类名, 各列格子)`。
+///
+/// 格子顺序**必须**与 `ui::table::BOARD_COLUMNS` 一致
+/// （名称 / 样本量 / 空值率 / 停更天数 / 标签）；序号列不给格子——那一列由表格
+/// 按全局序号自己填，`fit` 会补洞也会截多。
+///
+/// 三个读数走 `ui::dataset_row` 的格子函数，不在这里就地拼：小数位、缺值与
+/// 「0 不是缺值」那几条口径在那边一次钉死并单测，视图只负责把类名挂上去。
+pub(crate) fn row_cells(
+    r: &Row,
+    route: RwSignal<Route>,
+    query: &str,
+) -> (&'static str, Vec<AnyView>) {
+    let p = row_parts(r, query);
+    let id = p.id.clone();
+    let name = view! {
+        <a class="rowlink" href=p.href on:click=move |_| { route.set(Route::Detail(id.clone())); }>
+            <div class="name">{p.name}</div>
+            <div class="meta">{p.meta}</div>
+        </a>
+    };
+    // 读数列的 `<td>` 类名由列定义给（`c-num` 负责右对齐），这里只再挂文案类。
+    let num = |cell: dataset_row::Cell| {
+        let class = cell.class();
+        let text = cell.text().to_string();
+        let gap = cell.is_gap();
+        view! {
+            <span class=class aria-label=gap.then_some(text::CELL_GAP_LABEL)>{text}</span>
+        }
+        .into_any()
+    };
+    (
+        p.flash,
+        vec![
+            name.into_any(),
+            num(dataset_row::sample_cell(r.sample_rows)),
+            num(dataset_row::rate_cell(r.empty_rate, r.has_preview == 1)),
+            num(dataset_row::lag_cell(r.lag_days)),
+            p.chips,
+        ],
+    )
 }
 
 /// 把切好的片段渲染成「原文 + `<mark>`」。
@@ -567,38 +673,16 @@ fn top_writings(m: &std::collections::BTreeMap<String, u64>, n: usize) -> String
         .join(" / ")
 }
 
-/// 可选百分比 → 页面上的数字位。**`None` 印 `—`，绝不印 `0.0%`**。
-///
-/// `summary.emptyRateMean` 在没有可测样本时是 `null`，而卡片原本写的是
-/// `unwrap_or(0.0)`：一份没有样例的批次，首屏会印出「0.0% 样例级平均空值率」——
-/// 读者读成「数据很干净」，实际是「这条根本没测」。整个产品的卖点是
-/// 「它说的和它给的是不是一回事」，自己先把「没测」说成「满分」，后面的数字
-/// 就都不必看了。
-pub(crate) fn pct_or_dash(v: Option<f64>) -> String {
-    match v {
-        Some(x) => format!("{:.1}%", x * 100.0),
-        None => "—".to_string(),
-    }
-}
-
 /// 可选天数 → 页面上的数字位。`None` 印 `—`，`Some(0)` 照实印 `0`。
 ///
 /// 这两个必须分开：滞后中位数 `0` 天是真实结论（全都在今天更新），
 /// `null` 是「一条都算不出滞后天数」——把它们印成同一个 `0`，
 /// 等于把「无法测量」写成「表现最好」。
+/// 百分比与标签拼接同理收在 `ui::kpi`（W037）；这里只留仍在被引用的天数口径。
 pub(crate) fn days_or_dash(v: Option<i64>) -> String {
     match v {
         Some(d) => d.to_string(),
         None => "—".to_string(),
-    }
-}
-
-/// 数字位印 `—` 时，标签要自己说清为什么，不能留一个没头没脑的破折号。
-pub(crate) fn label_with_hint(base: &str, missing: bool, hint: &str) -> String {
-    if missing {
-        format!("{base}（{hint}）")
-    } else {
-        base.to_string()
     }
 }
 
@@ -743,6 +827,18 @@ mod tests {
         assert_eq!(parse_route("#/detail/abc?p=3"), Route::Detail("abc".into()));
     }
 
+    /// 对比页：两批在查询串里，路由必须认得出这一页；**缺参数也要进**，
+    /// 「缺哪一批」由视图说，路由替它拒绝的话读者只会看到 404。
+    #[test]
+    fn compare_route_parses_with_and_without_its_batches() {
+        assert_eq!(parse_route("#/compare"), Route::Compare);
+        assert_eq!(
+            parse_route("#/compare?a=2026-11-14&b=2026-11-21"),
+            Route::Compare
+        );
+        assert_eq!(parse_route("#/compare?b=2026-11-21"), Route::Compare);
+    }
+
     // ---- T042：首屏「字段对照有效性」 ----
 
     fn counts(pairs: &[(&str, u64)]) -> std::collections::BTreeMap<String, u64> {
@@ -876,23 +972,12 @@ mod tests {
     /// 另一批 2,781 条那批 `withPreview = 0`、`lagMedianDays = null`，
     /// 卡片原本会印成「0.0% 样例空值率」和「0 天 更新滞后中位数」，
     /// 两个都是最漂亮的读数，而这一批压根没有任何样例。
+    /// 百分比那一半随 W037 搬进 `ui::kpi` 的单测（同一组断言），这里只剩天数。
     #[test]
     fn missing_numbers_are_not_rendered_as_zero() {
-        assert_eq!(pct_or_dash(None), "—");
         assert_eq!(days_or_dash(None), "—");
 
         // 真的 0 要照实印 0：这里不能为了「避免误读」把真实结论也抹掉。
-        assert_eq!(pct_or_dash(Some(0.0)), "0.0%");
         assert_eq!(days_or_dash(Some(0)), "0");
-
-        // 数字位是破折号时，标签必须自己解释，否则读者只看到一个空指标。
-        assert!(
-            label_with_hint("样例级平均空值率", true, "本批没有样例").contains("本批没有样例"),
-            "缺数据时标签要说清原因"
-        );
-        assert_eq!(
-            label_with_hint("样例级平均空值率", false, "本批没有样例"),
-            "样例级平均空值率"
-        );
     }
 }

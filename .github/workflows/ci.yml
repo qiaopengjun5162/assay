@@ -255,6 +255,14 @@ jobs:
           chmod +x scripts/coverage.sh
           ./scripts/coverage.sh
 
+      # 前端纯函数目录（charts / format / select）单独一条地板：它们不碰 DOM，
+      # 是前端唯一能在 native 上真测的部分。与上一步分开跑，红的时候一眼看得出
+      # 是「纯函数烂了」还是「整个 crate 掉了」。
+      - name: 前端纯函数目录覆盖率地板
+        run: |
+          chmod +x scripts/web-coverage.sh
+          ./scripts/web-coverage.sh
+
   # 「这次改动会不会影响变异结果」——只有纯文档/纯任务图改动才跳过 mutants。
   #
   # 为什么需要这一关：mutants 在 CI 的 4 核上要 25~40 分钟，而 D89 的
@@ -527,6 +535,15 @@ jobs:
       - name: 真实入口走查（无头 Chrome）
         run: bash scripts/verify-ui.sh
 
+      # 断网壳：装一次站点，然后 503 与「关监听」两段断网各重载一次，都必须仍然
+      # 渲染出条目并标着「离线 · 存档，不是新数据」。离线是既定场景，但「断网还能
+      # 不能开」只有真断网跑一遍才知道——单测只能钉住占位符与缓存名。
+      # 先跑负向自测：站点里删掉 sw.js 必须判红，证明这一关不是橡皮图章。
+      - name: 断网仍可打开（含负向自测）
+        run: |
+          bash scripts/verify-offline.sh --selftest
+          bash scripts/verify-offline.sh
+
       # axe-core（WCAG 2.1 A/AA）扫七个视图。同一个前提——有 Chrome、有网络——
       # verify-ui 满足，它就满足；额外依赖只是 curl 一次 ~100KB 的 axe.min.js。
       #
@@ -542,16 +559,31 @@ jobs:
       - name: 390px 窄屏不溢出（七个视图）
         run: bash scripts/ui-shots.sh
 
-      # 桌面布局几何回归：把七个视图关键元素的盒模型与基线逐项比（1280×900）。
+      # 布局几何回归：七个视图 × 三档断点（1280 / 820 / 390），各自与自己那份基线比。
+      # 容器查询上线后同一个视图至少三套布局，只量桌面一档等于只验了三分之一。
       # ui-shots 只回答「390px 下会不会冒出横向滚动条」，它看不见 max-width 从 1180
       # 改成 1080、标题字号掉 2px、卡片圆角归零——那些都不溢出、不报错、截图也
       # 「看着差不多」，正是顺手调 CSS 最容易弄坏的地方。
       #
       # 基线只记由 CSS 算出来的量（宽度、内边距、外边距、字号、行高、圆角、边框），
       # 不记高度与命中数，行内元素的宽度也不比——否则数据集改个名、或换一台机器
-      # 字体不同，就会红一片，而那种红与布局写坏长得一模一样。
-      - name: 桌面布局几何（七个视图，与基线比对）
+      # 字体不同，就会红一片，而那种红与布局写坏长得一模一样。每档各带容差，
+      # 某档本来没有的内容记跳过并计数，不按缺失判死。
+      - name: 布局几何（七个视图 × 三档，与各自基线比对）
         run: bash scripts/ui-geom.sh
+
+      # 200% 文字：前两道视觉门都假定字号是 15px。系统字号放大到 200% 之后，写死的
+      # 容器高度开始切字、并排的标题与数字开始互相压住、ellipsis 之外的长串直接溢出。
+      # 先跑 --selftest 证明四条判据都有约束力，再信它对七个视图说出的绿。
+      - name: 200% 文字不重叠不截断（含负向自测）
+        run: |
+          bash scripts/ui-zoom.sh --selftest
+          bash scripts/ui-zoom.sh
+
+      # 分享卡片：图里嵌着它那批数据的摘要，与这棵树上的 data.json 对不上就红。
+      # 手放的图没有摘要块，同样红——那正是这张卡曾经的样子。
+      - name: 分享卡片与当批数据一致
+        run: bash scripts/og-render.sh --check
 
   lean:
     name: lean · 证明内核校验

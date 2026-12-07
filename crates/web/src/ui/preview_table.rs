@@ -24,6 +24,7 @@
 
 use crate::format::num::NO_DATA;
 use crate::format::text::{display_width, truncate};
+use crate::ui::copy::preview_table as text;
 use leptos::either::Either;
 use leptos::prelude::*;
 
@@ -47,31 +48,31 @@ const MAX_COL_CH: usize = CELL_CAP + 4;
 const NUM_MAX_CHARS: usize = 24;
 
 /// 整个样例缺失（连第一行都没有）。
-pub const ABSENT: &str = "平台没有给样例：本次连表头都没有，没有可看的内容。";
+pub const ABSENT: &str = text::ABSENT;
 
 /// 有行但没有列头：第一行是空的，按位置编号，读者要知道编号不是平台给的名字。
-pub const NO_HEADER: &str = "样例没有列头：第一行是空的，下面按列位置编号。";
+pub const NO_HEADER: &str = text::NO_HEADER;
 
 /// 只有列头、没有数据行。这是最常见的一种「空」，必须说出来。
-pub const HEADER_ONLY: &str = "平台只给了列头，没有数据行：这一列没有任何数据可看。";
+pub const HEADER_ONLY: &str = text::HEADER_ONLY;
 
 /// 空单元格的可见占位。与数值缺口的占位同一个字符，全站只有一个「没有」的写法。
-pub const EMPTY_CELL_LABEL: &str = "空单元格";
+pub const EMPTY_CELL_LABEL: &str = text::EMPTY_CELL_LABEL;
 
 /// 整列为空时挂在列头上的标记。
-pub const EMPTY_COLUMN: &str = "整列为空";
+pub const EMPTY_COLUMN: &str = text::EMPTY_COLUMN;
 
 /// 整列标记的 `title`：把「整列」说清楚，免得读成「这一格空」。
-pub const EMPTY_COLUMN_TITLE: &str = "这一列所有样例行都是空";
+pub const EMPTY_COLUMN_TITLE: &str = text::EMPTY_COLUMN_TITLE;
 
 /// 列头缺名时的后缀。
-pub const UNNAMED_COLUMN: &str = "（未命名）";
+pub const UNNAMED_COLUMN: &str = text::UNNAMED_COLUMN;
 
 /// 范围声明：一句话交代这是样本、不是全量，以及占位符的含义。
-pub const SCOPE: &str = "样例是样本，不是全量；空单元格用 — 占位。";
+pub const SCOPE: &str = text::SCOPE;
 
 /// 横向滚动区的无障碍名称。
-pub const SCROLL_LABEL: &str = "样例表，可左右滚动";
+pub const SCROLL_LABEL: &str = text::SCROLL_LABEL;
 
 /// 一格的形态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,7 +255,7 @@ impl Cell {
 pub fn header_label(raw: &str, index: usize) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        format!("第 {} 列{UNNAMED_COLUMN}", index + 1)
+        text::unnamed_header(index + 1)
     } else {
         truncate(trimmed, CELL_CAP)
     }
@@ -341,15 +342,15 @@ pub fn col_width(header: &Header, rows: &[Vec<Cell>], column: usize) -> usize {
 /// 表头上方那一行计数：列数、上屏行数与总行数。
 pub fn count_text(columns: usize, shown: usize, total: usize) -> String {
     if total == 0 {
-        format!("{columns} 列 · 没有数据行")
+        text::count_without_rows(columns)
     } else {
-        format!("{columns} 列 · 显示 {shown} 行（样例共 {total} 行）")
+        text::count(columns, shown, total)
     }
 }
 
 /// 被截行数的说明。没有截断时返回 `None`，视图据它决定留不留 `tfoot`。
 pub fn hidden_note(shown: usize, total: usize) -> Option<String> {
-    (total > shown).then(|| format!("其余 {} 行未显示，样例只保留前 {shown} 行", total - shown))
+    (total > shown).then(|| text::hidden_note(total - shown, shown))
 }
 
 /// 一格。
@@ -402,7 +403,7 @@ pub fn PreviewTable(sample: Sample) -> impl IntoView {
             let (class, title) = if column.empty {
                 ("empty", Some(EMPTY_COLUMN_TITLE))
             } else if column.unnamed {
-                ("unnamed", Some("平台没有给这一列的列名"))
+                ("unnamed", Some(text::UNNAMED_COLUMN_TITLE))
             } else {
                 ("", None)
             };

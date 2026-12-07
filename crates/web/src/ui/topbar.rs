@@ -12,6 +12,8 @@
 //! landmark 摆成骨架是 W016 的事。
 
 use crate::shell::Route;
+use crate::ui::copy::topbar as text;
+use crate::ui::theme::ThemeSwitch;
 use leptos::prelude::*;
 
 /// 顶栏上的一个入口。
@@ -24,11 +26,18 @@ pub(crate) enum Nav {
     Depts,
     Proofs,
     Checks,
+    Compare,
 }
 
 impl Nav {
     /// 顺序就是顶栏从左到右的顺序。
-    pub(crate) const ALL: [Nav; 4] = [Nav::Catalog, Nav::Depts, Nav::Proofs, Nav::Checks];
+    pub(crate) const ALL: [Nav; 5] = [
+        Nav::Catalog,
+        Nav::Depts,
+        Nav::Proofs,
+        Nav::Checks,
+        Nav::Compare,
+    ];
 
     pub(crate) fn href(self) -> &'static str {
         match self {
@@ -36,6 +45,7 @@ impl Nav {
             Nav::Depts => "#/depts",
             Nav::Proofs => "#/proofs",
             Nav::Checks => "#/checks",
+            Nav::Compare => "#/compare",
         }
     }
 
@@ -46,15 +56,17 @@ impl Nav {
             Nav::Depts => Route::Depts,
             Nav::Proofs => Route::Proofs,
             Nav::Checks => Route::Checks,
+            Nav::Compare => Route::Compare,
         }
     }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Nav::Catalog => "数据集目录",
-            Nav::Depts => "部门",
-            Nav::Proofs => "证明",
-            Nav::Checks => "判定规则",
+            Nav::Catalog => text::NAV_CATALOG,
+            Nav::Depts => text::NAV_DEPTS,
+            Nav::Proofs => text::NAV_PROOFS,
+            Nav::Checks => text::NAV_CHECKS,
+            Nav::Compare => text::NAV_COMPARE,
         }
     }
 
@@ -69,6 +81,8 @@ impl Nav {
             Route::Depts | Route::Dept(_) => Nav::Depts,
             Route::Proofs | Route::Proof(_) => Nav::Proofs,
             Route::Checks => Nav::Checks,
+            // 对比页是独立栏目，不归任何二级页：它比的是历史批次，不属于某一条数据集。
+            Route::Compare => Nav::Compare,
             // 404 不属于任何栏目。归到目录而不是全灭：读者离开 404 最常去的就是目录，
             // 而且 `exactly_one_item_is_current` 要求恰好一项亮着。
             Route::NotFound => Nav::Catalog,
@@ -98,9 +112,9 @@ pub(crate) fn Topbar(
 ) -> impl IntoView {
     view! {
         <header class="topbar">
-            <div class="brand"><span class="mark">"数验"</span>" Assay"</div>
+            <div class="brand"><span class="mark">{text::BRAND}</span>" Assay"</div>
             <div class="top-meta">{move || source.get()}</div>
-            <nav class="top-nav" aria-label="主导航">
+            <nav class="top-nav" aria-label=text::NAV_LABEL>
                 {Nav::ALL
                     .into_iter()
                     .map(|item| {
@@ -116,6 +130,9 @@ pub(crate) fn Topbar(
                     })
                     .collect_view()}
             </nav>
+            // 配色三态（W013）：跟在导航后面、上传区之前。顶栏是它唯一的位置——
+            // 配色是全局观感，不属于任何一页，收进某个视图就会出现「换个页面就没得调」。
+            <ThemeSwitch />
             {children()}
         </header>
     }
@@ -136,6 +153,7 @@ mod tests {
             Route::Proofs,
             Route::Proof("x".into()),
             Route::Checks,
+            Route::Compare,
             // 404 也得恰好亮一项：全灭会让导航看着像坏了。
             Route::NotFound,
         ];
@@ -164,7 +182,10 @@ mod tests {
     #[test]
     fn hrefs_are_distinct_and_start_at_the_root() {
         let hrefs: Vec<&str> = Nav::ALL.iter().map(|n| n.href()).collect();
-        assert_eq!(hrefs, ["#/", "#/depts", "#/proofs", "#/checks"]);
+        assert_eq!(
+            hrefs,
+            ["#/", "#/depts", "#/proofs", "#/checks", "#/compare"]
+        );
         let mut uniq = hrefs.clone();
         uniq.sort_unstable();
         uniq.dedup();

@@ -48,6 +48,54 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* 序号格：点在前、数字在后，整块贴右。没有状态时只剩数字，位置不动。 */
+.row .no-cell {
+  display: block;
+  text-align: right;
+  white-space: nowrap;
+}
+/* 状态点：一个 6px 的实心色块，不带字。
+ * 整行变色时 25 行是一块地毯，眼睛看到的是颜色，不是「哪几行值得看」；
+ * 点只占左边缘一处，扫一眼就能挑出来，又不用给每一行都上一块底。
+ * 点在数字左边、跟着序号一起贴右：窄屏上它也不会被挤出可视区。 */
+.row-dot {
+  display: inline-block;
+  width: var(--p-6);
+  height: var(--p-6);
+  margin-right: var(--p-6);
+  border-radius: var(--radius-pill);
+  vertical-align: middle;
+  background: var(--line-strong);
+}
+.row-dot.bad {
+  background: var(--bad);
+}
+.row-dot.warn {
+  background: var(--warn);
+}
+
+/* 三个读数列（样本量 / 空值率 / 停更天数）。
+ * 等宽 + tabular + 不折行：字宽固定，小数点就落在同一竖线上，「12.3%」和
+ * 「9.0%」才比得出来。列宽另在 `ui::table` 的列定义里定死（colgroup 铺过去），
+ * 这里只负责字；两处加起来才叫「不随内容抽动」，只做一半的话换一页仍会抖。
+ * `nowrap` 是最后一道：窄屏宁可让整张表横滚，也不让「1,234」在格子里断行。 */
+.row .cell-num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 缺值：破折号压一档灰，和旁边的真实读数分开。
+ * 宽度仍由列宽钉住——空着不占位的话，那一格会塌，整行数位跟着左右跳。 */
+.row .cell-gap {
+  color: var(--muted);
+}
+/* 窄屏：六个定宽列是 48+72+96+84+300 = 600px，表宽不许低于它。
+ * `table-layout: fixed` 在表宽不够时按比例压列，最右的标签列会被截成半截字；
+ * 给了 min-width，外层 `.tablewrap` 就接手横滚，标签整列都还在。 */
+.board .dtable {
+  min-width: 600px;
+}
+
 .row .main {
   min-width: 0;
 }

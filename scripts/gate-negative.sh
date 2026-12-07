@@ -51,7 +51,9 @@ GATES=(
   "check-rule-parity|selftest|门禁自带 --selftest：改一条结论 / 抽一条规则 / 空表都必须红"
   "check-invariants|selftest|门禁自带 --selftest"
   "check-arch|selftest|门禁自带 --selftest"
-  "check-web-layers|selftest|门禁自带 --selftest：views 新增 web_sys / 纯函数层引 Leptos / ui 反向依赖，七组样本都要红"
+  "check-web-layers|selftest|门禁自带 --selftest：views / ui / state 各新增一处 web_sys、纯函数层引 Leptos、ui 反向依赖，十一组样本都要红"
+  "check-web-platform|selftest|门禁自带 --selftest：views / ui / state 各塞一处 web_sys 或裸 window/document/localStorage 都得红、命中数与建议要对，注释 / 字符串 / 已走 platform 的写法不误杀"
+  "web-coverage|selftest|门禁自带 --selftest：跌破地板 / 整目录消失 / 零可计行 / 空表 / 单条地板抬到 100 都要红，边界与真实测量不误杀"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
   "check-pr-target|selftest|门禁自带 --selftest：7 组输入里 4 组非法必须红（本地无 base 时实跑跳过）"
   "test|tool|nextest：一条测试失败即红"
@@ -59,6 +61,7 @@ GATES=(
   "verify-evidence|local|证据改一个字节、整份消失"
   "verify-reports|local|改掉报告里印的 SHA-256"
   "verify-bundle|local|孤儿文件、被改、缺失，三种都要红"
+  "og-check|selftest|门禁自带 --selftest：五个用例（过期 / 无摘要块 / 尺寸不对 / meta 不同步 / 干净卡）前四条必须红"
   "proofs|local|往证明里塞一行 sorry"
   "gate-negative|self|本脚本就是负向自测"
   "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的进度数字"
@@ -82,6 +85,7 @@ GATES=(
   "verify-package-selftest|self|审计包自验的四类反例"
   "offline-selftest|self|断网演练的自测：出网必须被挡住"
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
+  "ui-zoom|selftest|门禁自带 --selftest：固定高度截断 / 负外边距重叠 / 不换行溢出 / 省略号四种假例都得红，干净页不误杀"
 )
 
 justfile_path() {
@@ -133,7 +137,7 @@ registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }';
 
 # 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本叫 check-architecture）。
 # 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" )
+declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" ["og-check"]="og-render" )
 
 script_of() {
   local gate="$1"
@@ -183,7 +187,14 @@ fi
 # `mkdir` 是原子的，用它当锁。锁里记 PID：持有者死了（kill -0 不通）就当陈旧锁收走；
 # 正常等待上限 `ASSAY_GATE_LOCK_TIMEOUT`（默认 600 秒），等不到就退 2 ——那是环境问题，
 # 不是门禁失败，别让人照着假红去改代码。
-LOCK="$ROOT/.git/assay-gate-negative.lock"
+#
+# 锁放 `--absolute-git-dir` 里，**不是** `$ROOT/.git`：链接工作树（`git worktree add`，
+# 本项目的常规做法）里 `.git` 是一个 66 字节的**文件**，`mkdir` 进去必然 ENOTDIR。
+# 症状与「别人正持有锁」一模一样——每 2 秒重试一次、600 秒后退 2、持有者印成 `pid ?`，
+# 于是每个用过 `vendor/wt-*` 的人都会以为门禁坏了。这里取的是本工作树自己的 gitdir
+# （主树仍是 `$ROOT/.git`），既不再撞文件，也天然按工作树分开记锁。
+GIT_DIR_LOCK="$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null || echo "$ROOT/.git")"
+LOCK="$GIT_DIR_LOCK/assay-gate-negative.lock"
 LOCK_TIMEOUT="${ASSAY_GATE_LOCK_TIMEOUT:-600}"
 acquire_lock() {
   local waited=0 holder

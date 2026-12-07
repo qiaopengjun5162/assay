@@ -1,7 +1,8 @@
-/* 表格：检查项清单、键值表、分页条。
+/* 表格：数据表（表头 + 行 + 分页条）、检查项清单、键值表。
  *
  * 分页条放在这里而不是自己一个文件，是因为它和表格是一件事：表格知道一页几行，
- * 也只有它知道该显示第几页。
+ * 也只有它知道该显示第几页。数据表的分页器在 `ui::table` 里就是表格的下半截，
+ * 不是列表旁边另挂的一排按钮。
  *
  * 宽表格用外层 .tablewrap 承担横向滚动：宁可让这张表自己滚，也不让整页左右晃。
  */
@@ -120,6 +121,149 @@
   scroll-margin-top: 96px;
 }
 
+
+/* ---------- 数据表 ---------- */
+/* 列宽由 `colgroup` 定死（宽度值来自 `ui::table` 的列定义），所以这里必须
+ * `table-layout: fixed`：按内容撑开的话，换一页就是一次列宽抖动，读到第三列
+ * 就忘了第一列是什么；行高同理，写死才不随内容跳。
+ *
+ * 表头粘在横滚区顶部：一页 25 行、读到第 20 行仍然要知道每一列是什么。
+ * 粘的是表头不是整张表——整表粘住会把下面的分页条一起钉在屏幕上。 */
+.dtable-wrap {
+  max-height: 72vh;
+  overflow: auto;
+  background: var(--panel);
+}
+/* 外层 .board 自己已经有描边与圆角，套一层表会让边框变成两道 */
+.board-table {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.dtable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: var(--fs-13);
+}
+.dtable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  text-align: left;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: var(--tracking-kicker);
+  color: var(--muted);
+  text-transform: uppercase;
+  padding: var(--p-9) var(--p-12);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--bg-sunk);
+  /* 列头要求的两件事在 200% 字号下是矛盾的：字数不变、格子宽度写死，不折行就必然骑到
+     隔壁列的字上（「样本量」压在「阈值」上）。折行会让粘住的表头变高，但那是「变高」，
+     不是「两块字叠在一起」——变高看得懂，叠字看不懂。 */
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.dtable thead th.c-num {
+  text-align: right;
+}
+/* 可排序的列头是一整块按钮：点击面积覆盖整格，不用瞄准那几个字。
+   `flex-wrap`：字折行时箭头跟着换行，而不是被溢出的字压在下面。 */
+.dtable-sort {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  width: 100%;
+  padding: var(--p-0);
+  font: inherit;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+.dtable thead th.c-num .dtable-sort {
+  justify-content: flex-end;
+}
+.dtable-sort:hover {
+  color: var(--accent);
+}
+/* 未激活的方向箭头压暗一档：三个 ↕ 都在抢注意力就没人看得出按的是哪列 */
+.dtable-arrow {
+  color: var(--muted);
+  font-size: var(--fs-11);
+}
+.dtable thead th[aria-sort="ascending"] .dtable-arrow,
+.dtable thead th[aria-sort="descending"] .dtable-arrow {
+  color: var(--ink);
+}
+.dtable tbody td {
+  padding: var(--p-11) var(--p-12);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  line-height: var(--lh-snug);
+  /* 行高固定：一格内容多一行，翻页时整页就在跳 */
+  height: var(--p-38);
+}
+.dtable tbody tr:last-child td {
+  border-bottom: none;
+}
+.dtable tbody tr:hover td {
+  background: var(--bg-sunk);
+}
+/* 行类名与列表（`views/board.css` / `views/board-row.css`）共用：`.row` 是给
+ * `<div>` 栅格写的（display: grid + 三列模板），同一套类挂到 `<tr>` 上必须把
+ * display 交回表格，否则一行的五列会被它压成三栏。名字、副行、chip 的样式
+ * 因此一套两用，不必在这里再写一遍。 */
+.dtable tbody tr.row {
+  display: table-row;
+  border-top: 0;
+  padding: var(--p-0);
+}
+/* 状态描边落在首格上：`<tr>` 的 box-shadow 在 table-row 下不画 */
+.dtable tbody tr.bad td:first-child {
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+.dtable tbody tr.warn td:first-child {
+  box-shadow: inset 2px 0 0 var(--line-strong);
+}
+/* 序号是位置不是数据：等宽、灰一档、右对齐，不要让读者拿它当内容读 */
+.dtable .c-no {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.dtable .c-num {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+/* 缺格子的可见占位：空 `<td>` 与「没渲染出来」在页面上长得一样 */
+.dtable .c-gap {
+  color: var(--muted);
+}
+.dtable td .chips {
+  justify-content: flex-start;
+}
+/* 空页（页码越界 / 这一批是空的）不搭空表：表体里一整行明文说明 */
+.dtable .dtable-empty td {
+  padding: var(--p-22) var(--p-12);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: var(--lh-body);
+  white-space: normal;
+  height: auto;
+}
 /* ---------- 分页 ---------- */
 /* 榜单每页 25 行，分页条紧贴榜下：读者读到末行，翻页按钮就在眼前。
  * 滚回榜单顶部时由 .board 的 scroll-margin-top 让开 sticky 的筛选条。 */

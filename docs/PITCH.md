@@ -107,7 +107,7 @@
 
 ## 2:20–3:05　浏览器里重算哈希（全场最硬的一分钟）
 
-> 对应页面：详情页「证据包」面板 `#evidence`（`crates/web/src/detail.rs`）；重算按钮与结果徽标在
+> 对应页面：详情页「证据包」面板 `#d-evidence`（`crates/web/src/views/detail.rs`）；重算按钮与结果徽标在
 > `VerifyButton`，按钮文案与成功/失败徽标的字面量只在 `crates/web/src/verify.rs`
 > （`BTN_IDLE` / `BADGE_MATCH` / `BADGE_MISMATCH`）——详情页引用常量，不另抄一份。
 
@@ -259,7 +259,7 @@ bash scripts/demo-onstage.sh /path/to/观众给的文件.json
 
 <!-- 校对 2026-12-05：原步骤 2 写「点『看这条的原始证据和机器证明 →』」，页面上没有这个按钮。
      首屏卡实际有两个入口：「或先看完整分析」（board.rs:244-247，进详情页顶部）与
-     「点这里，现场验一条 →」（board.rs:239-243，直接滚到证据包 #evidence）。
+     「点这里，现场验一条 →」（board.rs:239-243，直接滚到证据包锚点 #d-evidence）。
      要走 1→8 步从顶部讲，用前者。 -->
 
 ## 附二：七个必被问到的问题

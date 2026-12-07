@@ -25,13 +25,14 @@ cd "$ROOT"
 ALLOW=(
   fmt-check typos check-thresholds check-evidence-marker check-safe-id
   check-doc-facts check-decisions-selftest check-decisions check-invariants
-  check-arch check-web-layers check-unsafe test check-doctest-selftest check-doctest
+  check-arch check-web-layers check-web-platform check-unsafe test check-doctest-selftest check-doctest
   verify-evidence verify-reports verify-bundle
   task-graph check-links check-style-selftest check-style
   check-help-docs-selftest check-help-docs clean-out-selftest
   check-readme-selftest check-readme
   check-cli-json-selftest check-cli-json check-terms-selftest check-terms
   check-claims-selftest check-claims
+  merge-guard-selftest check-pr-target
 )
 
 # 不进的，以及为什么。理由必须能当场验证，不写「以后再说」。
@@ -44,6 +45,9 @@ declare -A SKIP=(
   [verify-package-selftest]="同上要 tar；打包/解包在 macOS 与 Linux 上文件数就不一样"
   [offline-selftest]="靠 unshare/网络命名空间断网，macOS 没有，三平台行为不可比"
   [wasm-offline-selftest]="要 wasm32-unknown-unknown target 与模型缓存，新环境得先装一轮"
+  [og-check]="要无头 Chrome；本机由 just check 跑，CI 在视觉 job 里跑，子集里不再多开一档"
+  [ui-zoom]="要无头 Chrome 与构建好的 dist（just web），三平台都能跑但不在子集里重复建一遍前端"
+  [web-coverage]="要 cargo-llvm-cov 并整轮重编 assay-web（llvm 插桩），子集里跑会把它变成分钟级；CI 的 coverage job 跑同一条命令"
 )
 
 # 从 Justfile 读门禁清单。与 gate-negative / check-invariants 同一份来源。

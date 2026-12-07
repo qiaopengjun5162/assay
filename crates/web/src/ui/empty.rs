@@ -11,16 +11,18 @@
 //! 性质就从「筛子太紧」变成了「平台没有这条」——一句话就把结论说反了。
 
 use crate::shell::fmt_num;
+use crate::ui::copy::board;
+use crate::ui::copy::empty as text;
 use leptos::prelude::*;
 
 /// 第一段：为什么空。
-pub(crate) const WHY_EMPTY: &str = "这组筛选在目录里没命中任何一条。";
+pub(crate) const WHY_EMPTY: &str = text::WHY_EMPTY;
 
 /// 第二段：空不等于数据没了。`{}` 处填目录条数——没有分母的「0」读起来像「没有」。
-pub(crate) const NOT_LOST: &str = "数据没丢：目录里 {} 条还在，只是被这组条件挡在了外面。";
+pub(crate) const NOT_LOST: &str = text::NOT_LOST;
 
 /// 第三段：退路。按钮的文案（清除筛选）不写在这里，见组件。
-pub(crate) const WAY_OUT: &str = "去掉一两个条件，或者清掉筛选重新看。";
+pub(crate) const WAY_OUT: &str = text::WAY_OUT;
 
 /// 只在「筛出 0 条」且「确实开着筛选」时显示。
 ///
@@ -52,7 +54,7 @@ pub(crate) fn EmptyState(total: usize, on_clear: Callback<()>) -> impl IntoView 
             <p class="empty-not-lost">{not_lost(total)}</p>
             <p class="empty-way-out">
                 {WAY_OUT}
-                <button class="linkbtn" on:click=move |_| on_clear.run(())>"清除筛选"</button>
+                <button class="linkbtn" on:click=move |_| on_clear.run(())>{board::CLEAR_FILTERS}</button>
             </p>
         </div>
     }

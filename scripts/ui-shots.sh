@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# 390px 截图回归：七个视图各开一个 390×844 视口，截图 + 断言「无横向溢出」。
+# 390px 截图回归：八个视图各开一个 390×844 视口，截图 + 断言「无横向溢出」。
 #
 # 为什么需要它：站点第一次「看起来没有横向滚动」是人工在浏览器里拖窄看出来的。
 # 那种检查只发生过一次，之后任何人改一行 CSS 都没人再验——这正是「全绿之后仍要
 # 真人走一遍」的反面：能固化的人工检查就该固化成门禁。这里把「拖到 390」固化成
-# 可重复的断言，并顺手留下七张截图，出问题时有图可看。
+# 可重复的断言，并顺手留下八张截图，出问题时有图可看。
 #
-# 七个视图以 crates/web/src/shell.rs 的 `Route` 枚举为准（不是猜的）：
+# 八个视图以 crates/web/src/shell.rs 的 `Route` 枚举为准（不是猜的）：
 #   List / Detail / Proof / Dept / Depts / Proofs / Checks
-#   → #/ · #/detail/<id> · #/proof/<id> · #/dept/<名> · #/depts · #/proofs · #/checks
+#   → #/ · #/detail/<id> · #/proof/<id> · #/dept/<名> · #/depts · #/proofs · #/checks · #/compare
 #
 # 做法（复用 a11y.sh / verify-ui.sh 同一套无头 Chrome + python http.server，不引新依赖）：
 #   探针页 iframe 固定 390×844，把应用装进 iframe（同源，所以能读 contentDocument），
@@ -16,10 +16,10 @@
 #   截图与 dump-dom 在同一次 Chrome 启动里完成，图就是被断言的那一帧。
 #
 # 用法：
-#   just web && ./scripts/ui-shots.sh              # 七视图断言 + 截图到 target/ui-shots
+#   just web && ./scripts/ui-shots.sh              # 八视图断言 + 截图到 target/ui-shots
 #   ./scripts/ui-shots.sh --out /tmp/shots         # 指定截图目录
 #   ./scripts/ui-shots.sh --selftest               # 负向自测：故意溢出必须判红
-# 退出码：0 = 七视图均无横向溢出；1 = 有视图溢出；2 = 环境/参数问题（如没构建 dist）。
+# 退出码：0 = 八视图均无横向溢出；1 = 有视图溢出；2 = 环境/参数问题（如没构建 dist）。
 #
 # 截图落盘：默认 target/ui-shots（gitignored），--out 可改。绝不写进 web/ 或仓库根。
 # 探针页 _ui-shots.html 是临时文件，只存在于被服务的目录、退出即删——这是同源读取
@@ -79,7 +79,7 @@ trap cleanup EXIT
 #
 # 为什么要「每视图一个源文件、iframe 的 src 写死在 HTML 里」：
 #   之前把 iframe.src 交给 JS 赋值 + `await sleep()` 轮询，结果无头 Chrome 的虚拟
-#   时钟会把 sleep 快进、iframe 的异步取数还没回来 dump 就发生了，七视图里只有最快
+#   时钟会把 sleep 快进、iframe 的异步取数还没回来 dump 就发生了，八视图里只有最快
 #   的 proofs 侥幸通过。改成 src 内联 + 递归 setTimeout 轮询后稳定命中（实测 iter=2
 #   拿到）。虚拟时钟快进的是定时器，不是真实网络 IO——递归轮询让每轮之间留出真实
 #   时间，数据才来得及落进 DOM。
@@ -282,17 +282,18 @@ while IFS='|' read -r v src ready; do
   fi
   echo
 done <<'ROWS'
-list|/#/|.board div.row a.rowlink
+list|/#/|.board .row a.rowlink
 detail|/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.detail-title
 proof|/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.pass-card
-dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board div.row a.rowlink
+dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row a.rowlink
 depts|/#/depts|.deptcard
-proofs|/#/proofs|.board div.row a.rowlink
+proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr
+compare|/#/compare|.cmp
 ROWS
 
 if [[ "$fail" -ne 0 ]]; then
   echo "❌ 有视图在 390px 下横向溢出（或截图/渲染异常），见上。截图在 $OUT。" >&2
   exit 1
 fi
-echo "✅ 七个视图在 390×844 下均无横向溢出；截图在 $OUT。"
+echo "✅ 八个视图在 390×844 下均无横向溢出；截图在 $OUT。"

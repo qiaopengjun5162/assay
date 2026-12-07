@@ -20,9 +20,18 @@
   gap: var(--s-5);
 }
 .donut {
-  width: 132px;
-  height: 132px;
-  flex: 0 0 132px;
+  /* 尺寸跟着字号走（8.25em = 普通字号下的 132px）：字放大到 200% 时环一起大一倍，
+     中心数字才继续待在洞里。写死 132px 的话，字长一倍、洞还是那么大，数字直接骑到
+     扇区上——洞里的可读性是靠「字在暗底上」撑起来的，压到色块上就废了。
+     配套：探针注入时不放大 SVG 里的字形（见 scripts/ui-zoom.sh 的 doubleText），
+     否则 viewBox 会把字号再缩放一次，等于放大四倍。 */
+  /* 基准字号钉在 --fs-px-16，8.25em 才正好是 132px：不钉的话继承正文 15px，
+     环会悄悄缩到 124px，图例和行高跟着挪——那是「顺手调 CSS」最容易漏的那类副作用。
+     字号令牌只此一处，裸 16px 会被 ui::typography 的门禁抓住。 */
+  font-size: var(--fs-px-16);
+  width: 8.25em;
+  height: 8.25em;
+  flex: 0 0 auto;
   overflow: visible;
 }
 /* 中心数字的字号与环形内半径是一对约束：墨迹必须整套落在洞里（见 dashboard.rs 的

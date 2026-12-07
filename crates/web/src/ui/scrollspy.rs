@@ -76,17 +76,22 @@ mod tests {
 
     #[test]
     fn active_section_follows_scroll_position() {
-        // 五章分别在 0 / 400 / 900 / 1600 / 2400。
-        let offsets = [0.0, 400.0, 900.0, 1600.0, 2400.0];
+        // 七章依次落在 0 / 400 / 900 / 1600 / 2400 / 3200 / 4000，每章前后各判一次。
+        let offsets = [0.0, 400.0, 900.0, 1600.0, 2400.0, 3200.0, 4000.0];
         let sections = Section::ALL;
         for (y, want) in [
             (0.0, 0),
             (399.0, 0),
             (400.0, 1),
-            (1200.0, 2),
+            (899.0, 1),
+            (900.0, 2),
+            (1600.0, 3),
             (2399.0, 3),
             (2400.0, 4),
-            (9999.0, 4),
+            (3200.0, 5),
+            (3999.0, 5),
+            (4000.0, 6),
+            (9999.0, 6),
         ] {
             assert_eq!(active_index(&sections, &offsets, y), want, "scroll_y={y}");
         }
@@ -107,7 +112,7 @@ mod tests {
     #[test]
     fn links_come_from_the_anchor_whitelist() {
         let evidence_href = href(Section::Evidence, "abc+1/=");
-        assert_eq!(evidence_href, "#/detail/abc%2B1%2F%3D?s=evidence");
+        assert_eq!(evidence_href, "#/detail/abc%2B1%2F%3D?s=d-evidence");
         for section in Section::ALL {
             assert_eq!(
                 href(section, "x"),

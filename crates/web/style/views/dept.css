@@ -1,5 +1,151 @@
-/* dept.css：归 W048 部门页 所有，现在是空占位。
+/* dept.css：归 W048 部门页 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这一页有三块自己的东西，形状都不是随手定的：
+ *
+ *   1. `.dspread` 分布概览——两栏并排，空值率与更新周期各一栏。两栏并排是为了
+ *      「问题集中在哪」一眼可比；窄屏折成一栏，否则两条轨道各剩不到 60px。
+ *   2. `.dworst` 最差的几条——**沿用榜单行的外观，但外层不叫 `.board`**：
+ *      `.board .row` 是走查脚本数「一页 25 行」的选择器，让最差的几条混进去，
+ *      翻页断言会跟着条数变。所以这里自己补一层框，行本身仍是 `board-row.css`
+ *      那一套（`.row` 是全局样式，不需要在这里重写）。
+ *   3. `.dscope` 口径声明——五行定义列表，比正文弱一档，但必须读得舒服：
+ *      它是这一页「不排名」那句话唯一在场的地方。
+ *
+ * 颜色只走令牌，间距只走 `--s-*` / `--p-*`：色值在 `tokens/color.css` 一处，
+ * 几何在 `tokens/space.css` 一处。
  */
+
+/* ---------- 分布概览 ---------- */
+.dspread {
+  margin: var(--s-6) 0 0;
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.dspread h2 {
+  margin: 0 0 var(--s-1);
+  font-size: var(--fs-17);
+  font-weight: 700;
+  text-wrap: balance;
+}
+/* 导语写两个分母，比正文小一档、弱一档：它是脚注性质的一句，不能和标题抢。 */
+.dspread > .hint {
+  margin: 0 0 var(--s-4);
+}
+.dcols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-6);
+}
+.dcol h3 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: var(--tracking-kicker);
+  color: var(--muted);
+}
+/* 空档（0 条）压暗：读者要能一眼看出「这一档没有」，而不是 6 档看起来一样重。
+ * 轨道长度本来就是 0，压的是标签和读数——0 条的那一行不该和数据行同重。 */
+.dcol .bar-row.is-none .bar-label,
+.dcol .bar-row.is-none .bar-num {
+  color: var(--muted);
+}
+.dcol .bar-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 没样例时那一行说明：虚线括起来，与「有一排 0」区分开——
+ * 一排 0 读起来像「都查过、都没问题」。 */
+.dspread .nomore,
+.dworst .nomore {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+
+/* ---------- 最差的几条 ---------- */
+/* 框与 `.board` 同一套视觉（同一边框、圆角、阴影），区别只在类名，
+ * 见文件头第 2 条。 */
+.dworst {
+  margin: var(--s-6) 0 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--panel);
+  box-shadow: var(--shadow-1);
+}
+.dworst h2,
+.dworst > .hint {
+  margin-inline: var(--s-4);
+}
+.dworst h2 {
+  margin-block: var(--s-4) var(--s-1);
+  font-size: var(--fs-17);
+  font-weight: 700;
+}
+.dworst > .hint {
+  margin-block: 0 var(--s-4);
+}
+/* 空列表时的说明也要留内距，否则虚线框贴着段落。 */
+.dworst > .nomore {
+  margin: 0 var(--s-4) var(--s-4);
+}
+/* 行自己带边框；第一行本来就没有（`board-row.css` 的 `:first-child`），
+ * 这里只把后续行照旧隔开。 */
+.dpicks .row {
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- 口径声明 ---------- */
+/* 浅沉底而不是白底：它是「怎么读」的注脚，压在正文之下，
+ * 但五条要读得清，所以不用更小的字，只把这一层的颜色压下去。 */
+.dscope {
+  margin: var(--s-6) 0 0;
+  padding: var(--s-4) var(--s-5);
+  border-left: 2px solid var(--line-strong);
+  background: var(--bg-sunk);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.dscope h2 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.dscope-list {
+  margin: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+.dscope-item {
+  display: grid;
+  grid-template-columns: 10em minmax(0, 1fr);
+  gap: var(--s-3);
+  font-size: var(--fs-12);
+  line-height: var(--lh-snug);
+}
+.dscope-item dt {
+  font-weight: 700;
+  color: var(--ink);
+}
+.dscope-item dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* ---------- 窄屏 ---------- */
+/* 两栏折一栏放在 720 而不是 640：640 以上还挤得下两条轨道，
+ * 640 以下每条轨道不到 60px，长度差就读不出来了。 */
+@media (max-width: 720px) {
+  .dcols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-5);
+  }
+  .dscope-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-1);
+  }
+}

@@ -39,11 +39,13 @@
 @import "./components/density.css";
 @import "./components/tooltip.css";
 @import "./components/command.css";
+@import "./components/copy-button.css";
 @import "./components/shortcuts.css";
 @import "./components/toast.css";
 @import "./components/drawer.css";
 @import "./components/modal.css";
 @import "./components/verdict.css";
+@import "./components/virtual.css";
 @import "./charts/axis.css";
 @import "./charts/palette.css";
 @import "./charts/line.css";

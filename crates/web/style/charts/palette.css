@@ -32,9 +32,10 @@
   --series-mark-6: cross;
 }
 
-/* 跟随系统偏好：与 tokens/theme-dark.css 的 auto 档同一触发条件。 */
+/* 跟随系统偏好：与 tokens/theme-dark.css 的兜底同一触发条件。
+ * `:not([data-theme="light"])` 不能省——硬选亮色的人不该被深色系统顶掉。 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  html:not([data-theme="light"]) {
     --series-1: #f5a623;
     --series-2: #81d4fa;
     --series-3: #2ecc9b;

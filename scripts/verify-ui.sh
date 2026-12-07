@@ -79,7 +79,9 @@ async function until(fn, label, tries = 80) {
   return false;
 }
 const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g, ' ').trim() || '(无分页条)';
-// 行容器是 div.row，名字与证明链接是它内部的 a.rowlink（见 shell.rs::row_view）。
+// 行容器是 .row（表格里是 tr.row，早先是 div.row），名字与证明链接是它内部的 a.rowlink
+// （见 shell.rs::row_parts 与 ui/table.rs）。选择器一律按类名，不按标签名——W026 把行
+// 从 div 换成 tr 时，按标签写死的那几条断言集体失效，页面却是好的。
 // 曾写成 '.board a.row'：T049 把行拆成 div+a 后，页面渲染正常，这里却一行都找不到，
 // 门禁把健康页面判成白屏。修的时候内联断言也要一起改，否则只会红得更晚。
 const rows = doc => [...doc.querySelectorAll('.board .row')];
@@ -112,7 +114,7 @@ async function route(w, doc, hash, ready, label) {
 }
 
 f.onload = async () => {
-  const w = f.contentWindow, doc = f.contentDocument;
+  let w = f.contentWindow, doc = f.contentDocument;
   try {
     // ① 榜单：搜索 → 清除 → 翻页 → 跳末页 → 进去详情 → 回来页码还在
     if (!await until(() => rows(doc).length === 25, '榜单首屏')) { done(); return; }
@@ -129,6 +131,55 @@ f.onload = async () => {
     // 视觉上毫无变化——只有用读屏的人会发现，所以至少把它钉住。
     ck('分页计数是 live region',
        doc.querySelector('.pager-count[role="status"]') !== null, 'pager-count');
+
+    // 配色三态（W013）：跟随系统 / 亮 / 暗。
+    //
+    // 断言的是「按下态、DOM 结论、本地存储三者同源」，不是「颜色变了」——只量颜色的话，
+    // 按钮按下去什么都不记住也是绿的。三格必须恰好一格按下：两格同时亮着，读者
+    // 分不出当前是哪一档。
+    const ts = () => [...doc.querySelectorAll('.tswitch .tswitch-btn')];
+    const pressedMode = () => ts().filter(b => b.getAttribute('aria-pressed') === 'true')
+      .map(b => b.dataset.mode);
+    const rootTheme = () => doc.documentElement.getAttribute('data-theme');
+    const stored = () => { try { return w.localStorage.getItem('assay.theme'); } catch { return null; } };
+    const byMode = m => ts().find(b => b.dataset.mode === m);
+    const state = () => 'theme=' + rootTheme() + ' pressed=' + pressedMode().join(',') +
+      ' stored=' + stored();
+    ck('顶栏有三格配色，恰好一格按下', ts().length === 3 && pressedMode().length === 1,
+       ts().map(b => b.dataset.mode + (b.getAttribute('aria-pressed') === 'true' ? '✓' : ''))
+         .join(' '));
+    byMode('dark').click();
+    await sleep(200);
+    ck('点「暗」：结论与按下态一起落到 dark 并记住',
+       rootTheme() === 'dark' && pressedMode()[0] === 'dark' && stored() === 'dark', state());
+    byMode('light').click();
+    await sleep(200);
+    ck('点「亮」：即使系统是深色也压成 light',
+       rootTheme() === 'light' && pressedMode()[0] === 'light' && stored() === 'light', state());
+    // 刷新：偏好必须还在。只在内存里生效的开关，读者第二天打开就没了。
+    //
+    // 三个坑：reload 之后 `contentDocument` 会换成**另一个**文档，旧文档还能查到
+    // 25 行（但它已经不在渲染里，量出来的全是 0，点击也不生效）；`onload` 挂着的话
+    // 会把这一整套走查再跑一遍；换文档之后 `contentWindow` 也要重新取。
+    const before = f.contentDocument;
+    f.onload = null;
+    w.location.reload();
+    if (!await until(() => f.contentDocument && f.contentDocument !== before
+                      && f.contentDocument.readyState === 'complete', '刷新出新文档')) {
+      done(); return;
+    }
+    doc = f.contentDocument;
+    w = f.contentWindow;
+    if (!await until(() => rows(doc).length === 25, '刷新后回到首页')) { done(); return; }
+    ck('刷新后仍是「亮」', rootTheme() === 'light' && pressedMode()[0] === 'light', state());
+    byMode('auto').click();
+    await sleep(200);
+    const sysDark = w.matchMedia('(prefers-color-scheme: dark)').matches;
+    ck('「自动」跟系统走而不是跟上次的选择', pressedMode()[0] === 'auto'
+       && rootTheme() === (sysDark ? 'dark' : 'light'), state() + ' system=' + (sysDark ? 'dark' : 'light'));
+    // 断言回深色：这一套走查的其余部分（高亮、扇区墨色）是按深色写的。
+    byMode('dark').click();
+    await sleep(200);
 
     // 环形图中心那行数字必须整套落在环的洞里。
     // axe 只把它报成 incomplete（环是 <path>，它算不出数字底下是什么颜色），所以这条
@@ -345,8 +396,51 @@ f.onload = async () => {
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
     ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
     await openRow(doc, 0);
-    ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#evidence'),
+    ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#d-evidence'),
        doc.querySelector('h1')?.textContent || '?');
+    // 详情页的信息架构（W039）：结论 → 凭据 → 原始材料，七段各有固定锚点。
+    // 位置用 `compareDocumentPosition` 判，不数 `offsetTop`——视口高度与 sticky
+    // 顶栏都会让绝对像素漂。
+    {
+      const order = ['d-verdict', 'd-dims', 'd-explain', 'd-schema', 'd-evidence', 'd-proof', 'd-raw'];
+      const els = order.map((i) => doc.getElementById(i));
+      ck('详情七段齐全且按结论 → 凭据 → 原材料排',
+         els.every(Boolean) && els.slice(1).every((e, k) => !!(els[k].compareDocumentPosition(e) & 4)),
+         order.join(' → '));
+      ck('每段都带 tabindex=-1，锚点落下后焦点可以进去',
+         els.every((e) => e && e.getAttribute('tabindex') === '-1'),
+         els.map((e) => e && e.getAttribute('tabindex')).join(','));
+      ck('维度卡带核对入口，指向声明对照或证据',
+         [...doc.querySelectorAll('.dim-ev')].length === 5
+           && [...doc.querySelectorAll('.dim-ev')].every((a) => /\?s=d-/.test(a.getAttribute('href') || '')),
+         [...doc.querySelectorAll('.dim-ev')].map((a) => a.getAttribute('href')).join(' '));
+      const raw = doc.getElementById('d-raw');
+      ck('原始响应段列出两个落盘文件', !!raw && raw.querySelectorAll('a.raw-file').length === 2,
+         raw ? raw.textContent.slice(0, 80) : '缺段');
+    }
+
+    // 浏览器内重算（W044）：点下去必须真的取回两份原始字节、算完、明说「哈希一致」。
+    // 失败面板只在失败时出现；成功后按钮要回到可点状态——重试是幂等的，能再跑一遍。
+    {
+      const vb = doc.querySelector('#d-evidence .verify button.btn');
+      ck('证据段有重算按钮', !!vb && vb.textContent.includes('重算'), vb ? vb.textContent : '无');
+      if (vb) {
+        vb.click();
+        const ok = await until(() => !!doc.querySelector('#d-evidence .verify .chip.ok'), '重算结果', 140);
+        const badge = doc.querySelector('#d-evidence .verify .chip.ok');
+        ck('重算结果明说哈希一致并印出 64 位哈希',
+           ok && badge.textContent.includes('哈希')
+             && /^[0-9a-f]{64}$/.test((doc.querySelector('#d-evidence .verify .mono-sm') || {}).textContent || ''),
+           (doc.querySelector('#d-evidence .verify') || {}).textContent || '没出结果');
+        ck('重算成功后不出现失败面板', !doc.querySelector('#d-evidence .verify-fail'), '');
+        ck('重算完按钮回到可点，能再跑一遍',
+           !vb.disabled && vb.textContent.includes('重算'),
+           'disabled=' + vb.disabled + ' 文案=' + vb.textContent);
+        ck('证据段有带「复制」的按钮（走 platform 剪贴板）',
+           [...doc.querySelectorAll('#d-evidence button.btn')].some(b => b.textContent.includes('复制')),
+           [...doc.querySelectorAll('#d-evidence button.btn')].map(b => b.textContent).join(' / '));
+      }
+    }
     w.location.hash = '#/'; await sleep(500);
     ck('详情返回保留页码', txt(doc).includes('第 476-500 条'), txt(doc));
     ck('返回后页码也写回了地址栏', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
@@ -481,6 +575,25 @@ f.onload = async () => {
          (doc.querySelector('.top-meta')?.textContent || '?') +
          ' / error=' + (doc.querySelector('.load-error')?.textContent || '无') +
          ' / files=' + (file.files?.length || 0));
+      // 坏文件（W025）：面板必须说清归哪一边、给下一步、诊断串里带文件名，
+      // 并且**不许**出现重试按钮——重发同一份坏文件是原地打转。
+      //
+      // 唯一能把它调出来的入口就是这里：面板只在失败时挂载，不点这一下，
+      // 「错误态」等于没验（这正是 D39 说的「自动化证明不了按钮按下去有用」）。
+      const bad = new w.DataTransfer();
+      bad.items.add(new w.File(['{"datasets":[{"id":"a"}]}'], 'broken.json', { type: 'application/json' }));
+      file.files = bad.files;
+      file.dispatchEvent(new w.Event('change', { bubbles: true }));
+      const panelUp = await waitText(() => !!doc.querySelector('.load-error .errpanel-head'));
+      const side = doc.querySelector('.load-error .errpanel-head .chip')?.textContent || '';
+      const diag = doc.querySelector('.load-error .errpanel-pre')?.textContent || '';
+      const btns = [...doc.querySelectorAll('.load-error .errpanel-actions button')].map(b => b.textContent);
+      ck('坏文件给出「你的文件」面板且带诊断串',
+         panelUp && side.includes('你的文件') && diag.includes('broken.json') &&
+         !!doc.querySelector('.load-error[role="alert"] .errpanel-next'),
+         side + ' / ' + diag.split('\n').slice(0, 3).join(' / '));
+      ck('坏文件不给重试按钮（重发同一份没用）',
+         panelUp && !btns.includes('重试'), '按钮=' + JSON.stringify(btns));
       doc.querySelector('.load-reset')?.click();
       const restored = await waitText(() =>
         doc.querySelector('.top-meta')?.textContent === '本站展板数据');
@@ -493,11 +606,267 @@ f.onload = async () => {
   // 页面渲染正常、门禁却报「白屏」，查了很久才定位不是产品坏而是门禁坏。
   // 这里直接断言真实页面的首行就是当前结构；结构再漂移时红在这里，
   // 一眼看出是「dom 结构变了」而不是「页面白屏了」。
+  //
+  // W026 又把 div.row 换成表格行 tr.row（列定义驱动，表头得是 th 才有 scope/aria-sort）。
+  // 所以断言的是「行在表体里 + 名字仍是可点的 a.rowlink」，标签名收成 {TR}：
+  // 再换容器时这里仍然只红一次，且红的原因写得出来。
   w.location.hash = '#/'; await sleep(500);
-  const firstRow = doc.querySelector('.board .row');
-  ck('榜单行是 div.row 且内含 a.rowlink',
-     !!firstRow && firstRow.tagName === 'DIV' && !!firstRow.querySelector('a.rowlink'),
+  const firstRow = doc.querySelector('.board tbody .row');
+  ck('榜单行是表格行且内含 a.rowlink',
+     !!firstRow && firstRow.tagName === 'TR' && !!firstRow.querySelector('a.rowlink'),
      firstRow ? firstRow.tagName + ' / link=' + !!firstRow.querySelector('a.rowlink') : '无行');
+
+  // 导出当前筛选（W038）：按钮必须挂在表格上方的导出条里，说明里的条数必须等于
+  // **筛出来的条数**（不是整批）。这里不点按钮——无头 Chrome 要另配下载目录才落盘，
+  // 文件内容由 `export_csv` 的 native 单测盯（转义、BOM、行数）。
+  // 这一条要防的仍是那次「导出全量」：两个数字对不上，说明按钮读的不是这一屏。
+  const deptBox = doc.querySelector('.facet-dept .facet-opt input[type="checkbox"]');
+  if (deptBox) { deptBox.click(); await sleep(400); }
+  const hitN = (doc.querySelector('.filter-note [role="status"] b')?.textContent || '').trim();
+  const expMatch = (doc.querySelector('.board-tools .coverage')?.textContent || '').match(/这 ([\d,]+) 条/);
+  const expN = expMatch ? expMatch[1].replace(/,/g, '') : '';
+  const expBtns = [...doc.querySelectorAll('.board-tools button')];
+  ck('导出条在表格上方，条数等于筛出数',
+     !!doc.querySelector('.board-tools') && !!hitN && !!expN && expN === hitN &&
+       expBtns.length === 2 && expBtns.every(b => !b.disabled),
+     '筛出=' + (hitN || '?') + ' / 说明=' + (expN || '无') + ' / 按钮=' + expBtns.length);
+  if (deptBox) { deptBox.click(); await sleep(400); }
+
+  // W035：三个读数（样本量 / 空值率 / 停更天数）要等宽、右对齐、列宽一致，
+  // 缺值印破折号占位。断言一律按类名 `.cell-num` 写，不按 td 序号——
+  // 列的增删只该红在这里的「三格」，不该让整段按 `td:nth-child(4)` 逐个失配。
+  if (firstRow) {
+    const reading = sel => [...doc.querySelectorAll('.row ' + sel)];
+    const cells = [...firstRow.querySelectorAll('.cell-num')];
+    const aligned = cells.every(c => w.getComputedStyle(c.closest('td')).textAlign === 'right');
+    const mono = cells.every(c => /mono|Menlo|Consolas/i.test(w.getComputedStyle(c).fontFamily));
+    const tab = cells.every(c => /tabular-nums/.test(w.getComputedStyle(c).fontVariantNumeric || ''));
+    ck('三个读数是等宽数字且右对齐', cells.length === 3 && aligned && mono && tab,
+       cells.length + ' 格 / 右对齐=' + aligned + ' 等宽=' + mono + ' tabular=' + tab);
+
+    // 列宽固定：同一列跨行宽度一致，换内容不抽动。格子序号=列序（序号列占 0）。
+    const COLS = { sample: 2, empty: 3, lag: 4 };
+    const widths = Object.entries(COLS).map(([k, i]) => {
+      const ws = rows(doc).slice(0, 5).map(r => {
+        const td = r.querySelectorAll('td')[i];
+        return td ? +td.getBoundingClientRect().width.toFixed(1) : 0;
+      });
+      return [k, Math.max(...ws) - Math.min(...ws)];
+    });
+    ck('读数三列跨行等宽', widths.every(([, d]) => d < 0.6),
+       widths.map(([k, d]) => k + ' Δ=' + d.toFixed(1)).join(' '));
+
+    // 缺值必须占位：这一批没有缺值，但「格子里是空串」与「印了破折号」要分得开。
+    const blanks = cells.concat(reading('.cell-num')).filter(c => !c.textContent.trim());
+    ck('读数格没有空串格', blanks.length === 0, blanks.length + ' 格为空');
+
+    // 状态只用点和左侧描边，不整行变色：25 行整片染色时读者分不出哪行值得看。
+    const flagged = doc.querySelectorAll('.row.bad, .row.warn').length;
+    ck('行内状态是色块点',
+       doc.querySelectorAll('.row .row-dot').length === flagged
+         && doc.querySelectorAll('.row.bad .row-dot.bad').length > 0,
+       '带点 ' + doc.querySelectorAll('.row .row-dot').length + ' / 有状态 ' + flagged);
+    const bg = w.getComputedStyle(firstRow).backgroundColor;
+    ck('整行不靠背景色表状态', bg === 'rgba(0, 0, 0, 0)', bg);
+
+    // 窄屏：390px 下最右一列不许被压扁截断。表自己横滚（`.tablewrap`），
+    // 页面不许跟着左右晃（后者归 ui-shots，这里只钉住「列还在、能滚到」）。
+    f.style.width = '390px'; await sleep(500);
+    const wrap = doc.querySelector('.board .tablewrap');
+    const lastTd = rows(doc)[0]?.querySelectorAll('td');
+    const lastW = lastTd ? +lastTd[lastTd.length - 1].getBoundingClientRect().width.toFixed(1) : 0;
+    const pageW = doc.documentElement.scrollWidth;
+    ck('390px 下最右一列不被截',
+       lastW >= 280 && !!wrap && wrap.scrollWidth > wrap.clientWidth + 1,
+       '末列=' + lastW + ' 表内滚=' + (wrap ? wrap.scrollWidth + '/' + wrap.clientWidth : '无容器'));
+    ck('390px 下页面不横向溢出', pageW <= 391, 'scrollWidth=' + pageW);
+    f.style.width = '1300px'; await sleep(300);
+  } else {
+    ck('三个读数是等宽数字且右对齐', false, '没有首行');
+  }
+
+  // ⑧ 批次对比页（W051）：并排两批、差值方向、同批提示、缺批引导。
+  //
+  // 线上那份产物只攒了一条历史，两批并排在真实数据上根本走不到；这里用一份只有
+  // 三条历史的最小导出把「将来攒到两批之后」这一页先走一遍。三条里第一条体检条数
+  // 是 0，专门用来走「零基没有百分比」那一格。
+  if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回到目录')) {
+    const loadHistory = async (text) => {
+      const dt = new w.DataTransfer();
+      dt.items.add(new w.File([text], 'hist.json', { type: 'application/json' }));
+      const file = doc.querySelector('.load-btn input');
+      file.files = dt.files;
+      file.dispatchEvent(new w.Event('change', { bubbles: true }));
+      await fetch('./index.html', { cache: 'no-store' }).catch(() => {});
+      for (let i = 0; i < 400; i++) {
+        if ((doc.querySelector('.top-meta')?.textContent || '').includes('hist.json')) return true;
+        await sleep(30);
+      }
+      return false;
+    };
+    const hist = (pts) => JSON.stringify({ datasets: [], total: 0, history: pts });
+    const three = [
+      { date: '2026-11-07', audited: 0, withPreview: 0, lagOver90: 0, mismatch: 0,
+        allEmpty: 0, stopped: 0, emptyOver30: 0 },
+      { date: '2026-11-14', audited: 100, withPreview: 80, lagOver90: 12, mismatch: 4,
+        allEmpty: 3, stopped: 2, emptyOver30: 1 },
+      { date: '2026-11-21', audited: 120, withPreview: 70, lagOver90: 9, mismatch: 4,
+        allEmpty: 2, stopped: 2, emptyOver30: 0 },
+    ];
+    if (await loadHistory(hist(three))) {
+      ck('载入带历史的导出', true, doc.querySelector('.top-meta')?.textContent || '?');
+      w.location.hash = '#/compare'; await sleep(700);
+
+      // 顶栏那一项要亮着：新页没进导航的话，读者只能靠改地址栏找到它。
+      const litNav = doc.querySelector('.top-nav a[aria-current="page"]');
+      ck('顶栏「对比」亮着', !!litNav && litNav.textContent.trim() === '对比',
+         litNav ? litNav.textContent : '一项都没亮');
+      ck('对比页有面包屑与标题', !!doc.querySelector('.cmp') &&
+         (doc.querySelector('.detail-title')?.textContent || '').includes('两批并排'),
+         doc.querySelector('h1')?.textContent || '?');
+
+      // 缺省两批：最新一条放 B、前一条放 A。七行指标全在。
+      const rowsOf = () => [...doc.querySelectorAll('.cmptable tbody tr')];
+      ck('缺省选到最近两批，表格七行', rowsOf().length === 7 &&
+         doc.querySelector('#cmp-b').value === '2026-11-21' &&
+         doc.querySelector('#cmp-a').value === '2026-11-14',
+         rowsOf().length + ' 行 / A=' + doc.querySelector('#cmp-a').value +
+         ' B=' + doc.querySelector('#cmp-b').value);
+
+      // 方向与结论必须各说各的：有样例 80→70 是降、变坏了；滞后 12→9 也是降，但变好了。
+      // 只按颜色断会把这两条都过掉——同一屏两种结论同一个颜色才是真坏了。
+      const cell = (k, sel) => doc.querySelector('tr[data-metric="' + k + '"] ' + sel);
+      const verdictOf = (k) => (cell(k, '.cmp-verdict')?.textContent || '').replace(/\s+/g, '');
+      ck('降的方向标的是 ▼', (cell('lag-over90', '.cmp-arrow')?.textContent || '') === '▼',
+         cell('lag-over90', '.cmp-arrow')?.textContent || '无');
+      ck('越低越好的项降了算变好', verdictOf('lag-over90') === '✓变好了', verdictOf('lag-over90'));
+      ck('越高越好的项降了算变坏', verdictOf('with-preview') === '✗变坏了', verdictOf('with-preview'));
+      const cellColor = (k) => w.getComputedStyle(cell(k, '.cmp-verdict')).color;
+      ck('两种结论的颜色不同', cellColor('lag-over90') !== cellColor('with-preview'),
+         cellColor('lag-over90') + ' / ' + cellColor('with-preview'));
+      ck('没变的项文字是「没变」', verdictOf('mismatch') === '＝没变', verdictOf('mismatch'));
+      ck('差值带符号与千分位', (cell('lag-over90', '.cmp-diff')?.textContent || '').trim() === '-3 条',
+         cell('lag-over90', '.cmp-diff')?.textContent || '无');
+
+      // 同批选两次：给提示，不冒充「七项全 0 的对比」。
+      doc.querySelector('#cmp-a').value = '2026-11-21';
+      doc.querySelector('#cmp-a').dispatchEvent(new w.Event('change', { bubbles: true }));
+      await sleep(500);
+      ck('同批选两次给出提示', !!doc.querySelector('.cmp-same') &&
+         (doc.querySelector('.cmp-same')?.textContent || '').includes('同一批'),
+         doc.querySelector('.cmp-same')?.textContent?.slice(0, 40) || '无提示');
+      ck('同批时地址栏两端写的是同一批', /[?&]a=2026-11-21\b/.test(w.location.hash),
+         w.location.hash);
+
+      // 零基：A 换成体检条数为 0 的那一批，百分比要给破折号并说明，另加一条提醒。
+      doc.querySelector('#cmp-a').value = '2026-11-07';
+      doc.querySelector('#cmp-a').dispatchEvent(new w.Event('change', { bubbles: true }));
+      await sleep(500);
+      const na = cell('audited', '.cmp-pct');
+      ck('零基百分比印破折号且有说明',
+         !!na && na.classList.contains('is-na') && na.textContent.trim() === '—' &&
+           (na.getAttribute('title') || '').length > 0,
+         na ? na.textContent + ' / title=' + na.getAttribute('title') : '无');
+      ck('有 0 条的批次给出提醒', !!doc.querySelector('.cmp-warn'),
+         doc.querySelector('.cmp-warn')?.textContent?.slice(0, 30) || '无提醒');
+      ck('差值本身照给（+120 条）',
+         (cell('audited', '.cmp-diff')?.textContent || '').trim() === '+120 条',
+         cell('audited', '.cmp-diff')?.textContent || '无');
+
+      // 分享：两批都在地址栏里，全新导航回来还是这两批。
+      const shared = w.location.hash;
+      w.location.hash = '#/'; await sleep(400);
+      w.location.hash = shared; await sleep(700);
+      ck('带两批的链接打开还是这两批', doc.querySelector('#cmp-a')?.value === '2026-11-07' &&
+         doc.querySelector('#cmp-b')?.value === '2026-11-21',
+         'A=' + doc.querySelector('#cmp-a')?.value + ' B=' + doc.querySelector('#cmp-b')?.value);
+
+      // 缺批：换一份只有一条历史的导出，要说缺 A（而不是渲染一张全 0 的表）。
+      if (await loadHistory(hist([three[2]]))) {
+        w.location.hash = '#/compare'; await sleep(700);
+        const miss = doc.querySelector('.cmp-missing');
+        ck('只有一批时提示缺 A 批', !!miss && miss.getAttribute('data-missing') === 'a' &&
+           (miss.textContent || '').includes('缺 A 批'), miss ? miss.textContent.slice(0, 40) : '无提示');
+        ck('缺批时不画表', !doc.querySelector('.cmptable'),
+         doc.querySelector('.cmptable') ? '仍画了表' : '没有表');
+        ck('缺批时地址栏是干净的联结点（不带 a=）', !/[?&]a=/.test(w.location.hash), w.location.hash);
+      } else {
+        ck('载入只有一条历史的导出', false, '没换成功');
+      }
+      doc.querySelector('.load-reset')?.click();
+      await sleep(900);
+    } else {
+      ck('载入带历史的导出', false, '没换成功');
+    }
+  }
+
+  // ⑨ 筛选抽屉（W066）：390 宽下筛选收进底部抽屉，键盘能进能出；宽档反过来，
+  // 抽屉整块不出现、筛选条留在文档流里。两档都验——只验窄档的话，「宽档把筛选
+  // 一起藏了」这种坏法没有任何人来点。
+  //
+  // 断言的是「焦点不跑、Esc 能回」这类前后关系，不是「看着像抽屉」：样式写错了
+  // 一眼能看见，焦点跑出去只有用键盘的人会撞上。合成 keydown 是因为这里验的正是
+  // 我们自己的处理函数（它自己搬焦点并 preventDefault），浏览器的默认位移不算数。
+  f.onload = null;
+  f.style.width = '390px';
+  w.location.href = '/#/';
+  if (await until(() => f.contentDocument &&
+                    f.contentDocument.querySelectorAll('.board .row').length === 25,
+                    '390 宽下的榜单', 120)) {
+    doc = f.contentDocument; w = f.contentWindow;
+    const dtr = doc.querySelector('.drawer-trigger');
+    const dlg = doc.querySelector('.drawer');
+    ck('窄档有抽屉触发按钮', !!dtr && !!dlg, '手势=' + !!dtr + ' 面板=' + !!dlg);
+    if (dtr && dlg) {
+      ck('按钮指认它控制的面板', dtr.getAttribute('aria-controls') === dlg.id &&
+         dtr.getAttribute('aria-expanded') === 'false',
+         'controls=' + dtr.getAttribute('aria-controls') + ' expanded=' + dtr.getAttribute('aria-expanded'));
+      // 关着的 `<dialog>` 是 display:none，但子元素的 computed display 仍是自己的
+      // block——判「看不见」只能量盒子，不能读 display。
+      ck('窄档下筛选条不占位（收进了关着的抽屉）',
+         doc.querySelector('.filters').getBoundingClientRect().width === 0, '');
+      dtr.focus(); dtr.click(); await sleep(400);
+      ck('按下后抽屉升起且是模态', dlg.open && dlg.matches(':modal'),
+         'open=' + dlg.open + ' modal=' + dlg.matches(':modal'));
+      ck('按钮的展开态跟着变', dtr.getAttribute('aria-expanded') === 'true', '');
+      ck('焦点进到面板里', dlg.contains(doc.activeElement),
+         (doc.activeElement.className || doc.activeElement.nodeName));
+      const KX = w.KeyboardEvent;
+      let inside = true;
+      for (let i = 0; i < 10; i++) {
+        dlg.dispatchEvent(new KX('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+        await sleep(40);
+        inside = inside && dlg.contains(doc.activeElement);
+      }
+      ck('Tab 十下焦点留在面板里，没跑到背景', inside,
+         (doc.activeElement.className || doc.activeElement.nodeName));
+      dlg.dispatchEvent(new KX('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await sleep(300);
+      ck('Esc 关掉抽屉', !dlg.open, 'open=' + dlg.open);
+      ck('Esc 之后焦点回到触发按钮', doc.activeElement === dtr,
+         (doc.activeElement.className || doc.activeElement.nodeName));
+    }
+  }
+
+  // 宽档：同一份 DOM 摊开，抽屉不占位。断点两侧必须各验一次，否则断点写反了
+  // （>)>=）两档都能过一半。
+  f.onload = null;
+  f.style.width = '1300px';
+  w.location.reload();
+  if (await until(() => f.contentDocument &&
+                    f.contentDocument.querySelectorAll('.board .row').length === 25,
+                    '1300 宽下的榜单', 120)) {
+    doc = f.contentDocument; w = f.contentWindow;
+    const dt = doc.querySelector('.drawer-trigger');
+    ck('宽档下触发按钮不占位', w.getComputedStyle(dt).display === 'none', '');
+    ck('宽档下筛选条照旧在页面上、仍在流里',
+       w.getComputedStyle(doc.querySelector('.filters')).display !== 'none' &&
+       doc.querySelector('.filters').getBoundingClientRect().width > 0, '');
+    ck('宽档下面板退成 display:contents',
+       w.getComputedStyle(doc.querySelector('.drawer')).display === 'contents', '');
+  } else {
+    ck('宽档下榜单可渲染', false, '等不到行');
+  }
   done();
 };
 function d10(doc) { return doc.querySelectorAll('.checktable tbody tr').length; }
@@ -577,7 +946,11 @@ DOM404="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
 
 echo
 echo "── 负向：站点缺 data.json ─────────────┐"
-if echo "$DOM404" | grep -q "展板数据没能载入" && echo "$DOM404" | grep -q "重试"; then
+# 断言点在**面板**上，不在某句文案上：文案随 W044 的失败分类改过两轮，
+# 而「出一个失败面板 + 出重试按钮」是这一屏不变的两件事。
+# `data-view="error-panel"` 是面板自己的标记，比找标题文字稳。
+if echo "$DOM404" | grep -q 'data-view="error-panel"' &&
+   echo "$DOM404" | grep -q 'class="btn btn-primary"[^>]*>[[:space:]]*重试'; then
   echo "  OK   报出了错误并给了重试按钮，不是一直转圈"
 else
   echo "  FAIL 缺 data.json 时页面没有报错——又退回静默卡死了" >&2

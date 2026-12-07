@@ -297,6 +297,13 @@ function num(v) {
 
 function measure(doc, win) {
   out.push('VIEW=' + NAME);
+  // 量之前把竖向滚动条钉在「有」：经典滚动条占 15px，而「这一页要不要滚」
+  // 只由内容高度与视口高度相差多少决定。compare 页实测 scrollHeight=1182、
+  // 视口 1180——就差 2px；换一套字体（macOS ↔ CI 的 Linux）内容矮一点点
+  // 就不滚了，`.wrap` 在 805 与 820 之间跳，与「CSS 把宽度改坏」长得一模一样。
+  // 宽度该反映版式，不该反映这 2px。基线里的 805 / 375 本来也都是「有滚动条」
+  // 时的值，钉住之后两个平台量的是同一件事。
+  doc.documentElement.style.overflowY = 'scroll';
   for (var i = 0; i < SEL.length; i++) {
     var s = SEL[i];
     var list = doc.querySelectorAll(s);

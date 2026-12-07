@@ -38,6 +38,7 @@ ALLOW=(
 # 不进的，以及为什么。理由必须能当场验证，不写「以后再说」。
 declare -A SKIP=(
   [clippy]="要编整个 workspace，本机按 300s 预算给；留给 CI 的独立 job，别在本地占这一分钟"
+  [check-policy]="要 cargo run 编出 CLI 才能 dump 政策再逐字节比，编译成本同 clippy；just check 与 CI 都在跑它"
   [deny]="要联网拉 RustSec advisory 库，国内直连会挂在 HTTP2 framing；CI 里跑"
   [proofs]="要 Lean 4 内核（~/.elan），Windows / 服务器都不保证有，缺了是 exit 2 不是绿"
   [check-rule-parity]="同样要 lake 与 Lean 内核；没有 Lean 时它 exit 2，不是通过（CI 有独立 lean job）"

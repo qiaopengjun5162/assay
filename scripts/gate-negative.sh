@@ -507,14 +507,23 @@ PY
   # ⑭ 真材料里的数字：改错一位要红、少一条标注也要红（两条路分两次验）
   LOCAL_CASES+=("check-claims")
   protect docs/SUBMISSION.md
-  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：没找到带标注的 24,322"; exit 1; }
+  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：没找到带标注的数字"; exit 1; }
 import pathlib
+import re
 
 p = pathlib.Path("docs/SUBMISSION.md")
 t = p.read_text(encoding="utf-8")
-t2 = t.replace("24,322<!--claim", "24,321<!--claim", 1)
+# 不钉具体数值：找第一处「数字 + <!--claim」（行 9 的语法说明前面是反引号，跳过），
+# 把末位 +1。换批后文档里的数字会跟着掉，钉死 24,322 的那一版每次都要手改，改漏了
+# 就是一条红灯在等人。
+m = re.search(r"(\d[\d,]*?)<!--claim", t)
+if not m:
+    raise SystemExit("没找到带标注的数字，样本不成立")
+old = m.group(1)
+new = old[:-1] + str((int(old[-1]) + 1) % 10)
+t2 = t[: m.start(1)] + new + t[m.end(1) :]
 if t2 == t:
-    raise SystemExit("没找到带标注的 24,322，样本不成立")
+    raise SystemExit("带标注的数字没改到，样本不成立")
 p.write_text(t2, encoding="utf-8")
 PY
   run_expect claim-wrong-number 1 "数字对不上" -- python3 scripts/check-claims.py

@@ -1303,3 +1303,48 @@ QUIC 网关 593 段、Rustup 598 段，均 0 段低置信）后逐条对照。�
 **可迁移的判断：** 外部最佳实践是**校准器**，不是**待办清单**。先证明这里有同一个
 失败，再谈改法；顺序反了，就会把别人治病的药当成自己的补品。「别人这么做」
 只能说明它对自己的场景成立——它既不能证明你没做，也不能证明你该做。
+
+### PR 标题会被 squash 变成提交标题：commits 门禁读的是提交，不是 PR
+
+**现象：** 一个门禁全绿的发布同步 PR 合并之后，**下一个**推到主干的 PR 在
+`commits · Conventional Commits` 上报红，而它自己那条 PR 上的同一检查是绿的；
+红的那条提交与它无关，是上一次合并留在 main 侧的历史。实测两次同名的检查
+同时出现：run 47846186097（`pull_request` 事件）SUCCESS、run 47846171558
+（`push` 事件）FAILURE，日志里点名的是
+
+```
+不合规 a8071818：release: 0.2.22 上 main（含 #315 版本落定） (#334)
+```
+
+**已确认根因：** 两层叠出来的。`gh pr merge --merge --admin` 撞上 GraphQL EOF，
+实际落地成 **squash**（`git cat-file -p a807181` 的父提交行数为 1，而同仓
+的 #330、#320、#316 都是双父）——squash 拿 **PR 标题**当提交标题，而那个标题
+`release: 0.2.22 上 main` 的 `release` 不在类型白名单里。`check-commits.sh`
+用 `git rev-list --no-merges "$BASE"..HEAD` 只读提交标题，从不读 PR 元数据；
+`pull_request` 事件拿 `base.sha` 当 BASE，`push` 事件拿 `github.event.before`——
+跨线同步把 main 侧那段历史带进 push 的范围，于是别人的标题在你这里变红。
+它会自愈，但自愈的条件是「下一次 push 的 before 越过那个提交」，不是「有人修好了」。
+
+**修法：** 标题按提交的标准写（`chore(release): 0.2.23 上 main`），合并方式
+显式指定、走 REST 而不让 CLI 猜：
+`gh api -X PUT .../pulls/342/merge -f merge_method=merge` → `db008ee` 双父。
+
+**防复发：**
+
+- **PR 标题就是候选提交标题**。写「release: …」「更新文档」之前先问一句：
+  如果仓库用 squash 合并，这一行会永久留在 `git log` 里。
+- 「这个 PR 的 commits 绿了」不等于「下一次 push 会绿」：两条事件走不同 BASE，
+  push 侧会把已经进主干的历史重新扫一遍。
+- 合并方式不能只接受「命令没报错」：`--admin` 加网络抖动会让 merge 静默变
+  squash。事后用父提交数核对（1 = squash，2 = merge），别用 `gh pr view`
+  的字段推断。
+- 提交锚点带 PR 号（`(#334)`）就是 squash 的指纹：见到它先怀疑合并方式，
+  别去代码里找问题。
+
+**证据：** 2026-12-07 实测：`a807181` parents=1（squash）、`db008ee` parents=2
+（merge）；本地 `scripts/check-commits.sh origin/main` 11 条全合规——
+本地绿而 CI 红，差的是 BASE，不是代码；两条 run 的结论见上。
+
+**可迁移的判断：** 一道门禁「读产物 A」，人却只在源头 B 上操作时，先问 A 是谁写的。
+标题、文件名、提交信息都一样：写的人按自己的用途写，门禁按自己的规则读，中间
+那道转换（squash、重命名、打包）不留痕，红点就落在下游的无辜者身上。

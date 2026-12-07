@@ -1,0 +1,82 @@
+{
+  "schema": "assay-policy/v1",
+  "thresholds": {
+    "descMin": 10,
+    "emptyRateHigh": 0.3,
+    "lagWarnDays": 90,
+    "lagLongDays": 365
+  },
+  "checks": [
+    {
+      "id": "schema-count",
+      "dim": "一致性",
+      "title": "声明列数与样例列数不一致",
+      "weight": 3.0,
+      "note": "结构性缺失或多出，权重 3"
+    },
+    {
+      "id": "schema-field-set",
+      "dim": "一致性",
+      "title": "字段集合对不上，且不是部门前缀造成的",
+      "weight": 3.0,
+      "note": "结构性不一致，权重 3"
+    },
+    {
+      "id": "schema-naming-only",
+      "dim": "一致性",
+      "title": "字段名只差部门前缀（如「鹿西乡房间数」对「房间数」）",
+      "weight": 1.0,
+      "note": "命名习惯差异，不是数据问题，权重 1"
+    },
+    {
+      "id": "all-empty-column",
+      "dim": "完整性",
+      "title": "存在整列全空的字段",
+      "weight": 2.0,
+      "note": "整列无值，权重 2"
+    },
+    {
+      "id": "empty-rate-high",
+      "dim": "完整性",
+      "title": "样例空值率超过 30%",
+      "weight": 0.0,
+      "note": "不按二值计分：按空值率×6 计分，上限 3 分"
+    },
+    {
+      "id": "stopped-update",
+      "dim": "时效性",
+      "title": "平台自己标了停更（-1 / 999 / 不更新）",
+      "weight": 1.0,
+      "note": "平台声明停止更新，权重 1"
+    },
+    {
+      "id": "overdue-claim",
+      "dim": "时效性",
+      "title": "超过自称的更新周期仍未更新",
+      "weight": 0.0,
+      "note": "只做标注，不进问题分——它衡量的是「承诺没兑现」，与数据本身质量是两件事"
+    },
+    {
+      "id": "desc-too-short",
+      "dim": "规范性",
+      "title": "字段说明不足 10 字",
+      "weight": 1.0,
+      "note": "说明过短，无法据此使用，权重 1"
+    },
+    {
+      "id": "no-preview",
+      "dim": "可访问性",
+      "title": "平台不提供样例数据",
+      "weight": 1.0,
+      "note": "拿不到表头与行，权重 1"
+    },
+    {
+      "id": "preview-header-only",
+      "dim": "可访问性",
+      "title": "预览只返回了表头，没有数据行",
+      "weight": 0.0,
+      "note": "只做标注，不进问题分。与 no-preview 是两件事：这个平台给了预览，但一行数据都没有。也不等于 summary.withPreview——那个数的是「行数 > 0」"
+    }
+  ],
+  "digest": "e5cc4a1f073fc2e8"
+}

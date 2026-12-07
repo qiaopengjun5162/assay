@@ -43,6 +43,7 @@ GATES=(
   "clippy|tool|-D warnings：一条警告就算失败"
   "typos|tool|拼写检查器；词表外的新词当场红"
   "check-thresholds|local|改 web 的 DESC_MIN，让两端阈值漂移"
+  "check-policy|local|改 web/policy.json 的 descMin，让产物与代码分叉"
   "check-evidence-marker|selftest|门禁自带 --selftest，四端副本漂移会自证"
   "check-safe-id|selftest|门禁自带 --selftest"
   "check-doc-facts|selftest|门禁自带 --selftest"
@@ -425,6 +426,21 @@ open(path, "w", encoding="utf-8").write(changed)
 PY
   run_expect threshold-drift 1 "项不一致" -- bash scripts/check-thresholds.sh
   restore crates/web/src/constants.rs
+
+  # ⑧b 政策产物过期（阈值改了没重导 policy）
+  LOCAL_CASES+=("check-policy")
+  protect web/policy.json
+  python3 - web/policy.json <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+data["thresholds"]["descMin"] = 12
+json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+PY
+  run_expect policy-drift 1 "与代码不一致" -- bash scripts/check-policy.sh
+  restore web/policy.json
 
   # ⑨ 未登记的 lint 例外（登记表是双向的：漏登记 → 红）
   LOCAL_CASES+=("check-unsafe")

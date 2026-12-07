@@ -257,6 +257,21 @@ bash scripts/demo-onstage.sh 你的数据.json
 - `report-one` 是**单条**：给一个数据集 ID，出一份 Markdown（字段差异、原始样例、证据哈希），可以直接贴进评审意见。批量的 `reports` 是一次出前 N 名 N 份，两者不互相替代——想指名看某一条，用它。
 - `bundle-manifest` 给目录拍一张「文件名 + SHA-256」的快照，默认写到 `<root>/manifest.json`。配套的 `verify-bundle` 拿这份清单判「缺了 / 多了 / 被改了」，三个方向都会红。清单**不把自己收进去**，所以产物没变时重跑逐字节相同，能直接提交、diff 里只出现真正变过的条目。
 
+## 五点六b、要改阈值之前：先看会翻多少条
+
+阈值写在一处（`checks.rs`），改动会动到全部结论。所以要改就先导出政策、改副本、重放：
+
+```bash
+./assay policy-dump --out /tmp/p.json          # 导出当前政策（阈值 + 权重 + 规则 + 指纹）
+# 改 /tmp/p.json 里的 descMin，然后重签，否则指纹对不上会拒跑
+./assay policy-dump --from /tmp/p.json --out /tmp/p2.json
+./assay policy-replay --data web/data.json --policy /tmp/p2.json --sample 3
+```
+
+重放只报影响面：逐条规则给出「过→不过 / 不过→过」的条数和三条样例，不重选批次、不重新
+生成报告与证明。同一份政策重放翻面必为 0，可以作为「重放本身没算错」的对照。
+站点上发布的 `web/policy.json` 由 `check-policy` 门禁盯着，改了阈值忘了重导会红。
+
 ## 五点七、把手上的结论交给别人复算：`kit`
 
 你要把「这条数据的空值率是 37.4%」发给别人，而对方不装 Rust、也不打算读你的代码。

@@ -633,8 +633,12 @@ smoke out="out-smoke":
     echo "smoke 通过：{{out}}/ 下有榜单、解读、证据、证明、报告、前端数据，报告哈希逐份自洽"
 
 # 篡改演示：改一位数字，让内核当场拒绝
+# 优先 {{out}}/TopProofs.lean；没跑过整批时退回 web/TopProofs.lean——那是线上冻结的
+# 4,970 条定理，评委在页面上看到的就是它。回退要在屏幕上说出来：台上不能演错文件。
 tamper:
-    cargo run --release -p assay -- --out {{out}} tamper
+    @proof="{{out}}/TopProofs.lean"; \
+    if [ ! -f "$proof" ]; then proof="web/TopProofs.lean"; echo "（{{out}} 下没有证明，改用线上冻结版 $proof）"; fi; \
+    cargo run --release -p assay -- tamper --file "$proof"
 
 # 本地预览（Rust 静态服务）
 serve port="8080":

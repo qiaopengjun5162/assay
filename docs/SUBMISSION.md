@@ -21,11 +21,11 @@
 
 ## 问题
 
-浙江省公共数据开放平台上有 24,322<!--claim: web/data.json#summary.audited--> 个数据集，官方只公布数量类指标，没有数据集级的质量评价。使用方拿到数据后，无法确认三件事：
+浙江省公共数据开放平台上有 24,395<!--claim-skip: 目录条数来自本批 run.json，产物里不落这个字段--> 条目录（本批体检 5,000<!--claim: web/data.json#summary.audited--> 个数据集），官方只公布数量类指标，没有数据集级的质量评价。使用方拿到数据后，无法确认三件事：
 
 - 字段清单写的是不是真的（实测有一份数据集声明 7 列、样例实际 92 列）
-- 数据还有没有人在维护（56.2%<!--claim: web/data.json#summary.lagOver90Days / web/data.json#summary.audited %--> 超过 90 天没更新）
-- 表里的空值到底是「没有」还是「没填」（16.3%<!--claim: web/data.json#summary.allEmptyColumnDatasets / web/data.json#summary.audited %--> 的数据集存在整列全空）
+- 数据还有没有人在维护（57.4%<!--claim: web/data.json#summary.lagOver90Days / web/data.json#summary.audited %--> 超过 90 天没更新）
+- 表里的空值到底是「没有」还是「没填」（6.0%<!--claim: web/data.json#summary.allEmptyColumnDatasets / web/data.json#summary.audited %--> 的数据集存在整列全空）
 
 这三件事都能用确定性规则检出。但**检出的结论没人信**——因为报告是可以被改的，转发十次就失真。
 所以真正的问题不是「怎么检测」，是「怎么让检测结论在离开作者之后仍然成立」。
@@ -54,12 +54,12 @@
 
 | 项 | 实测结果 |
 |---|---|
-| 全量体检 | 24,322<!--claim: web/data.json#summary.audited--> 个数据集，8 线程 11.7 分钟，0 条详情失败 |
-| 样例覆盖 | 19,830<!--claim: web/data.json#summary.withPreview--> 个（81.5%<!--claim: web/data.json#summary.withPreview / web/data.json#summary.audited %-->）有样例数据 |
-| Lean 证明 | 391<!--claim: web/data.json#summary.proofCount--> 个可证数据集 4,970<!--claim: theorems:web/TopProofs.lean--> 条定理，`lean` 退出码 0（39.5 秒） |
+| 本批体检 | 5,000<!--claim: web/data.json#summary.audited--> 个数据集（抽自 24,395<!--claim-skip: 目录条数是这轮 audit 现场读的，产物里只在 run.json，data.json 不落这个字段--> 条目录），8 线程 1.6 分钟，0 条详情失败 |
+| 样例覆盖 | 1,293<!--claim: web/data.json#summary.withPreview--> 个（25.9%<!--claim: web/data.json#summary.withPreview / web/data.json#summary.audited %-->）有样例数据 |
+| Lean 证明 | 500<!--claim: web/data.json#summary.proofCount--> 个可证数据集 7,601<!--claim: theorems:web/TopProofs.lean--> 条定理，`lean` 退出码 0 |
 | 证据包 | 500<!--claim: dircount:web/evidence/*--> 份接口原始响应 + SHA-256，可逐份下载复核 |
 | 单数据集报告 | 500<!--claim: count:web/reports/*.md--> 份 Markdown，与证据同一口径（集合严格一致） |
-| AI 解释层 | 500<!--claim: web/data.json#summary.explainCount--> 条，数字护栏 500/500<!--claim: where:web/data.json#datasets.explain.status=pass / web/data.json#datasets.len--> 通过；越界即重写，仍不合格不展示 |
+| AI 解释层 | 0 条（占 0.0%<!--claim: web/data.json#summary.explainCount / web/data.json#summary.audited %-->，这批没跑 `explain`），数字护栏 0/500<!--claim: where:web/data.json#datasets.explain.status=pass / web/data.json#datasets.len--> 通过；越界即重写，仍不合格不展示 |
 | 站点 | Leptos + WASM 七视图（数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引），纯静态无后端；已去掉原页面的名次与分数语义，目录是浏览筛选的输入入口 |
 | 工程门禁 | fmt / clippy 零容忍 / nextest / cargo-deny / Lean 内核 / 密钥扫描 / 文档 lint |
 | 可复用内核 | 体检 / 证据 / 证明平台无关，只认一个数据源接口；已实现三个适配器（浙江平台 / 本地数据 / 赛事接口），`just reuse-demo` 现场可演换源 |

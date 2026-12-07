@@ -36,6 +36,7 @@ pub mod raw_table;
 pub mod redact;
 pub mod scoring;
 pub mod single;
+pub mod toolchain;
 pub mod ui;
 pub mod util;
 

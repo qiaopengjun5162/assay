@@ -605,7 +605,7 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 |---|---|
 | `items.jsonl` | 逐条体检结果，一行一条记录 |
 | `catalog_snapshot.json` | 目录快照，滞后天数与部门维度从它来 |
-| `run.json` | 这批是怎么跑出来的：源、条数、参数、程序版本、规则表指纹 |
+| `run.json` | 这批是怎么跑出来的：源、条数、参数、程序版本、规则表指纹、编译器与依赖集 |
 
 ```bash
 # 用本项目的程序（同一个版本，`run.json` 的 engine.version 写着是哪个）
@@ -634,7 +634,7 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 | `proofs.json` | 每条证明的结论与哈希 |
 | `proofs_skipped.json` | 全量账：多少条没给样例、多少条被 `--top` 截断、纳入的里多少条按原因没证（四格之和等于全量）|
 | `TopProofs.lean` | Lean 4 定理源文件，可独立交给 Lean 校验 |
-| `run.json` | 这批是怎么跑出来的（源、参数、程序版本、commit、规则指纹）|
+| `run.json` | 这批是怎么跑出来的（源、参数、程序版本、commit、规则指纹、编译器）|
 | `items.jsonl` | 逐条体检结果（重算 `summary.json` 的输入）|
 | `catalog_snapshot.json` | 目录全量快照（滞后天数与部门维度的来源）|
 | `MANIFEST.json` | 清单与元信息 |

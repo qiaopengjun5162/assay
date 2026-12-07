@@ -2,6 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// 页面能读的 `data.json` 格式版本。**必须与 `crates/core/src/export.rs` 的
+/// `DATA_FORMAT` 相等**。
+///
+/// 前端刻意不依赖 core（`scripts/check-architecture.py` 盯得很紧），于是这个数
+/// 只能有副本。副本漂移的表现是：新导出加了一个字段，旧页面照常打开、只是少一块，
+/// 没人看得出；而门禁也会绿——版本号只活在两边各自的心里。所以这里配一条
+/// `format_copies_stay_in_sync` 测试直接去读 core 源码比数，改一边不改另一边当场红。
+pub const DATA_FORMAT: u32 = 1;
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Data {
@@ -360,6 +369,23 @@ pub fn parse_uploaded_data(text: &str) -> Result<Data, String> {
     if !value.is_object() {
         return Err("顶层必须是对象（{...}），不是数组或字符串".into());
     }
+    // 版本协商：比页面新的数据宁可拒掉，也不要用旧代码去解释新字段——
+    // 那会渲染出一张「看着正常、其实少了几块」的页面，比报错难查得多。
+    // 没写 `format` 的当作 v1：线上冻结的那份 data.json 就是加版本号之前导出的，
+    // 而它正是要被继续读的那一份。
+    if let Some(v) = value.get("format") {
+        let Some(n) = v.as_u64().and_then(|n| u32::try_from(n).ok()) else {
+            return Err(format!(
+                "format 应该是正整数（当前支持 v{DATA_FORMAT}），实际是 {v}"
+            ));
+        };
+        if n > DATA_FORMAT {
+            return Err(format!(
+                "这份 data.json 是格式 v{n}，页面只认到 v{DATA_FORMAT}：\
+                 请用与页面同版本的 assay 重新导出，或刷新页面拿新版站点"
+            ));
+        }
+    }
     // 先按路径逐字段报错（`datasets[3].score 应该是数字`），再交给 serde 收口。
     // 顺序不能反：serde 的报错是字节偏移，用户拿着一份一兆字节的文件没法据此改数据。
     crate::domain::validate::check(&value)
@@ -403,6 +429,43 @@ mod tests {
 
         let d = parse_uploaded_data(r#"{"datasets":[{"id":"x","name":"甲"}],"total":1}"#).unwrap();
         assert_eq!(d.datasets.len(), 1);
+    }
+
+    #[test]
+    fn refuses_data_newer_than_this_page() {
+        // 过新的数据必须当场拒：用旧代码解释新字段，页面只是「少一块」，没人会报 bug。
+        let e = parse_uploaded_data(r#"{"format":2,"datasets":[],"total":0}"#).unwrap_err();
+        assert!(e.contains("v2") && e.contains("v1"), "{e}");
+        // 类型不对也要说人话，不能落到 serde 的字节偏移。
+        let e = parse_uploaded_data(r#"{"format":"1","datasets":[],"total":0}"#).unwrap_err();
+        assert!(e.contains("format") && e.contains("正整数"), "{e}");
+    }
+
+    #[test]
+    fn missing_format_reads_as_current_version() {
+        // 线上冻结的 data.json 是加版本号之前导出的，没有 format 字段；它必须继续能打开。
+        let d = parse_uploaded_data(r#"{"datasets":[],"total":0}"#).unwrap();
+        assert!(d.datasets.is_empty());
+    }
+
+    #[test]
+    fn format_copies_stay_in_sync() {
+        // 前端不依赖 core，版本号只能有两份。副本一旦漂移，旧代码会拿新字段画出
+        // 「看着正常、其实少几块」的页面——比报错难查一百倍，而所有门禁都会绿。
+        let core = include_str!("../../core/src/export.rs");
+        let line = core
+            .lines()
+            .find(|l| l.trim_start().starts_with("pub const DATA_FORMAT: u32 ="))
+            .expect("core 的 DATA_FORMAT 不见了或改了写法，同步更新这条测试");
+        let n: u32 = line
+            .split('=')
+            .nth(1)
+            .and_then(|s| s.trim().trim_end_matches(';').parse().ok())
+            .expect("core 的 DATA_FORMAT 值读不出来");
+        assert_eq!(
+            n, DATA_FORMAT,
+            "前端与 core 的数据格式号漂移了：先递增 core 的，再同步这一份与版本协商逻辑"
+        );
     }
 
     #[test]

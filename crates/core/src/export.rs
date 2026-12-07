@@ -11,6 +11,18 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+/// `data.json` / `index.json` 的格式版本（行契约）。
+///
+/// 与 `bundle::FORMAT` 是同一种思路、两个独立版本号：那份管产物清单（路径、哈希、
+/// 聚合 digest），这份管前端读什么字段。两者变化的理由不同，合成一个数会让
+/// 「加一行字段」和「清单换算法」被迫共用一个版本号。
+///
+/// 递增规则：删字段、改语义（同一个键换了单位或口径）必须 +1；只加可选字段不必——
+/// 旧前端读新数据时会忽略多余的键，结论仍然正确。
+/// 前端 `crates/web/src/model.rs` 持有一份副本（它刻意不依赖 core），那份副本由
+/// 那边的 `format_copies_stay_in_sync` 测试逐字守着。
+pub const DATA_FORMAT: u32 = 1;
+
 pub struct ExportOptions<'a> {
     pub items_path: &'a str,
     pub summary_path: &'a str,
@@ -179,6 +191,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         None => Vec::new(),
     };
     let out = json!({
+        "format": DATA_FORMAT,
         "generatedAt": snapshot_date,
         "generatedAtFrom": snapshot_from,
         "source": origin.0,
@@ -472,6 +485,8 @@ fn write_split(rows: &[Value], full: &Value, out_path: &str, shards: usize) -> R
     }
 
     let index = json!({
+        // 索引是同一份行契约的分层版：版本号跟着 data.json 走，不另立一个。
+        "format": full["format"],
         "generatedAt": full["generatedAt"],
         "generatedAtFrom": full["generatedAtFrom"],
         "source": full["source"],
@@ -764,11 +779,20 @@ mod tests {
             "generatedAt 必须来自 run.json，不是写死的常量"
         );
         assert_eq!(data["generatedAtFrom"], "run.json", "来源也要落盘");
+        assert_eq!(
+            data["format"],
+            json!(crate::export::DATA_FORMAT),
+            "data.json 必须带格式号：它是内核与前端之间的契约，没有版本号就拒不了过新的数据"
+        );
         let index: Value =
             serde_json::from_slice(&fs::read(dir.join("index.json")).unwrap()).unwrap();
         assert_eq!(
             index["generatedAt"], data["generatedAt"],
             "index.json 与 data.json 的日期必须一致，否则分层后两页各说各话"
+        );
+        assert_eq!(
+            index["format"], data["format"],
+            "索引与 data.json 必须是同一份格式：前端按索引决定怎么读分片"
         );
         let rows = index["datasets"].as_array().unwrap();
         assert_eq!(rows.len(), n, "索引必须是全量");

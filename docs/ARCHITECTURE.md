@@ -541,9 +541,9 @@ GET /v1/datasets/{ext_id}/history
 | `proofs/<safe_id>.lean` | proof | lean（单数据集复核） | 可重生成；**合并入口仍是 `TopProofs.lean`** |
 | `proofs/index.json` | proof | check-proofs 目录模式 / 人 | 可重生成 |
 | `reports/<safe_id>.md` | single | 浏览器 / Pages | 可重生成 |
-| `web/data.json` | export | 前端 | 可重生成 |
+| `web/data.json` | export | 前端 | 可重生成；顶层 `format` 是行契约版本，前端拒收比自己新的（D108） |
 | `web/manifest.json` | bundle-manifest | verify-bundle / 人 | **批次身份**：产物变一个字节它就变 |
-| `index.json` | export（`--split`） | 前端列表页 | 可重生成，**字段集≈未来 API 的 DTO** |
+| `index.json` | export（`--split`） | 前端列表页 | 可重生成，**字段集≈未来 API 的 DTO**；`format` 跟 `data.json` 走 |
 | `shards/NN.json` | export（`--split`） | 前端详情页 | 可重生成，按需加载 |
 | `crates/web/dist` | trunk | 浏览器 / Pages | 可重生成 |
 | `baseline/summary.json` | drift（`--write-baseline`） | drift | **对照系，只随 PR 合并前进** |

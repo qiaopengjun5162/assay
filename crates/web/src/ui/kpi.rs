@@ -120,9 +120,14 @@ pub(crate) fn pct_text(v: Option<f64>) -> String {
     num::pct_or_dash(v)
 }
 
-/// 占比：`part / whole`。分母 0 给 `None`，别让 `0/0` 变成一个 0。
+/// 占比：`part / whole`，**比例（0–1）**。分母 0 给 `None`，别让 `0/0` 变成一个 0。
+///
+/// 这里必须除回 100：`num::pct` 给的是百分数（0–100），而 [`KpiValue::Percent`]
+/// 与 [`pct_text`] 收的都是比例（0–1）。差一个 ×100 不会报错、不会红门禁，
+/// 只会在页面上印出一个大了一百倍的数——线上首页真出过 `5618.4%`（应为 56.2%），
+/// 起因就是 `format!("{:.1}%", x / y * 100.0)` 被换成 `num::pct` 时漏掉了这一步。
 pub(crate) fn ratio(part: f64, whole: f64) -> Option<f64> {
-    num::pct(part, whole)
+    num::pct(part, whole).map(|p| p / 100.0)
 }
 
 /// 已经带百分比单位的数（图表算好的 0–100）→ 一位小数文案。
@@ -386,7 +391,10 @@ mod tests {
             assert_eq!(pct_text(v), num::pct_or_dash(v), "{v:?}");
         }
         assert_eq!(ratio(0.0, 0.0), None);
-        assert_eq!(ratio(3.0, 10.0), num::pct(3.0, 10.0));
+        // `ratio` 是比例、`num::pct` 是百分数：两个数差一个 ×100，混用不报错。
+        assert_eq!(ratio(3.0, 10.0), Some(0.3));
+        assert_eq!(num::pct(3.0, 10.0), Some(30.0));
+        assert_eq!(ratio(0.0, 0.0), num::pct(0.0, 0.0));
 
         // 图表给的是 0–100 的百分数，除以 100 再交给同一处格式化。
         assert_eq!(percent_text(6.7), pct_text(Some(0.067)));
@@ -395,6 +403,21 @@ mod tests {
 
         // 份额保留两位小数；空分母仍是破折号，不是 0.00%。
         assert_eq!(share_text(1.0, 8.0), "12.50%");
+    }
+
+    /// 首页那一格：13,665 / 24,322 = 56.2%。
+    ///
+    /// 2026-12-07 线上印的是 `5618.4%`——`ratio` 当时返回的是百分数，又乘了一次 100。
+    /// 这条断言钉的是「印出来的那个字符串」，不是中间值：中间值相等而单位不同，
+    /// 正是这次事故的形状。
+    #[test]
+    fn lag_over90_kpi_prints_a_percentage_not_a_percentage_squared() {
+        let v = KpiValue::Percent(ratio(13_665.0, 24_322.0));
+        assert_eq!(v.text(), "56.2%");
+    }
+
+    #[test]
+    fn share_text_keeps_two_decimals() {
         assert_eq!(share_text(3.0, 800.0), "0.38%");
         assert_eq!(share_text(0.0, 0.0), NO_DATA);
     }

@@ -68,7 +68,7 @@
       "dim": "可访问性",
       "title": "平台不提供样例数据",
       "weight": 1.0,
-      "note": "拿不到表头与行，权重 1"
+      "note": "平台标志为 0 且实拿 0 行，权重 1"
     },
     {
       "id": "preview-header-only",
@@ -78,5 +78,5 @@
       "note": "只做标注，不进问题分。与 no-preview 是两件事：这个平台给了预览，但一行数据都没有。也不等于 summary.withPreview——那个数的是「行数 > 0」"
     }
   ],
-  "digest": "e5cc4a1f073fc2e8"
+  "digest": "01876ddeed92f393"
 }

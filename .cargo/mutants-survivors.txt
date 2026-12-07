@@ -17,7 +17,7 @@
 # 换机器不再改变结论，这一分类随之删除。
 #
 # 现状（2026-12-06 第二轮）：951 个变异体（891 计分 + 60 不可编译），20 条存活（错过 10 +
-# 超时 10），杀死率 97.8%。白名单 18 条 = 18 个唯一键：等价变异 4、只能靠超时 8、
+# 超时 10）。白名单 19 条 = 19 个唯一键：等价变异 4、只能靠超时 8、
 # 待补 6。条数与键数不等是正常的：上限看 outcome 条数（20），登记与比对看唯一键，
 # 同一变异文本在同一文件多处出现只登记一次（`guard::extract` 的三处 `i += 1` 归一键）。
 # 这一轮是 PR #195 合入之后**第一次真正跑完**的判定：那次 CI 的 8 片与判定 job 全被
@@ -77,3 +77,4 @@ crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, "xyzzy
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, String::new())  # 待补：同上
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (true, "xyzzy".into())  # 待补：同上
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (true, String::new())  # 待补：同上
+crates/core/src/policy.rs: replace > with >= in render  # 等价变异：上一行 `if b == a { continue; }` 已排掉相等，`a > b` 与 `a >= b` 在进入方向判断时不可能再相等；两条分支的措辞都由同一个布尔决定，结局逐字相同

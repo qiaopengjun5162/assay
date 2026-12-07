@@ -405,4 +405,125 @@ mod tests {
         let out = render(&replay(&rows, &p, 0), rows.len(), &p.digest);
         assert!(out.contains("都不变"));
     }
+
+    #[test]
+    fn flipped_and_tightened_read_the_two_directions_apart() {
+        let on = Flip {
+            id: "x".into(),
+            was_fired: false,
+            now_fires: true,
+        };
+        assert!(on.flipped() && on.tightened(), "不过→过算收紧");
+        let off = Flip {
+            id: "x".into(),
+            was_fired: true,
+            now_fires: false,
+        };
+        assert!(off.flipped() && !off.tightened(), "过→不过算放宽");
+        let same = Flip {
+            id: "x".into(),
+            was_fired: true,
+            now_fires: true,
+        };
+        assert!(!same.flipped() && !same.tightened(), "没翻面两个都假");
+    }
+
+    #[test]
+    fn empty_rate_equal_to_the_threshold_is_not_high() {
+        // 严格大于：0.3 正好等于阈值时不算空值率高，这是 `>` 而不是 `>=`。
+        let cand = Policy::current();
+        let r = RowFacts {
+            empty_rate: 0.3,
+            ..row(40, 0.3)
+        };
+        assert!(!r.pure(&cand).empty_rate_high);
+        let r = RowFacts {
+            empty_rate: 0.3000001,
+            ..row(40, 0.3)
+        };
+        assert!(r.pure(&cand).empty_rate_high);
+    }
+
+    #[test]
+    fn replay_keeps_at_most_the_requested_samples() {
+        let rows = vec![row(0, 0.1), row(0, 0.1), row(0, 0.1)];
+        let mut cand = Policy::current();
+        cand.thresholds.desc_min = 0; // 0<0 不成立，三条都翻
+        cand.seal();
+        let imp = replay(&rows, &cand, 2);
+        let d = imp.iter().find(|i| i.rule_id == "desc-too-short").unwrap();
+        assert_eq!(d.before, 3);
+        assert_eq!(d.after, 0);
+        assert_eq!(d.samples.len(), 2, "cap 是上限，不是建议");
+        let none = replay(&rows, &cand, 0);
+        assert_eq!(
+            none.iter()
+                .find(|i| i.rule_id == "desc-too-short")
+                .unwrap()
+                .samples
+                .len(),
+            0
+        );
+    }
+
+    #[test]
+    fn validate_rejects_a_digest_that_does_not_match_content() {
+        let mut p = Policy::current();
+        p.thresholds.desc_min += 5;
+        // 改了值没重签：内容与指纹对不上。
+        let err = p.validate().unwrap_err().to_string();
+        assert!(err.contains("核对") || err.contains("不符"), "{err}");
+        // 空指纹当「还没签」，放行。
+        p.digest = String::new();
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn render_names_the_direction_and_skips_unchanged_rules() {
+        let rows = vec![row(0, 0.1), row(40, 0.1)];
+        let mut cand = Policy::current();
+        cand.thresholds.desc_min = 0;
+        cand.seal();
+        let out = render(&replay(&rows, &cand, 3), rows.len(), &cand.digest);
+        assert!(out.contains("合计 1 处命中变化"), "{out}");
+        assert!(out.contains("desc-too-short：1 → 0"), "{out}");
+        assert!(out.contains("收紧"), "{out}");
+        assert!(out.contains("· X n"), "样例要点名：{out}");
+        // 没变化的规则不出现在逐条里。
+        assert!(!out.contains("no-preview"), "{out}");
+        assert!(out.contains("重新生成"), "要提醒产物重生成：{out}");
+        // 指纹在标题里只取前 16 位。
+        assert!(out.contains(&cand.digest[..16]));
+        assert!(!out.contains(&format!("{}0", &cand.digest[..16][..14])));
+    }
+
+    #[test]
+    fn render_counts_a_relaxed_rule_as_relaxed() {
+        // 10 调到 30：desc 20 那条从不过变过 → after > before，措辞必须是「放宽」。
+        let rows = vec![row(5, 0.1), row(20, 0.1)];
+        let mut cand = Policy::current();
+        cand.thresholds.desc_min = 30;
+        cand.seal();
+        let out = render(&replay(&rows, &cand, 1), rows.len(), &cand.digest);
+        assert!(out.contains("desc-too-short：1 → 2"), "{out}");
+        assert!(out.contains("放宽"), "{out}");
+        assert!(!out.contains("收紧"), "{out}");
+    }
+
+    #[test]
+    fn digest_covers_rule_identity_and_title() {
+        let a = Policy::current();
+        let mut b = Policy::current();
+        b.checks[0].id.push('x');
+        b.seal();
+        assert_ne!(a.digest, b.digest, "规则 id 是政策内容的一部分");
+        let mut c = Policy::current();
+        c.checks[0].title.push('改');
+        c.seal();
+        assert_ne!(a.digest, c.digest, "标题变了也是换了一份政策");
+        let mut d = Policy::current();
+        d.checks[0].weight += 0.5;
+        d.seal();
+        assert_ne!(a.digest, d.digest, "权重进指纹");
+    }
 }

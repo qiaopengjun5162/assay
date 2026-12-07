@@ -634,4 +634,83 @@ mod tests {
             .unwrap();
         assert!(empty.samples.is_empty(), "没翻面的规则不带样例");
     }
+
+    #[test]
+    fn schema_mismatch_is_reported_as_schema_not_as_digest() {
+        // 改格式号之后**重签**：内容与指纹自洽，只剩格式这一条不满足。
+        // 两个分支都返回 `Err`，只断言 `is_err()` 分辨不出是谁在拦——
+        // 把格式检查删掉，指纹检查会替它报错，测试照样绿。
+        let mut p = Policy::current();
+        p.schema = "assay-policy/v9".into();
+        p.seal();
+        let err = p.validate().unwrap_err().to_string();
+        assert!(err.contains("格式"), "{err}");
+        assert!(!err.contains("指纹"), "格式错了不该报指纹：{err}");
+    }
+
+    #[test]
+    fn a_swapped_rule_id_is_reported_as_missing_not_as_a_count() {
+        // 条数相同、id 换掉一个：条数检查过得去，必须由集合检查拦住，
+        // 而且说的是「缺哪条」，不是「几条对几条」。
+        let mut p = Policy::current();
+        let last = p.checks.pop().expect("登记表非空");
+        p.checks.push(PolicyCheck {
+            id: "not-in-registry".into(),
+            ..last
+        });
+        p.seal();
+        let err = p.validate().unwrap_err().to_string();
+        assert!(err.contains("缺规则"), "{err}");
+    }
+
+    #[test]
+    fn unsigned_policy_skips_only_the_digest_check() {
+        // `digest` 为空是「还没签」，不是「签错了」：`policy-dump` 导出的中间态
+        // 要能通过格式与规则检查。把这一条当成必填，重签流程就无路可走。
+        let mut p = Policy::current();
+        p.digest.clear();
+        p.validate().unwrap();
+    }
+
+    #[test]
+    fn every_threshold_field_is_folded_into_the_digest() {
+        // 少拌一个字段，改它就不会让指纹变，重放会拿着两份不同的政策报同一个身份。
+        let base = Policy::current().digest.clone();
+        let mut empty = Policy::current();
+        empty.thresholds.empty_rate_high += 0.01;
+        let mut warn = Policy::current();
+        warn.thresholds.lag_warn_days += 1;
+        let mut long = Policy::current();
+        long.thresholds.lag_long_days += 1;
+        for (name, mut p) in [
+            ("empty_rate_high", empty),
+            ("lag_warn_days", warn),
+            ("lag_long_days", long),
+        ] {
+            p.seal();
+            assert_ne!(base, p.digest, "{name} 改了却没进指纹");
+        }
+    }
+
+    #[test]
+    fn rule_weight_and_title_are_folded_into_the_digest() {
+        let base = Policy::current().digest.clone();
+        let mut heavy = Policy::current();
+        heavy.checks[0].weight += 0.5;
+        heavy.seal();
+        assert_ne!(base, heavy.digest, "权重改了却没进指纹");
+        let mut renamed = Policy::current();
+        renamed.checks[0].title.push_str("（改）");
+        renamed.seal();
+        assert_ne!(base, renamed.digest, "标题改了却没进指纹");
+    }
+
+    #[test]
+    fn render_accepts_a_short_digest_without_panicking() {
+        // 正常指纹是 16 位，但 `render` 不该假设调用方一定给够长。
+        let p = Policy::current();
+        let rows = vec![row(9, 0.1)];
+        let out = render(&replay(&rows, &p, 0), rows.len(), "abc");
+        assert!(out.contains("abc"), "{out}");
+    }
 }

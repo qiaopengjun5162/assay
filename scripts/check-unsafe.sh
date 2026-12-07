@@ -15,14 +15,23 @@
 #   但代码行里的行尾注释和字符串字面量仍会被匹配——宁可多登记一次，不漏。
 #
 # 登记表格式（scripts/unsafe-allow-registry.txt，制表符分隔）：
-#   crates/<路径>:<去首尾空白的源码行><TAB><理由，去空白后 ≥12 字符>
+#   crates/<路径>:<去首尾空白的源码行><TAB><三问理由>
+#
+# 「理由」不是一句话，是三个必须回答的问题（顺序固定、各出现一次）：
+#   必须例外:<为什么这段代码不能写成安全形式>
+#   拿掉会怎样:<删掉这条例外或这段代码会发生什么>
+#   安全前提:<在什么前提下它成立，谁负责保证>
+# 理由只写「待接线」的时候，审查恰好停在最需要人判断的地方：下一个人仍然不知道拿掉
+# 它会付出什么代价、它在什么条件下才成立。只数长度拦得住「没写」，拦不住
+# 「写得像理由」——三问把「看起来写了」推到「确实答了」。
 #
 # 用法：
 #   ./scripts/check-unsafe.sh              # 只报「N 条已登记」与是否红
-#   ./scripts/check-unsafe.sh --verbose    # 逐条列出 路径:行号 / 内容 / 理由
+#   ./scripts/check-unsafe.sh --verbose    # 逐条列出 路径 / 内容 / 理由
 #   ./scripts/check-unsafe.sh --selftest   # 在临时目录造假源码树，先证明检查器会红
 #   ./scripts/check-unsafe.sh --root DIR   # 指定仓库根（自测用）
-# 退出码：0 = 登记与源码一一对应；1 = 有未登记 / 过期 / 理由太短；2 = 输入格式坏了。
+# 退出码：0 = 登记与源码一一对应；1 = 有未登记 / 过期 / 理由不合格（太短或三问不全）；
+#         2 = 输入格式坏了。
 set -euo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -52,6 +61,17 @@ ALLOW_RE = re.compile(r"#!?\[allow\b")
 # MIN_REASON_CHARS 对齐：拦得住「没写」和复制粘贴，拦不住「写得烂」——
 # 但那已经需要人读了，脚本只负责强制把话写出来。
 MIN_REASON_CHARS = 12
+
+# 三问骨架：顺序固定，各出现一次，每问至少 SECTION_MIN_CHARS 个非空白字符。
+# 顺序固定是为了让登记表能被扫读；出现两次几乎一定是复制粘贴后漏改了后半段。
+# 标记用半角冒号：`check-style` 只扫 docs/*.md 的中文标点，这里不归它管，
+# 而半角冒号在源码、配置、命令行里都不会因输入法切换而变成另一个字符。
+SECTIONS: tuple[tuple[str, str], ...] = (
+    ("必须例外", "为什么这段代码不能写成安全形式"),
+    ("拿掉会怎样", "删掉这条例外或这段代码会发生什么"),
+    ("安全前提", "在什么前提下它成立，谁负责保证"),
+)
+SECTION_MIN_CHARS = 8
 
 
 class BadInput(Exception):
@@ -114,6 +134,42 @@ def key(rel: str, content: str) -> tuple[str, str]:
     return (rel, content)
 
 
+def review_reason(reason: str) -> list[str]:
+    """理由是否把三问都答了。返回问题列表（空表 = 合格）。
+
+    先判「各出现一次」，再判顺序，最后才判每问的长度：位置都不齐的时候
+    再报长度，只会让人一次改三处、每改一处又冒出新的红。
+    """
+    markers = [f"{label}:" for label, _ in SECTIONS]
+    positions: list[int] = []
+    problems: list[str] = []
+
+    for (label, hint), marker in zip(SECTIONS, markers):
+        hits = [i for i in range(len(reason)) if reason.startswith(marker, i)]
+        if not hits:
+            problems.append(f"缺少「{marker}」——{hint}")
+            positions.append(-1)
+            continue
+        if len(hits) > 1:
+            problems.append(f"「{marker}」出现 {len(hits)} 次——复制粘贴时漏改了后半段？")
+        positions.append(hits[0])
+
+    if problems:
+        return problems
+    if positions != sorted(positions):
+        return [f"三问顺序不对，应为 {' → '.join(markers)}"]
+
+    for idx, ((_, _hint), start) in enumerate(zip(SECTIONS, positions)):
+        body_start = start + len(markers[idx])
+        body_end = positions[idx + 1] if idx + 1 < len(positions) else len(reason)
+        chars = len(re.sub(r"\s", "", reason[body_start:body_end]))
+        if chars < SECTION_MIN_CHARS:
+            problems.append(
+                f"「{markers[idx]}」只答了 {chars} 个字符，至少 {SECTION_MIN_CHARS} 个"
+            )
+    return problems
+
+
 def check(root: Path) -> tuple[list[str], list[tuple[str, str, str]], list[tuple[str, int, str, str]]]:
     """返回 (问题列表, 已登记明细, 未登记明细)。"""
     sources = scan_sources(root)
@@ -139,6 +195,9 @@ def check(root: Path) -> tuple[list[str], list[tuple[str, str, str]], list[tuple
             problems.append(
                 f"{REGISTRY_REL}:{lineno}: 理由太短（{chars} < {MIN_REASON_CHARS}）：{content}"
             )
+            continue  # 太短时不再报三问：一次只让人改一层
+        for problem in review_reason(reason):
+            problems.append(f"{REGISTRY_REL}:{lineno}: {problem}：{content}")
 
     for rel, lineno, text, kind in unregistered:
         problems.append(f"未登记 {kind}：{rel}:{lineno}: {text}")
@@ -185,7 +244,7 @@ def self_test() -> int:
         if r.returncode != 1:
             failures.append(f"场景1（应红）退出码={r.returncode}，期望 1\n{r.stdout}{r.stderr}")
 
-    # 场景 2：两条都登记且理由够长 → 必须绿。
+    # 场景 2：两条都登记且三问答全 → 必须绿。
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         write(root, "crates/demo/src/lib.rs",
@@ -195,8 +254,14 @@ def self_test() -> int:
               "#[allow(dead_code)]\n"
               "fn g() {}\n")
         write(root, REGISTRY_REL,
-              "crates/demo/src/lib.rs:unsafe { *p }\tFFI 边界解引用裸指针，调用方保证指针非空\n"
-              "crates/demo/src/lib.rs:#[allow(dead_code)]\t待接线的公开辅助函数，下个迭代由导出模块使用\n")
+              "crates/demo/src/lib.rs:unsafe { *p }\t"
+              "必须例外:FFI 边界解引用裸指针，安全形式表达不了调用方的前置条件  "
+              "拿掉会怎样:调用方要在每个调用点重写同一段判空，重复且更容易漏  "
+              "安全前提:入参已由调用方按契约判空，审查时逐条核对\n"
+              "crates/demo/src/lib.rs:#[allow(dead_code)]\t"
+              "必须例外:接线前的公开辅助函数还没有运行时调用方  "
+              "拿掉会怎样:clippy 判死代码，要么删掉 API 要么到处补零散豁免  "
+              "安全前提:函数是纯判定、只被单测调用，接线任务合并时删掉本行\n")
         r = run(root)
         if r.returncode != 0:
             failures.append(f"场景2（应绿）退出码={r.returncode}，期望 0\n{r.stdout}{r.stderr}")
@@ -206,7 +271,10 @@ def self_test() -> int:
         root = Path(td)
         write(root, "crates/demo/src/lib.rs", "pub fn f() {}\n")
         write(root, REGISTRY_REL,
-              "crates/demo/src/gone.rs:unsafe { x }\t这条对应的源码已被删除，登记表应同步清理\n")
+              "crates/demo/src/gone.rs:unsafe { x }\t"
+              "必须例外:这条登记对应的源码已经删除，留着会让人以为它还在  "
+              "拿掉会怎样:登记表会积成「历史上曾经允许过」的垃圾场  "
+              "安全前提:check-unsafe 每次比对源码与登记表时把它清掉\n")
         r = run(root)
         if r.returncode != 1:
             failures.append(f"场景3（过期条目应红）退出码={r.returncode}，期望 1\n{r.stdout}{r.stderr}")
@@ -227,17 +295,59 @@ def self_test() -> int:
         write(root, "crates/demo/src/lib.rs",
               "#[allow(dead_code)]\nfn a() {}\n#[allow(dead_code)]\nfn b() {}\n")
         write(root, REGISTRY_REL,
-              "crates/demo/src/lib.rs:#[allow(dead_code)]\t两个函数共用同一 lint 例外，理由写在这里\n")
+              "crates/demo/src/lib.rs:#[allow(dead_code)]\t"
+              "必须例外:同一个 lint 例外被两个函数共用，登记一次只覆盖一次  "
+              "拿掉会怎样:第二个函数会以未登记条目出现，门禁照样红  "
+              "安全前提:按出现次数逐条登记，这里故意少写一条给门禁抓\n")
         r = run(root)
         if r.returncode != 1:
             failures.append(f"场景5（重复行只登记一次应红）退出码={r.returncode}，期望 1\n{r.stdout}{r.stderr}")
+
+    # 场景 6：理由够长但只答了一问 → 必须红（旧的「够长就行」在这里失守）。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        write(root, "crates/demo/src/lib.rs", "#[allow(dead_code)]\nfn g() {}\n")
+        write(root, REGISTRY_REL,
+              "crates/demo/src/lib.rs:#[allow(dead_code)]\t"
+              "必须例外:这段代码没有安全的等价写法，只能保留例外本身\n")
+        r = run(root)
+        if r.returncode != 1:
+            failures.append(f"场景6（三问缺两问应红）退出码={r.returncode}，期望 1\n{r.stdout}{r.stderr}")
+
+    # 场景 7：三问都在，但有一问答得太短 → 必须红（答了不等于答对）。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        write(root, "crates/demo/src/lib.rs", "#[allow(dead_code)]\nfn g() {}\n")
+        write(root, REGISTRY_REL,
+              "crates/demo/src/lib.rs:#[allow(dead_code)]\t"
+              "必须例外:这段代码只能保留例外写法  "
+              "拿掉会怎样:编译会失败  "
+              "安全前提:审查时逐条核对并留下记录\n")
+        r = run(root)
+        if r.returncode != 1:
+            failures.append(f"场景7（某问太短应红）退出码={r.returncode}，期望 1\n{r.stdout}{r.stderr}")
+
+    # 场景 8：同一问出现两次 → 必须红（复制粘贴后漏改了后半段）。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        write(root, "crates/demo/src/lib.rs", "#[allow(dead_code)]\nfn g() {}\n")
+        write(root, REGISTRY_REL,
+              "crates/demo/src/lib.rs:#[allow(dead_code)]\t"
+              "必须例外:这段代码只能保留例外写法  "
+              "拿掉会怎样:编译会失败并被迫删掉 API  "
+              "安全前提:审查时逐条核对  "
+              "拿掉会怎样:复制粘贴时漏改了后半段\n")
+        r = run(root)
+        if r.returncode != 1:
+            failures.append(f"场景8（同一问重复应红）退出码={r.returncode}，期望 1\n{r.stdout}{r.stderr}")
 
     if failures:
         print("[x] 自测失败：")
         for f in failures:
             print("  - " + f.replace("\n", "\n    "))
         return 1
-    print("[ok] 自测通过：未登记会红、登记齐全会绿、过期会红、理由太短会红、重复行漏登会红")
+    print("[ok] 自测通过：未登记会红、三问答全会绿、过期会红、理由太短会红、"
+          "重复行漏登会红、三问缺一 / 某问太短 / 某问重复会红")
     return 0
 
 

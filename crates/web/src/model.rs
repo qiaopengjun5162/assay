@@ -21,6 +21,12 @@ pub struct Data {
     /// 检查项清单：由 `crates/core/src/checks.rs` 直接发布，前端不自己写文案。
     #[serde(default)]
     pub checks: Vec<CheckRow>,
+    /// 批次的确权预检卡与合规自查表——`check` 写 `provenance.json`，`export` 原样转来。
+    ///
+    /// `None` 表示这批没生成清单（老批次，或 `check` 还没跑到）。缺的时候页面要说
+    /// 「这批没生成」，不能整块不出现：不出现会被读成「这批没有确权问题」。
+    #[serde(default)]
+    pub provenance: Option<Provenance>,
     /// 跑批历史（`history/summary.json` 的镜像）。空数组 = 还没开始攒。
     #[serde(default)]
     pub history: Vec<HistoryPoint>,
@@ -64,8 +70,56 @@ pub struct CheckRow {
     pub of: u64,
 }
 
-/// 一次跑批的指标点。与 `crates/core/src/history.rs` 的 `Point` 同形。
+/// 两份清单的合成：确权预检卡 + 合规自查表。
 ///
+/// 这一层**不做任何加工**——项、状态、依据链、免责声明都照产物印，
+/// 因为「机器查到了什么」和「哪几项留给人」本身就是内容，重写一遍就是第二个版本。
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Provenance {
+    #[serde(default)]
+    pub rights: Checklist,
+    #[serde(default)]
+    pub compliance: Checklist,
+}
+
+/// 一份清单（确权卡或合规表）。`disclaimer` 是产物里的第一行，必须原样印在最前。
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Checklist {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub disclaimer: String,
+    #[serde(default)]
+    pub items: Vec<ChecklistItem>,
+}
+
+/// 清单里的一行：查到的项、要人看什么、状态、依据链。
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecklistItem {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    /// 机器查到的事实陈述。留白项写的是「机器无法判定」。
+    #[serde(default)]
+    pub fact: String,
+    #[serde(default)]
+    pub hint: String,
+    /// `checked` / `manual` / `environment`。缺字段按 `checked` 渲染会假装机器查过，
+    /// 所以映射函数把认不出的值也落到「需人工判断」那一档。
+    #[serde(default)]
+    pub state: String,
+    /// 依据链编号 A / B / C / 无。
+    #[serde(default)]
+    pub basis: String,
+}
+
+/// 一次跑批的指标点。与 `crates/core/src/history.rs` 的 `Point` 同形。
 /// 只含原始计数：问题分随权重变，曲线里混进分数等于把两把尺子画在同一张图上。
 #[derive(Debug, Clone, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -397,6 +451,31 @@ pub fn parse_uploaded_data(text: &str) -> Result<Data, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 清单是 `check` 的产物，前端只负责读：字段缺失要退化得安全。
+    /// 一条都没有时是 `None`（页面说「这批没生成清单」），不是空对象；
+    /// 认不出的状态由视图落到「需人工判断」，模型层照收原字符串。
+    #[test]
+    fn provenance_is_optional_and_items_keep_raw_state() {
+        let mut d: Data = parse_uploaded_data(r#"{"datasets":[]}"#).unwrap();
+        assert!(d.provenance.is_none(), "缺字段必须是 None");
+
+        d = parse_uploaded_data(
+            r#"{"datasets":[],"provenance":{"rights":{"id":"rights-precheck","title":"确权预检卡",
+                "disclaimer":"不构成结论","items":[{"id":"r1","title":"是否标注来源",
+                "fact":"机器查到：有","hint":"提示","state":"checked","basis":"无"}]},
+               "compliance":{"title":"合规自查表","items":[]}}}"#,
+        )
+        .unwrap();
+        let p = d.provenance.as_ref().expect("有就解析出来");
+        assert_eq!(p.rights.title, "确权预检卡");
+        assert_eq!(p.rights.disclaimer, "不构成结论");
+        assert_eq!(
+            p.rights.items[0].state, "checked",
+            "状态原样收，判定交给视图"
+        );
+        assert!(p.compliance.items.is_empty(), "空清单是合法的");
+    }
 
     #[test]
     fn rejects_empty_and_garbage() {

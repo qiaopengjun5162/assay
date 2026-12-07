@@ -61,6 +61,17 @@
     />
 
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <!--
+      可安装清单（W094）：不引 service worker，只让它能装到桌面。
+      start_url 相对写成 `./#/`、scope 写 `./`——站点挂在 GitHub Pages 的 /assay/ 子路径，
+      写成 `/` 会装出一个指向站点根的快捷方式，点开 404。
+      清单与两张图标都要进 dist：`rel="manifest"` 只是引用，trunk 只搬它认识的 path，
+      所以三件各配一行 copy-file。三件也登记在 web/manifest.json 里，缺一张 verify-bundle 就红。
+    -->
+    <link data-trunk rel="copy-file" href="../../web/app.webmanifest" />
+    <link data-trunk rel="copy-file" href="../../web/icon-192.png" />
+    <link data-trunk rel="copy-file" href="../../web/icon-512.png" />
+    <link rel="manifest" href="./app.webmanifest" />
     <!-- 状态栏 / 地址栏颜色：静态值取亮色画布，首帧脚本按解析结果改它 -->
     <meta name="theme-color" content="#f7f6f3" />
 

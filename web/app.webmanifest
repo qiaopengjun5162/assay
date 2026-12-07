@@ -1,0 +1,26 @@
+{
+  "name": "数验 Assay · 公共开放数据体检",
+  "short_name": "数验",
+  "description": "给公共开放数据开放平台的数据集做确定性体检：字段清单对不上实际、标着「每年更新」却两年没动。不评好坏，只回答「它说的和它给的是不是一回事」，每条你自己能验。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f6f3",
+  "theme_color": "#f7f6f3",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

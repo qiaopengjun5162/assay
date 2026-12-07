@@ -1804,7 +1804,7 @@
       "area": "quality",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "可安装清单",
       "why": "离线可用之后差一步就能装到桌面。清单文件是这一步的全部成本。",
       "files": [

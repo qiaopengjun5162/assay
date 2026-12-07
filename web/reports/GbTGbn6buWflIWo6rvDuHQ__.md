@@ -19,10 +19,15 @@
 ## 样例（原始快照）
 
 | 年份 | 指标 | 单位 | 平均数 | 同比增速 |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
 
 ## 证据
 
-- detail.json SHA-256：`645c231978f844d325afc951c4481f5ec1edc27be680ef5e4ce41c7f88c51b70`
-- preview.json SHA-256：`8af66a185458f8fc2c879d274d1691c0938cdf53faf11a5b781d02fe40f45573`
+- detail.json SHA-256：`01a2b269045dc693d49e214980e2da0f79528889ab1c93919c310d924a98f864`
+- preview.json SHA-256：`df6e02573fa1b718e5dda6d1d9ed91b302cc6cb960b5769b32dc32ea39bc9dc9`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

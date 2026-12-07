@@ -19,10 +19,15 @@
 ## 样例（原始快照）
 
 | 年份 | 月份 | 资本结构 | 公司名称 | 单位 |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
 
 ## 证据
 
-- detail.json SHA-256：`88a363bc60621beb71cef61c46925b9458d2998e85e958600987d0e5b5e06bf3`
-- preview.json SHA-256：`224ef38b2d9238608d6ce7b85071c56d621cf953433859e264bb9e7fcd361b28`
+- detail.json SHA-256：`27ec378ee0c21eb99108ee56b50c2125057a682aa682b42a7675ab24281cef4b`
+- preview.json SHA-256：`2dce8291c7210d5cb5227eeecee11a9082bf25433eb4076886ea19efdfd38745`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

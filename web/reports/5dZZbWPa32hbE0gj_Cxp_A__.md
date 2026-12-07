@@ -20,15 +20,15 @@
 ## 样例（原始快照）
 
 | 文件上传路径 | 预估结束时间 | 状态 | 更新时间 | 创建人 | 所属单位 | 当前影响范围 | 事件名称 | 当前纬度 | 主键 | 事发地址 | 创建时间 | 发生时间 | 事件类型 | 当前经度 | 钉钉ID | 事件描述 |
-|  | null | 9 | 2021-12-30 19:59:31 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】南浔雨雪冰冻 | 120.4305 | 343 | 南浔古镇 | 2021-12-30 19:59:31 | 2021-12-30 19:56:36 | null | 30.8782 | null | 【测试】南浔雨雪冰冻事件 |
-|  | null | 9 | 2021-12-31 09:42:00 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】雨雪冰冻 | 120.4302 | 344 | 南浔古镇 | 2021-12-31 09:42:00 | 2021-12-31 09:38:35 | null | 30.8758 | null | 南浔古镇雨雪冰冻 |
-|  | null | 9 | 2023-04-25 11:59:06 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】油罐车 | 120.0932 | 350 | 高速 | 2023-04-25 11:55:32 | 2023-04-24 11:52:33 | null | 30.8950 | null | 油罐车翻车 |
-|  | null | 9 | 2023-06-16 11:08:42 | lf0gLdwipDtkbjN+TLRzChi/uBGZEtlP1sFEQ5+wSYYlziCsD6+ozIu/I3l75PBA | null | 0 | 【测试】油罐车 | 120.4302 | 351 | 南浔古镇 | 2023-06-16 11:08:42 | 2023-06-30 11:05:05 | null | 30.8697 | null | 测试 |
-|  | null | 1 | 2023-08-20 11:28:27 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】雨雪冰冻10 | 120.0932 | 346 | 南浔古镇 | 2023-08-20 11:28:27 | 2023-08-20 11:28:27 | eventReport | 30.8950 | null | 测试 |
+|  | null | 9 | 2021-12-30 19:59:31 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】南浔雨雪冰冻 | 120.4305 | 343 | [已脱敏:地址] | 2021-12-30 19:59:31 | 2021-12-30 19:56:36 | null | 30.8782 | null | 【测试】南浔雨雪冰冻事件 |
+|  | null | 9 | 2021-12-31 09:42:00 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】雨雪冰冻 | 120.4302 | 344 | [已脱敏:地址] | 2021-12-31 09:42:00 | 2021-12-31 09:38:35 | null | 30.8758 | null | 南浔古镇雨雪冰冻 |
+|  | null | 9 | 2023-04-25 11:59:06 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】油罐车 | 120.0932 | 350 | [已脱敏:地址] | 2023-04-25 11:55:32 | 2023-04-24 11:52:33 | null | 30.8950 | null | 油罐车翻车 |
+|  | null | 9 | 2023-06-16 11:08:42 | lf0gLdwipDtkbjN+TLRzChi/uBGZEtlP1sFEQ5+wSYYlziCsD6+ozIu/I3l75PBA | null | 0 | 【测试】油罐车 | 120.4302 | 351 | [已脱敏:地址] | 2023-06-16 11:08:42 | 2023-06-30 11:05:05 | null | 30.8697 | null | 测试 |
+|  | null | 1 | 2023-08-20 11:28:27 | 64ZZ5kA2s8yZ0EXdGdJmALnMZlbHlfkrtu5YY/A93sX1whhkuH6/NVlDX5Rqigu5 | null | 0 | 【测试】雨雪冰冻10 | 120.0932 | 346 | [已脱敏:地址] | 2023-08-20 11:28:27 | 2023-08-20 11:28:27 | eventReport | 30.8950 | null | 测试 |
 
 ## 证据
 
-- detail.json SHA-256：`69872b5ecf95488bbbc0f866d05e748b1a0867b6804c4e289af860efbac52c71`
-- preview.json SHA-256：`c88640080b1996c0b76d336a2e0ebc715458620892f772e374ab7508bfedf873`
+- detail.json SHA-256：`d5f025fa99430cc33d9d4138699c96beea7a675d35524a794f896195ef281c5f`
+- preview.json SHA-256：`47b9456d90358554a3a4e28d3e9914c5f651bb7e586cab93617c1289a58d7022`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

@@ -246,7 +246,9 @@ pub(crate) fn list_view(
         KpiValue::Count(s.schema_mismatch)
     };
     // 分母是全部数据集；没有审计数时比例算不出来，印 `—` 而不是 0.0%。
-    let lag_over90 = KpiValue::Percent(crate::format::num::pct(
+    // 走 `kpi::ratio`（0–1）而不是 `num::pct`（0–100）：`KpiValue::Percent` 收的是比例，
+    // 接错单位不会报错，只会把 56.2% 印成 5618.4%——线上首页出过。
+    let lag_over90 = KpiValue::Percent(crate::ui::kpi::ratio(
         s.lag_over90_days as f64,
         s.audited as f64,
     ));

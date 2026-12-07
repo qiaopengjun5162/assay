@@ -142,6 +142,9 @@ fn motion() -> Motion {
 /// 用 `Rc` + `Cell` 而不是 `Arc<Mutex>`：回调只在主线程跑。
 type Slot = std::rc::Rc<std::cell::Cell<Option<Box<dyn FnOnce()>>>>;
 
+/// 过渡结算的兜底上限。正常浏览器一帧就够（`rAF`），这里只为「帧永远不来」兜底。
+const SETTLE_TIMEOUT_MS: i32 = 300;
+
 /// 把 DOM 更新交给浏览器去拍快照。
 fn animate<F: FnOnce() + 'static>(update: F) {
     let Some((doc, start)) = start_fn() else {
@@ -160,7 +163,16 @@ fn animate<F: FnOnce() + 'static>(update: F) {
         None => JsValue::UNDEFINED,
     });
     let called = slot.clone();
-    match start.call0(&doc) {
+    // **回调必须当参数交出去**。`call0` 是零参数调用，而
+    // `document.startViewTransition()` 不带更新函数照样返回一个过渡对象：
+    // 浏览器拍完旧快照就没有下一步，`update` 永远跑不到——页面停在原地，
+    // 控制台里一句错都没有。
+    //
+    // 这条写错时的表现很窄：点链接那条路在 `on:click` 里直接 `route.set`，
+    // 不经过这里；只有 hash 驱动的换页（前进/后退、手改地址栏、脚本改 hash）
+    // 会停在原地。`verify-offline.sh` 的「503 详情」正是用 `location.hash`
+    // 切视图，是唯一踩得到它的门禁。
+    match start.call1(&doc, cb.as_ref()) {
         Ok(_) => {
             // 已经交出去了，闭包得活到浏览器调它为止。
             cb.forget();
@@ -204,7 +216,19 @@ fn settle(update: Box<dyn FnOnce()>) -> JsValue {
                 if w.request_animation_frame(cb.unchecked_ref()).is_err() {
                     // 排不上帧（页面正在卸载）就当场结算，别让过渡一直挂着。
                     let _ = resolve.call0(&JsValue::UNDEFINED);
+                    return;
                 }
+                // rAF 也可能一直不来：无头浏览器不给帧、页面被挂起、后台标签页。
+                // 那时过渡永远"进行中"，旧快照的遮罩一直压在页面上——DOM 早换了，
+                // 读者看到的还是上一页。给一个上限，帧与超时谁先到谁结算。
+                let done = resolve.clone();
+                let timeout = Closure::once_into_js(move || {
+                    let _ = done.call0(&JsValue::UNDEFINED);
+                });
+                let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
+                    timeout.unchecked_ref(),
+                    SETTLE_TIMEOUT_MS,
+                );
             }
             None => {
                 let _ = resolve.call0(&JsValue::UNDEFINED);
@@ -217,6 +241,23 @@ fn settle(update: Box<dyn FnOnce()>) -> JsValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 回调必须**作为参数**交给 `startViewTransition`。
+    ///
+    /// 这条在 native 上跑不了（要真浏览器），而写错时症状又极窄：点链接在
+    /// `on:click` 里直接 `route.set`，只有 hash 驱动的换页停在原地，控制台里一句错
+    /// 都没有。所以退一步钉住调用形态：零参数调用会把更新函数整个丢掉。
+    #[test]
+    fn passes_the_update_callback_to_start_view_transition() {
+        let src = include_str!("view_transition.rs");
+        assert!(
+            src.contains("start.call1(&doc, cb.as_ref())"),
+            "回调没交给 startViewTransition: update 永远跑不到"
+        );
+        // 拼出来再比：直接把字面量写进断言，扫描源码时会扫到自己这一行。
+        let zero_arg = concat!("start.call", "0(&doc)");
+        assert!(!src.contains(zero_arg), "call0 是零参数调用，回调会被丢掉");
+    }
 
     /// 同一页只换参数：路子没变，不要整页淡入。
     #[test]

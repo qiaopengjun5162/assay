@@ -19,10 +19,15 @@
 ## 样例（原始快照）
 
 | 序号 | 部门 | 收费项目 | 政策依据 | 批准级次 |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
 
 ## 证据
 
-- detail.json SHA-256：`a929cfbedadde22a6ebe1ab70b047ac589f2ad8f04c234403a4fc3c8832daea2`
-- preview.json SHA-256：`ba2ebfc4d7c2c418ff11b6c1fe51633bb17e6e84f18316f6652b134788f5ec20`
+- detail.json SHA-256：`5b7e0d04b62d04836178f9202bd2b201407dd82c3f091b627778ba4e260cbb44`
+- preview.json SHA-256：`d991a520cc83fa0282e309b1126fb7defbf91e29490a06e58cb4f2905760f4a1`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

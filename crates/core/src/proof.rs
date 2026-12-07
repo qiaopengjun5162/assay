@@ -684,17 +684,39 @@ mod tests {
         }
     }
 
+    /// 第二个参数是平台说「有没有预览」。给 0 时连行一起清零——「没有样例」在这一批
+    /// 里指的是**一行都没拿到**，平台标志为 0 却真取了行仍是可证对象（D114）。
     fn dataset(id: &str, has_preview: i64) -> Dataset {
+        let n = if has_preview == 1 { 2 } else { 0 };
         Dataset {
             id: id.into(),
             name: format!("数据集{id}"),
             has_preview,
             declared_cols: 2,
-            sample_cols: 2,
-            sample_rows: 2,
+            sample_cols: if n == 0 { 0 } else { 2 },
+            sample_rows: n,
             empty_rate: 0.25,
             ..Default::default()
         }
+    }
+
+    /// 平台标志为 0、但接口真给了 5 行的数据集照样要出定理：拿标志当选人条件会把
+    /// 这类整批漏掉（2026-12-07 那批 3,576 条就是这种）。
+    #[test]
+    fn flagged_no_preview_but_with_rows_still_gets_proofs() {
+        let dir = tmpdir("flag-off-but-rows");
+        let mut d = dataset("rows-but-flag-off", 0);
+        d.sample_rows = 5;
+        d.sample_cols = 2;
+        put_snapshot(&dir, &d, sample_rows());
+
+        let out = prove_top_with(&[d], 10, dir.to_str().unwrap(), &SnapshotSource, |_| {
+            (true, "ok".into())
+        })
+        .unwrap();
+        assert_eq!(out.entries, 1, "有行就该进证明，与平台标志无关");
+        assert_eq!(skipped_json(&dir)["noSample"], 0);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     fn put_snapshot(dir: &Path, d: &Dataset, data: Value) {

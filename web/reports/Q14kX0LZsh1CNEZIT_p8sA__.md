@@ -19,10 +19,15 @@
 ## 样例（原始快照）
 
 | 数据所属年份 | 数据所属月份 | 借贷方向 | 保险类型 | 单位(通常为万元) | 金额具体数量 |
+|  |  |  |  |  |  |
+|  |  |  |  |  |  |
+|  |  |  |  |  |  |
+|  |  |  |  |  |  |
+|  |  |  |  |  |  |
 
 ## 证据
 
-- detail.json SHA-256：`cc67f2ef4d02ec9bfef7a3fef0ab65b9743443f84a3cb15e2bbf1453d4e219a3`
-- preview.json SHA-256：`5d3ef3e944fe43f41ed3ac9f39f62e9054c56b41beb916d096eb83aa8bf235c2`
+- detail.json SHA-256：`1228ea2c13855178ddb6e33171478592dd54d1bbd78d56c904274393d687ac64`
+- preview.json SHA-256：`d80e7fa6ea6f122fefd02e67ce7e3cf59b1c687853fa288a0708fcbcf553868c`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

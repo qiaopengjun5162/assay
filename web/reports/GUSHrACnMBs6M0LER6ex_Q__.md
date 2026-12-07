@@ -19,10 +19,15 @@
 ## 样例（原始快照）
 
 | id | 纳税人识别号 | 评定年度 |
+|  |  |  |
+|  |  |  |
+|  |  |  |
+|  |  |  |
+|  |  |  |
 
 ## 证据
 
-- detail.json SHA-256：`9810a0252dbb1fc5f0ddfa0f587a569bcd8d543868d9e292946e228cfdf47fdd`
-- preview.json SHA-256：`7edf538dc084bf5f1cec4e101d26c73527e3b88364198dbc3b330059cfad5dc9`
+- detail.json SHA-256：`7cea584f3cd1d3e3dabe3a948ae030b8a9b9fc832ec4f59bea0fe75dfdfaff85`
+- preview.json SHA-256：`84bd9182f61f0b1dfb96856f9e01767a20147043bce22fab98b1374b0419b9c7`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

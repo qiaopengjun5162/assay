@@ -1274,7 +1274,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "命令面板",
       "why": "五百个数据集靠翻页找太慢。命令面板把「跳到某个数据集、某个视图、某条规则」压成一个输入框，全部在 Rust 里算。",
       "files": [

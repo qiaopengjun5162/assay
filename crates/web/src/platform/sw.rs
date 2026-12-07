@@ -62,12 +62,18 @@ impl std::fmt::Display for SwError {
 pub fn install() {
     let Some(win) = web_sys::window() else { return };
 
-    // 已经是「离线打开」的页面：第一帧就显示，不等 worker 再发消息。
-    if offline_marked() {
+    // 这份文档本身是不是从缓存里交付的。它一旦成立就**不能撤销**：
+    // 状态条说的是「页面里的断言来自上一次抓取」，而某个子资源后来走 HTTP 缓存
+    // 取成功（worker 会因此发一条 `assay-online`）并不会让数字变新。
+    //
+    // 之前每一句 `assay-online` 都直接把条子摘掉，于是断网刷新时状态条闪一下就没了
+    // ——恰好是最需要它的那一刻。`verify-offline.sh` 的 503 一段反复红的就是这条。
+    let archived = offline_marked();
+    if archived {
         show_note();
     }
-    listen_window(&win);
-    listen_worker(&win);
+    listen_window(&win, archived);
+    listen_worker(&win, archived);
 
     // 注册异步跑：首屏不用等它。
     spawn_local(async move {
@@ -100,24 +106,29 @@ async fn register() -> Result<(), SwError> {
     Ok(())
 }
 
-fn listen_window(win: &web_sys::Window) {
+fn listen_window(win: &web_sys::Window, archived: bool) {
     let offline = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| show_note());
-    let online = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| hide_note());
     let _ = win.add_event_listener_with_callback("offline", offline.as_ref().unchecked_ref());
-    let _ = win.add_event_listener_with_callback("online", online.as_ref().unchecked_ref());
+    // `archived` 为真时不挂 `online`：网络回来不等于这份存档变新了。
+    if !archived {
+        let online = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| hide_note());
+        let _ = win.add_event_listener_with_callback("online", online.as_ref().unchecked_ref());
+        online.forget();
+    }
     // 两个闭包活到进程结束，泄露一次换掉一堆生命周期参数。
     offline.forget();
-    online.forget();
 }
 
-fn listen_worker(win: &web_sys::Window) {
+fn listen_worker(win: &web_sys::Window, archived: bool) {
     let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
         let Some(msg) = ev.dyn_ref::<web_sys::MessageEvent>() else {
             return;
         };
         match msg.data().as_string().as_deref() {
             Some(MSG_OFFLINE) => show_note(),
-            Some(MSG_ONLINE) => hide_note(),
+            // worker 发 `assay-online` 说的是「刚这笔请求走通了网络」，不是
+            // 「这份页面里的数据变新了」。存档页收到它不该摘条（见 `install`）。
+            Some(MSG_ONLINE) if !archived => hide_note(),
             _ => {}
         }
     });

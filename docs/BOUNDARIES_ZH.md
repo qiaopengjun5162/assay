@@ -160,7 +160,7 @@
 > `fires_with` 与 `legacy_core`、`lean/FiresSpec.lean`、`scoring::score` 的扣分四处同改。
 > 两条规则仍按标志互斥（`no-preview` 要求 `hasPreview = 0`，`preview-header-only` 要求
 > `hasPreview = 1`），不新增重叠，也不违背 D30「权重只在 `checks.rs` 出现一次」。
-> **`pick_top` 不动**：它按平台标志选材是另一件事，改它等于换榜单批次、必须重跑全量。
+> **`pick_top` 不动**：它按平台标志选材是另一件事，改它等于换批次、必须重跑全量。
 
 ---
 

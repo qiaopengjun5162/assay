@@ -508,21 +508,14 @@ PY
   # ⑭ 真材料里的数字：改错一位要红、少一条标注也要红（两条路分两次验）
   LOCAL_CASES+=("check-claims")
   protect docs/SUBMISSION.md
-  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：首页没有带标注的数字"; exit 1; }
+  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：没找到带标注的 24,322"; exit 1; }
 import pathlib
-import re
 
 p = pathlib.Path("docs/SUBMISSION.md")
 t = p.read_text(encoding="utf-8")
-# 取文档里第一个带标注的数字，改大 1。不写死 24,322：换一批产物数就变了，
-# 写死的话这条例行自测会以「样本不成立」失败，看着像门禁坏了，其实是样本没了。
-pat = re.compile(r"(\d{1,3}(?:,\d{3})+|\d{3,})(<!--\s*claim:)")
-m = pat.search(t)
-if not m:
-    raise SystemExit("首页没有带标注的数字，样本不成立")
-old = m.group(1)
-new = f"{int(old.replace(',', '')) + 1:,}"
-t2 = t[: m.start(1)] + new + t[m.end(1) :]
+t2 = t.replace("24,322<!--claim", "24,321<!--claim", 1)
+if t2 == t:
+    raise SystemExit("没找到带标注的 24,322，样本不成立")
 p.write_text(t2, encoding="utf-8")
 PY
   run_expect claim-wrong-number 1 "数字对不上" -- python3 scripts/check-claims.py

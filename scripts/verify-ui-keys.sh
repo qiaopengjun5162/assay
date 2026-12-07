@@ -526,13 +526,10 @@ def main():
         ck("Tab 能到搜索框", n is not None, f"{n} 步" if n else "")
 
         # ③ 输入：打字时焦点不许被抢走。
-        # 查询词取自榜单首行的名字：写死「统计局」在换批后是 15 行（那是个部门名，
-        # 命中一堆），断言 == 1 就红;整名唯一，跨批也成立。
-        name = page.ev("(document.querySelector('.board .row .name')||{}).textContent||''").strip()
-        ws.call("Input.insertText", {"text": name})
+        ws.call("Input.insertText", {"text": "统计局"})
         time.sleep(0.5)
         rows = page.ev(ROWS) or 0
-        ck("打字把结果筛窄了", rows == 1, f"{rows} 行 / {name}")
+        ck("打字把结果筛窄了", rows == 1, f"{rows} 行")
         ck("打字过程中焦点还在搜索框", page.ev("document.activeElement.matches('.search')"),
            page.ev(DESC))
 

@@ -1102,22 +1102,22 @@ mod source_badge_tests {
         serde_json::from_slice(&raw).expect("冻结快照必须能被前端模型直接读")
     }
 
-    /// 冻结产物每行都声明的来源是 `detail`：徽标得逐行挂上，且判为独立来源。
-    ///
-    /// 上一批的平台目录没带来源字段，这条原来断言「一条都没有」；现在 `export`
-    /// 会把平台声明的来源抄进产物，`declaredSource` 一律有值——再把「没有」写成
-    /// 不许出现，每换一批就红一次。
+    /// 当前冻结产物没有 `declaredSource`：页面不许崩，也不许自己编一个来源。
     #[test]
-    fn frozen_data_json_marks_every_declared_source() {
+    fn frozen_data_json_shows_no_badge() {
         let d = frozen();
         assert!(!d.datasets.is_empty(), "空榜会让这条断言变成空转");
+        let with_field = d
+            .datasets
+            .iter()
+            .filter(|r| r.declared_source.is_some())
+            .count();
+        assert_eq!(
+            with_field, 0,
+            "冻结产物里出现 declaredSource 了，徽标文案要跟着核"
+        );
         for r in &d.datasets {
-            let src = r
-                .declared_source
-                .as_deref()
-                .unwrap_or_else(|| panic!("{} 没有 declaredSource", r.id));
-            let b = source_badge(Some(src)).unwrap_or_else(|| panic!("{src} 挂不上徽标"));
-            assert!(b.independent, "{src} 应判为独立来源");
+            assert!(source_badge(r.declared_source.as_deref()).is_none());
         }
     }
 

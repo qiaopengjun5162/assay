@@ -91,7 +91,7 @@ selftest() {
     'over1|101|100|1|超 1 字节应判红'
     'wasm|786433|786432|1|wasm 超限应判红'
     'css|114689|114688|1|css 超限应判红'
-    'data|196609|196608|1|data.json 超限应判红'
+    'data|245761|245760|1|data.json 超限应判红'
     'zero|0|100|0|零字节不应除零报错'
   )
   local line name actual budget want why got

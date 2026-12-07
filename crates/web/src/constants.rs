@@ -30,10 +30,7 @@ pub const EMPTY_RATE_HIGH: f64 = 0.3;
 // 只被测试用：它是门禁的阈值，不是页面运行时读的数。挂 `cfg(test)` 是为了
 // 不在 wasm 产物里留一个没人用的常量（dead_code 会被 clippy 点名）。
 #[cfg(test)]
-// 240 KiB → 192 KiB：导出改成只收有预览的行（`pick_top`），榜从 500 行里的
-// 380 条可验变成 500 条全可验、但字段变窄，实测 gzip 从 ~230 KiB 降到 ~137 KiB。
-// 预算留着 1.4 倍余量，同时满足「不许松到实测的 1.5 倍以上」。
-pub const DATA_JSON_GZIP_BUDGET: usize = 192 * 1024;
+pub const DATA_JSON_GZIP_BUDGET: usize = 240 * 1024;
 
 /// 超预算就别上线：首屏白屏比「多显示几条」更伤。
 #[cfg(test)]

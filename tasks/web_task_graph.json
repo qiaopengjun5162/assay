@@ -1681,7 +1681,7 @@
       "area": "quality",
       "kind": "perf",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "首屏关键样式内联",
       "why": "样式表被拆成几十个文件后，首屏要等一串请求。关键路径的那几条规则必须内联进 html。",
       "files": [

@@ -253,7 +253,7 @@ bash scripts/demo-onstage.sh /path/to/观众给的文件.json
 | 9 | 切终端 `just tamper` | Lean 内核报错、打印「内核拒绝（预期）—— lean 退出码 1」；`just` 本身退出码 0（演示成功） |
 | 10 | 回页面底部 | 「我们查了这 10 条，阈值全在这里」 |
 | 11 | 终端 `just checks`（可选） | 10 行表，与页面同源 |
-| 12 | `bash scripts/demo-onstage.sh`（可选，观众给数据时用自带路径） | 人话清单：「查了 N 条，字段对不上 X / 超期 Y / 说明不足 Z」，列两条缺什么字段 |
+| 12 | `bash scripts/demo-onstage.sh 观众的文件.json`（可选；不带路径只列演练计划） | 人话清单：「查了 N 条，字段对不上 X / 超期 Y / 说明不足 Z」，列两条缺什么字段 |
 
 **搜索框的备用路径**：如果卡片滚动位置不对，搜「票务」，第一条就是它。
 
@@ -312,7 +312,7 @@ bash scripts/demo-onstage.sh /path/to/观众给的文件.json
 - [ ] 首屏卡片确认是**票务线上交易明细信息**（不是就说明 `dist/data.json` 旧了）
 - [ ] 走一遍 1→8 步，确认「在浏览器里重算 SHA-256」返回**哈希一致**（同源静态文件，断网也能过）
 - [ ] `just tamper` 预跑一次，确认 Lean 在 PATH、屏幕打印 `lean 退出码 1`（`just` 自身退出码 0，表示演示成功）
-- [ ] `bash scripts/demo-onstage.sh` 预跑一次，确认人话清单能打出（观众数据环节用）
+- [ ] `bash scripts/demo-onstage.sh 观众的文件.json` 预跑一次，确认人话清单能打出（观众数据环节用）；再 `--run` 走一遍十步界面演练
 - [ ] 备一份 `out-full/TopProofs.lean` 在本地，防现场需要重新生成
 - [ ] 终端字号调到后排能看清；关掉通知、清空桌面
 - [ ] 计时器：0:35 / 1:15 / 2:20 / 3:05 / 3:40 / 4:20 六个节点写在手卡上

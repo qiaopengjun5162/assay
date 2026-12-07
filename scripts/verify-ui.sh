@@ -387,23 +387,23 @@ f.onload = async () => {
        '筛出 ' + narrowed + ' 行');
 
     // 分面（W031）：格子上的数字必须是「这次命中里各有几条」，不是全量 500 里的数。
-    // 「统计局」只命中 1 行（停更、空值偏高、整列为空都有它，字段对不上没有），
-    // 所以四格是 1,1,1,0。
+    // 「统计局」只命中 13 行（停更 9、空值率偏高 8、整列为空 13、字段对不上 0），
+    // 所以四格是 9,8,13,0。
     const probOpts = () => [...doc.querySelectorAll('.facet-problem .facet-opt')];
     const probNums = () => probOpts().map(el => el.querySelector('.facet-count').textContent.trim());
-    ck('问题分面计数跟着搜索走', probNums().join(',') === '1,1,1,0', probNums().join(','));
+    ck('问题分面计数跟着搜索走', probNums().join(',') === '9,8,13,0', probNums().join(','));
     ck('0 计数的问题类型仍显示但禁用',
        probOpts().length === 4 && probOpts()[3].querySelector('input').disabled
          && !probOpts()[0].querySelector('input').disabled,
        probOpts().map(el => el.querySelector('.facet-count').textContent.trim()
          + (el.querySelector('input').disabled ? '✕' : '✓')).join(' '));
-    // 搜索收窄的是数字，不是候选项。部门列表保持全量 148 个，只是只有一个格子有数——
+    // 搜索收窄的是数字，不是候选项。部门列表保持全量 247 个，只是只有一个格子有数——
     // 若把「搜到的行」兼作候选集，这里会只剩「宁波市统计局」一项，
     // 读者就没法在结果里换一个部门看了。
     const deptCells = () => [...doc.querySelectorAll('.facet-dept .facet-opt')];
     const cellNum = (el) => +(el.querySelector('.facet-count').textContent.replace(/,/g, '') || 0) || 0;
     ck('搜索没把没命中的部门从分面里删掉',
-       deptCells().length > 1 && deptCells().reduce((n, el) => n + cellNum(el), 0) === 1,
+       deptCells().length > 1 && deptCells().reduce((n, el) => n + cellNum(el), 0) === 13,
        deptCells().length + ' 项，合计 ' + deptCells().reduce((n, el) => n + cellNum(el), 0));
     // 命中高亮：筛出来还不够，得标出「为什么这条在里面」。断言的是**每段 mark 的文字
     // 都属于查询词**，而不是「有 mark」——标错了位置（比如整行包一层）看着也像工作，
@@ -686,30 +686,34 @@ f.onload = async () => {
          rows(doc).length + ' 行 hash=' + w.location.hash);
     }
 
-    // ② 部门索引：100 页，末页区间带千分位
+    // ② 部门索引：101 页，末页区间带千分位
     if (await route(w, doc, '#/depts', d => d.querySelectorAll('.deptcard').length === 25, '部门索引')) {
-      ck('部门索引首页', txt(doc).includes('共 2,500 条'), txt(doc));
+      ck('部门索引首页', txt(doc).includes('共 2,503 条'), txt(doc));
       await click(doc, '下一页');
       ck('部门索引点下一页', txt(doc).includes('第 26-50 条'), txt(doc));
-      await jump(doc, 100);
+      await jump(doc, 101);
       const next = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes('下一页'));
-      ck('部门索引跳末页', txt(doc).includes('第 2,476-2,500 条') && next.disabled, txt(doc));
+      ck('部门索引跳末页', txt(doc).includes('第 2,501-2,503 条') && next.disabled, txt(doc));
     }
 
-    // ③ 证明索引：391 条 → 16 页，末页 16 行、序号仍是全局名次
+    // ③ 证明索引：498 条 → 20 页，末页 23 行、序号仍是全局名次
+    // （分页按榜上的 500 个名次切，其中 2 条没有可证命题不渲染，所以末页 478..500 只有 23 行）
     if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board .row').length === 25, '证明索引')) {
-      ck('证明索引首页', txt(doc).includes('共 391 条') && nums(doc)[0] === '1', txt(doc));
-      await jump(doc, 16);
-      ck('证明索引末页', rows(doc).length === 16 && nums(doc)[0] === '485' && nums(doc).at(-1) === '500',
+      ck('证明索引首页', txt(doc).includes('共 498 条') && nums(doc)[0] === '1', txt(doc));
+      await jump(doc, 20);
+      ck('证明索引末页', rows(doc).length === 23 && nums(doc)[0] === '478' && nums(doc).at(-1) === '500',
          rows(doc).length + ' 行, ' + nums(doc)[0] + '..' + nums(doc).at(-1));
     }
 
-    // ④ 单个部门：本部门榜上行 43 条 → 2 页
-    if (await route(w, doc, '#/dept/' + encodeURIComponent('慈溪市'),
-                    d => d.querySelectorAll('.board .row').length === 25, '部门页')) {
-      ck('部门页首页', txt(doc).includes('共 43 条'), txt(doc));
-      await click(doc, '下一页');
-      ck('部门页第二页只剩 18 行', rows(doc).length === 18 && txt(doc).includes('第 26-43 条'), txt(doc));
+    // ④ 单个部门：本部门榜上行 21 条 → 1 页（只有一页时没有分页条）
+    if (await route(w, doc, '#/dept/' + encodeURIComponent('金华市生态环境局'),
+                    d => d.querySelectorAll('.board .row').length === 21, '部门页')) {
+      ck('部门页首页', rows(doc).length === 21 &&
+         (doc.querySelector('.detail-title')?.textContent || '').includes('金华市生态环境局'),
+         rows(doc).length + ' 行 / 标题=' + (doc.querySelector('.detail-title')?.textContent || '无'));
+      ck('部门页一页装得下就不画分页条',
+         ![...doc.querySelectorAll('.pgbtn')].some(x => x.textContent.includes('下一页')),
+         txt(doc));
     }
 
     // ⑤ 判定规则：10 条检查项 + 计分方式必须与 score() 一致
@@ -1150,9 +1154,13 @@ f.onload = async () => {
              (doc.querySelector('.detail-title')?.textContent || '').trim() === cardName &&
                decodeURIComponent(w.location.hash) === decodeURIComponent(cardHref),
              cardName + ' / hash=' + w.location.hash);
-          // 分页条不是必有（只有一个条目的部门一页装得下），改钉「这是那个部门
-          // 自己的榜」——标题已经逐字对过，这里再看一眼榜本身在。
-          ck('部门页带着本部门自己的榜', !!doc.querySelector('.board'), txt(doc));
+          // 分页条不是必有（只有一个条目的部门一页装得下），榜也不是必有：部门
+          // 索引是全量部门，榜只有这一批的 500 行，卡片点进去的那个部门可能一条都没有。
+          // 两样总得占一样——要么是本部门的榜，要么是明说「不在前 500 名内」的空态，不许白屏。
+          const hasBoard = !!doc.querySelector('.board');
+          const hasEmpty = /不在前 500 名内/.test(doc.body.textContent || '');
+          ck('部门页要么带榜、要么明说没有数据，不许白屏', hasBoard !== hasEmpty,
+             '榜=' + hasBoard + ' 空态=' + hasEmpty + ' / ' + txt(doc));
         } else {
           ck('点卡片进到的是那一个部门（标题逐字相同）', false,
              '标题=' + (doc.querySelector('.detail-title')?.textContent || '无'));
@@ -1235,15 +1243,15 @@ f.onload = async () => {
       ck('↓ 搬的是当前项，不是焦点', firstActive !== activeId() &&
          doc.activeElement === cmdInput(),
          firstActive + '→' + activeId() + ' focus=' + (doc.activeElement.id || doc.activeElement.nodeName));
-      await typeIn('咖啡馆');
+      await typeIn('少数民族行政村');
       const hit = items()[0];
       const hitLabel = hit ? hit.textContent : '';
-      ck('候选里是那条数据集的名称', !!hit && hitLabel.includes('咖啡馆'), hitLabel || '没有候选');
+      ck('候选里是那条数据集的名称', !!hit && hitLabel.includes('少数民族行政村'), hitLabel || '没有候选');
       cmdInput().dispatchEvent(new KEY('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       if (await until(() => /^#\/detail\//.test(w.location.hash) &&
-                        (doc.querySelector('.detail-title')?.textContent || '').includes('咖啡馆'),
+                        (doc.querySelector('.detail-title')?.textContent || '').includes('少数民族行政村'),
                       '跳到详情页')) {
-        ck('Enter 跳到候选那一条的详情页', (doc.querySelector('.detail-title')?.textContent || '').includes('咖啡馆'),
+        ck('Enter 跳到候选那一条的详情页', (doc.querySelector('.detail-title')?.textContent || '').includes('少数民族行政村'),
            w.location.hash + ' / 标题=' + (doc.querySelector('.detail-title')?.textContent || '无'));
       } else {
         ck('Enter 跳到候选那一条的详情页', false, 'hash=' + w.location.hash);
@@ -1282,7 +1290,7 @@ f.onload = async () => {
   // 导出全量、导出空文件、导出别的列，三种错法都能过（「导出全量」踩过一次）。
   if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回目录')) {
     const searchBox = doc.querySelector('input.search');
-    searchBox.value = '咖啡馆';
+    searchBox.value = '少数民族行政村';
     searchBox.dispatchEvent(new w.Event('input', { bubbles: true }));
     await sleep(500);
     const shown = rows(doc).length;
@@ -1315,7 +1323,7 @@ f.onload = async () => {
       ck('点「存成 CSV」交出一个 CSV 文件', /^assay-\d{4}-\d{2}-\d{2}-.*\.csv$/.test(g.name) && g.blob.type.includes('csv'),
          'name=' + (g.name || '无') + ' type=' + g.blob.type);
       ck('CSV 行数等于筛出条数、内容就是那一条',
-         dataRows === shown && body.includes('咖啡馆') && lines[0].includes('名称'),
+         dataRows === shown && body.includes('少数民族行政村') && lines[0].includes('名称'),
          dataRows + ' 行 / 筛出 ' + shown + ' / 表头=' + lines[0].slice(0, 20));
     } else {
       ck('点「存成 CSV」交出一个 CSV 文件', false, '没有触发下载');
@@ -1329,7 +1337,7 @@ f.onload = async () => {
          'name=' + (g.name || '无') + ' type=' + g.blob.type);
       ck('JSON 的 total 与行都对得上筛出数，filter 记着关键词',
          !!parsed && parsed.total === shown && (parsed.rows || []).length === shown &&
-           (parsed.filter || '').includes('咖啡馆'),
+           (parsed.filter || '').includes('少数民族行政村'),
          parsed ? 'total=' + parsed.total + ' rows=' + (parsed.rows || []).length + ' filter=' + parsed.filter : '不是 JSON');
     } else {
       ck('点「存成 JSON」交出一个 JSON 文件', false, '没有触发下载');

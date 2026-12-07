@@ -8,7 +8,7 @@
 //! 对象是路由表，不是这里的信号。
 
 use crate::model::Data;
-use crate::platform::{dom, http, url};
+use crate::platform::{dom, http, url, view_transition};
 use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route};
 use crate::ui::command::CommandPalette;
 use crate::ui::error_panel::Failure as LoadFailure;
@@ -78,7 +78,14 @@ pub fn App() -> impl IntoView {
                         page.set(1);
                     }
                 }
-                route.set(r.clone());
+                // 换视图这一步包进过渡（W069）：只有视图真的变了才动，同页只换
+                // 参数（页码 / 筛选）直接切；不支持、系统要求减弱动效也直接切，
+                // 判定与降级都在 `platform::view_transition`，这里不重复判。
+                let previous = route.get_untracked();
+                view_transition::switch(&previous, &r, {
+                    let next = r.clone();
+                    move || route.set(next)
+                });
                 // 页码只在这个 hash **写了**该键时才跟：从详情页回到 `#/`（不带
                 // 任何键）时必须保住原页码，那是 D41 特意把信号提到根组件的原因。
                 // 手改地址栏写 `?p=7` 则会走到这里，跟着改。

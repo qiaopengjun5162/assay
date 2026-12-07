@@ -1102,22 +1102,33 @@ mod source_badge_tests {
         serde_json::from_slice(&raw).expect("冻结快照必须能被前端模型直接读")
     }
 
-    /// 当前冻结产物没有 `declaredSource`：页面不许崩，也不许自己编一个来源。
+    /// 冻结产物里的 `declaredSource` 必须都能翻成一句有约束的话。
+    ///
+    /// 2026-12-07 批起浙江平台的详情接口给了字段定义，500 行都是 `detail`——
+    /// 「声明来自详情接口，实际来自样例表头」，schema 三条规则的命中是真实对照，
+    /// 不是重言式。所以这条不再假定产物「没有该字段」，而是逐个核对取值：
+    /// 认识且独立的来源必须标成独立对照；页面不认识的取值当场判红，
+    /// 逼人先把文案与取值对齐再上线（旧的「冻结产物没有 declaredSource」即此意）。
     #[test]
-    fn frozen_data_json_shows_no_badge() {
+    fn frozen_data_json_sources_are_known() {
         let d = frozen();
         assert!(!d.datasets.is_empty(), "空榜会让这条断言变成空转");
-        let with_field = d
-            .datasets
-            .iter()
-            .filter(|r| r.declared_source.is_some())
-            .count();
-        assert_eq!(
-            with_field, 0,
-            "冻结产物里出现 declaredSource 了，徽标文案要跟着核"
-        );
         for r in &d.datasets {
-            assert!(source_badge(r.declared_source.as_deref()).is_none());
+            match r.declared_source.as_deref() {
+                None => {}
+                Some("detail" | "catalog-csv") => {
+                    let b = source_badge(r.declared_source.as_deref()).expect("独立来源必须有徽标");
+                    assert!(b.independent, "{} 应当算独立对照：{}", r.id, b.note);
+                }
+                Some("sample-header") => {
+                    let b = source_badge(r.declared_source.as_deref()).expect("同源也要出徽标");
+                    assert!(!b.independent, "sample-header 是重言式，不能标成独立对照");
+                }
+                Some(other) => panic!(
+                    "冻结产物出现页面不认识的 declaredSource：{}（{}），先对齐文案再上线",
+                    other, r.id
+                ),
+            }
         }
     }
 

@@ -607,9 +607,26 @@ fn row(
         "hasPreview": d.has_preview,
         "score": crate::scoring::score(d),
         "proof": tables.proofs.get(&d.id),
-        "evidence": tables.evidence.get(&d.id),
+        "evidence": tables.evidence.get(&d.id).map(slim_evidence),
         "explain": tables.explanations.get(&d.id),
         "report": report,
+    })
+}
+
+/// `data.json` 里每条证据只带页面用到的字段。
+///
+/// `evidence.json` 是完整档案：这一条怎么抓的（方法 / 地址 / 请求体）、脱敏报告、
+/// 封条覆盖的字节区间都在那里。前端 `model::Evidence` 只读下面这几项，把请求体
+/// 再抄进首屏数据，500 行就多出约 250 KB 原文、60 KB 传输体积——详情页要看「从哪来」，
+/// 读证据文件本身，不从首屏 JSON 里背一份。
+fn slim_evidence(e: &EvidenceEntry) -> Value {
+    json!({
+        "sha256": e.sha256,
+        "fetchedAt": e.fetched_at,
+        "detailBytes": e.detail_bytes,
+        "previewBytes": e.preview_bytes,
+        "files": &e.files,
+        "sealAlgo": &e.seal_algo,
     })
 }
 

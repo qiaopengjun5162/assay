@@ -35,8 +35,10 @@
 - 口径对齐：用冻结 `items.jsonl` 重算 `summary.json`，标量与 2,500 个部门全等。
 - 证明对齐：391 个可证数据集的 SHA-256 与顺序与改动前一致，`lean` PASS，4,970 条 / 39.5 秒。
 - 规则规格对齐：`lean/FiresSpec.lean` 与 `checks::fires_core` 在 640 组输入 × 10 条规则上
-  逐条一致（6,400 条结论），门禁 `just check-rule-parity`；它自带「改结论 / 抽规则 / 空表」
-  三种破坏的自测——证明不了「规则对」的话，前面那条「数据满足阈值」就只是半个结论。
+  逐条一致（6,400 条结论），另有 18 条阈值边界结论（6 个真实阈值 × 恰好等于 / 多一天 /
+  少一天）钉住 `checks::exceeds_days` 的唯一比较点；门禁 `just check-rule-parity`，自带
+  「改结论 / 抽规则 / 空表 / 翻阈值边界」四种破坏的自测——证明不了「规则对」的话，
+  前面那条「数据满足阈值」就只是半个结论。
 - 工具链存证（D109）：`run.json` 的 `engine.toolchain` 记 `rustc -Vv` 首行（含 commit）、
   target、profile、实际生效的 rustflags、`Cargo.lock` 的 sha256 与锁定的 Lean 版本，
   全部构建期注入；`assay doctor` 将其读出，并提示 `-C target-cpu=native` 产物跨机器

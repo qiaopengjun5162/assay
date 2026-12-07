@@ -8,6 +8,11 @@ import FiresSpec
 
 域的定义与理由见 `FiresSpec.lean` 头部：640 组输入 × 10 条规则 = 6,400 行。
 这里**只**调用规格，不重新写判定——生成器自己判一遍就成了第三份实现。
+
+另有一张**阈值边界表**（`-- lag --` 分隔段）：`lagExceeds` 在 6 个真实阈值
+（按周期逾期 7 / 10 / 45 / 400，滞后分桶 90 / 365）× 3 个见证点
+（`limit-1 / limit / limit+1`）= 18 行。主表的 `overdue` 是薄壳算好的 Bool，
+阈值本身不在域内，这张表专门补那一段。
 -/
 
 open Assay.Fires
@@ -39,6 +44,13 @@ def kindName : Kind → String
   | .noPreview => "no-preview"
   | .previewHeaderOnly => "preview-header-only"
 
+/-- 阈值边界段的阈值集合：两个阈值族的全部真实取值。
+
+7 / 10 / 45 / 400 = `kind_threshold`（按周期逾期）；
+90 / 365 = `LAG_WARN_DAYS` / `LAG_LONG_DAYS`（滞后分桶）。
+规格侧刻意重写一遍字面量——引用实现常量就成了「实现和自己相等」。 -/
+def lagLimits : List Int := [7, 10, 45, 90, 365, 400]
+
 def row (k : Kind) (f : PureFacts) : String :=
   s!"{schemaName f.schemaKind},{f.allEmptyCols},{f.emptyRateHigh},{f.descLen},\
      {f.hasPreview},{f.sampleRows},{f.stopped},{f.overdue},{kindName k},{firesCore k f}"
@@ -63,3 +75,9 @@ def main : IO Unit := do
   for k in allKinds do
     for f in inputs do
       IO.println (row k f)
+  -- 阈值边界段：与主表用 `-- lag --` 分隔，列结构不同，由脚本分段校验。
+  IO.println "-- lag --"
+  IO.println "days,limit,verdict"
+  for limit in lagLimits do
+    for days in [limit - 1, limit, limit + 1] do
+      IO.println s!"{days},{limit},{lagExceeds days limit}"

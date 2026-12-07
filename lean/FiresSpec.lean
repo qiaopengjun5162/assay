@@ -39,6 +39,21 @@ AGENTS.md 不变量 10 要求阈值只在 `checks.rs` 出现一次。规格是�
 2（停更）× 2（逾期）= 640 组输入，× 10 条规则 = 6,400 条结论。
 数值字段只枚举能区分 `> 0` / `< 10` / `== 0` 的边界值——这是穷举，
 不是抽样：每个谓词在域内取遍了真和假。
+
+## 为什么不只有这张表：阈值本身的边界
+
+上表里 `empty_rate_high` 与 `overdue` 是薄壳算好的 Bool，**阈值不在域内**——
+`fires_core` 把 `>` 写成 `>=` 时，如果薄壳正好也写错，6,400 条会一起对得上。
+所以另有一张**阈值边界表**（`Parity.lean` 的 `-- lag --` 段）：
+
+- 7 / 10 / 45 / 400 来自 `kind_threshold`（按周期逾期判定）；
+- 90 / 365 来自 `LAG_WARN_DAYS` / `LAG_LONG_DAYS`（滞后分桶统计）；
+- 每个阈值三个见证点 `limit-1 / limit / limit+1`，× 6 = 18 条结论。
+
+实现侧只有一个比较点 `checks::exceeds_days`，两条路径都调它；`>` 写成 `>=`
+会让 18 条里的 6 条当场翻面。`empty_rate` 的 `0.3` 不在这张表里：它是 f64 比较，
+Lean 的 `decide` 判不了 `Float`，两侧没有共同的离散语义——那份边界由
+`checks.rs` 的单测（`0.0 / 0.3 / 0.30001 / 1.0`）钉住。
 -/
 
 namespace Assay.Fires
@@ -68,6 +83,12 @@ inductive Kind where
 
 /-- 规格侧的阈值：说明少于 10 字算过短。与实现的对账由 parity 门禁负责。 -/
 def DESC_MIN : Nat := 10
+
+/-- 「天数超过阈值」：严格大于，恰好等于不算。
+
+与 `checks::exceeds_days` 是同一个语义的两份独立描述：这里只说规则该是什么，
+不引用实现的常量；两侧在 6 个真实阈值 × 3 个见证点上逐条对账。 -/
+def lagExceeds (days limit : Int) : Bool := days > limit
 
 /-- 判定核心的纯事实：没有字符串、浮点、引用与 IO。 -/
 structure PureFacts where
@@ -136,5 +157,22 @@ theorem no_preview_and_header_only_exclusive (f : PureFacts) :
 theorem all_empty_column_ignores_magnitude (f : PureFacts) (n : Nat) (hn : n > 0) :
     firesCore .allEmptyColumn { f with allEmptyCols := n } = true := by
   simp [firesCore, hn]
+
+/-- 阈值本身的边界：恰好等于不算超过（`>` 不是 `>=`），多一天才算。
+
+六个阈值都是真实取值：7 / 10 / 45 / 400 按周期逾期，90 / 365 滞后分桶。
+把 `>` 写成 `>=` 会翻掉每组的最后一条。 -/
+theorem lag_exceeds_boundary_witness :
+    (lagExceeds 6 7, lagExceeds 7 7, lagExceeds 8 7) = (false, false, true)
+    ∧ (lagExceeds 9 10, lagExceeds 10 10, lagExceeds 11 10) = (false, false, true)
+    ∧ (lagExceeds 44 45, lagExceeds 45 45, lagExceeds 46 45) = (false, false, true)
+    ∧ (lagExceeds 399 400, lagExceeds 400 400, lagExceeds 401 400) = (false, false, true)
+    ∧ (lagExceeds 89 90, lagExceeds 90 90, lagExceeds 91 90) = (false, false, true)
+    ∧ (lagExceeds 364 365, lagExceeds 365 365, lagExceeds 366 365) = (false, false, true) := by
+  decide
+
+/-- 任意阈值都成立的形式：恰好等于阈值不算超过。 -/
+theorem lag_exceeds_at_limit (limit : Int) : lagExceeds limit limit = false := by
+  simp [lagExceeds]
 
 end Assay.Fires

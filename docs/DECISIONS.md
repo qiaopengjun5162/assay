@@ -117,6 +117,7 @@
 | D111 | 百分比只有一种单位：比例是 0–1，页面上才乘 100 变成字面量 | 有效 |
 | D112 | 纯版本 bump 跳过变异：版本号不参与判定，白跑占的是共享配额 | 有效 |
 | D113 | 合入后核验：没问过 ≠ 没问题，把「没人再问」变成一条命令 | 有效 |
+| D114 | 「无样例」要标志和实拿同时成立：短路实现会让页面两个结论 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -3312,3 +3313,28 @@ required checks 会把 release-please 的发版 PR 卡死，见 #76）。于是�
 **边界**：它证明的是「这个提交被完整地问过」，不是「代码对」。它也拦不住合并：合入动作
 是人做的，脚本只能让沉默变红。判定 job 是否真的跑了变异，不在这道门禁的判据里（那是
 `changes` job 与 D112 的责任）；这里只查「它挂没挂上」。
+
+## D114 「无样例」要标志和实拿同时成立：短路实现会让页面两个结论
+
+**背景**：2026-12-08 的 `b5cee8e` 让平台标志为 0 的数据集也补一次预览探测，于是出现新状态
+`has_preview = 0 && sample_rows > 0`（实测 3706 个标志 0 的 id 里 3576 个能取到数据行）。
+`aggregate` 的 `withPreview` 与详情页 `access_text` 本来就是按实拿判的，但 `checks::fires_core`
+的 `no-preview` 仍是 `!has_preview`、`lean/FiresSpec.lean` 复刻同一行、`score` 又手写了一遍
+`has_preview == 0`。结果：统计说「有样例」、详情页写「可预览」、检查页仍报「平台不提供样例
+数据」并扣 1 分——同一批数据三个结论，且 `cargo test` 与 `check-rule-parity` 都是绿的，
+因为实现和规格两侧一起停在旧口径（对账发现不了两侧一起写错）。
+
+**决定**：「无样例」= 平台标志为 0 **且**实拿 0 行。`fires_with` / `legacy_core` /
+`FiresSpec.lean` 三处同改，`score` 的扣分跟随同一判据（`has_preview == 0 && sample_rows == 0`），
+并新增 `flagged_zero_but_rows_present_is_not_no_preview` 与 `no_preview_charge_matches_fires`
+两条测试钉住。`preview-header-only` 仍是 `has_preview && sample_rows == 0`，与新判据天然互斥，
+原 `no_preview_and_header_only_exclusive` 定理不用改，`check-rule-parity` 6400 条结论复核。
+
+**理由**：D30 的规则登记表 note 一直写的是「平台不给样例，样例行数 = 0」，前端阈值文案
+（`copy.rs::THRESHOLD_NO_PREVIEW`）也写的是这两个条件；只有判定核心里把它实现成了
+`!has_preview`。补上第二条件是让实现回到登记的语义，不是新增口径。
+
+**边界**：这次不动 `pick_top`——它按平台标志选材（`has_preview == 1`）是另一件事，改它等于
+换榜单批次，必须单独跑全量并重出产物。因此本决定之后，榜单仍只收平台声明有样例的数据集，
+而 `withPreview` 与检查项命中按实拿算；两者口径不同是有意的，前者是「选材」，后者是
+「事实统计」。这次也不动冻结产物：`web/data.json` 仍是 2026-11-14 的全量批。

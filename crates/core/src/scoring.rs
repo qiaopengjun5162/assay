@@ -119,7 +119,10 @@ pub fn score(d: &Dataset) -> f64 {
     if d.desc_len < crate::checks::DESC_MIN {
         s += W_DESC;
     }
-    if d.has_preview == 0 {
+    if d.has_preview == 0 && d.sample_rows == 0 {
+        // 判据必须与 `checks::fires_core(Kind::NoPreview)` 逐字一致：
+        // 平台标志为 0 但实拿到行的数据集不算「无样例」（D114）。
+        // 单测 `no_preview_charge_matches_fires` 盯住两侧不分叉。
         s += W_NO_PREVIEW;
     }
     round2(s)
@@ -310,6 +313,23 @@ mod tests {
 
     // pick_top 是证据 / 报告 / 证明 / AI 解读四处共用的唯一口径（D59）。
     // 这些测试盯的是「选择行为」，不碰产物，所以能独立证伪排序或过滤的改动。
+
+    /// `score` 的「无预览」扣分必须与 `checks::fires_core(Kind::NoPreview)`
+    /// 同判据：平台标志为 0 但实拿到行的不扣（D114）。两处各写一遍判据，
+    /// 改一处忘一处不会报错，只会让榜单排序与检查项命中各说各话。
+    #[test]
+    fn no_preview_charge_matches_fires() {
+        use crate::checks::{fires_core, Facts, Kind, PureFacts};
+        let baseline = score(&clean());
+        for (hp, sr) in [(0_i64, 0_usize), (0, 5), (1, 0), (1, 5)] {
+            let mut d = clean();
+            d.has_preview = hp;
+            d.sample_rows = sr;
+            let charged = (score(&d) - baseline).abs() > 1e-9;
+            let fired = fires_core(Kind::NoPreview, &PureFacts::from_facts(&Facts::of(&d)));
+            assert_eq!(charged, fired, "has_preview={hp} sample_rows={sr}");
+        }
+    }
 
     #[test]
     fn pick_top_filters_sorts_and_truncates() {

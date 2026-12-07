@@ -717,12 +717,13 @@ fn audit_one(
     d.has_preview = if meta.has_preview { 1 } else { 0 };
     d.desc_len = meta.description_len;
 
-    if d.has_preview != 1 {
-        // 平台说「没有样例」不是抓取失败，是数据本身缺这一块。以前它和
-        // 「详情失败」混在一个数里，于是「失败 0 条」看起来最干净的那批，
-        // 恰恰是几乎没有样例的那批。
-        return (d, Some(FailKind::Empty));
-    }
+    // 平台标志只记不判：`has_preview` 忠实保留「平台怎么说」（前端据此区分
+    // 平台接口与实拿数据），但「有没有样例」必须看实际能不能取到数据行。
+    // 2026-12-07 实测：3706 个 `hasPreviewData=0` 的 id 里 3576 个（96.5%）
+    // 调预览接口能拿到 1 表头 + 5 数据行——只信标志会把它们全判成 empty，
+    // 样例覆盖率假性暴跌触发跑批不可信。需求 §4.5 本来就要求「标志 == 1
+    // **且**预览返回表头」两个条件，旧代码在第一个条件不满足时就提前返回，
+    // 等于把 AND 实现成了短路。这里补上被漏掉的第二次探测。
     let table = match client.rows(&rec.id, 10) {
         Ok(t) => t,
         Err(e) => {
@@ -1226,10 +1227,52 @@ mod tests {
             }
         }
         fn rows(&self, _id: &str, _n: usize) -> crate::Result<Vec<Vec<String>>> {
-            Ok(vec![vec!["序号".into()]])
+            match self.mode {
+                // 平台标志说没有，实拿也确实没有——这才是真的 empty。
+                FailMode::NoPreview => Ok(vec![]),
+                _ => Ok(vec![vec!["序号".into()]]),
+            }
         }
         fn rows_from_raw(&self, _raw: &[u8]) -> crate::Result<Vec<Vec<String>>> {
             Ok(vec![vec!["序号".into()]])
+        }
+        fn detail_raw(&self, _id: &str) -> crate::Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _n: usize) -> crate::Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    /// 平台标志为 0、但预览接口实际能拿到数据行——2026-12-07 发现的真实现象。
+    /// 必须照实取数，不能因为标志为 0 就判 empty。
+    struct FlagFalseButRowsPresent;
+
+    impl CatalogSource for FlagFalseButRowsPresent {
+        fn platform(&self) -> &str {
+            "flag-false-but-rows"
+        }
+        fn catalog_page(&self, _c: usize) -> crate::Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((0, 0, vec![]))
+        }
+        fn catalog_all(&self, _t: usize) -> crate::Result<Vec<CatalogRecord>> {
+            Ok(vec![])
+        }
+        fn meta(&self, _id: &str) -> crate::Result<DatasetMeta> {
+            Ok(DatasetMeta {
+                columns: vec!["序号".into(), "名称".into()],
+                has_preview: false,
+                description_len: 20,
+            })
+        }
+        fn rows(&self, _id: &str, _n: usize) -> crate::Result<Vec<Vec<String>>> {
+            Ok(vec![
+                vec!["序号".into(), "名称".into()],
+                vec!["1".into(), "甲".into()],
+            ])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> crate::Result<Vec<Vec<String>>> {
+            Ok(vec![])
         }
         fn detail_raw(&self, _id: &str) -> crate::Result<Vec<u8>> {
             Ok(b"{}".to_vec())
@@ -1263,6 +1306,25 @@ mod tests {
         let (d, kind) = run_one(FailMode::NoPreview);
         assert_eq!(kind, Some(FailKind::Empty));
         assert_eq!(d.has_preview, 0);
+    }
+
+    /// 平台标志为 0 但实拿有数据：必须按实际取数，不能短路成 empty。
+    /// 钉住 2026-12-07 那批 3706/3576 的假 empty——标志是「平台的话」，
+    /// 数据行才是「实际拿到」，两者不一致时以实际为准。
+    /// `has_preview` 必须继续保持 0（忠于平台标志），供 `no-preview` 检查项
+    /// 与前端区分「平台说没有」；`sample_rows` 才记实拿。
+    #[test]
+    fn platform_flag_false_but_rows_present_is_not_empty() {
+        let rec = CatalogRecord {
+            id: "S1".into(),
+            source_name: "数据集甲".into(),
+            ..Default::default()
+        };
+        let (d, kind) = audit_one(&rec, 0, &FlagFalseButRowsPresent);
+        assert_eq!(kind, None, "实拿有数据行就不算 empty");
+        assert_eq!(d.has_preview, 0, "平台标志照实记 0，别被实拿覆盖");
+        assert_eq!(d.sample_rows, 1);
+        assert_eq!(d.sample_cols, 2);
     }
 
     /// 只有表头、没有数据行是**事实**（`preview-header-only`），不是失败：

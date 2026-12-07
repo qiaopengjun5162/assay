@@ -680,7 +680,7 @@ pub const ALL: &[Check] = &[
         title: "平台不提供样例数据",
         dim: "可访问性",
         weight: W_NO_PREVIEW,
-        note: "拿不到表头与行，权重 1",
+        note: "平台标志为 0 且实拿 0 行，权重 1",
         kind: Kind::NoPreview,
         rule: ScoreRule::Fixed,
     },
@@ -751,7 +751,7 @@ pub fn fires_with(kind: Kind, f: &PureFacts, t: &Thresholds) -> bool {
         Kind::StoppedUpdate => f.stopped,
         Kind::OverdueClaim => f.overdue,
         Kind::DescTooShort => f.desc_len < t.desc_min,
-        Kind::NoPreview => !f.has_preview,
+        Kind::NoPreview => !f.has_preview && f.sample_rows == 0,
         Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
     }
 }
@@ -1012,7 +1012,7 @@ mod tests {
             Kind::StoppedUpdate => f.stopped,
             Kind::OverdueClaim => f.overdue,
             Kind::DescTooShort => f.desc_len < DESC_MIN,
-            Kind::NoPreview => !f.has_preview,
+            Kind::NoPreview => !f.has_preview && f.sample_rows == 0,
             Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
         }
     }
@@ -1494,6 +1494,23 @@ mod tests {
         assert!(!fires(by_id("preview-header-only"), &g));
     }
 
+    /// 平台标志为 0、但实拿到了数据行：这是 audit 补上第二次探测后新出现的
+    /// 状态（D114）。它不许再命中「无样例」——实拿有行就是有样例，否则详情页
+    /// 写着「可预览」、检查页却说「平台不提供样例」，同一批数据两个结论。
+    #[test]
+    fn flagged_zero_but_rows_present_is_not_no_preview() {
+        let mut d = ds(0, 0);
+        d.has_preview = 0;
+        d.sample_rows = 5;
+        let f = Facts::of(&d);
+        assert!(!fires(by_id("no-preview"), &f));
+        assert!(!fires(by_id("preview-header-only"), &f));
+
+        // 实拿 0 行时才回到「无样例」。
+        d.sample_rows = 0;
+        assert!(fires(by_id("no-preview"), &Facts::of(&d)));
+    }
+
     #[test]
     fn tally_counts_each_check_independently() {
         let a = Dataset {
@@ -1883,18 +1900,29 @@ mod tests {
                 None,
                 false,
             ),
-            // no-preview：平台不提供样例 → 命中；有样例 → 不命中
+            // no-preview：平台标志为 0 **且**实拿 0 行 → 命中；
+            // 有样例（或标志为 0 却实拿到了行）→ 不命中（D114）
             (
                 "no-preview",
                 Dataset {
                     has_preview: 0,
                     sample_cols: 0,
+                    sample_rows: 0,
                     ..preview(3, 3)
                 },
                 None,
                 true,
             ),
             ("no-preview", preview(3, 3), None, false),
+            (
+                "no-preview",
+                Dataset {
+                    has_preview: 0,
+                    ..preview(3, 3)
+                },
+                None,
+                false,
+            ),
             // preview-header-only：有样例接口但只回表头 → 命中；有行 → 不命中
             (
                 "preview-header-only",

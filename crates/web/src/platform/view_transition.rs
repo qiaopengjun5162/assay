@@ -160,7 +160,11 @@ fn animate<F: FnOnce() + 'static>(update: F) {
         None => JsValue::UNDEFINED,
     });
     let called = slot.clone();
-    match start.call0(&doc) {
+    // 回调必须**作为参数**交出去：`startViewTransition(cb)`。早先这里写成了无参的
+    // `call0`，过渡照常发起、promise 照常结算，只是 `update` 永远没人调——点链接时
+    // 因为 `on:click` 抢先 `route.set` 看不出来，手改 hash、前进/后退、断网壳里跳转
+    // 却全都停在原地。verify-offline 的「503 详情」正是这样红起来的。
+    match start.call1(&doc, cb.as_ref().unchecked_ref()) {
         Ok(_) => {
             // 已经交出去了，闭包得活到浏览器调它为止。
             cb.forget();

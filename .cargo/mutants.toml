@@ -34,6 +34,7 @@ examine_globs = [
   "crates/core/src/redact.rs",         # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
   "crates/core/src/diff.rs",           # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
   "crates/core/src/aigc.rs",           # AI 生成内容隐式标识：编号算错或标识读错，会把「查到了」说成「没有」，或反向
+  "crates/core/src/toolchain.rs",      # 工具链存证（D108）：指纹形状判错或字段丢一个，产物里的编译器身份就成了摆设
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。

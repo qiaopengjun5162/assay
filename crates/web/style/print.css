@@ -144,6 +144,16 @@
     color: #000 !important;
     border-radius: 0 !important;
   }
+  /* 链接按钮回到 `inline-block`：屏幕上 `inline-flex` 是为了让图标与文字对齐，
+   * 纸面上却把 `::after` 印出来的地址变成了一个独立的弹性项——PDF 里它就是
+   * 另一块文本，`pdftotext` 按位置取回时顺序不可靠：本地取回来「（」、地址、
+   * 「）」各占一行，CI 上整条拼不回来，判据 ④ 报「外链 8 条缺 2」。
+   * `inline-block` 让标签与地址回到同一条行内流：地址从括号后面自然折行，
+   * 取回来也连成一段（纸面看上去一模一样，差别在文本流）。 */
+  a.btn {
+    display: inline-block !important;
+    max-width: 100%;
+  }
   .btn-primary {
     border: 2px solid #000 !important;
     font-weight: 700;

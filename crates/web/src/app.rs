@@ -58,6 +58,11 @@ pub fn App() -> impl IntoView {
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
         use wasm_bindgen::prelude::*;
+        // 上一次真正交给渲染的视图。**不能用 `route` 信号自己比**：视图里的链接
+        // （目录行、面包屑、顶栏）在 `on:click` 里已经先 `route.set` 了，等
+        // `hashchange` 跑到这里，信号里早就是新值——比出来永远是「同一页」，
+        // 过渡一次也不会发起。所以另记一份「屏幕上那份」，切完再跟上。
+        let mut shown = parse_route(&url::current_hash());
         let cb = Closure::<dyn FnMut(dom::Event)>::new(move |_| {
             if let Some(w) = dom::window() {
                 let hash = w.location().hash().unwrap_or_default();
@@ -81,11 +86,11 @@ pub fn App() -> impl IntoView {
                 // 换视图这一步包进过渡（W069）：只有视图真的变了才动，同页只换
                 // 参数（页码 / 筛选）直接切；不支持、系统要求减弱动效也直接切，
                 // 判定与降级都在 `platform::view_transition`，这里不重复判。
-                let previous = route.get_untracked();
-                view_transition::switch(&previous, &r, {
+                view_transition::switch(&shown, &r, {
                     let next = r.clone();
                     move || route.set(next)
                 });
+                shown = r.clone();
                 // 页码只在这个 hash **写了**该键时才跟：从详情页回到 `#/`（不带
                 // 任何键）时必须保住原页码，那是 D41 特意把信号提到根组件的原因。
                 // 手改地址栏写 `?p=7` 则会走到这里，跟着改。

@@ -1731,7 +1731,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "纯键盘全流程门禁",
       "why": "现有走查脚本用鼠标点。命令面板与快捷键上线后，键盘路径成了主路径，却没人验。",
       "files": [

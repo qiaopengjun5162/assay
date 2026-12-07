@@ -335,39 +335,52 @@ pub fn Drawer(
 
     // Esc 关、Tab 圈住。Tab 一定 `preventDefault`：我们自己搬焦点，再让浏览器按它自己
     // 的顺序搬一次就是跳两格。
+    //
+    // **只在开着的时候管**。宽档下面板退成 `display: contents`、`open` 一直是假，
+    // 而 keydown 是挂在面板上的——它照样收得到里面每一格的按键。原来不分开合一律
+    // `preventDefault` 并把焦点圈在面板里，于是宽档下 Tab 只在「搜索框 / 排序 / 四个
+    // 问题分面」这六格之间打转，下面那 20 多行表格永远到不了；同一个原因，Esc 也被
+    // 面板吞掉（它还 `stop_propagation`），在搜索框里按 Esc 退不出去。开合判据与
+    // 焦点圈本身同一份状态，不另看视口宽度。
     let kd_close = close.clone();
-    let on_keydown = move |ev: KeyboardEvent| match ev.key().as_str() {
-        "Escape" => {
-            // `stop_propagation`：窗口上还有一层全局键位（W064），它把 Esc 当「退出
-            // 输入框」处理，会顺手 blur 掉刚被归还焦点的触发按钮。抽屉开着的时候
-            // Esc 归抽屉管，不再往下传。
-            ev.prevent_default();
-            ev.stop_propagation();
-            kd_close();
+    let kd_open = open;
+    let on_keydown = move |ev: KeyboardEvent| {
+        if !kd_open.get_untracked() {
+            return;
         }
-        "Tab" => {
-            ev.prevent_default();
-            let Some(node) = panel.get() else {
-                return;
-            };
-            let el: Element = node.into();
-            let list = focusables(&el);
-            let active_el = dom::active_element();
-            let step = if ev.shift_key() {
-                Step::Backward
-            } else {
-                Step::Forward
-            };
-            match ring_next(list.len(), index_of(&list, active_el.as_ref()), step) {
-                Some(i) => {
-                    focus::focus(&list[i]);
-                }
-                None => {
-                    focus::focus(&el);
+        match ev.key().as_str() {
+            "Escape" => {
+                // `stop_propagation`：窗口上还有一层全局键位（W064），它把 Esc 当「退出
+                // 输入框」处理，会顺手 blur 掉刚被归还焦点的触发按钮。抽屉开着的时候
+                // Esc 归抽屉管，不再往下传。
+                ev.prevent_default();
+                ev.stop_propagation();
+                kd_close();
+            }
+            "Tab" => {
+                ev.prevent_default();
+                let Some(node) = panel.get() else {
+                    return;
+                };
+                let el: Element = node.into();
+                let list = focusables(&el);
+                let active_el = dom::active_element();
+                let step = if ev.shift_key() {
+                    Step::Backward
+                } else {
+                    Step::Forward
+                };
+                match ring_next(list.len(), index_of(&list, active_el.as_ref()), step) {
+                    Some(i) => {
+                        focus::focus(&list[i]);
+                    }
+                    None => {
+                        focus::focus(&el);
+                    }
                 }
             }
+            _ => {}
         }
-        _ => {}
     };
 
     // 点背衬关：只有点到的正是 `<dialog>` 自己才算，点内容里的空白不算。

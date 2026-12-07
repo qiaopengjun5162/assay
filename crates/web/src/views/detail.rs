@@ -214,7 +214,14 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 
     // `?s=<段落>`：从别处发来的链接直接落到那一段。
     // 放在找到这一条之后：找不到的那条没有段落可滚。
-    anchors::jump_from_address_bar();
+    //
+    // 没带 `?s=` 时把焦点落在第一段结论上。路由切换之后焦点留在 `<body>`，用键盘的
+    // 人得 Shift+Tab 从文档末尾反着走几十跳才够到返回链接——眼前的页面换了，焦点
+    // 还停在旧位置。落点是现渲染的，所以走 `focus_by_id_after_tick`（等一帧、不滚动）；
+    // 带 `?s=` 时已经落在指定段上，不再抢。
+    if !anchors::jump_from_address_bar() {
+        crate::platform::focus::focus_by_id_after_tick(Section::Verdict.id());
+    }
 
     // 七个章节直链。先算成拥有所有权的 `String` 再进 `view!`：`id` 是借来的
     // 参数，而视图里的闭包要 `'static`。

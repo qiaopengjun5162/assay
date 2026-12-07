@@ -24,8 +24,8 @@
 浙江省公共数据开放平台上有 24,395<!--claim: web/data.json#summary.audited--> 个数据集，官方只公布数量类指标，没有数据集级的质量评价。使用方拿到数据后，无法确认三件事：
 
 - 字段清单写的是不是真的（实测有一份数据集声明 7 列、样例实际 92 列）
-- 数据还有没有人在维护（57.2%<!--claim: web/data.json#summary.lagOver90Days / web/data.json#summary.audited %--> 超过 90 天没更新）
-- 表里的空值到底是「没有」还是「没填」（12.0%<!--claim: web/data.json#summary.allEmptyColumnDatasets / web/data.json#summary.audited %--> 的数据集存在整列全空）
+- 数据还有没有人在维护（57.3%<!--claim: web/data.json#summary.lagOver90Days / web/data.json#summary.audited %--> 超过 90 天没更新）
+- 表里的空值到底是「没有」还是「没填」（19.7%<!--claim: web/data.json#summary.allEmptyColumnDatasets / web/data.json#summary.audited %--> 的数据集存在整列全空）
 
 这三件事都能用确定性规则检出。但**检出的结论没人信**——因为报告是可以被改的，转发十次就失真。
 所以真正的问题不是「怎么检测」，是「怎么让检测结论在离开作者之后仍然成立」。
@@ -54,9 +54,9 @@
 
 | 项 | 实测结果 |
 |---|---|
-| 全量体检 | 24,395<!--claim: web/data.json#summary.audited--> 个数据集，8 线程 5.9 分钟，0 条详情失败 |
-| 样例覆盖 | 16,398<!--claim: web/data.json#summary.withPreview--> 个（67.2%<!--claim: web/data.json#summary.withPreview / web/data.json#summary.audited %-->）有样例数据 |
-| Lean 证明 | 498<!--claim: web/data.json#summary.proofCount--> 个可证数据集 9,714<!--claim: theorems:web/TopProofs.lean--> 条定理，`lean` 退出码 0（45.6 秒） |
+| 全量体检 | 24,395<!--claim: web/data.json#summary.audited--> 个数据集，8 线程 35.9 分钟，0 条详情失败 |
+| 样例覆盖 | 20,255<!--claim: web/data.json#summary.withPreview--> 个（83.0%<!--claim: web/data.json#summary.withPreview / web/data.json#summary.audited %-->）有样例数据 |
+| Lean 证明 | 498<!--claim: web/data.json#summary.proofCount--> 个可证数据集 9,728<!--claim: theorems:web/TopProofs.lean--> 条定理，`lean` 退出码 0（45.6 秒） |
 | 证据包 | 500<!--claim: dircount:web/evidence/*--> 份接口原始响应 + SHA-256，可逐份下载复核 |
 | 单数据集报告 | 500<!--claim: count:web/reports/*.md--> 份 Markdown，与证据同一口径（集合严格一致） |
 | AI 解释层 | 500<!--claim: web/data.json#summary.explainCount--> 条，数字护栏 500/500<!--claim: where:web/data.json#datasets.explain.status=pass / web/data.json#datasets.len--> 通过；越界即重写，仍不合格不展示 |
@@ -64,7 +64,7 @@
 | 工程门禁 | fmt / clippy 零容忍 / nextest / cargo-deny / Lean 内核 / 密钥扫描 / 文档 lint |
 | 可复用内核 | 体检 / 证据 / 证明平台无关，只认一个数据源接口；已实现三个适配器（浙江平台 / 本地数据 / 赛事接口），`just reuse-demo` 现场可演换源 |
 
-赛前底座全部数字对应 2026-12-07 一次全量抓取，快照已冻结。
+赛前底座全部数字对应 2026-12-08 一次全量抓取，快照已冻结。
 
 ## 本次参赛现场新结果（12/04，非旧产物）
 

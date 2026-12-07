@@ -177,7 +177,7 @@ Rust 实现（empty_bits + per_col_empties + fires_core）
 ### 已完成（底座，是真的）
 
 - 引擎：规则判定（`fires_core` / `tally_for`）+ 证据封存（SHA-256）+ 报告，320+ 测试全绿；
-- Lean 证明：498 数据集 / 9,714 定理 PASS；
+- Lean 证明：498 数据集 / 9,728 定理 PASS；
 - 浏览器本地复核：500/500；CI 每一关都绿（关卡清单与判据以 `.github/workflows/ci.yml` 为准，这里不抄一份）；
 - Leptos 七视图站点（含判定规则页、证明页、本地复核）。
 

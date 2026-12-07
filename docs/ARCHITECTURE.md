@@ -75,7 +75,7 @@ audit.rs ──► out/items.jsonl            每条 = 一个 Dataset
                     ├─► evidence.rs ───► evidence/<id>/{detail,preview}.json
                     │                     evidence.json（SHA-256 索引）
                     │
-                    └─► proof.rs ──────► TopProofs.lean（9,714 条定理 / 498 个数据集）
+                    └─► proof.rs ──────► TopProofs.lean（9,728 条定理 / 498 个数据集）
                                           │ lean（外部进程）
                                           ▼
                                         verify.txt + proofs.json
@@ -200,7 +200,7 @@ theorem empty_0_3 : countEmpty rows_0 3 = 2 := by decide
 - 数据以 `List (List Nat)` 嵌入，1 = 空值。
 - `proofs.json` 的 `sha256` 是**样例行**的哈希，格式必须与
   `json.dumps(rows, ensure_ascii=False)` 一致（分隔符带空格），否则历史哈希全变。
-- 定理数 = 每个数据集列数之和（当前 9,714，覆盖 498 个可证数据集）。
+- 定理数 = 每个数据集列数之和（当前 9,728，覆盖 498 个可证数据集）。
 
 ### 3.4.1 规则规格：`lean/FiresSpec.lean`
 
@@ -717,6 +717,6 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   500 条 → 4,970 定理 / 19.7 s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、
   没有数据行，`body.is_empty()` 直接跳过。抓 500 份证据另需 46 秒、14 MB。
   **扩证明必须同时扩证据包**，否则前 100 之外的定理会依赖现场抓取，破坏
-  「证明对象 = 存证对象」。500 份 16 MB（2026-12-07 批实测），Pages 与仓库都吃得下；全量 24,395 份约 780 MB，
+  「证明对象 = 存证对象」。500 份 16 MB（2026-12-08 批实测），Pages 与仓库都吃得下；全量 24,395 份约 780 MB，
   那才该进对象存储（D20）。
 - **接交易所门禁**：把 `threshold` 做成配置，`prove` 的输出作为准入证据。

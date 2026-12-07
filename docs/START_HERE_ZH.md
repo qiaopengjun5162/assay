@@ -105,7 +105,7 @@ just check-main    # 等价于 ./scripts/check-main-green.sh，退出 0 才算�
 
 它查的是「`main` 顶端这个提交，有没有一轮跑完且结论 success 的 ci push run」——
 没有 run、还在跑、被 cancel、判定 job 不在，都判红。「PR 上跑过」不等于「合进去的
-提交跑过」：2026-12-07 的 #320 就是两侧都被 cancel 的情况下合进 `main` 的，
+提交跑过」：2026-12-08 的 #320 就是两侧都被 cancel 的情况下合进 `main` 的，
 见 D113。
 
 ## 3. 第二步：当前进度（别手抄，跑命令）

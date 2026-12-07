@@ -26,7 +26,7 @@
 
 ## 证据
 
-- detail.json SHA-256：`7f89dd2e05bdbdf3ad7ca4015304504c842d44265aacf59a3486a88ea067e7df`
-- preview.json SHA-256：`c3b91a25bfd3a09c0a51e8b8d44ed3aa9c6df9f5c4458416de3a527747a9bad4`
+- detail.json SHA-256：`0ffbada1b3d7dc9d9334477da6d5fb527f831768d1684e7136c74209695c5288`
+- preview.json SHA-256：`a0bb1b98aa0b52a8fa426f7dfc4b572b46cea278b607a29e37c42683cb89e46e`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

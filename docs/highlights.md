@@ -16,7 +16,7 @@
 
 这是主亮点：**把「我觉得对」换成「机器算过」**。但必须说清它证了什么、没证什么。
 
-### 数据层：9,714 条定理
+### 数据层：9,728 条定理
 
 `web/TopProofs.lean` 里的每条定理只钉**一个具体数据集的一个数值命题**，例如
 「该数据集 `lag_over90 / audited == 0.562`」。Lean 4 内核逐条穷尽校验，
@@ -110,7 +110,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 ### 30 秒
 
 > 我们做的是数据体检工具，但真正的亮点是三件事。
-> 第一，结论是**证明出来的**：9,714 条定理过 Lean 4 内核，改一位数字就编译失败；
+> 第一，结论是**证明出来的**：9,728 条定理过 Lean 4 内核，改一位数字就编译失败；
 > 规则本身还和一份独立规格做了 6,400 条对账，不靠我们自己说对。
 > 第二，**全 Rust**：前端是 Leptos 编译的 WASM，71,297 行、1,440 条测试、零 unsafe，
 > 不需要 Node 和 Python。
@@ -132,7 +132,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 ## 复核清单
 
 ```bash
-grep -c '^theorem' web/TopProofs.lean          # 9,714
+grep -c '^theorem' web/TopProofs.lean          # 9,728
 just check-rule-parity                          # 640 × 10 = 6,400 条结论
 find crates -name '*.rs' | wc -l                # 162
 find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 71,297

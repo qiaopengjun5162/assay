@@ -20,8 +20,8 @@
 //!
 //! 判定全在纯函数里（[`step`] / [`tabindex_for`] / [`pressed`]），渲染时不做算术：
 //! 键盘行为是最容易在 native 下测不到的那一半，而它又恰恰是「键盘用户能不能用」
-//! 的全部。接线在 `views/board.rs`（归后续任务），在接线前没有运行时调用方，
-//! 文件末尾显式点名。
+//! 的全部。接线在 `views/board.rs` 的筛选行：控件不存状态，`current` 与 `on_pick`
+//! 都接在那份 `Filters` 上（它同时负责地址栏）。
 
 use crate::platform::dom::{self, KeyboardEvent};
 use crate::ui::copy::segmented as text;
@@ -42,6 +42,9 @@ pub struct Segment {
 }
 
 /// 三格，顺序与 `select::sort::MODES` 一致。
+///
+/// 文案与组名都在 `copy::segmented`：同一句话写两处，改一处不会报错，
+/// 只会让控件和别处各说各的。
 pub const SEGMENTS: [Segment; 3] = [
     Segment {
         key: "score",
@@ -168,27 +171,6 @@ fn focus_key(group: &NodeRef<html::Div>, key: &str) {
         crate::platform::focus::focus(&node);
     }
 }
-
-/// 接线前没有运行时调用方（`views/board.rs` 归别的任务）。不写 `allow(dead_code)`：
-/// 列在这里的符号一旦被改名就会编译失败，比静音好。
-///
-/// 组件本体要连 props 一起造一遍：`#[component]` 展开出的 `SegmentedProps` 的字段
-/// 只被视图宏读过，光是函数名不足以让它们算「读过」。闭包不会被调用，只做类型检查。
-/// 不挂 `#[cfg(not(test))]`：测试目标里组件同样没有调用方，效果一样得在这里挡住。
-const _: fn() = || {
-    let _ = Segmented(
-        SegmentedProps::builder()
-            .current(Signal::derive(String::new))
-            .on_pick(Callback::new(|_: String| {}))
-            .build(),
-    );
-    let _ = GROUP_LABEL;
-    let _ = SEGMENTS;
-    let _ = index_of;
-    let _ = step;
-    let _ = tabindex_for;
-    let _ = pressed;
-};
 
 #[cfg(test)]
 mod tests {

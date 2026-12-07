@@ -863,17 +863,14 @@ pub mod board {
     }
     pub const NO_SAMPLE: &str = "无样例";
 
-    /// 筛选行。
+    /// 筛选行。排序那四个字（组名 + 三格标签）在 `copy::segmented`：W033 接线后
+    /// `<select>` 没了，同一句话只能有一个家。
     pub const FILTERS_LABEL: &str = "筛选与排序";
     /// 抽屉标题（窄屏）。比 `FILTERS_LABEL` 短：抽屉顶上就这一行，而且按钮文案与它
     /// 同词，读者按下「筛选」、升起的标题也是「筛选」，对得上。
     pub const FILTERS_DRAWER_TITLE: &str = "筛选";
     pub const SEARCH_PLACEHOLDER: &str = "搜索名称、部门或说明，空格分词…";
     pub const SEARCH_LABEL: &str = "搜索数据集名称、部门或说明";
-    pub const SORT_LABEL: &str = "排序方式";
-    pub const SORT_SCORE: &str = "按事实标记";
-    pub const SORT_EMPTY: &str = "按空值率";
-    pub const SORT_LAG: &str = "按停更时长";
 
     /// 分面。部门那组要额外说一句「勾上就是只看这个部门」，问题类型那组不用。
     pub const FACET_DEPT_HINT: &str = "勾上就是只看这个部门；同组多个部门取或";

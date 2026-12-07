@@ -51,7 +51,7 @@ cat > "$DIST/_a11y.html" <<'HTML'
 <pre id="o" style="font:12px/1.5 monospace;white-space:pre-wrap"></pre>
 <script>
 const ID = 'HuZoVx_QGmxtyEgbHu_Ulw%3D%3D';
-const D = '%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80';  // 宁波市统计局
+const D = '%E5%98%89%E5%85%B4%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80';  // 嘉兴市统计局（本批 6 条；换了批次得挑一条真有的）
 const MAP = {list:['/','目录'],checks:['/#/checks','判定规则'],
   detail:['/#/detail/'+ID,'详情'],proof:['/#/proof/'+ID,'证明'],
   dept:['/#/dept/'+D,'部门'],depts:['/#/depts','部门索引'],

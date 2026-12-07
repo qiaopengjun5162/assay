@@ -15,7 +15,7 @@
 **要做的东西**：一个可在一台笔记本上跑完的开放数据体检器。
 
 ```
-输入：浙江开放平台的 24,322 个数据集
+输入：浙江开放平台的 24,395 个数据集
 过程：确定性采集 → 规则判定 → Lean 证明 → LLM 解释（可关）
 输出：健康榜 + 单数据集报告 + 可机器复核的证明文件
 ```
@@ -160,7 +160,7 @@ GITHUB_TOKEN 创建的 release 不会触发下游 workflow**，需要手动点�
 
 - [x] 可行性核验：接口、字段、样例、官方是否已做
 - [x] 单次体检链路（Rust）+ Lean 端到端
-- [x] 全量 24,322 条跑通，出榜单
+- [x] 全量 24,395 条跑通，出榜单
 - [x] **M1 工程骨架**：Justfile / CI / fixtures / 单测
 - [x] **M2 前端三页**：榜单 / 详情 / 证明（静态站，`just serve` 预览）
 - [x] 存证方案：`read_url` 实测失败（0 字节文档 + 模型编数字），改为确定性抓取原始响应 + SHA-256
@@ -217,11 +217,11 @@ GITHUB_TOKEN 创建的 release 不会触发下游 workflow**，需要手动点�
 文章素材：notes/tech/ai/2026-11-14-assay-build-log.md（全过程留痕）
 ```
 
-## 完成状态（2026-11-14 基线；当前实际见 PROGRESS.md）
+## 完成状态（2026-12-07 基线；当前实际见 PROGRESS.md）
 
 - 全流水线：`just audit` → `just report` → `just explain` → `just evidence` → `just prove` → `just reports` → `just export` → `just web`
 - 端到端自检：`just smoke`（200 条，约 40 秒，产物独立在 out-smoke/）
-- 数字冻结在 2026-11-14 的快照；`just all` 会刷新快照，**路演前别重跑**，否则文章与榜单的对不上
+- 数字冻结在 2026-12-07 的全量快照；`just all` 会刷新快照，**演示前别重跑**，否则文章与榜单的对不上
 - CI 关卡清单以 `.github/workflows/ci.yml` 为准（不再在这里抄一份——抄一份就会过期）：
   rust（fmt/clippy/test/build）、msrv、coverage、mutants（变异测试，8 片并行 + 合并判定）、
   wasm、lean、rule-parity、secret-scan、commit-lint、docs

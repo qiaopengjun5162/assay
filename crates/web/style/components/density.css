@@ -1,5 +1,136 @@
-/* density.css：归 W027 行密度 所有，现在是空占位。
+/* density.css：行密度三档（W027）。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 三档只动**行高与内距**，不动字号：字号一变，列宽、每行字数、小标签的换行
+ * 位置全跟着变，那已经是另一套排版。密度只调行与行之间的空气。
+ *
+ * 两条结构决定：
+ *
+ *   1. 档位挂在 `html[data-density]` 上，值是 `compact` / `standard` / `roomy`。
+ *      每档只把四个变量赋值一次，真正的规则写一份、共用：表格行与详情页的行
+ *      不可能各自漂走——漂了就是「在目录里选了宽松，点进详情还是老样子」。
+ *   2. `standard` 那一段逐字等于没有这个功能之前的几何（格子 11px 内距 / 38px
+ *      下限 / 1.4 行高，详情行 12px 内距）。`ui::density` 的
+ *      `standard_matches_the_old_geometry` 与 `tiers_match_the_stylesheet` 逐条
+ *      对账，改一处不改另一处会当场红。
+ *
+ * 高度的下限只留给标准档：紧凑要能压到 38px 以下，宽松本来就会超过它，
+ * 两头的档给 `auto`，行高就让内距与 `line-height` 自己算。
+ *
+ * 颜色只用令牌：这一组活在任何主题下，引用的全是会跟着主题走的变量。
+ * 按下态不只靠底色——还有字重与一圈内描边，打印稿与色盲读者看到的也是
+ * 「这一格被按住」。与顶栏的配色三态（`theme-dark.css` 的 `.tswitch`）同一套长相。
  */
+
+/* ---------- 1. 档位：每档只赋值，规则在下一段共用 ---------- */
+
+html[data-density="compact"] {
+  --row-lh: var(--lh-tight);
+  --row-list-lh: var(--lh-tight);
+  --row-pad: var(--p-6);
+  --row-list-pad: var(--p-6);
+  --row-min: auto;
+}
+
+html[data-density="standard"] {
+  --row-lh: var(--lh-snug);
+  /* 详情行以前没有自己的行高，靠继承正文（1.62）。标准档写 `inherit` 才逐字不改：
+     写 1.4 会把行里的 chip 一起收紧，一屏看着比原来紧。 */
+  --row-list-lh: inherit;
+  --row-pad: var(--p-11);
+  --row-list-pad: var(--s-3);
+  --row-min: var(--p-38);
+}
+
+html[data-density="roomy"] {
+  --row-lh: var(--lh-body);
+  --row-list-lh: var(--lh-body);
+  --row-pad: var(--p-18);
+  --row-list-pad: var(--p-18);
+  --row-min: auto;
+}
+
+/* ---------- 2. 落到两种行上 ---------- */
+
+/* 表格格：上下内距与行高同时收放，`height` 只当下限。
+ * 内距写成两条 longhand 而不是 `padding-block`：竖排方向才是密度的全部，
+ * 左右内距归列宽（`table.css` 的 12px），这里不碰。 */
+html[data-density] .dtable tbody td {
+  padding-top: var(--row-pad);
+  padding-bottom: var(--row-pad);
+  line-height: var(--row-lh);
+  height: var(--row-min);
+}
+
+/* `<tr>` 自己不带内距（内距在格子上），挡住 `.row` 那条短写。 */
+html[data-density] .dtable tbody tr.row {
+  padding-top: var(--p-0);
+  padding-bottom: var(--p-0);
+}
+
+/* 详情页那种 `<div>` 行：直接是行自己的内距。 */
+html[data-density] .row {
+  padding-top: var(--row-list-pad);
+  padding-bottom: var(--row-list-pad);
+  line-height: var(--row-list-lh);
+}
+
+/* 名称与副行在 `views/board-row.css` 里各自写死了 1.4，会盖掉上面那条继承；
+ * 这里跟着档位走（标准档的 `--row-lh` 就是 1.4，与原来同值）。 */
+html[data-density] .row .name,
+html[data-density] .row .meta {
+  line-height: var(--row-lh);
+}
+
+/* ---------- 3. 顶栏开关 ---------- */
+
+/*
+ * 三格一体，靠一条描边围成一组——分散成三个独立小按钮时，读者会以为它们
+ * 各管一件事。文案是「紧凑 / 标准 / 宽松」，完整意思在 title 与组标签里。
+ */
+.dswitch {
+  display: inline-flex;
+  flex: none;
+  gap: var(--p-1);
+  padding: var(--p-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-sunk);
+}
+
+/* 窄屏换行后这一组自己占一行时，排在配色三态之后、上传区之前。 */
+@container page (max-width: 820px) {
+  .dswitch {
+    order: 4;
+  }
+}
+
+.dswitch-btn {
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: var(--p-2) var(--s-2);
+  min-height: var(--s-5);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-11);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.dswitch-btn:hover {
+  color: var(--ink);
+}
+
+/* 按下：底色抬到面板色 + 字重 + 一圈内描边。三者任一被删都还剩两条，不会只靠颜色。 */
+.dswitch-btn[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-weight: 700;
+}
+
+@media (forced-colors: active) {
+  .dswitch-btn[aria-pressed="true"] {
+    outline: 2px solid;
+  }
+}

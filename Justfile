@@ -264,7 +264,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -395,6 +395,17 @@ pr-ready NUMBER:
 # 七类都必须拦下；干净 PR 不许误杀。
 merge-guard-selftest:
     ./scripts/merge-guard.sh --selftest
+
+# 合入后核验：部署边界顶端那个提交，必须有一轮跑完且结论 success 的 ci push run。
+# 为什么不进 `gates`：它要 gh 登录与网络，而 `just check` 里没有「看哪条线的顶端」这个事实——
+# 合之前的那一关是 merge-guard，合之后的这一问是它（见 D113）。
+check-main *ARGS:
+    ./scripts/check-main-green.sh {{ARGS}}
+
+# 负向自测：没问过（没有 run）/ 没跑完（queued、cancelled）/ 没跑过（没有判定 job）
+# 都必须拦下；干净轮与「判定 skipped 的纯文档轮」不许误杀。
+check-main-selftest:
+    ./scripts/check-main-green.sh --selftest
 
 # 合并：先过门禁，再合。只走 `gh pr merge` 等于没门禁——它不看 checks。
 merge-pr NUMBER:

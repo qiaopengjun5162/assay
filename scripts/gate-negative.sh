@@ -78,6 +78,7 @@ GATES=(
   "check-cli-json-selftest|self|JSON 单文档契约的自测"
   "check-cli-json|covered-by|反例由 check-cli-json-selftest 覆盖"
   "merge-guard-selftest|self|合并前置门禁自带 --selftest：九组输入里七组必须红，干净 PR 不误杀"
+  "check-main-selftest|self|合入后核验自带 --selftest：十二组输入里十组必须红（cancelled / timed_out / failure / 排队 / 还在跑 / 没有 run / 没有判定 job / 新轮 cancelled / run 属于别的提交 / 快照坏），干净轮与判定 skipped 的文档轮不误杀"
   "check-terms-selftest|self|术语扫描器的自测"
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
   "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"

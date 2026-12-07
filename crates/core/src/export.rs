@@ -151,12 +151,16 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
     // 先报它，调用方才知道怎么补；基准日缺了没有出路，放后面报。
     // 两者读的是同一个 `capturedAt`，但前一个可以用证据兜底，后一个不能。
     let base = run_base_date(opts.items_path)?;
-    let mut rows: Vec<Value> = items
-        .iter()
+    // 榜上只放**可验**的行：选择口径与证据 / 报告 / 证明同一处（`scoring::pick_top`，
+    // 不变量 5）。这里以前是把全部 items 直接映射成行、只按分数排，于是没有预览的
+    // 数据集也会挤进前 500——点进去七段里缺四段，页面上「你自己能验」的话对它们不成立。
+    //
+    // `total` 仍是全量（受影响的只有 "N/M" 里的 M），`rows` 才是可验集。
+    let mut rows: Vec<Value> = crate::scoring::pick_top(&items, usize::MAX)
+        .into_iter()
         .map(|d| row(d, &catalog, &tables, opts.reports_dir, base))
         .collect();
     sort_by_score_desc(&mut rows);
-    debug_assert_eq!(total, rows.len(), "一行输入对应一行产物，不许中途丢行");
 
     if let Some(m) = summary.as_object_mut() {
         m.insert("proofCount".into(), json!(tables.proofs.len()));
@@ -550,8 +554,8 @@ pub fn index_rows(
     let catalog = load_update_times(catalog_path)?;
     let base = run_base_date(items_path)?;
 
-    let mut rows: Vec<Value> = items
-        .iter()
+    let mut rows: Vec<Value> = crate::scoring::pick_top(&items, usize::MAX)
+        .into_iter()
         .map(|d| light_row(&row(d, &catalog, &tables, None, base), None))
         .collect();
     sort_by_score_desc(&mut rows);
@@ -1594,9 +1598,12 @@ mod tests {
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
         for i in 0..2 {
+            // 这条测的是空哈希/空文本挂不挂得上，与「筛不筛」无关，
+            // 但导出只收 `has_preview == 1` 的行，取样得给上。
             let d = Dataset {
                 id: format!("id/{i}"),
                 name: format!("数据集 {i}"),
+                has_preview: 1,
                 ..Default::default()
             };
             body.push_str(&serde_json::to_string(&d).unwrap());
@@ -1680,6 +1687,61 @@ mod tests {
         );
     }
 
+    /// 没预览的行**不进榜单**，但「全量」口径不变。
+    ///
+    /// 这条钉的是 2026-12-07 那次刷新暴露的口径裂缝：证据 / 报告 / 证明都按
+    /// `has_preview == 1` 选（`pick_top`），只有导出把全部 items 统统发出去。
+    /// 两端各自全绿，集合却不是同一个——前 500 里有 120 条点进去缺四段。
+    /// 判据两头都要：无预览的不出现，`total` 仍报全量（"N/M" 的 M 不能缩水）。
+    #[test]
+    fn rows_without_preview_do_not_reach_the_board() {
+        let dir = crate::testtmp::TmpDir::new("export-no-preview");
+        write_base_date(&dir);
+        let items_path = dir.join("items.jsonl");
+        let mut body = String::new();
+        for (i, preview) in [(0, 1), (1, 0), (2, 1)] {
+            let d = Dataset {
+                id: format!("id/{i}"),
+                name: format!("数据集 {i}"),
+                has_preview: preview,
+                ..Default::default()
+            };
+            body.push_str(&serde_json::to_string(&d).unwrap());
+            body.push('\n');
+        }
+        fs::write(&items_path, body).unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":3}"#).unwrap();
+
+        let out_path = dir.join("data.json");
+        export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            provenance_path: None,
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 10,
+            snapshot_date: Some("2026-11-20"),
+            history_path: None,
+            shards: None,
+        })
+        .unwrap();
+
+        let data: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+        let ids: Vec<&str> = data["datasets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["id/0", "id/2"], "没预览的那条不该上榜");
+        assert_eq!(data["total"], 3, "全量口径要报回 3，不能跟着缩成 2");
+    }
+
     /// `ingest` 走的 `index_rows` 与导出共用同一条 `row()`，空哈希在这里也得挡掉。
     /// 它对外只暴露 `hasProof` 布尔值，所以断言落在这个字段上。
     #[test]
@@ -1689,9 +1751,11 @@ mod tests {
         let items_path = dir.join("items.jsonl");
         let mut body = String::new();
         for i in 0..2 {
+            // 索引与榜单同一口径，无预览的进不了索引，取样补上。
             let d = Dataset {
                 id: format!("id/{i}"),
                 name: format!("数据集 {i}"),
+                has_preview: 1,
                 ..Default::default()
             };
             body.push_str(&serde_json::to_string(&d).unwrap());

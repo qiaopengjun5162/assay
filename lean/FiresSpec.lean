@@ -102,7 +102,7 @@ def firesCore : Kind → PureFacts → Bool
   | .stoppedUpdate, f => f.stopped
   | .overdueClaim, f => f.overdue
   | .descTooShort, f => f.descLen < DESC_MIN
-  | .noPreview, f => !f.hasPreview
+  | .noPreview, f => !f.hasPreview && f.sampleRows == 0
   | .previewHeaderOnly, f => f.hasPreview && f.sampleRows == 0
 
 /-! ## 规格自身的边界性质

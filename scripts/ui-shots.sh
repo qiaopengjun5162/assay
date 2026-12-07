@@ -247,17 +247,78 @@ if [[ "$MODE" == "selftest" ]]; then
   exit 1
 fi
 
+# ── 夹具从数据里取，不写死某一批 ─────────────────────────────────────────────
+# 部门页、详情页、证明页的地址都要带一个**这一批真有**的键：部门名、数据集 id。
+# 写死成某一批的具体值，换一批数据就变成「标记元素等不到」——页面渲染的是「缺批」
+# 空态，看上去像页面坏了，其实是夹具过期了（实测：dept 写死「宁波市统计局」，
+# 2026-12-07 那批 500 行里没有这个部门，八视图只有它红，其余七个全绿）。
+#
+# 取值全部来自**将被服务的那份** data.json，和页面读的是同一个文件：
+#   - 部门：`summary.byDept` 有键，且 `datasets` 里至少有一行。只有键没有行时页面
+#     渲染 EMPTY 面板，同样没有 `.board`。取行数最多的那个，同数按名字排，
+#     保证同一批数据每次取到同一个。
+#   - 详情 / 证明：优先取预览真有样例行的行（详情页七段才齐全）；证明再要求
+#     `proof` 非空——证明页的 `.pass-card` 只在有证明时才渲染。
+# 取不到退出 2：夹具的输入没了是环境问题，不是「页面溢出」，两者不能混成一个红。
+pick_fixtures() { # -> 第一行给人看，第二行是 DEPT<TAB>ID<TAB>PROOF_ID（已编码）
+  python3 - "$SERVE_DIR/data.json" <<'PY'
+import json, sys, urllib.parse
+
+path = sys.argv[1]
+try:
+    with open(path, encoding='utf-8') as f:
+        d = json.load(f)
+except (OSError, ValueError) as e:
+    sys.exit(f"读不动 {path}：{e}——ui-shots 的夹具无从取")
+
+rows = d.get('datasets') or []
+by_dept = (d.get('summary') or {}).get('byDept') or {}
+per_dept = {}
+for r in rows:
+    k = r.get('dept')
+    if k:
+        per_dept[k] = per_dept.get(k, 0) + 1
+
+depts = [k for k in by_dept if per_dept.get(k)]
+if not depts:
+    sys.exit("data.json 里没有『byDept 有键且 datasets 有行』的部门——部门页夹具无从取")
+dept = sorted(depts, key=lambda k: (-per_dept[k], k))[0]
+
+sampled = lambda r: (r.get('sampleRows') or 0) > 0
+detail = next((r['id'] for r in rows if r.get('id') and sampled(r)), None)
+proof = next((r['id'] for r in rows if r.get('id') and sampled(r) and r.get('proof')), None)
+if not detail or not proof:
+    sys.exit("data.json 里找不到『有样例行』的行——详情/证明页夹具无从取")
+
+quote = lambda s: urllib.parse.quote(s, safe='')
+print(f"夹具取自 data.json：部门 {dept}（{per_dept[dept]} 行）· 详情/证明 {detail}")
+print('\t'.join(quote(x) for x in (dept, detail, proof)))
+PY
+}
+
+if ! fixtures="$(pick_fixtures)"; then
+  exit 2
+fi
+FIT_TSV="$(printf '%s\n' "$fixtures" | sed -n 2p)"
+IFS=$'\t' read -r FIT_DEPT FIT_DETAIL FIT_PROOF <<< "$FIT_TSV"
+
 echo "== 390×844 逐视图：无横向溢出 + 截图 =="
 echo "截图目录：$OUT"
+echo "$(printf '%s\n' "$fixtures" | sed -n 1p)"
 echo
 fail=0
 # 顺序按 Route 枚举：榜单 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 判定规则。
 # 每行：视图名 | iframe src | 就绪标记选择器
+# src 里的 @@DEPT@@ / @@DETAIL@@ / @@PROOF@@ 是占位符，开跑前换成这一批真有的部门名
+# 与数据集 id（见上面的 pick_fixtures）——写死某一批的值，换批就会红在夹具上。
 # T049 把榜单行从 a.row 拆成 div.row > a.rowlink。就绪标记用精确结构而非
 # `.board .row`：后者连旧的 a.row 也能命中，结构再漂移时门禁会静默失准。
 # 不用子选择器 `>`：它经过 HTML 注入会被转义成 &gt;，querySelector 认不出来。
 while IFS='|' read -r v src ready; do
   [[ -z "$v" || "$v" == \#* ]] && continue
+  src="${src//@@DEPT@@/$FIT_DEPT}"
+  src="${src//@@DETAIL@@/$FIT_DETAIL}"
+  src="${src//@@PROOF@@/$FIT_PROOF}"
   dom="$(shoot "$v" "$src" "$ready")"
   echo "── $v ──────────────────────────────"
   echo "$dom" | grep -v '^SHOT'
@@ -283,9 +344,9 @@ while IFS='|' read -r v src ready; do
   echo
 done <<'ROWS'
 list|/#/|.board .row a.rowlink
-detail|/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.detail-title
-proof|/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D|.pass-card
-dept|/#/dept/%E9%87%91%E5%8D%8E%E5%B8%82%E7%94%9F%E6%80%81%E7%8E%AF%E5%A2%83%E5%B1%80|.board .row a.rowlink
+detail|/#/detail/@@DETAIL@@|.detail-title
+proof|/#/proof/@@PROOF@@|.pass-card
+dept|/#/dept/@@DEPT@@|.board .row a.rowlink
 depts|/#/depts|.deptcard
 proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr

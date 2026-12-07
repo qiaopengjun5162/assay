@@ -613,20 +613,26 @@ fn row(
     })
 }
 
-/// `data.json` 里每条证据只带页面用到的字段。
+/// `data.json` 里每条证据只带页面读的与复核要的字段。
 ///
 /// `evidence.json` 是完整档案：这一条怎么抓的（方法 / 地址 / 请求体）、脱敏报告、
-/// 封条覆盖的字节区间都在那里。前端 `model::Evidence` 只读下面这几项，把请求体
-/// 再抄进首屏数据，500 行就多出约 250 KB 原文、60 KB 传输体积——详情页要看「从哪来」，
-/// 读证据文件本身，不从首屏 JSON 里背一份。
+/// 同字节标记都在那里。首屏数据重抄一份请求体，500 行就多出约 250 KB 原文、
+/// 60 KB 传输体积——详情页要看「从哪来」，读证据文件本身。
+///
+/// `id` / `name` / `sha256` / `sealRanges` 不能删：`verify-evidence` 把这一行反序列化回
+/// `EvidenceEntry` 再逐份重算哈希，缺了 `id`/`name` 整条会被默默滤掉——门禁会变成
+/// 「0 / 0 份一致」的假绿。
 fn slim_evidence(e: &EvidenceEntry) -> Value {
     json!({
+        "id": e.id,
+        "name": e.name,
         "sha256": e.sha256,
         "fetchedAt": e.fetched_at,
         "detailBytes": e.detail_bytes,
         "previewBytes": e.preview_bytes,
         "files": &e.files,
         "sealAlgo": &e.seal_algo,
+        "sealRanges": &e.seal_ranges,
     })
 }
 
@@ -1444,6 +1450,28 @@ mod tests {
             "files": [],
         }))
         .unwrap()
+    }
+
+    /// 瘦身只许删页面之外的字段：复核要读的那几项一个都不能少。
+    ///
+    /// `verify-evidence` 把 `datasets[].evidence` 反序列化回 `EvidenceEntry`，
+    /// 缺 `id`/`name` 的条目会被默默滤掉，门禁从「500 / 500」变成「0 / 0」——
+    /// 两种输出都像通过，后者是假的。
+    #[test]
+    fn slim_evidence_keeps_what_the_verifier_reads() {
+        let mut e = evidence("id/0", "2026-11-20T00:00:00+08:00");
+        e.detail_request = Some(crate::model::EvidenceRequest {
+            method: "POST".to_string(),
+            url: "https://example.test/detail".to_string(),
+            body: Some("{}".to_string()),
+        });
+        let v = slim_evidence(&e);
+        assert!(v.get("detailRequest").is_none(), "请求体留在 evidence.json");
+        let back: EvidenceEntry = serde_json::from_value(v).expect("复核要把这一行读回去");
+        assert_eq!(back.id, "id/0");
+        assert_eq!(back.name, "数据集 id/0");
+        assert_eq!(back.sha256, "deadbeef");
+        assert!(back.detail_request.is_none(), "完整记录不跟着首屏走");
     }
 
     #[test]

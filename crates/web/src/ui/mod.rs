@@ -2,6 +2,7 @@
 //!
 //! 子模块的归属写在各自文件头；这里只登记名字。
 
+pub mod app_manifest;
 pub mod breadcrumb;
 pub mod command;
 pub mod copy;

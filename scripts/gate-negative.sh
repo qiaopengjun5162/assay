@@ -86,6 +86,7 @@ GATES=(
   "offline-selftest|self|断网演练的自测：出网必须被挡住"
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
   "ui-zoom|selftest|门禁自带 --selftest：固定高度截断 / 负外边距重叠 / 不换行溢出 / 省略号四种假例都得红，干净页不误杀"
+  "ui-theme|selftest|门禁自带 --selftest：浅灰字压白底（对比度）/ 有 data-theme 没深色块（主题没生效）/ 字色抄亮色值（硬编码）三种假例都得红，干净页两套都不误杀"
 )
 
 justfile_path() {

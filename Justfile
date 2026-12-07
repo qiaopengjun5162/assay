@@ -249,7 +249,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom ui-theme"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -447,6 +447,14 @@ ui-shots *ARGS:
 ui-zoom *ARGS:
     bash scripts/ui-zoom.sh {{ARGS}}
 
+# 双主题矩阵：八视图 × 亮/暗两套逐条判「对比度 / 主题生效 / 深色里还留着浅色硬编码」。
+# 主题是两套皮肤——一套里量到的对比度不能替另一套作保，一条只在亮色下成立的令牌同样
+# 不能。进 `check`（20 秒，要无头 Chrome 与构建好的 dist）。跑前先 `just web`。
+# --selftest 给三条判据各造一个假例（浅灰字压白底 / 有 data-theme 没深色块 / 字色抄亮色值），
+# 外加一个干净页做正向对照——「永远红」的门禁也一样没用。
+ui-theme *ARGS:
+    bash scripts/ui-theme.sh {{ARGS}}
+
 # 桌面布局几何回归：1280px 视口把七个视图关键元素的盒模型量成数字，与基线逐项比。
 # 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
 # 它管 `ui-shots` 看不见的那一类：不溢出、不报错、截图「看着差不多」，
@@ -462,6 +470,15 @@ ui-geom *ARGS:
 # --selftest 是门禁的负向自测。
 verify-ui *ARGS:
     bash scripts/verify-ui.sh {{ARGS}}
+
+# 纯键盘全流程：全程不碰鼠标，只用 Tab / Shift+Tab / Enter / Esc 走完
+# 目录 → 详情 → 返回，每一步断言 activeElement。`verify-ui` 的每一条都是 `el.click()`，
+# 那是指针事件，键盘路径断了它照旧全绿。
+# 键位从 shortcuts.rs 的登记表读，不在这里另抄一份。
+# 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# --selftest 是门禁的负向自测：抹掉页面里的 tabindex，焦点落不到详情页的结论段，必须判红。
+verify-ui-keys *ARGS:
+    bash scripts/verify-ui-keys.sh {{ARGS}}
 
 # 断网壳实测：装一次站点 → 503 断网重载 → 关监听断网重载，两段都必须仍能打开、
 # 且明确标着「离线 · 存档，不是新数据」。离线是既定场景，但离线能不能开只有这里验。

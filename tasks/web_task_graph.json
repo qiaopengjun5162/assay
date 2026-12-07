@@ -1821,7 +1821,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "双主题矩阵门禁",
       "why": "深色模式上线时逐页看过，之后没人再看。主题是两套皮肤，扇描就得扫两遍。",
       "files": [

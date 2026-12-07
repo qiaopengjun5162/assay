@@ -535,6 +535,15 @@ jobs:
       - name: 真实入口走查（无头 Chrome）
         run: bash scripts/verify-ui.sh
 
+      # 纯键盘全流程：verify-ui 的 41 条全部是 `el.click()`——指针事件，键盘路径断了
+      # 它照旧全绿。这里只按 Tab / Shift+Tab / Enter / Esc，从页首走到详情再退回，
+      # 每一步断言 activeElement。先跑 --selftest（抹掉 tabindex 之后焦点落不到详情页的
+      # 结论段，必须判红），再信它对真实页面说出的绿。
+      - name: 纯键盘全流程（含负向自测）
+        run: |
+          bash scripts/verify-ui-keys.sh --selftest
+          bash scripts/verify-ui-keys.sh
+
       # 断网壳：装一次站点，然后 503 与「关监听」两段断网各重载一次，都必须仍然
       # 渲染出条目并标着「离线 · 存档，不是新数据」。离线是既定场景，但「断网还能
       # 不能开」只有真断网跑一遍才知道——单测只能钉住占位符与缓存名。
@@ -579,6 +588,15 @@ jobs:
         run: |
           bash scripts/ui-zoom.sh --selftest
           bash scripts/ui-zoom.sh
+
+      # 双主题矩阵：主题是两套皮肤，一套里量到的对比度不能替另一套作保。
+      # 再抓两种 axe 看不见的病：data-theme 写了令牌没换（页面还是亮色的，axe 照样 0），
+      # 和深色页上仍在用亮色硬编码（黑底白斑，axe 只当对比度正常）。
+      # 同样先跑 --selftest：三条判据各一个假例，都得红，干净页两套都不误杀。
+      - name: 双主题矩阵（八视图 × 亮暗，含负向自测）
+        run: |
+          bash scripts/ui-theme.sh --selftest
+          bash scripts/ui-theme.sh
 
       # 分享卡片：图里嵌着它那批数据的摘要，与这棵树上的 data.json 对不上就红。
       # 手放的图没有摘要块，同样红——那正是这张卡曾经的样子。

@@ -74,6 +74,8 @@ BUDGET_S: dict[str, int] = {
     "check-cli-json-selftest": 10,
     "wasm-offline-selftest": 15,
     "ui-zoom": 50,
+    # 十六次 axe 扫描（八视图 × 亮暗），实测 20.2s；与 ui-zoom 同一量级。
+    "ui-theme": 40,
     "verify-package-selftest": 20,
     "check-readme": 20,
     "check-readme-selftest": 30,

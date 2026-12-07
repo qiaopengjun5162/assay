@@ -281,14 +281,41 @@ f.onload = async () => {
     ck('清除筛选恢复 25 行', rows(doc).length === 25, txt(doc));
     ck('清空搜索后地址栏也干净了', !/[?&]q=/.test(w.location.hash), w.location.hash);
 
-    // 排序也进地址栏。排序不改行数，只看下拉框与 URL 对不对得上。
-    const sortSel = doc.querySelector('select[aria-label="排序方式"]');
-    sortSel.value = 'lag';
-    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+    // 排序也进地址栏。排序不改行数，只看分段控件（W033）与 URL 对不对得上。
+    // 这一块测的是「控件形态 + 两条真实入口」：鼠标点、左右方向键。方向键那半边
+    // 是纯靠 native 单测盖不全的——单测验的是 `step` 的返回值，验不到把键接到
+    // 视图上的 `on:keydown` 有没有接错事件名。
+    const segGroup = () => doc.querySelector('.filters-row .seg');
+    const segBtns = () => [...(segGroup() || doc).querySelectorAll('.seg-btn')];
+    const segOn = () => segBtns()
+      .filter(b => b.getAttribute('aria-pressed') === 'true')
+      .map(b => b.dataset.key).join(',');
+    ck('排序组是 role=group 且带组名',
+       !!segGroup()
+         && segGroup().getAttribute('role') === 'group'
+         && segGroup().getAttribute('aria-label') === '排序方式',
+       segGroup() ? segGroup().getAttribute('role') + '/' + segGroup().getAttribute('aria-label') : '没有 .seg');
+    ck('排序是并排的三段', segBtns().length === 3, segBtns().length + ' 段');
+    ck('默认选中第一段', segOn() === 'score', segOn() || '一格都没按下');
+    // 整组只有一个 Tab 位：三格都能 Tab 到的话，想跳过排序得连按三下。
+    ck('整组只有一个 Tab 位',
+       segBtns().filter(b => b.tabIndex === 0).length === 1 && segBtns()[0].tabIndex === 0,
+       segBtns().map(b => b.dataset.key + '=' + b.tabIndex).join(' '));
+    segBtns()[2].click();
     await sleep(400);
     ck('排序写进地址栏', /[?&]sort=lag\b/.test(w.location.hash), w.location.hash);
-    sortSel.value = 'score';
-    sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+    ck('按下态跟着换到第三段', segOn() === 'lag', segOn());
+    // 合成 keydown 打在组上（`on:keydown` 是 DOM 监听器，能收到）：末段右键回绕
+    // 到首段，值也跟着走——焦点搬不搬的细节由 `focus_key` 负责，这里只钉住值。
+    segGroup().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await sleep(400);
+    ck('右方向键从末段回绕到首段', !/[?&]sort=/.test(w.location.hash) && segOn() === 'score',
+       segOn() + ' hash=' + w.location.hash);
+    segGroup().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await sleep(400);
+    ck('左方向键从首段回绕到末段', /[?&]sort=lag\b/.test(w.location.hash) && segOn() === 'lag',
+       segOn() + ' hash=' + w.location.hash);
+    segBtns()[0].click();
     await sleep(400);
     ck('默认排序不写进地址栏', !/[?&]sort=/.test(w.location.hash), w.location.hash);
 

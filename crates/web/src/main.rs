@@ -22,7 +22,6 @@ mod pager;
 mod platform;
 mod select;
 mod shell;
-mod sort;
 mod spark;
 mod state;
 mod ui;

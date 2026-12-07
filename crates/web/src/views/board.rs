@@ -16,6 +16,7 @@ use crate::ui::empty;
 use crate::ui::kpi::{KpiBar, KpiRow, KpiValue, Tier};
 // 分页与排序状态都从表格模块走：视图不再直接引 `pager`，页码夹取、列宽、顺序
 // 三件事只有 `ui::table` 一个入口。
+use crate::ui::segmented::Segmented;
 use crate::ui::table::{self, DataTable, PagerSpec, Sort, SortDir, TableRow, BOARD_COLUMNS};
 use crate::views::dashboard::Dashboard;
 use leptos::prelude::*;
@@ -536,16 +537,18 @@ pub(crate) fn list_view(
                             page.set(1);
                             filters.write_to_hash(1);
                         } />
-                <select aria-label=text::SORT_LABEL on:change=move |e| {
-                    sort.set(crate::select::sort::coerce_mode(&event_target_value(&e)).to_string());
-                    dir.set(SortDir::Desc);
-                    page.set(1);
-                    filters.write_to_hash(1);
-                }>
-                    <option value="score" selected=move || sort.get() == "score">{text::SORT_SCORE}</option>
-                    <option value="empty" selected=move || sort.get() == "empty">{text::SORT_EMPTY}</option>
-                    <option value="lag" selected=move || sort.get() == "lag">{text::SORT_LAG}</option>
-                </select>
+                /* 分段排序控件（W033）：三项一次摆全，左右键直接换。控件本身不存
+                   状态，`current` 与 `on_pick` 都接在这份地址栏状态上；换列时方向
+                   跟着推回降序，跟原来那个 `<select>` 一致。 */
+                <Segmented
+                    current=Signal::derive(move || sort.get())
+                    on_pick=Callback::new(move |m: String| {
+                        sort.set(crate::select::sort::coerce_mode(&m).to_string());
+                        dir.set(SortDir::Desc);
+                        page.set(1);
+                        filters.write_to_hash(1);
+                    })
+                />
             </div>
             {/* 分面（W031）：两个维度各自一组。同组多选取或、跨组取与，计数按
                 **其他**维度算——选了「停更」之后每个部门的数字仍是「这个部门有几条停更」，

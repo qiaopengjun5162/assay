@@ -51,7 +51,7 @@ cat > "$DIST/_a11y.html" <<'HTML'
 <pre id="o" style="font:12px/1.5 monospace;white-space:pre-wrap"></pre>
 <script>
 const ID = 'HuZoVx_QGmxtyEgbHu_Ulw%3D%3D';
-const D = '%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80';  // 宁波市统计局
+const D = '%E9%87%91%E5%8D%8E%E5%B8%82%E7%94%9F%E6%80%81%E7%8E%AF%E5%A2%83%E5%B1%80';  // 金华市生态环境局（本批 21 条，页上有真实内容可扫）
 const MAP = {list:['/','目录'],checks:['/#/checks','判定规则'],
   detail:['/#/detail/'+ID,'详情'],proof:['/#/proof/'+ID,'证明'],
   dept:['/#/dept/'+D,'部门'],depts:['/#/depts','部门索引'],

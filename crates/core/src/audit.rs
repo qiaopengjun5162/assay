@@ -565,6 +565,10 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
                 "commit": env!("ASSAY_GIT_COMMIT"),
                 // 规则表指纹：阈值 / 权重 / 计分方式任何一处变了，这个值就变。
                 "checks": crate::checks::fingerprint(),
+                // 编译器身份（D109）：同一段源码换一个 rustc 或换一组代码生成参数，
+                // 编出的字节就可能不同。只写 commit 能答「哪段代码」，答不了
+                // 「哪版编译器把它变成了这些字节」——而字节才是被存证的东西。
+                "toolchain": crate::toolchain::current().as_json(),
             },
         });
         write_atomic(
@@ -1574,6 +1578,37 @@ mod tests {
             v["engine"]["checks"],
             crate::checks::fingerprint(),
             "规则指纹必须与当前规则表一致——阈值改了它就该变"
+        );
+
+        // 工具链（D109）：复核者要能从产物里读出「这些字节是哪版编译器编的」。
+        let tc = &v["engine"]["toolchain"];
+        for k in [
+            "rustc",
+            "target",
+            "profile",
+            "rustflags",
+            "lockSha256",
+            "lean",
+        ] {
+            assert!(
+                tc.get(k).and_then(Value::as_str).is_some(),
+                "engine.toolchain 缺 {k}：{text}"
+            );
+        }
+        assert_eq!(
+            tc["rustc"],
+            crate::toolchain::current().rustc,
+            "记下的必须是这份二进制自己的编译器"
+        );
+        assert_eq!(
+            tc["lockSha256"],
+            crate::toolchain::current().lock_sha256,
+            "依赖集指纹要与当前构建一致"
+        );
+        assert_eq!(
+            tc["lean"],
+            crate::lean::locked_toolchain(),
+            "证明用的 Lean 版本要与仓库锁定值一致"
         );
     }
 

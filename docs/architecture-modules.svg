@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010" viewBox="0 0 1600 1010" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="1600" height="1010" fill="#f5f4f1"/>
+
+  <text x="48" y="52" font-size="27" font-weight="800" fill="#14161a">数验 Assay · 模块架构</text>
+  <text x="48" y="80" font-size="13" fill="#4d5462">依赖单向、纯度可机核、一个概念一处实现 —— 分层与依赖方向由 just check-arch 逐条机核，唯一实现由 just check-invariants 守</text>
+  <line x1="48" y1="94" x2="1552" y2="94" stroke="#d8d5cd"/>
+
+  <defs>
+    <marker id="arw" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 z" fill="#3b4048"/>
+    </marker>
+    <marker id="arwg" markerWidth="9" markerHeight="9" refX="7" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 z" fill="#2f7a55"/>
+    </marker>
+  </defs>
+
+  <!-- ============ 输入层 ============ -->
+  <text x="48" y="124" font-size="11.5" font-weight="700" fill="#5a6270">输入层 · 三个平台适配器（换平台只换这一层）</text>
+  <rect x="48" y="132" width="358" height="70" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <text x="66" y="156" font-size="12.5" font-weight="700" fill="#14161a">hzdata_source</text>
+  <text x="66" y="176" font-size="10.5" fill="#4d5462">浙江省公共数据开放平台 · 24,322 条</text>
+  <text x="66" y="192" font-size="10.5" fill="#4d5462">受限接口，需 token，赛事现场跑</text>
+
+  <rect x="420" y="132" width="358" height="70" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <text x="438" y="156" font-size="12.5" font-weight="700" fill="#14161a">news_source</text>
+  <text x="438" y="176" font-size="10.5" fill="#4d5462">qunmind 资讯条目数组</text>
+  <text x="438" y="192" font-size="10.5" fill="#4d5462">不同形状的输入，同一份判定</text>
+
+  <rect x="792" y="132" width="358" height="70" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <text x="810" y="156" font-size="12.5" font-weight="700" fill="#14161a">fixture_source</text>
+  <text x="810" y="176" font-size="10.5" fill="#4d5462">本地 JSON 快照，离线可演示</text>
+  <text x="810" y="192" font-size="10.5" fill="#4d5462">CI 用它替代真实网络</text>
+
+  <!-- ============ 契约条 ============ -->
+  <rect x="48" y="214" width="1104" height="42" rx="7" fill="#eef2f6" stroke="#b9cfe4"/>
+  <text x="66" y="232" font-size="11.5" font-weight="700" fill="#1f4d75">CatalogSource trait（api.rs）—— 唯一的平台契约</text>
+  <text x="66" y="248" font-size="10.5" fill="#4d5462">list_page / detail_raw / preview_raw 全部返回原始字节；判定层不认识 HTTP，只认识 trait</text>
+
+  <line x1="600" y1="256" x2="600" y2="270" stroke="#3b4048" stroke-width="1.6" marker-end="url(#arw)"/>
+
+  <!-- ============ core 大框 ============ -->
+  <rect x="48" y="272" width="1104" height="482" rx="10" fill="#fbfaf8" stroke="#8f96a3" stroke-width="1.4"/>
+  <text x="68" y="298" font-size="14" font-weight="800" fill="#14161a">crates/core · 21,601 行 · 34 个模块 · 零内部依赖</text>
+  <text x="470" y="298" font-size="10.5" fill="#5a6270">谁能依赖谁：core 不依赖任何内部 crate；cli / api 只依赖 core；web 一个都不依赖</text>
+
+  <!-- 层1 纯判定 -->
+  <rect x="64" y="312" width="1072" height="88" rx="8" fill="#f2f8f4" stroke="#a8d5ba"/>
+  <rect x="64" y="312" width="5" height="88" rx="2.5" fill="#2f7a55"/>
+  <text x="82" y="332" font-size="11.5" font-weight="700" fill="#08492a">① 纯判定层 · 6 个模块被 check-architecture 强制无 IO</text>
+  <text x="560" y="332" font-size="10.5" fill="#2f7a55">禁 std::fs / process / net / env / io / ureq —— 同样输入必须给同样答案</text>
+
+  <rect x="82" y="340" width="167" height="38" rx="6" fill="#fff" stroke="#a8d5ba"/>
+  <text x="94" y="356" font-size="11.5" font-weight="700" fill="#14161a">checks</text>
+  <text x="94" y="370" font-size="9.5" fill="#4d5462">阈值与权重只此一处</text>
+
+  <rect x="259" y="340" width="167" height="38" rx="6" fill="#fff" stroke="#a8d5ba"/>
+  <text x="271" y="356" font-size="11.5" font-weight="700" fill="#14161a">scoring</text>
+  <text x="271" y="370" font-size="9.5" fill="#4d5462">字段分类 / 问题分</text>
+
+  <rect x="436" y="340" width="167" height="38" rx="6" fill="#fff" stroke="#a8d5ba"/>
+  <text x="448" y="356" font-size="11.5" font-weight="700" fill="#14161a">matrix</text>
+  <text x="448" y="370" font-size="9.5" fill="#4d5462">样例表解析 / 空值矩阵</text>
+
+  <rect x="613" y="340" width="167" height="38" rx="6" fill="#fff" stroke="#a8d5ba"/>
+  <text x="625" y="356" font-size="11.5" font-weight="700" fill="#14161a">guard</text>
+  <text x="625" y="370" font-size="9.5" fill="#4d5462">解释层数字护栏</text>
+
+  <rect x="790" y="340" width="167" height="38" rx="6" fill="#fff" stroke="#a8d5ba"/>
+  <text x="802" y="356" font-size="11.5" font-weight="700" fill="#14161a">bundle</text>
+  <text x="802" y="370" font-size="9.5" fill="#4d5462">产物清单与闭包判定</text>
+
+  <rect x="967" y="340" width="157" height="38" rx="6" fill="#fff" stroke="#a8d5ba"/>
+  <text x="979" y="356" font-size="11.5" font-weight="700" fill="#14161a">util</text>
+  <text x="979" y="370" font-size="9.5" fill="#4d5462">日期 / 取整 / safe_id</text>
+
+  <!-- 层2 采集与存证 -->
+  <rect x="64" y="410" width="1072" height="88" rx="8" fill="#f2f6fa" stroke="#b9cfe4"/>
+  <rect x="64" y="410" width="5" height="88" rx="2.5" fill="#1f4d75"/>
+  <text x="82" y="430" font-size="11.5" font-weight="700" fill="#1f4d75">② 采集与存证层 · 路径与客户端全部显式传入，不读环境变量</text>
+  <text x="700" y="430" font-size="10.5" fill="#1f4d75">测试用假平台替代网络</text>
+
+  <rect x="82" y="438" width="167" height="38" rx="6" fill="#fff" stroke="#b9cfe4"/>
+  <text x="94" y="454" font-size="11.5" font-weight="700" fill="#14161a">audit</text>
+  <text x="94" y="468" font-size="9.5" fill="#4d5462">跑批 / 断点续跑 / 原子写</text>
+
+  <rect x="259" y="438" width="167" height="38" rx="6" fill="#fff" stroke="#b9cfe4"/>
+  <text x="271" y="454" font-size="11.5" font-weight="700" fill="#14161a">evidence</text>
+  <text x="271" y="468" font-size="9.5" fill="#4d5462">原始字节 + SHA-256 封条</text>
+
+  <rect x="436" y="438" width="167" height="38" rx="6" fill="#fff" stroke="#b9cfe4"/>
+  <text x="448" y="454" font-size="11.5" font-weight="700" fill="#14161a">redact</text>
+  <text x="448" y="468" font-size="9.5" fill="#4d5462">落盘前 PII 脱敏</text>
+
+  <rect x="613" y="438" width="167" height="38" rx="6" fill="#fff" stroke="#b9cfe4"/>
+  <text x="625" y="454" font-size="11.5" font-weight="700" fill="#14161a">raw_table</text>
+  <text x="625" y="468" font-size="9.5" fill="#4d5462">快照无损编解码</text>
+
+  <rect x="790" y="438" width="167" height="38" rx="6" fill="#fff" stroke="#b9cfe4"/>
+  <text x="802" y="454" font-size="11.5" font-weight="700" fill="#14161a">pack</text>
+  <text x="802" y="468" font-size="9.5" fill="#4d5462">确定性打包 tarball</text>
+
+  <rect x="967" y="438" width="157" height="38" rx="6" fill="#fff" stroke="#b9cfe4"/>
+  <text x="979" y="454" font-size="11.5" font-weight="700" fill="#14161a">model</text>
+  <text x="979" y="468" font-size="9.5" fill="#4d5462">DTO / 字段序字节兼容</text>
+
+  <!-- 层3 结论与产物 -->
+  <rect x="64" y="508" width="1072" height="134" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <rect x="64" y="508" width="5" height="134" rx="2.5" fill="#3b4048"/>
+  <text x="82" y="528" font-size="11.5" font-weight="700" fill="#14161a">③ 结论与产物层 · 报告集合 == 证据集合，证明是其中的子集</text>
+  <text x="700" y="528" font-size="10.5" fill="#5a6270">同一选择口径 pick_top</text>
+
+  <rect x="82" y="536" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="94" y="552" font-size="11.5" font-weight="700" fill="#14161a">aggregate</text>
+  <text x="94" y="566" font-size="9.5" fill="#4d5462">全量聚合 / 榜单</text>
+
+  <rect x="259" y="536" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="271" y="552" font-size="11.5" font-weight="700" fill="#14161a">export</text>
+  <text x="271" y="566" font-size="9.5" fill="#4d5462">榜单行唯一来源</text>
+
+  <rect x="436" y="536" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="448" y="552" font-size="11.5" font-weight="700" fill="#14161a">single</text>
+  <text x="448" y="566" font-size="9.5" fill="#4d5462">单条报告渲染</text>
+
+  <rect x="613" y="536" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="625" y="552" font-size="11.5" font-weight="700" fill="#14161a">proof</text>
+  <text x="625" y="566" font-size="9.5" fill="#4d5462">定理编排 / 命题生成</text>
+
+  <rect x="790" y="536" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="802" y="552" font-size="11.5" font-weight="700" fill="#14161a">lean</text>
+  <text x="802" y="566" font-size="9.5" fill="#4d5462">起 lean 子进程 / 不读盘</text>
+
+  <rect x="967" y="536" width="157" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="979" y="552" font-size="11.5" font-weight="700" fill="#14161a">policy</text>
+  <text x="979" y="566" font-size="9.5" fill="#4d5462">政策产物 + 重放</text>
+
+  <rect x="82" y="582" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="94" y="598" font-size="11.5" font-weight="700" fill="#14161a">admission</text>
+  <text x="94" y="612" font-size="9.5" fill="#4d5462">准入提示（非结论）</text>
+
+  <rect x="259" y="582" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="271" y="598" font-size="11.5" font-weight="700" fill="#14161a">field_baseline</text>
+  <text x="271" y="612" font-size="9.5" fill="#4d5462">声明 vs 实际独立对照</text>
+
+  <rect x="436" y="582" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="448" y="598" font-size="11.5" font-weight="700" fill="#14161a">drift</text>
+  <text x="448" y="612" font-size="9.5" fill="#4d5462">漂移判定 / 不可信不写基线</text>
+
+  <rect x="613" y="582" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="625" y="598" font-size="11.5" font-weight="700" fill="#14161a">history</text>
+  <text x="625" y="612" font-size="9.5" fill="#4d5462">曲线只记计数不记分</text>
+
+  <rect x="790" y="582" width="167" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="802" y="598" font-size="11.5" font-weight="700" fill="#14161a">diff</text>
+  <text x="802" y="612" font-size="9.5" fill="#4d5462">两批对账</text>
+
+  <rect x="967" y="582" width="157" height="38" rx="6" fill="#fbfaf8" stroke="#c6ccd6"/>
+  <text x="979" y="598" font-size="11.5" font-weight="700" fill="#14161a">toolchain</text>
+  <text x="979" y="612" font-size="9.5" fill="#4d5462">编译器身份入证明链</text>
+
+  <!-- 层4 合规与 AI -->
+  <rect x="64" y="654" width="1072" height="88" rx="8" fill="#fdf7ef" stroke="#e8c9a0"/>
+  <rect x="64" y="654" width="5" height="88" rx="2.5" fill="#7a4a12"/>
+  <text x="82" y="674" font-size="11.5" font-weight="700" fill="#7a4a12">④ 合规与 AI 层 · 只勾事实、只写人话，全部经 guard 把关</text>
+  <text x="620" y="674" font-size="10.5" fill="#7a4a12">数字越界即 rejected，页面不展示</text>
+
+  <rect x="82" y="682" width="258" height="38" rx="6" fill="#fff" stroke="#e8c9a0"/>
+  <text x="94" y="698" font-size="11.5" font-weight="700" fill="#14161a">provenance</text>
+  <text x="94" y="712" font-size="9.5" fill="#4d5462">确权预检卡 + 合规自查表（不下结论）</text>
+
+  <rect x="348" y="682" width="258" height="38" rx="6" fill="#fff" stroke="#e8c9a0"/>
+  <text x="360" y="698" font-size="11.5" font-weight="700" fill="#14161a">explain</text>
+  <text x="360" y="712" font-size="9.5" fill="#4d5462">模型只读事实字典，不参与取数</text>
+
+  <rect x="614" y="682" width="258" height="38" rx="6" fill="#fff" stroke="#e8c9a0"/>
+  <text x="626" y="698" font-size="11.5" font-weight="700" fill="#14161a">eval</text>
+  <text x="626" y="712" font-size="9.5" fill="#4d5462">用生产规则重判 AI 解读，分型统计</text>
+
+  <rect x="880" y="682" width="258" height="38" rx="6" fill="#fff" stroke="#e8c9a0"/>
+  <text x="892" y="698" font-size="11.5" font-weight="700" fill="#14161a">aigc</text>
+  <text x="892" y="712" font-size="9.5" fill="#4d5462">生成文本带内容标识 / 隐式标识</text>
+
+  <!-- ============ 消费端 ============ -->
+  <line x1="600" y1="754" x2="600" y2="768" stroke="#3b4048" stroke-width="1.6" marker-end="url(#arw)"/>
+  <text x="48" y="786" font-size="11.5" font-weight="700" fill="#5a6270">消费端 · 三种用法，各自只碰自己那一层</text>
+
+  <rect x="48" y="796" width="358" height="118" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <text x="66" y="822" font-size="12.5" font-weight="700" fill="#14161a">crates/cli · 5,113 行</text>
+  <text x="66" y="844" font-size="10.5" fill="#4d5462">只解析参数 + 编排调用，业务逻辑全在 core</text>
+  <text x="66" y="864" font-size="10.5" fill="#4d5462">audit / proof / verify / policy / eval / kit …</text>
+  <text x="66" y="884" font-size="10.5" fill="#2f7a55">唯一的写路径 ingest 也是 CLI，不开端口</text>
+
+  <rect x="420" y="796" width="358" height="118" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <text x="438" y="822" font-size="12.5" font-weight="700" fill="#14161a">crates/api · 1,216 行</text>
+  <text x="438" y="844" font-size="10.5" fill="#4d5462">Axum 只读查询服务</text>
+  <text x="438" y="864" font-size="10.5" fill="#4d5462">依赖 core，反向不成立</text>
+  <text x="438" y="884" font-size="10.5" fill="#4d5462">run 列表 / 数据集页 / 单条历史</text>
+
+  <rect x="792" y="796" width="358" height="118" rx="8" fill="#fff" stroke="#b9c0cb"/>
+  <text x="810" y="822" font-size="12.5" font-weight="700" fill="#14161a">crates/web · 2,825 行</text>
+  <text x="810" y="844" font-size="10.5" fill="#4d5462">Leptos + WASM 静态站，无后端</text>
+  <text x="810" y="864" font-size="10.5" fill="#4d5462">零内部依赖，阈值靠副本 + 测试守一致</text>
+  <text x="810" y="884" font-size="10.5" fill="#2f7a55">只 GET 静态文件，断网可演示</text>
+
+
+  <!-- ============ 右栏 1：机器核对的边界 ============ -->
+  <rect x="1176" y="110" width="376" height="252" rx="10" fill="#f2f8f4" stroke="#a8d5ba"/>
+  <text x="1196" y="136" font-size="13" font-weight="800" fill="#08492a">机器核对的三条边界</text>
+  <text x="1196" y="154" font-size="10.5" fill="#2f7a55">不是约定，是 CI 里会红的检查</text>
+
+  <text x="1196" y="182" font-size="11" font-weight="700" fill="#14161a">① 依赖方向单向</text>
+  <text x="1196" y="198" font-size="10" fill="#4d5462">ALLOWED_EDGES 白名单：core 无、</text>
+  <text x="1196" y="212" font-size="10" fill="#4d5462">cli/api 只有 core，web 一个都没有</text>
+
+  <text x="1196" y="238" font-size="11" font-weight="700" fill="#14161a">② 纯判定层真无 IO</text>
+  <text x="1196" y="254" font-size="10" fill="#4d5462">6 个模块逐文件扫 6 类禁用符号，</text>
+  <text x="1196" y="268" font-size="10" fill="#4d5462">扫到 std::fs，脚本当场报红</text>
+
+  <text x="1196" y="294" font-size="11" font-weight="700" fill="#14161a">③ 一个概念一处实现</text>
+  <text x="1196" y="310" font-size="10" fill="#4d5462">分类 classify · 筛选 pick_top</text>
+  <text x="1196" y="324" font-size="10" fill="#4d5462">阈值 checks · 日期 days_from_civil</text>
+  <text x="1196" y="338" font-size="10" fill="#4d5462">文件名 safe_id · 字节序 EVIDENCE_SPLIT</text>
+  <text x="1196" y="352" font-size="9.5" fill="#2f7a55">check-invariants 的 unique 项禁止第二份</text>
+
+  <!-- 右栏 2：外部证明链 -->
+  <rect x="1176" y="378" width="376" height="252" rx="10" fill="#fff" stroke="#a8d5ba"/>
+  <text x="1196" y="404" font-size="13" font-weight="800" fill="#08492a">两条绕开模型的证明链</text>
+
+  <text x="1196" y="432" font-size="11" font-weight="700" fill="#14161a">哈希：钉住时点</text>
+  <text x="1196" y="448" font-size="10" fill="#4d5462">原始响应 + 脱敏后字节 → SHA-256</text>
+  <text x="1196" y="462" font-size="10" fill="#4d5462">浏览器里可重算，500 份证据包</text>
+
+  <text x="1196" y="490" font-size="11" font-weight="700" fill="#14161a">定理：钉住推导</text>
+  <text x="1196" y="506" font-size="10" fill="#4d5462">TopProofs.lean → Lean 4 内核</text>
+  <text x="1196" y="520" font-size="10" fill="#4d5462">改一位数字即报错</text>
+
+  <text x="1196" y="548" font-size="11" font-weight="700" fill="#14161a">规则本身也被证明</text>
+  <text x="1196" y="564" font-size="10" fill="#4d5462">lean/FiresSpec.lean 独立写规格，</text>
+  <text x="1196" y="578" font-size="10" fill="#4d5462">与 checks::fires_core 对账</text>
+  <text x="1196" y="596" font-size="10" fill="#2f7a55">640 组输入 × 10 条规则 = 6,400 条结论</text>
+  <text x="1196" y="612" font-size="9.5" fill="#8a8f99">规格侧刻意复制阈值字面量：引用实现就退化成自证</text>
+
+  <!-- 右栏 3：扩展点 -->
+  <rect x="1176" y="646" width="376" height="268" rx="10" fill="#fff" stroke="#b9c0cb"/>
+  <text x="1196" y="672" font-size="13" font-weight="800" fill="#14161a">未来扩展落在哪里</text>
+  <text x="1196" y="690" font-size="10.5" fill="#5a6270">加东西不必改判定，改判定不必改渲染</text>
+
+  <text x="1196" y="718" font-size="11" font-weight="700" fill="#1f4d75">换数据源</text>
+  <text x="1196" y="734" font-size="10" fill="#4d5462">实现 CatalogSource 即可，① 层一行不动</text>
+
+  <text x="1196" y="760" font-size="11" font-weight="700" fill="#1f4d75">加一条检查规则</text>
+  <text x="1196" y="776" font-size="10" fill="#4d5462">checks.rs 一处登记，报告 / 证明 / 前端</text>
+  <text x="1196" y="790" font-size="10" fill="#4d5462">自动跟上；同步规格再跑 parity</text>
+
+  <text x="1196" y="816" font-size="11" font-weight="700" fill="#1f4d75">加一个维度</text>
+  <text x="1196" y="832" font-size="10" fill="#4d5462">写成纯函数模块 + 单测，登记进</text>
+  <text x="1196" y="846" font-size="10" fill="#4d5462">PURE_MODULES，CI 立刻纳入门禁</text>
+
+  <text x="1196" y="872" font-size="11" font-weight="700" fill="#1f4d75">换前端 / 加接口</text>
+  <text x="1196" y="888" font-size="10" fill="#4d5462">web 零内部依赖可整块替换；api 只读</text>
+  <text x="1196" y="902" font-size="10" fill="#4d5462">加查询不动写路径</text>
+
+  <!-- 右栏底部红线 -->
+  <rect x="1176" y="928" width="376" height="58" rx="8" fill="#fdecea" stroke="#e9b3ad"/>
+  <text x="1196" y="948" font-size="11" font-weight="700" fill="#8f1d17">它不做什么</text>
+  <text x="1196" y="966" font-size="10" fill="#8f1d17">不评准确性（无权威源）· 不说成全量（样例级）</text>
+  <text x="1196" y="976" font-size="10" fill="#8f1d17">不给合规 / 权属结论 · 模型不参与取数</text>
+</svg>

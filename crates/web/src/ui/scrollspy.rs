@@ -7,6 +7,8 @@
 //! 章节集合来自 `state::anchors::Section` 的白名单，这里不另造一份名字：
 //! 地址栏 `?s=`、DOM id、导航链接三者必须是同一个字符串。
 
+// 四条判定都还没有运行时调用方（视图接线尚未落地），整模块豁免；理由见
+// `scripts/unsafe-allow-registry.txt`。
 #![allow(dead_code)]
 
 use crate::state::anchors::Section;

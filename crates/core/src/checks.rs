@@ -720,6 +720,28 @@ pub fn schema_mismatch(f: &Facts) -> bool {
 /// 分支与重构前的 `fires()` 一一对应，顺序不变。
 #[must_use]
 pub fn fires_core(kind: Kind, f: &PureFacts) -> bool {
+    fires_with(kind, f, &Thresholds::CURRENT)
+}
+
+/// 一次判定用到的阈值。除 `CURRENT` 外只出现在「换了策略重放」里（D110）：
+/// 同一批事实按两份阈值各算一遍，差出来的就是这次改政策的真实影响面。
+///
+/// 只放 `desc_min`。空值率阈值仍是 `from_facts` 造事实时算死的布尔——那样
+/// `PureFacts` 保持无浮点（Lean/Verus 的输入集不含 f64）；重放时换阈值只要在
+/// 造事实那一步用候选值算这个布尔即可。滞后阈值同理，目前不参与翻面对账。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Thresholds {
+    pub desc_min: usize,
+}
+
+impl Thresholds {
+    /// 当前生效值。与同名常量同源，改常量这里自动跟着变。
+    pub const CURRENT: Self = Self { desc_min: DESC_MIN };
+}
+
+/// 按给定阈值判一条规则。`fires_core` 是它绑当前阈值的简写。
+#[must_use]
+pub fn fires_with(kind: Kind, f: &PureFacts, t: &Thresholds) -> bool {
     match kind {
         Kind::SchemaCount => f.schema_kind == SchemaKind::ColumnCount,
         Kind::SchemaFieldSet => f.schema_kind == SchemaKind::FieldSet,
@@ -728,7 +750,7 @@ pub fn fires_core(kind: Kind, f: &PureFacts) -> bool {
         Kind::EmptyRateHigh => f.empty_rate_high,
         Kind::StoppedUpdate => f.stopped,
         Kind::OverdueClaim => f.overdue,
-        Kind::DescTooShort => f.desc_len < DESC_MIN,
+        Kind::DescTooShort => f.desc_len < t.desc_min,
         Kind::NoPreview => !f.has_preview,
         Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
     }

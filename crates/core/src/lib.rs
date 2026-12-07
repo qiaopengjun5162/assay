@@ -30,12 +30,14 @@ pub mod matrix;
 pub mod model;
 pub mod news_source;
 pub mod pack;
+pub mod policy;
 pub mod proof;
 pub mod provenance;
 pub mod raw_table;
 pub mod redact;
 pub mod scoring;
 pub mod single;
+pub mod toolchain;
 pub mod ui;
 pub mod util;
 

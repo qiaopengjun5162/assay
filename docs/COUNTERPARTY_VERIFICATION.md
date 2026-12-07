@@ -70,6 +70,63 @@ ID 重复）。两份空产物一律判 `2`——它们逐字段完全一致，�
 在勾选完成前，任何对外材料提到"可复核"，都只能指第 2 节那几条**命令存在且
 作者自己跑过**，不能指"已被第三方验证过"。这两句话不能互换。
 
+### 自测记录（不是对手方，按 START_HERE 第 4 节 A 表 T093 的赛期口径补）
+
+**先说清楚这是什么**：这是**作者本人以读者路径走了一遍**，用的命令与发给对手方的
+完全相同（系统自带 `shasum` / `cat` / `printf`，不碰我们的二进制、不读我们的代码）。
+它只能证明「读者拿到的字节能把封条算回来」，**不占第 3 节那个模板，也不算对手方记录**。
+对外只能写「作者按读者路径自测通过」，不能写「已获第三方验证」。
+
+- **谁**：作者本人（不是对手方）
+- **何时**：2026-12-07
+- **独立程度**：换了一批产物（`out-hzdata-smoke`，走 hzdata 线上接口）；命令集合与
+  对手方一致（只用 `shasum` / `cat` / `printf` / `sort` / `diff`）；**同一台机器**，
+  所以只能标自测
+- **验的哪一批**：`out-hzdata-smoke`（2026-12 赛事批次，5 条证据），用
+  `assay --out out-hzdata-smoke kit --dest <目录>` 出的最小复算包
+  （MANIFEST.sha256 + seals.txt + raw/，14 个文件 / 109.1 KB，不含可执行文件）
+- **用的命令**：
+
+  ```bash
+  cd <复算包目录> && shasum -a 256 -c MANIFEST.sha256
+  # 封条复算（RECOMPUTE.md 第二步原文，顺序不能换）
+  for d in raw/*/; do
+    id=$(basename "$d")
+    got=$( (cat "$d/detail.json"; printf '\n--split--\n'; cat "$d/preview.json") \
+      | shasum -a 256 | cut -d' ' -f1 )
+    printf '%s  %s\n' "$got" "$id"
+  done | sort > got.txt
+  sort seals.txt | diff - got.txt && echo "全部一致"
+  ```
+
+- **我们的结果**：`assay kit` 输出「5 条数据 / 14 个文件；原始字节 109.1 KB；不含可执行文件」
+- **对方的结果**（此处为同一会话的读者路径输出，原样贴）：
+
+  ```
+  seals.txt: OK
+  raw/S330000TAB0320210619000008/detail.json: OK
+  raw/S330000TAB0320210619000008/preview.json: OK
+  RECOMPUTE.md: OK
+  raw/S330000TAB0320210520000002/detail.json: OK
+  raw/S330000TAB0320210520000002/preview.json: OK
+  exit=0
+
+  全部一致
+  diff_exit=0
+  5            # got.txt 的行数
+  ```
+
+- **差异**：无（5 条封条全等；清单逐文件 `OK`，无 `FAILED`，无 `No such file`）
+- **结论**：一致
+
+**这条记录的边界**：它只说明「封条 = SHA-256(detail ‖ `\n--split--\n` ‖ preview)」
+这个合成关系能从原始字节独立算回来，且包内字节与清单一致。它**不**说明判定结论对，
+也**不**说明数据是真的——那两件事分别要重算判定、要权威源，见第 4 节开头那段括号外的话。
+
+另一条同日的线上侧记录在 `bash scripts/verify-live.sh`（四项全 OK，含从线上站点
+下载 `HuZoVx_QGmxtyEgbHu_Ulw==` 的证据、重算 `0edd12c6…41d6` 与页面记录逐字符一致），
+那一项补的是「线上的活站部署的就是仓库冻结版」，同样属于自测、不是对手方。
+
 ## 5. 为什么"待发生"也要写进文档
 
 把一个尚未发生的事实明写成"待发生"，比留白更诚实：留白会让读者以为忘了写，

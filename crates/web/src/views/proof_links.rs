@@ -14,10 +14,8 @@
 //! 与 `views::proof` 的 `theorem_id` / `theorem_href` 由测试逐字对账。dataset id 里
 //! 有 `+ / =`，必须逐字符编码，否则 `/` 会被浏览器当成路径分隔符。
 //!
-//! `TheoremJumps` 留给 W039 接详情页证明区；在接线前它没有运行时调用方，
-//! 用一处 `allow(dead_code)` 明确登记，理由见 `scripts/unsafe-allow-registry.txt`。
-
-#![allow(dead_code)]
+//! 证明区由 W039 接进详情页（`TheoremJumps` / `BackToDataLink` 已有运行时调用方），
+//! 本模块不再需要 `allow(dead_code)`。
 
 use crate::shell::{route_to_hash, Route};
 use crate::state::anchors::Section;

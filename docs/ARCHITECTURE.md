@@ -119,7 +119,10 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
   `threads` / `resume` / `ids`（不单取时写 `null`，不写空数组）+ `engine`：
   `version`（`CARGO_PKG_VERSION`）、`commit`（`build.rs` 构建时注入，工作区有未提交
   改动时带 `-dirty` 后缀，拿不到 git 时写 `unknown`）、`checks`（规则表指纹：
-  阈值 / 权重 / 计分方式或顺序任一处变化，这个值就变）。
+  阈值 / 权重 / 计分方式或顺序任一处变化，这个值就变）、`toolchain`（编译器身份，
+  D109：`rustc` 取 `-Vv` 首行含 commit、`target` 是编译目标 triple、`profile`、
+  `rustflags` 是实际生效的代码生成参数、`lockSha256` 是 `Cargo.lock` 的哈希、
+  `lean` 是证明用的 Lean 版本；全部构建期注入，运行时不回问本机工具链）。
 - **落盘是原子的**（T035，D80）：`catalog_snapshot.json` / `run.json` / `done.txt` 走
   「同目录临时文件 + rename」；`items.jsonl` 是「旧内容 + 新批次」写进临时文件后
   **一次 rename 提交**。中断只会得到「上一批」或「这一批」，不会得到半批 + 重复行。
@@ -541,9 +544,9 @@ GET /v1/datasets/{ext_id}/history
 | `proofs/<safe_id>.lean` | proof | lean（单数据集复核） | 可重生成；**合并入口仍是 `TopProofs.lean`** |
 | `proofs/index.json` | proof | check-proofs 目录模式 / 人 | 可重生成 |
 | `reports/<safe_id>.md` | single | 浏览器 / Pages | 可重生成 |
-| `web/data.json` | export | 前端 | 可重生成 |
+| `web/data.json` | export | 前端 | 可重生成；顶层 `format` 是行契约版本，前端拒收比自己新的（D108） |
 | `web/manifest.json` | bundle-manifest | verify-bundle / 人 | **批次身份**：产物变一个字节它就变 |
-| `index.json` | export（`--split`） | 前端列表页 | 可重生成，**字段集≈未来 API 的 DTO** |
+| `index.json` | export（`--split`） | 前端列表页 | 可重生成，**字段集≈未来 API 的 DTO**；`format` 跟 `data.json` 走 |
 | `shards/NN.json` | export（`--split`） | 前端详情页 | 可重生成，按需加载 |
 | `crates/web/dist` | trunk | 浏览器 / Pages | 可重生成 |
 | `baseline/summary.json` | drift（`--write-baseline`） | drift | **对照系，只随 PR 合并前进** |

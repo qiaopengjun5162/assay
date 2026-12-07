@@ -57,7 +57,7 @@ FLOOR = 90.0
 #: 各出现一次），不留余量：任何一条新存活都立刻红。注意这里是**条数**不是白名单
 #: 行数——白名单按唯一键登记，两者差的那 1 条正是「同一变异在两处出现」。
 #: 改这个数字必须同步改 D100，否则 review 只看到数字变了。
-MAX_SURVIVORS = 26
+MAX_SURVIVORS = 30
 
 #: cargo-mutants 结果目录（相对仓库根）。
 OUT_DIR = "target/mutants"

@@ -20,8 +20,6 @@
 //! 成功/失败只差语气，不差结构：同一张卡，描边色、图标与读屏前缀（「完成」/「失败」）
 //! 三处一起变。只靠颜色的话，色觉异常与灰度打印下两种回执就是一样的。
 
-#![allow(dead_code)]
-
 use crate::ui::copy::toast as text;
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -167,6 +165,7 @@ impl ToastQueue {
     }
 
     /// 排队中的条数（测试与调试用）。
+    #[allow(dead_code)]
     pub fn pending_len(&self) -> usize {
         self.pending.len()
     }
@@ -187,12 +186,6 @@ impl ToastQueue {
             self.visible.push(next);
         }
         true
-    }
-
-    /// 清空两端。
-    pub fn clear(&mut self) {
-        self.visible.clear();
-        self.pending.clear();
     }
 }
 

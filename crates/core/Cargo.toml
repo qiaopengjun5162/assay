@@ -20,3 +20,7 @@ flate2 = "1"
 
 [dev-dependencies]
 serde_json = { workspace = true }
+
+# 构建脚本要给 `Cargo.lock` 算指纹（D109）；sha2 本来就在依赖树里，不新增传递依赖。
+[build-dependencies]
+sha2 = { workspace = true }

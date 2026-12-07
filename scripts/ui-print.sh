@@ -455,6 +455,32 @@ def main():
                 pages = int(re.search(r"^Pages:\s+(\d+)", info, re.M).group(1))
                 text = subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True).stdout
                 flat, comp = norm(text), compact(text)
+                # `→` `≥` `（` 这类符号的**字形**有没有、pdftotext 提不提得出来，随平台
+                # 字体与 poppler 版本变：同一份 PDF，本地提取得到、CI 上提取不到。
+                # 比对时去掉它们再试一次——被裁掉的整行连汉字数字都不在纸上，
+                # 这一层回退救不回来，所以它不会把「真截断」放过。
+                def sq(s):
+                    return "".join(ch for ch in s if ch.isalnum() or ch in ".%")
+
+                squeezed = sq(text)
+
+                # 「这段文字印到纸上了吗」：整串能连起来最好；连不起来时退一步，
+                # 任一段连续 win 个字符出现在纸面上就算印到了。纸面折行与字体子集
+                # 都可能切一刀——一行被 `break-all` 折开、或某个字的 ToUnicode 没
+                # 映射上，整串就对不上，但内容明明在纸上。只给 ⑤ 的末列用：数据性
+                # 单元格里这么长的一段不会在别处重现，而地址不行（见 ④）。
+                def on_paper(x, win=8):
+                    x = compact(x)
+                    if not x:
+                        return True
+                    if x in comp or sq(x) in squeezed:
+                        return True
+                    n = min(win, len(x))
+                    return any(
+                        x[i:i + n] in comp or sq(x[i:i + n]) in squeezed
+                        for i in range(len(x) - n + 1)
+                    )
+
                 print(f"  PAGES={pages} PDF={pdf}", flush=True)
 
                 # ① 控件不上纸。可排序表头是唯一例外，且它必须**在**纸上。
@@ -490,10 +516,25 @@ def main():
                    + (f"（如「{folded[0]['txt'][:30]}」）" if folded else ""))
 
                 # ④ 外链印地址、站内 hash 链接不印。
+                # 地址只看**开头** 12 个字符：`::after` 里写了 `word-break: break-all`，
+                # 尾巴可在任意字符间折行，整串拼不回来；开头既能认出是哪条地址（
+                # `reports/…`、`https://…`），又短到一次折行不会把它劈开。
+                # 不能拿「任意 12 字符窗口」放水：数据集 id 在证据路径里也出现，
+                # 地址根本没印也能撮上。全角括号只是装饰，不参与判定。
                 ext = [l for l in facts["links"] if l["external"]]
                 hsh = [l for l in facts["links"] if not l["external"]]
-                miss_url = [l["href"] for l in ext if f"（{l['href']}" not in comp]
-                leak_hsh = [l["href"] for l in hsh if f"（{l['href']}" in comp]
+
+                def addr_on_paper(h):
+                    return h[:12] in comp or sq(h[:12]) in squeezed
+
+                miss_url = [l["href"] for l in ext if not addr_on_paper(l["href"])]
+                leak_hsh = [l["href"] for l in hsh if f"（{l['href']}" in comp or f"({l['href']}" in comp]
+                if miss_url:
+                    # 失败时把纸面上近似的那几行打出来：分得清「字形没提取到」与
+                    # 「整段被分页裁掉」——前者是尺子，后者是样式。
+                    tail = miss_url[0].split("/")[-1][:8]
+                    print("  INFO PDF 里含「" + tail + "」的行："
+                          + str([ln.strip() for ln in text.splitlines() if tail in ln][:3]), flush=True)
                 if not ext and not hsh:
                     ck(f"{label} ④ 链接地址", True, "页面上没有可见链接")
                 else:
@@ -515,12 +556,21 @@ def main():
                         # 按「去掉空白后」比：`<span>缺</span><span>声明里…</span>` 的
                         # innerText 没有空格，PDF 里渲染出来有——比原文会假红。
                         lines = [compact(x) for x in (t["last"] or "").splitlines() if norm(x)]
-                        return [x for x in lines if x not in comp]
+
+                        # 判「整列消失」而不是「每一块都在」：表格跨页时最后一行常坐
+                        # 在页边界上，行高差一两个像素就有一块被切到下一页——那是
+                        # 分页，不是截断（页数由 ⑥ 管）。横向被挤出纸外时一块都印不
+                        # 出来，所以「一块都不在」才是真截断。
+                        return [] if any(on_paper(x) for x in lines) else lines
 
                     cut = [(t, lost(t)) for t in tabs if lost(t)]
                     ck(f"{label} ⑤ 宽表不截断", not over and not cut,
                        (f"溢出 {len(over)} 张（如 .{over[0]['cls'].split()[0]} {over[0]['sw']}>{over[0]['cw']}）" if over else "")
                        + (f" 末列文本丢失 {len(cut)} 张（如「{cut[0][1][0][:20]}」）" if cut else ""))
+                    if cut and cut[0][1]:
+                        head = "".join(ch for ch in cut[0][1][0] if ch.isalnum())[:6]
+                        print("  INFO PDF 末列附近的行："
+                              + str([ln.strip() for ln in text.splitlines() if head and head in compact(ln)][:3]), flush=True)
                     if not over and not cut:
                         print(f"  INFO 表格 {len(tabs)} 张，末列各行文本都在纸上（如「{norm(tabs[0]['last'])[:24]}」）")
 

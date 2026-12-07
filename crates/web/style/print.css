@@ -124,6 +124,18 @@
     print-color-adjust: economy;
   }
 
+  /* 动效不跟到纸上。深色主题的 `.board` / `.hero` 挂的是 `assay-rise … both`，
+   * 起始帧是 `opacity: 0`；打印渲染会把这套动画从头再跑一遍，截到时刚好停在
+   * 半透明那一帧——纸上整块榜单的字变成 51% 灰，`pdftoppm` 量得出「有字」却读
+   * 不清。调短时长治不了：纸上没有时间轴，只有「这一帧」和「下一帧」。
+   * 与 `motion.css` 的 reduced-motion 口径一致：不是把它放慢，是不让它发生。 */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
   /* 主按钮是全站唯一的实心块。纸上一整条黑底白字像没擦干净的界面，
    * 改用 2px 描边 + 加粗：仍是唯一的主次信号，墨量却只有一行。 */
   .btn {

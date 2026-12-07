@@ -844,7 +844,7 @@ fn stopped_reason(lag: Option<i64>) -> String {
 /// 两者不一致时以实际为准：
 /// - 接口给了、里面是空的 → 读者拿到的就是一张表头；
 /// - 平台说没有、却实际取到了行 → 读者确实拿到了样例，仍算可预览。
-/// 2026-12-07 实测后者占 3706 条里的 3576 条，只看标志会把它们误标成「无样例」。
+///   2026-12-07 实测后者占 3706 条里的 3576 条，只看标志会把它们误标成「无样例」。
 fn access_text(has_preview: i64, sample_rows: usize) -> String {
     match (has_preview == 1, sample_rows) {
         (true, 0) => text::PREVIEW_HEADER_ONLY.to_string(),

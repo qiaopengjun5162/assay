@@ -82,9 +82,22 @@ if [ ! -x "$BIN" ]; then
   echo "找不到 $BIN；先 cargo build --release -p assay" >&2
   exit 2
 fi
+# 默认快照按「B 段真能跑」来挑：需要一个含 proofs.json 的完整 out 目录。
+# 写死某个批次名会在批次换掉后静默指向不存在的目录，那条验收条件
+# （`bash scripts/offline-rehearsal.sh` 退出 0）就跟着变成一句假话；报错里举的
+# 例子也不能再写一个没人产出过的目录名。显式 --snapshot 仍然优先，且不改判据：
+# 传一个缺 proofs.json 的快照照样跑 A 段、把 B 段的缺口如实报出来。
+if [ ! -d "$SNAPSHOT" ]; then
+  for d in $(ls -dt "$ROOT"/out-* 2>/dev/null); do
+    if [ -f "$d/proofs.json" ] && [ -f "$d/items.jsonl" ] && [ -f "$d/evidence.json" ]; then
+      SNAPSHOT="$d"
+      break
+    fi
+  done
+fi
 if [ ! -d "$SNAPSHOT" ] || [ ! -f "$SNAPSHOT/items.jsonl" ] || [ ! -f "$SNAPSHOT/evidence.json" ]; then
   echo "快照目录不完整：$SNAPSHOT（需要 items.jsonl 与 evidence.json）" >&2
-  echo "用 --snapshot 指一个跑完整的 out 目录，例如 out-hzdata-20261204" >&2
+  echo "用 --snapshot 指一个跑完整的 out 目录（例如 just smoke 产出的 out-smoke）" >&2
   exit 2
 fi
 

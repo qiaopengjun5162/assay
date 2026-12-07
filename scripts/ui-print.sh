@@ -336,11 +336,18 @@ FACTS = """(() => {
 
 
 def gray_stats(pdf, pages):
-    """逐页灰度：均值、暗像素占比。pdftoppm 出 PGM（P5），自己解，不引 PIL。"""
+    """逐页灰度：均值、暗像素占比。pdftoppm 出 PGM（P5），自己解，不引 PIL。
+
+    150 dpi 而不是 60：11px 的小字在 60 dpi 下只剩七像素高，笔画被抗锯齿摊
+    成中间灰，能落到 96 以下的像素极少——笔画粗细与 hinting 一差（macOS 的
+    字体 ↔ CI 的 Linux 字体），同一份产物就量出 1.1% 对 0.14%，差八倍。判据
+    要的是「纸上有黑字」，量的却成了字体渲染。150 dpi 下笔画有实心的核，再
+    往上（300）几乎不再变，两个平台量的是同一件事。
+    """
     out = []
     for p in range(1, pages + 1):
         stem = str(pdf.with_suffix("")) + f".p{p}"
-        subprocess.run(["pdftoppm", "-gray", "-r", "60", "-f", str(p), "-l", str(p), str(pdf), stem],
+        subprocess.run(["pdftoppm", "-gray", "-r", "150", "-f", str(p), "-l", str(p), str(pdf), stem],
                        check=True, capture_output=True)
         pgm = next(iter(sorted(pdf.parent.glob(pdf.stem + f".p{p}*.pgm"))), None)
         if pgm is None:
@@ -499,6 +506,9 @@ def main():
                        else f"其余控件 {len(facts['hidden'])} 个都没上纸，可排序表头 {len(sort_btns)} 个留着")
 
                 # ② 白底黑字：背景均值接近白，暗像素是少数但不是 0（有字）。
+                # 下限 0.3% 在 150 dpi 下留了五倍余量（实测最稀的一页 1.7%），
+                # 而「字被压成半透明」（打印把入场动画重跑一遍那类故障，51% 灰）
+                # 一个像素都到不了 96，仍然判红。
                 stats = gray_stats(pdf, pages)
                 worst = min((s[0] for s in stats if s), default=0)
                 dark_fracs = [s[1] for s in stats if s]
@@ -506,7 +516,8 @@ def main():
                 most_ink = max(dark_fracs, default=0)
                 ok_bg = worst >= 235 and ink >= 0.003 and most_ink <= 0.30
                 ck(f"{label} ② 白底黑字", ok_bg,
-                   f"最暗页均值 {worst:.0f}（要 ≥235）、暗像素均值 {ink * 100:.2f}%（要 0.3%~30%）、单页最多 {most_ink * 100:.2f}%（要 ≤30%）")
+                   f"最暗页均值 {worst:.0f}（要 ≥235）、暗像素均值 {ink * 100:.2f}%（要 0.3%~30%）、单页最多 {most_ink * 100:.2f}%（要 ≤30%）"
+                   + ("" if ok_bg else "；逐页暗像素：" + str([round(x * 100, 2) for x in dark_fracs])))
 
                 # ③ 折叠全展开：每条 details 的正文都得在 PDF 文本里。
                 det = facts["details"]

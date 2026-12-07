@@ -553,6 +553,8 @@ PY
 
 # 视图表与 Route 枚举同序（ui-shots / ui-theme 用的是同一张表，改一处要一起改）。
 # 详情页取的是有 4 列声明、3 列样例、带逐列对照的那一条：纸面上有结论也有表。
+# compare 的就绪标记不是 `.cmp`：那个根容器在数据到手前就渲染，等到的是「缺批」
+# 空态（完整表格与空态的页数、末列文本都不一样）——见 ui-geom.sh 里的同名注释。
 VIEWS_ALL='list:/#/:.board .row a.rowlink
 detail:/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D:.detail-title
 proof:/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D:.pass-card
@@ -560,7 +562,7 @@ dept:/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80:.board .row 
 depts:/#/depts:.deptcard
 proofs:/#/proofs:.board .row a.rowlink
 checks:/#/checks:.checktable tbody tr
-compare:/#/compare:.cmp'
+compare:/#/compare:#cmp-a option'
 
 pick_rows() { # 用 --only 过滤；未知视图名当场红，不静默少跑
   local want="${1:-}"

@@ -562,7 +562,8 @@ dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row 
 depts|/#/depts|.deptcard
 proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr
-compare|/#/compare|.cmp
+# 不是 `.cmp`：根容器在数据到手前就渲染，等到的是「缺批」空态（见 ui-geom.sh 同名注释）。
+compare|/#/compare|#cmp-a option
 ROWS
 
 if [[ -n "$ONLY" && -z "$matched" ]]; then

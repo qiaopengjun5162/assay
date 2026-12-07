@@ -51,16 +51,28 @@ pub fn focus_by_id(id: &str) -> bool {
     dom::element_by_id(id).is_some_and(|el| focus(&el))
 }
 
-/// 等一个事件循环再按 id 聚焦，且**不滚动**——给「刚渲染、还没进 DOM」的落点用。
+/// 等事件循环再按 id 聚焦，且**不滚动**——给「刚渲染、还没进 DOM」的落点用。
 ///
 /// 滚到哪由调用方（滚动那一步）决定；聚焦若再按浏览器自己的规则滚一次，
 /// 两段动画会互相打断。
+///
+/// 等的是**有上限的几帧**，不是一帧：详情页的结论段要等数据分支跑完才进 DOM，
+/// 慢机器上一帧不够，焦点就留在 `<body>` 上——用键盘的人于是从页首重走。
+/// 真有元素（列几十跳）和被顶回 body 是两种体验，重试几次比一次不中好。
 pub fn focus_by_id_after_tick(id: &str) {
-    let id = id.to_string();
-    dom::after_tick(move || {
-        if let Some(el) = dom::element_by_id(&id) {
+    focus_by_id_with_retries(id.to_string(), FOCUS_RETRIES);
+}
+
+/// 重试上限。约十几毫秒的窗口：够慢设备追上渲染，又不至于久到跟读者抢焦点。
+const FOCUS_RETRIES: usize = 12;
+
+fn focus_by_id_with_retries(id: String, left: usize) {
+    dom::after_tick(move || match dom::element_by_id(&id) {
+        Some(el) => {
             focus_without_scroll(&el);
         }
+        None if left > 0 => focus_by_id_with_retries(id, left - 1),
+        None => {}
     });
 }
 

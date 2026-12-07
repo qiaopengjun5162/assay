@@ -6,6 +6,7 @@ pub mod breadcrumb;
 pub mod command;
 pub mod copy;
 pub mod copy_button;
+pub mod critical_css;
 pub mod dataset_row;
 pub mod density;
 pub mod drawer;

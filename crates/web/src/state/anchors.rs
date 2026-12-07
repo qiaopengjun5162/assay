@@ -28,7 +28,7 @@
 //! 那两处继续各用各的解析；共用的只有「滚到哪个 id」这一步。
 
 use crate::shell::{
-    hash_query_string, scroll_to_id_after_render, scroll_to_id_instant, urlencoding,
+    hash_query_string, route_to_hash, scroll_to_id_after_render, scroll_to_id_instant, Route,
 };
 
 /// 详情页上可以在地址栏里点名的段落。
@@ -130,9 +130,13 @@ impl Section {
     /// 这一段的直链：`#/detail/<id>?s=<key>`。
     ///
     /// 数据集 id 要按 URL 编码（里面有 `+ / =`），段落名是白名单里的纯小写 ASCII，
-    /// 不需要编码。
+    /// 不需要编码。视图地址由路由表拼，这里只补查询串。
     pub(crate) fn href(self, dataset_id: &str) -> String {
-        format!("#/detail/{}?s={}", urlencoding(dataset_id), self.key())
+        format!(
+            "{}?s={}",
+            route_to_hash(&Route::Detail(dataset_id.to_string())),
+            self.key()
+        )
     }
 }
 
@@ -187,13 +191,21 @@ fn reduced_motion() -> bool {
     crate::platform::dom::prefers_reduced_motion()
 }
 
-/// 页面载入时按 `?s=` 定位；没写或写错就什么都不做（停在页首）。
+/// 页面载入时按 `?s=` 定位；没写或写错就什么都不做（停在页首），返回 `false`。
 ///
 /// 抽成一个函数而不是让每个视图自己写 `if let`：三个视图各写一遍，
 /// 就会出现「详情页认 `?s=`、别的页不认」这种没人能一眼看出来的差异。
-pub(crate) fn jump_from_address_bar() {
-    if let Some(section) = from_query(&hash_query_string()) {
-        scroll_to(section);
+///
+/// 返回值给调用方一个「这一页有人管落点了吗」的判据：从目录点进详情时焦点还在
+/// `<body>` 上，用键盘的人要 Shift+Tab 反着走几十跳才出得去；没写 `?s=` 时由视图
+/// 把焦点落在第一段，返回真则说明已经落在指定段上，别再抢。
+pub(crate) fn jump_from_address_bar() -> bool {
+    match from_query(&hash_query_string()) {
+        Some(section) => {
+            scroll_to(section);
+            true
+        }
+        None => false,
     }
 }
 

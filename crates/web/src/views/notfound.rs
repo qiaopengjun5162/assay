@@ -12,7 +12,7 @@
 //!
 //! 文案全部来自 `ui/copy::notfound`，本文件不留中文字面量。
 
-use crate::shell::{scroll_to_id_after_render, Route};
+use crate::shell::{route_to_hash, scroll_to_id_after_render, Route};
 use crate::ui::copy::notfound as text;
 use leptos::prelude::*;
 
@@ -61,12 +61,14 @@ pub(crate) fn notfound_view(route: RwSignal<Route>, bad_path: String) -> impl In
                     .enumerate()
                     .map(|(i, e)| {
                         let anchor = e.anchor;
+                        // 出口地址由路由表拼（`Route::List`），这里不再抄一份 `#/`。
+                        let href = route_to_hash(&Route::List);
                         // 第一个是主出口，拿全站唯一的强调底；第二个是次出口，
                         // 保留描边——两个都是实心按钮时读者要先读字才知道往哪点。
                         let class = if i == 0 { "btn btn-primary" } else { "btn" };
                         view! {
                             <li>
-                                <a class=class href="#/" on:click=move |_| {
+                                <a class=class href=href on:click=move |_| {
                                     route.set(Route::List);
                                     // 视图是现渲染的，立刻滚是滚个空：等一帧，见 shell 的注释。
                                     scroll_to_id_after_render(anchor);

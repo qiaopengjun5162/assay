@@ -24,33 +24,4 @@
   margin-top: var(--s-6);
 }
 
-/* 跳过导航：平时藏在视口之上，键盘按到才落下来。
- *
- * `position: absolute` 挂在 .wrap 上（它是 `position: relative`），所以横向
- * 左端与内容栏对齐，而不是贴着窗口边缘。`top: -48px` 是**藏起来**的手段：
- * 只用 `clip` 或视觉隐藏的话，Tab 到它时读者看不见自己落到了哪。
- *
- * 它必须是页面上第一个可 Tab 的东西（标记上排在 header 之前）。只剩 CSS 时，
- * 视觉上的第一个焦点与实际焦点顺序会各说各的。
- */
-.skip {
-  position: absolute;
-  left: 12px;
-  top: -48px;
-  z-index: 10;
-  background: var(--ink);
-  color: var(--bg);
-  padding: var(--p-10) var(--p-14);
-  border-radius: 0 0 8px 8px;
-  font-size: var(--fs-px-14);
-  font-weight: 600;
-}
-.skip:focus {
-  top: 0;
-  text-decoration: none;
-}
-
-/* main 被程序化聚焦时不要画描边——跳过来是为了读内容，不是为了看框。 */
-main:focus {
-  outline: none;
-}
+/* 跳过导航与焦点环都在 `base/a11y.css`：环是整站的约定，不是骨架的几何。 */

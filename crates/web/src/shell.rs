@@ -17,70 +17,14 @@ use leptos::prelude::*;
 // 搬家不改二十几处引用；每一行都是 `pub(crate) use`，**没有第二份实现**——
 // 两份实现的后果不是报错，而是某天只改了一处，两个页面开始给出不同的数字。
 pub(crate) use crate::format::num::fmt_num;
+pub(crate) use crate::state::router::{parse_route, route_to_hash, Route};
 pub(crate) use crate::state::url::{
-    decode, hash_query_page, hash_query_string, query_page, query_value, set_page_in_hash,
+    hash_query_page, hash_query_string, query_page, query_value, set_page_in_hash,
     set_query_in_hash, urlencoding,
 };
 
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Route {
-    List,
-    Detail(String),
-    Proof(String),
-    Dept(String),
-    Depts,
-    Proofs,
-    Checks,
-    /// 批次对比（`#/compare?a=…&b=…`）。两批的参数走查询串：日期只有数字与连字符，
-    /// 不必占路径段，也让「只有一页」的路由不用再学带参数的形式。
-    Compare,
-    /// 认不出来的路径。**不再**落回 `List`：落回榜单会让读者以为地址是有效的，
-    /// 只是内容不对；之后他照那个形状再写一遍，还是错。视图在 `views/notfound.rs`。
-    NotFound,
-}
-
-pub(crate) fn parse_route(hash: &str) -> Route {
-    let h = hash.trim_start_matches('#').trim_start_matches('/');
-    // 先把 query 整段剥掉，再拿路径做匹配。
-    //
-    // 原来是各分支自己 `split('?')`，而 `depts` / `proofs` / `checks` 三个分支
-    // 拿的是**精确相等**：`#/depts?dp=2` 不等于 `"depts"`，一路滑到末尾变成
-    // `Route::List`。表现出来的症状是「点了部门页的下一页，页面跳回榜单」——
-    // 而链接本身看着完全正常。剥一次就够，不给下一个分支留同样的坑。
-    let path = h.split('?').next().unwrap_or("");
-    if let Some(rest) = path.strip_prefix("detail/") {
-        return Route::Detail(decode(rest));
-    }
-    if let Some(rest) = path.strip_prefix("proof/") {
-        return Route::Proof(decode(rest));
-    }
-    if let Some(rest) = path.strip_prefix("dept/") {
-        // 部门名里有中文和空格，链接里是 encodeURIComponent 过的
-        return Route::Dept(decode(rest));
-    }
-    if path == "checks" {
-        return Route::Checks;
-    }
-    // 批次对比：两批在查询串里（`?a=…&b=…`），路径只要认得出这一页。
-    // 缺参数也照样进视图——「缺 A 批」这句话得由视图说，路由不该替它拒绝。
-    if path == "compare" {
-        return Route::Compare;
-    }
-    // 列表级视图：部门榜 / 证明索引。放在单条路由之后，避免吃掉 detail/dept 前缀。
-    if path == "depts" {
-        return Route::Depts;
-    }
-    if path == "proofs" {
-        return Route::Proofs;
-    }
-    // 空路径是首页：`#`、`#/`、`#/?p=20` 都是它。
-    if path.is_empty() {
-        return Route::List;
-    }
-    // 剩下的都认不出来。落 `NotFound`，由 `views/notfound.rs` 明说「这条链接不存在」。
-    // 此前这里回 `Route::List`，链接打错和首页长得一模一样，读者只会觉得「页面内容不对」。
-    Route::NotFound
-}
+// 路由的表、解析与拼接全在 `state::router`（W081）：模型与地址只有一处，
+// 这里只转发。调用方写 `shell::Route` 的老读点照旧，搬家的代价不散给二十几处引用。
 
 /// `platform::dom::window()` 的转发：调用方既有 `shell::window()`，也有平台层直取，
 /// 这里只负责把老的读点留在原处（W039 之后接着做 W005，别为了改名再扫一遍全仓）。
@@ -173,9 +117,9 @@ pub(crate) const RULE_IDS: &[&str] = &[
     RULE_SCHEMA_COUNT,
 ];
 
-/// 某个规则在规则视图里的地址。
+/// 某个规则在规则视图里的地址。视图地址由路由表拼，规则 id 只是查询串。
 pub(crate) fn rule_href(check_id: &str) -> String {
-    format!("#/checks?hl={check_id}")
+    format!("{}?hl={check_id}", route_to_hash(&Route::Checks))
 }
 
 /// 分页条：报清「第几条到第几条 / 共几条」，再给翻页。
@@ -378,7 +322,7 @@ pub(crate) struct RowParts {
 /// 把一行拆成可复用的几段。`query` 只用于高亮命中段；没有搜索上下文的列表传空串。
 pub(crate) fn row_parts(r: &Row, query: &str) -> RowParts {
     let id = r.id.clone();
-    let href = format!("#/detail/{}", urlencoding(&id));
+    let href = route_to_hash(&Route::Detail(id.clone()));
     // 名称与部门是行里唯一可见的两段可搜文本，命中就标在这两段上。
     let name_runs = crate::select::highlight::segments(&r.name, query);
     let dept_runs = crate::select::highlight::segments(&r.dept, query);
@@ -767,76 +711,6 @@ mod tests {
         for lie in ["证明数据没问题", "保证数据为真", "绝对准确"] {
             assert!(!joined.contains(lie), "边界声明出现了虚假承诺: {lie}");
         }
-    }
-
-    // 部门名里有中文和空格，链接是 encodeURIComponent 过的。
-    // 这条路径一旦解析错，页面上会显示一串 %E5%AE%81…，而且不报错。
-    #[test]
-    fn dept_route_decodes_percent_escapes() {
-        assert_eq!(
-            parse_route("#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80"),
-            Route::Dept("宁波市统计局".into())
-        );
-    }
-
-    #[test]
-    fn dept_route_drops_query_string() {
-        assert_eq!(parse_route("#/dept/foo?x=1"), Route::Dept("foo".into()));
-    }
-
-    // `dept/` 与 `detail/` 都以 d 开头，改前缀顺序时容易互相吃掉。
-    #[test]
-    fn detail_route_still_wins_over_dept() {
-        assert_eq!(parse_route("#/detail/abc"), Route::Detail("abc".into()));
-        assert_eq!(parse_route("#/proof/abc"), Route::Proof("abc".into()));
-    }
-
-    #[test]
-    fn dept_without_slash_is_not_a_dept_page() {
-        // 缺斜杠认不出是哪一条，交给 404；空 hash 仍然是首页。
-        assert_eq!(parse_route("#/dept"), Route::NotFound);
-        assert_eq!(parse_route(""), Route::List);
-        assert_eq!(parse_route("#/"), Route::List);
-    }
-
-    // 顶栏两个新入口必须能解析，否则点「部门」「证明」只会回到榜单。
-    #[test]
-    fn index_routes_parse() {
-        assert_eq!(parse_route("#/depts"), Route::Depts);
-        assert_eq!(parse_route("#/proofs"), Route::Proofs);
-    }
-
-    // 单条路由不能被列表路由吃掉：`dept/` 前缀 must win over `depts`。
-    #[test]
-    fn single_item_routes_win_over_index_routes() {
-        assert_eq!(parse_route("#/dept/foo"), Route::Dept("foo".into()));
-        assert_eq!(parse_route("#/proof/foo"), Route::Proof("foo".into()));
-    }
-
-    /// 列表级视图带上 query 之后**必须还是它自己**。
-    ///
-    /// 这是页号进地址栏的前提：`#/depts?dp=2` 曾一路滑到 `Route::List`，
-    /// 症状是「点了部门页的下一页，页面跳回榜单」，而链接看起来完全正常——
-    /// 只有 `depts` / `proofs` / `checks` 三个分支拿精确相等做判断，踩得到。
-    #[test]
-    fn index_routes_survive_a_query_string() {
-        assert_eq!(parse_route("#/depts?dp=2"), Route::Depts);
-        assert_eq!(parse_route("#/proofs?pp=16"), Route::Proofs);
-        assert_eq!(parse_route("#/checks?x=1"), Route::Checks);
-        assert_eq!(parse_route("#/?p=20"), Route::List);
-        assert_eq!(parse_route("#/detail/abc?p=3"), Route::Detail("abc".into()));
-    }
-
-    /// 对比页：两批在查询串里，路由必须认得出这一页；**缺参数也要进**，
-    /// 「缺哪一批」由视图说，路由替它拒绝的话读者只会看到 404。
-    #[test]
-    fn compare_route_parses_with_and_without_its_batches() {
-        assert_eq!(parse_route("#/compare"), Route::Compare);
-        assert_eq!(
-            parse_route("#/compare?a=2026-11-14&b=2026-11-21"),
-            Route::Compare
-        );
-        assert_eq!(parse_route("#/compare?b=2026-11-21"), Route::Compare);
     }
 
     // ---- T042：首屏「字段对照有效性」 ----

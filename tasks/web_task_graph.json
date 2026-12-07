@@ -1381,7 +1381,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "视图切换过渡",
       "why": "换页是白屏一闪。用 View Transitions 做淡入，不支持时立即切换，不能为了动效牺牲可用性。",
       "files": [
@@ -1580,7 +1580,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "路由定义只剩一处",
       "why": "路由现在三处维护：枚举、kind_name、ALL_KINDS。新增一个视图要改三处，漏一处不会报错，只会少一个入口。",
       "files": [

@@ -19,7 +19,7 @@
 
 #![allow(dead_code)]
 
-use crate::shell::urlencoding;
+use crate::shell::{route_to_hash, Route};
 use crate::state::anchors::Section;
 use crate::ui::copy::proof_links as text;
 use crate::views::proof::Theorem;
@@ -44,9 +44,13 @@ pub(crate) fn theorem_anchor_id(name: &str) -> String {
     format!("theorem-{name}")
 }
 
-/// 数据 → 定理：跳到证明页的这一行。
+/// 数据 → 定理：跳到证明页的这一行。视图地址由路由表拼，参数（数据集 id）由它编码。
 pub(crate) fn theorem_link_href(dataset_id: &str, name: &str) -> String {
-    format!("#/proof/{}?t={}", urlencoding(dataset_id), name)
+    format!(
+        "{}?t={}",
+        route_to_hash(&Route::Proof(dataset_id.to_string())),
+        name
+    )
 }
 
 /// 一条定理的跳转信息。

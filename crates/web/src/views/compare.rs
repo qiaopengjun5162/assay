@@ -339,7 +339,10 @@ pub(crate) fn initial(query: &str, choices: &[String]) -> (Option<String>, Optio
 
 /// 分享链接。两批都进地址，路由本身是 `#/compare`。
 pub(crate) fn href_for(a: &str, b: &str) -> String {
-    crate::state::url::merge_query("#/compare", &[(KEY_A, Some(a)), (KEY_B, Some(b))])
+    crate::state::url::merge_query(
+        &crate::shell::route_to_hash(&crate::shell::Route::Compare),
+        &[(KEY_A, Some(a)), (KEY_B, Some(b))],
+    )
 }
 
 /// 「同批」提示的正文：把那个日期说出来，并给一句怎么换。

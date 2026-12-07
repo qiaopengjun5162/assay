@@ -78,6 +78,7 @@ GATES=(
   "check-cli-json-selftest|self|JSON 单文档契约的自测"
   "check-cli-json|covered-by|反例由 check-cli-json-selftest 覆盖"
   "merge-guard-selftest|self|合并前置门禁自带 --selftest：九组输入里七组必须红，干净 PR 不误杀"
+  "check-main-selftest|self|合入后核验自带 --selftest：十二组输入里十组必须红（cancelled / timed_out / failure / 排队 / 还在跑 / 没有 run / 没有判定 job / 新轮 cancelled / run 属于别的提交 / 快照坏），干净轮与判定 skipped 的文档轮不误杀"
   "check-terms-selftest|self|术语扫描器的自测"
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
   "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"
@@ -507,14 +508,21 @@ PY
   # ⑭ 真材料里的数字：改错一位要红、少一条标注也要红（两条路分两次验）
   LOCAL_CASES+=("check-claims")
   protect docs/SUBMISSION.md
-  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：没找到带标注的 24,322"; exit 1; }
+  python3 - <<'PY' || { bad claim-wrong-number "样本没造出来：文档里没有带标注的千分位数"; exit 1; }
 import pathlib
+import re
 
 p = pathlib.Path("docs/SUBMISSION.md")
 t = p.read_text(encoding="utf-8")
-t2 = t.replace("24,322<!--claim", "24,321<!--claim", 1)
+# 不写死某个数：换批之后 24,322 会变成 24,295，样本跟着失效，看着像门禁坏了。
+# 取文档里第一个「带千分位 + claim 标注」的数，把它 +1 造一个必然对不上的值。
+m = re.search(r"(\d{1,3}(?:,\d{3})+)(<!--\s*claim:)", t)
+if not m:
+    raise SystemExit("没找到带标注的千分位数，样本不成立")
+wrong = f"{int(m.group(1).replace(',', '')) + 1:,}"
+t2 = t[: m.start(1)] + wrong + t[m.end(1) :]
 if t2 == t:
-    raise SystemExit("没找到带标注的 24,322，样本不成立")
+    raise SystemExit("替换没生效，样本不成立")
 p.write_text(t2, encoding="utf-8")
 PY
   run_expect claim-wrong-number 1 "数字对不上" -- python3 scripts/check-claims.py

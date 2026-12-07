@@ -198,6 +198,18 @@ pub fn is_stopped_cycle(raw: &str) -> bool {
 pub const LAG_WARN_DAYS: i64 = 90;
 pub const LAG_LONG_DAYS: i64 = 365;
 
+/// 「天数是否超过阈值」的唯一比较点：严格大于，恰好等于不算。
+///
+/// 两个阈值族都走这里——逾期判定（`overdue_verdict`，阈值 7 / 10 / 45 / 400
+/// 来自 `kind_threshold`）与滞后统计（`aggregate` 的 90 / 365 分桶）。
+/// 把 `>` 写成 `>=` 时不会有任何编译错误，页面只是多报一批「逾期」；
+/// 边界由 `lean/FiresSpec.lean` 的 `lagExceeds` 与对账表（`-- lag --` 段，
+/// 6 个阈值 × 3 个见证点 = 18 条结论）逐组合钉住。
+#[must_use]
+pub const fn exceeds_days(days: i64, limit: i64) -> bool {
+    days > limit
+}
+
 /// 字段说明少于这么多字算「说明过短」。
 pub const DESC_MIN: usize = 10;
 
@@ -460,7 +472,7 @@ impl<'a> Facts<'a> {
             };
             return OverdueVerdict::Undecided(reason);
         };
-        if lag > limit {
+        if exceeds_days(lag, limit) {
             OverdueVerdict::Overdue
         } else {
             OverdueVerdict::WithinCycle
@@ -680,7 +692,7 @@ pub const ALL: &[Check] = &[
         title: "平台不提供样例数据",
         dim: "可访问性",
         weight: W_NO_PREVIEW,
-        note: "拿不到表头与行，权重 1",
+        note: "平台标志为 0 且实拿 0 行，权重 1",
         kind: Kind::NoPreview,
         rule: ScoreRule::Fixed,
     },
@@ -751,7 +763,7 @@ pub fn fires_with(kind: Kind, f: &PureFacts, t: &Thresholds) -> bool {
         Kind::StoppedUpdate => f.stopped,
         Kind::OverdueClaim => f.overdue,
         Kind::DescTooShort => f.desc_len < t.desc_min,
-        Kind::NoPreview => !f.has_preview,
+        Kind::NoPreview => !f.has_preview && f.sample_rows == 0,
         Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
     }
 }
@@ -972,6 +984,24 @@ mod tests {
         assert_eq!(parse_cycle("每季度一次"), CycleKind::Quarterly);
     }
 
+    /// `parse_cycle` 剥尾条件 `trimmed.len() > tail.len()` 有一个等价变异体
+    /// `>=`：只有当词表里存在「键本身恰好（或短于）尾巴」时才产生分歧——
+    /// 那时剥完成空串，`lookup("")` 与 `lookup("更新")` 同为 None，结局仍相同。
+    /// 白名单因此允许它活着。这条把前提做成断言：谁往 `CYCLE_TABLE` 加
+    /// 「更新」这类两字键，这里先红，那条等价变异必须重新判，不能沿用。
+    #[test]
+    fn cycle_table_has_no_key_equal_to_a_strippable_tail() {
+        for (key, _) in CYCLE_TABLE {
+            for tail in ["一次", "更新"] {
+                assert!(
+                    !(key.len() <= tail.len() && key.ends_with(tail)),
+                    "词表键「{key}」正好是（或短于）尾巴「{tail}」：\
+                     parse_cycle 的 `len > tail.len()` 等价变异前提被打破，需重判"
+                );
+            }
+        }
+    }
+
     /// 「不更新」必须在剥尾之前被认出：先剥「更新」会剩一个「不」，
     /// 停更就变成未知。这条钉的是**顺序**，不是文案。
     #[test]
@@ -994,7 +1024,7 @@ mod tests {
             Kind::StoppedUpdate => f.stopped,
             Kind::OverdueClaim => f.overdue,
             Kind::DescTooShort => f.desc_len < DESC_MIN,
-            Kind::NoPreview => !f.has_preview,
+            Kind::NoPreview => !f.has_preview && f.sample_rows == 0,
             Kind::PreviewHeaderOnly => f.has_preview && f.sample_rows == 0,
         }
     }
@@ -1129,6 +1159,49 @@ mod tests {
         assert_eq!(LAG_LONG_DAYS, 365);
         let w: f64 = ALL.iter().map(|c| c.weight).sum();
         assert_eq!(w, 3.0 + 3.0 + 1.0 + 2.0 + 1.0 + 1.0 + 1.0);
+    }
+
+    /// 「超过」是严格大于：六个真实阈值的三个见证点，与 Lean 阈值边界表
+    /// （`Parity.lean` 的 `-- lag --` 段）同一集合。`>` 写成 `>=` 时六个
+    /// 「恰好等于」当场翻面。
+    #[test]
+    fn exceeds_days_is_strictly_greater() {
+        for limit in [7, 10, 45, 90, 365, 400] {
+            assert!(!exceeds_days(limit - 1, limit), "{limit} - 1 天不该算超过");
+            assert!(!exceeds_days(limit, limit), "恰好 {limit} 天不该算超过");
+            assert!(exceeds_days(limit + 1, limit), "{limit} + 1 天该算超过");
+        }
+    }
+
+    /// 对账表必须覆盖全部真实阈值：新增一类周期却忘了进 `lean/Parity.lean`
+    /// 的 `lagLimits`，这张表就会漏掉它的边界，而门禁仍然全绿。
+    #[test]
+    fn lag_boundary_table_covers_every_real_threshold() {
+        let table = [7_i64, 10, 45, 90, 365, 400];
+        let kinds = [
+            CycleKind::Daily,
+            CycleKind::Weekly,
+            CycleKind::Monthly,
+            CycleKind::Yearly,
+            CycleKind::Realtime,
+            CycleKind::Quarterly,
+            CycleKind::Semiannual,
+            CycleKind::Irregular,
+            CycleKind::Stopped,
+            CycleKind::Unknown,
+        ];
+        for kind in kinds {
+            if let Some(t) = kind_threshold(kind) {
+                assert!(
+                    table.contains(&t),
+                    "{kind:?} 的阈值 {t} 不在对账表里：先加进 lean/Parity.lean 的 lagLimits"
+                );
+            }
+        }
+        assert!(
+            table.contains(&LAG_WARN_DAYS) && table.contains(&LAG_LONG_DAYS),
+            "滞后常量 {LAG_WARN_DAYS} / {LAG_LONG_DAYS} 必须在对账表里"
+        );
     }
 
     fn by_id(id: &str) -> &'static Check {
@@ -1474,6 +1547,23 @@ mod tests {
         let g = Facts::of(&none);
         assert!(fires(by_id("no-preview"), &g));
         assert!(!fires(by_id("preview-header-only"), &g));
+    }
+
+    /// 平台标志为 0、但实拿到了数据行：这是 audit 补上第二次探测后新出现的
+    /// 状态（D114）。它不许再命中「无样例」——实拿有行就是有样例，否则详情页
+    /// 写着「可预览」、检查页却说「平台不提供样例」，同一批数据两个结论。
+    #[test]
+    fn flagged_zero_but_rows_present_is_not_no_preview() {
+        let mut d = ds(0, 0);
+        d.has_preview = 0;
+        d.sample_rows = 5;
+        let f = Facts::of(&d);
+        assert!(!fires(by_id("no-preview"), &f));
+        assert!(!fires(by_id("preview-header-only"), &f));
+
+        // 实拿 0 行时才回到「无样例」。
+        d.sample_rows = 0;
+        assert!(fires(by_id("no-preview"), &Facts::of(&d)));
     }
 
     #[test]
@@ -1865,18 +1955,29 @@ mod tests {
                 None,
                 false,
             ),
-            // no-preview：平台不提供样例 → 命中；有样例 → 不命中
+            // no-preview：平台标志为 0 **且**实拿 0 行 → 命中；
+            // 有样例（或标志为 0 却实拿到了行）→ 不命中（D114）
             (
                 "no-preview",
                 Dataset {
                     has_preview: 0,
                     sample_cols: 0,
+                    sample_rows: 0,
                     ..preview(3, 3)
                 },
                 None,
                 true,
             ),
             ("no-preview", preview(3, 3), None, false),
+            (
+                "no-preview",
+                Dataset {
+                    has_preview: 0,
+                    ..preview(3, 3)
+                },
+                None,
+                false,
+            ),
             // preview-header-only：有样例接口但只回表头 → 命中；有行 → 不命中
             (
                 "preview-header-only",

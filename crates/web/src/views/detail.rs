@@ -841,21 +841,26 @@ fn stopped_reason(lag: Option<i64>) -> String {
 /// 可访问性那一格的结论：`hasPreview=1` 但一行样例都没有，只能叫「仅表头」。
 ///
 /// `has_preview` 是**平台的话**（「我有样例接口」），`sample_rows` 是**实际拿到的**。
-/// 两者不一致时以实际为准：接口给了、里面是空的，读者拿到的就是一张表头。
+/// 两者不一致时以实际为准：
+/// - 接口给了、里面是空的 → 读者拿到的就是一张表头；
+/// - 平台说没有、却实际取到了行 → 读者确实拿到了样例，仍算可预览。
+///   2026-12-07 实测后者占 3706 条里的 3576 条，只看标志会把它们误标成「无样例」。
 fn access_text(has_preview: i64, sample_rows: usize) -> String {
     match (has_preview == 1, sample_rows) {
         (true, 0) => text::PREVIEW_HEADER_ONLY.to_string(),
-        (true, _) => text::PREVIEW_OK.to_string(),
-        (false, _) => text::PREVIEW_NONE.to_string(),
+        (false, 0) => text::PREVIEW_NONE.to_string(),
+        // 有数据行就以实际为准，不管平台标志怎么说。
+        (_, _) => text::PREVIEW_OK.to_string(),
     }
 }
 
-/// 可访问性的注解：跟着结论走，别让「表头与样例可直接读取」贴在只有表头的行上。
+/// 可访问性的注解：跟着结论走，别让「表头与样例可直接读取」贴在只有表头的行上，
+/// 也别说「平台没有提供样例接口」——那样和实际拿到的行自相矛盾。
 fn access_note(has_preview: i64, sample_rows: usize) -> String {
     match (has_preview == 1, sample_rows) {
         (true, 0) => text::PREVIEW_HEADER_ONLY_NOTE.to_string(),
-        (true, _) => text::PREVIEW_OK_NOTE.to_string(),
-        (false, _) => text::PREVIEW_NONE_NOTE.to_string(),
+        (false, 0) => text::PREVIEW_NONE_NOTE.to_string(),
+        (_, _) => text::PREVIEW_OK_NOTE.to_string(),
     }
 }
 
@@ -1104,20 +1109,22 @@ mod source_badge_tests {
 
     /// 当前冻结产物没有 `declaredSource`：页面不许崩，也不许自己编一个来源。
     #[test]
-    fn frozen_data_json_shows_no_badge() {
+    fn frozen_data_json_marks_every_declared_source() {
+        // 平台每条都声明了来源（部门自己报的），所以每一行都该带徽标。
+        // 哪天产物里没有这个字段了，这条会红——而不是安静地少印一个徽标。
         let d = frozen();
         assert!(!d.datasets.is_empty(), "空榜会让这条断言变成空转");
-        let with_field = d
-            .datasets
-            .iter()
-            .filter(|r| r.declared_source.is_some())
-            .count();
-        assert_eq!(
-            with_field, 0,
-            "冻结产物里出现 declaredSource 了，徽标文案要跟着核"
-        );
         for r in &d.datasets {
-            assert!(source_badge(r.declared_source.as_deref()).is_none());
+            assert!(
+                r.declared_source.is_some(),
+                "{} 没有 declaredSource：产物的字段又变了",
+                r.id
+            );
+            assert!(
+                source_badge(r.declared_source.as_deref()).is_some(),
+                "{} 的来源没印成徽标",
+                r.id
+            );
         }
     }
 
@@ -1244,5 +1251,9 @@ mod tests {
 
         assert_eq!(access_text(0, 0), "无样例");
         assert!(access_note(0, 0).contains("没有提供样例"));
+
+        // 平台标志为 0 却实际拿到行：以实际为准，别印「无样例」自相矛盾。
+        assert_eq!(access_text(0, 5), "可预览");
+        assert_eq!(access_note(0, 5), "表头与样例可直接读取");
     }
 }

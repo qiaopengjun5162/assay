@@ -97,6 +97,17 @@ git rev-list --count origin/refactor/raw-table..origin/main # 部署线独有的
 **除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`**——
 这条由 `just check-pr-target` 守着：base 选错 CI 当场红，不用人记得。
 
+同步 PR 合入之后（点火之前）跑一次 `just check-main`：
+
+```bash
+just check-main    # 等价于 ./scripts/check-main-green.sh，退出 0 才算「问过」
+```
+
+它查的是「`main` 顶端这个提交，有没有一轮跑完且结论 success 的 ci push run」——
+没有 run、还在跑、被 cancel、判定 job 不在，都判红。「PR 上跑过」不等于「合进去的
+提交跑过」：2026-12-07 的 #320 就是两侧都被 cancel 的情况下合进 `main` 的，
+见 D113。
+
 ## 3. 第二步：当前进度（别手抄，跑命令）
 
 ```bash

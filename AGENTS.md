@@ -143,9 +143,10 @@
 
 ```bash
 just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
+just check-main       # 合入后核验：main 顶端那个提交有没有跑完且结论 success 的 ci push run（要 gh + 网络，不进 just check）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
-just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则）
+just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则 + 18 条阈值边界）
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
 just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改
 just clippy-wasm      # 前端也在门禁内
@@ -170,7 +171,12 @@ CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试�
 
 规则有两层证明，别混为一谈：`TopProofs.lean` 证「这批数据满足阈值」，规则是前提；
 `lean/FiresSpec.lean` 是规则「应该是什么」的独立描述，`just check-rule-parity` 让它在
-640 组输入 × 10 条规则上与 `checks::fires_core` 逐条对账（6,400 条结论）。
+640 组输入 × 10 条规则上与 `checks::fires_core` 逐条对账（6,400 条结论）。主表的
+`overdue` / `empty_rate_high` 是薄壳算好的 Bool，阈值写反时两侧会一起对上——
+所以另有一张阈值边界表（`Parity.lean` 的 `-- lag --` 段）：6 个真实阈值
+（逾期 7 / 10 / 45 / 400，滞后 90 / 365）× 恰好等于 / 多一天 / 少一天 = 18 条，
+钉住 `checks::exceeds_days` 的唯一比较点。`empty_rate` 的 `0.3` 不进表（f64 在
+Lean 侧没有可判定的离散语义），那份边界由 `checks.rs` 单测钉住。
 规格侧刻意复制了阈值字面量——规格若引用实现的常量，就退化成「实现和自己相等」。
 
 `verify-evidence` 查「`data.json` 记的哈希 == 证据文件」，`verify-reports` 查

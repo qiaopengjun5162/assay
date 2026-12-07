@@ -1109,20 +1109,22 @@ mod source_badge_tests {
 
     /// 当前冻结产物没有 `declaredSource`：页面不许崩，也不许自己编一个来源。
     #[test]
-    fn frozen_data_json_shows_no_badge() {
+    fn frozen_data_json_marks_every_declared_source() {
+        // 平台每条都声明了来源（部门自己报的），所以每一行都该带徽标。
+        // 哪天产物里没有这个字段了，这条会红——而不是安静地少印一个徽标。
         let d = frozen();
         assert!(!d.datasets.is_empty(), "空榜会让这条断言变成空转");
-        let with_field = d
-            .datasets
-            .iter()
-            .filter(|r| r.declared_source.is_some())
-            .count();
-        assert_eq!(
-            with_field, 0,
-            "冻结产物里出现 declaredSource 了，徽标文案要跟着核"
-        );
         for r in &d.datasets {
-            assert!(source_badge(r.declared_source.as_deref()).is_none());
+            assert!(
+                r.declared_source.is_some(),
+                "{} 没有 declaredSource：产物的字段又变了",
+                r.id
+            );
+            assert!(
+                source_badge(r.declared_source.as_deref()).is_some(),
+                "{} 的来源没印成徽标",
+                r.id
+            );
         }
     }
 

@@ -56,7 +56,13 @@ class Env(Exception):
 
 def fetch(pr: str) -> dict:
     """取 PR 状态。GraphQL 会偶发 EOF，重试三次；三次都失败才算环境问题。"""
-    fields = "number,title,isDraft,baseRefName,mergeable,mergeStateStatus,statusCheckRollup"
+    # `headRefName` 必须在这个列表里：`judge()` 靠它认「往 main 合的发布同步」。
+    # 漏掉时 `pr.get("headRefName")` 恒为空，任何 base=main 的 PR 都会被
+    # 报成 `head 是 ''`——#334（0.2.22 发布同步）实测被误拦一次。
+    fields = (
+        "number,title,isDraft,baseRefName,headRefName,mergeable,"
+        "mergeStateStatus,statusCheckRollup"
+    )
     last = ""
     for attempt in range(3):
         try:
@@ -152,6 +158,10 @@ FIXTURE_CLEAN = {
     "title": "干净 PR",
     "isDraft": False,
     "baseRefName": TRUNK,
+    # 自测的 fixture 必须跟 `fetch()` 的真实字段一致。少了这个键，
+    # 「base=main + head=主干应放行」那条用例会因 head 为空而碰巧红成
+    # 期望值，bug 于是逃过自测（实测过一次）。
+    "headRefName": TRUNK,
     "mergeable": "MERGEABLE",
     "statusCheckRollup": [
         {"name": "rust", "conclusion": "SUCCESS"},
@@ -193,7 +203,14 @@ def selftest() -> int:
         ("一个 check 都没有", twist(statusCheckRollup=[]), 1),
         ("有冲突", twist(mergeable="CONFLICTING"), 1),
         ("还没算完", twist(mergeable="UNKNOWN"), 1),
-        ("base 选错到 main", twist(baseRefName=DEPLOY), 1),
+        # 发布同步：base=main、head=主干，其余全绿就该放行。
+        ("发布同步（base=main，head=主干）", twist(baseRefName=DEPLOY), 0),
+        (
+            "base=main 但 head 不是主干",
+            twist(baseRefName=DEPLOY, headRefName="fix/something"),
+            1,
+        ),
+        ("base 既不是主干也不是 main", twist(baseRefName="release/x"), 1),
         ("草稿", twist(isDraft=True), 1),
     ]
 
@@ -211,7 +228,7 @@ def selftest() -> int:
     if failed:
         print(f"自测失败：{failed} 例不符")
         return 1
-    print("自测通过：该拦的七类都拦下，干净 PR 不误杀。")
+    print(f"自测通过：{len(cases)} 类用例全部符合期望（该拦的拦下，该放的放行）。")
     return 0
 
 

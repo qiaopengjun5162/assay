@@ -44,6 +44,8 @@ BUDGET_S: dict[str, int] = {
     # < 1s 实测：给 10s 下限，扛住冷启动与磁盘抖动
     "typos": 10,
     "check-thresholds": 10,
+    # 两次 cargo run（dump + 校验）：冷缓存要重新编译 assay，给 60s。
+    "check-policy": 60,
     "check-evidence-marker": 10,
     "check-safe-id": 10,
     "check-decisions-selftest": 10,

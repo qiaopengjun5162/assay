@@ -116,6 +116,7 @@
 | D110 | 政策是产物：改阈值先看翻面，再谈理由 | 有效 |
 | D111 | 百分比只有一种单位：比例是 0–1，页面上才乘 100 变成字面量 | 有效 |
 | D112 | 纯版本 bump 跳过变异：版本号不参与判定，白跑占的是共享配额 | 有效 |
+| D113 | 合入后核验：没问过 ≠ 没问题，把「没人再问」变成一条命令 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -3283,3 +3284,31 @@ release-please 必改 CHANGELOG / ROADMAP。
 **代价与风险**：一个判据脚本（含 9 例自测）+ changes job 一个分支。风险是
 判定写松了会把依赖升级也放进来，所以那两例负向自测不是可选项。跳过仍然
 打在 summary 里、状态栏仍是 skipped——跳过不等于通过，这条口径不变。
+
+## D113 合入后核验：没问过 ≠ 没问题，把「没人再问」变成一条命令
+
+**背景**：2026-12-07，`#320`（`refactor/raw-table → main` 同步）合入时，PR 的 ci run
+（`47791038170`）被 concurrency 取消，`main` 的 push run（`47794253745`）也在同一组里
+被取消。事后核到 `65adc77` 自己的 push run（`47791025452`）结论是 `failure`，但当时
+没有任何一步会因为「`main` 顶端没被验证过」而变红。缺口不在「跑了没人看」，在「没有
+人会再问一遍」：`merge-guard.sh` 把 `CANCELLED` 判红，可它只在合之前被手动调用，
+`gh pr merge` 本身不看 checks；分支保护又刻意不开（`docs/RELEASE_CHECKLIST.md` 第 2 节：
+required checks 会把 release-please 的发版 PR 卡死，见 #76）。于是「没人再问」在流程上
+没有任何落点，#330 是因为恰好要做下一次同步才发现上一版没人验过。
+
+**决定**：新增 `scripts/check-main-green.sh`（`just check-main`），对某个 ref 的顶端提交
+问四件事——有一轮 `ci` 的 **push** run、`status=completed`、`conclusion=success`、且那一轮
+里挂着 `mutants · 判定` job。缺一件退出 1；取不到数据（gh 未登录 / 网络 / 快照坏）退出 2，
+2 不等于 1。PR 的 merge ref 与定时调度轮都不计入：前者是另一个提交，后者是另一个时点；
+补救渠道是 `gh run rerun <id>` 重跑同一轮，让记录仍挂在这个 push 上。纯文档轮的判定 job
+是 `skipped` 但仍存在，因此不误杀。`--selftest` 十二例（十红两绿），进 `just check` 的
+`gates`；需要网络的正体不进 `gates`。用法写进 `docs/RELEASE_CHECKLIST.md` 第 3 节，
+合入后的那一问写在 `docs/START_HERE_ZH.md` 第 2 节。
+
+**理由**：`cancelled`、还在排队、以及根本没有 run，在人不盯着看的时候和「绿了」长得
+一样；把它变成一条能退出非零的判据，才可能在合入之后立刻发现，而不是等下一次同步 PR。
+它不代替 `merge-guard`——阻塞闸在合之前——它补的是「已经合了」的那一半。
+
+**边界**：它证明的是「这个提交被完整地问过」，不是「代码对」。它也拦不住合并：合入动作
+是人做的，脚本只能让沉默变红。判定 job 是否真的跑了变异，不在这道门禁的判据里（那是
+`changes` job 与 D112 的责任）；这里只查「它挂没挂上」。

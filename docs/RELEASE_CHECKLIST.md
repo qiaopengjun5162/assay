@@ -238,17 +238,27 @@ gh run watch <保留的 id> --exit-status
 若给仓库配了 `RELEASE_PAT` secret，release-please 用 PAT 建 tag，就会自动触发；
 此时上面的手工点火可省。PAT 的代价是权限更大，别为了省两条命令盲目开。
 
-### 点火前必须看一眼 main 的 ci
+### 点火前：main 顶端那个提交必须被完整地问过
 
 草稿一旦发布，`latest` 立刻指向它——`releases/latest/download/...` 从此给用户
 推这一版。如果这个 tag 提交本身是坏的（比如发版 PR 漏改 `Cargo.lock`，
 构建用 `--locked` 直接失败），状态会是「已发布的 release + 0 资产」，
-比不发更糟。所以点火前先确认：
+比不发更糟。所以点火前先跑：
 
 ```bash
-gh run list --branch main --limit 4 \
-  --json workflowName,headSha,conclusion --jq '.[] | "\(.workflowName) \(.headSha[0:7]) \(.conclusion)"'
-# 期望看到 headline 是发版提交、workflow=ci、conclusion=success
+just check-main          # 等价于 ./scripts/check-main-green.sh
+```
+
+它只认 `main` 顶端**这个提交**上的一轮 `ci` push run，查四件：这一轮存在、
+已经 `completed`、`conclusion=success`、里面挂着 `mutants · 判定`。缺一件退出 1；
+**PR 上的 ci 不算**（那是 merge ref 的另一个提交），**cancelled 也不算**——它不是
+「没意见」，是「没跑完」，用 `gh run rerun <id>` 重跑同一轮，别等夜里那轮定时
+调度（它验证的是另一个时点）。退出 2 是「没量到」（gh 没登录 / 网络不通），
+不能当成通过。
+
+```bash
+./scripts/check-main-green.sh --sha <sha>    # 查某个具体提交
+./scripts/check-main-green.sh --selftest     # 先证明它自己会红（12 例）
 ```
 
 **别拿发版 PR 上的 ci 当门禁**。release-please 用 `GITHUB_TOKEN` 建 PR，
@@ -262,7 +272,8 @@ workflow 被触发，因此不受上面这个限制；它查的也正是发版 P
 
 真正的门禁有三道，顺序是：main push 的 `ci` → 点火后 `release.yml` 的
 `verify · 发版提交必须过门禁`（fmt / clippy / nextest / 两份产物门禁）→
-`scripts/verify-release.sh` 拿发布出去的字节重跑一遍。
+`scripts/verify-release.sh` 拿发布出去的字节重跑一遍。第一道就是 `just check-main`
+在读的那一轮；它绿了才有点火的资格。
 
 ## 4. 终检（必须是 10 个资产）
 

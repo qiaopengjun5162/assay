@@ -5,7 +5,9 @@
 
 > ## 面向 AI 的高质量数据集测评工具
 >
-> 给浙江 24,322 个数据集做了一次测评：页面写着 7 个字段，实际给你 92 列，其中 46 列整列是空的；平台自己标了停更。
+> **数验 Assay = 可信数据体检台**：体检 → 存证 → 证明 → 确权自查，一条链走完，每一步都能被别人重算。
+>
+> 给浙江 24,322 个数据集做了一次测评（2026-11-14 快照；平台已增至 24,395 条，下次整批重跑刷新）：页面写着 7 个字段，实际给你 92 列，其中 46 列整列是空的；平台自己标了停更。
 > 不评好坏，只回答「它说的和它给的是不是一回事」——每条你自己能验，不用信我。
 
 名字里的「验」是**你自己能验**，不是我替你判真伪。
@@ -86,6 +88,38 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
    内核穷举验算。改任何一位数字，内核立即报错。
 3. **AI 只负责说人话。** 模型拿不到原始数据，只能看事实字典；输出里每个数字都要和事实
    逐个比对，写错就重写，仍不合格标记 `rejected`、页面不显示。
+
+## 三个硬亮点（一张图）
+
+![数验 Assay 三个硬亮点：形式化验证两层、全 Rust 一条工具链、静态托管 0 元/月](docs/highlights.svg)
+
+1. **形式化验证是两层，不是一层。** 数据层 4,970 条定理，每条钉一个数据集的数值命题，
+   改一位数字 `lake build` 就失败；规则层另写一份**不 import 实现常量**的独立规格
+   （`lean/FiresSpec.lean`），与 `checks::fires_core` 在 640 组输入 × 10 条规则上
+   逐条对账出 6,400 条结论。**边界：证的是这批数据结论与规则规格，不是整个软件正确。**
+2. **全 Rust，一条工具链走到底。** core / cli / api / web 四个 crate 共 71,307 行、162 个文件，
+   其中前端 40,929 行、**四个里最大的一个**（108 个模块：视图、图表、虚拟列表、无障碍全在里面），
+   而它是 Leptos 编译的 WASM——没有一行 TypeScript、没有 `node_modules`；1,440 条测试、
+   54 条门禁、零 `unsafe`（2 条例外都是 `#[allow(dead_code)]`，登记后要答「为什么必须例外」三问）。
+3. **成本可核算。** GitHub Pages 静态托管，0 元/月；数据库和 LLM 都是可选项，不配
+   `ASSAY_LLM_KEY` 也能完整跑批；没有按次计费的环节，断网也能演示。
+
+这三个卖点也能被推翻：每个数字都附了重取命令，见 [docs/highlights.md](docs/highlights.md)。
+图可直接插 PPT（`docs/highlights.svg`，1600×1010）。
+
+## 能力全景（一张图）
+
+![数验 Assay 能力全景：五条主线、三层可见性、可见性缺口](docs/capabilities.svg)
+
+页面只露出 8 个视图，但仓库里有 34 个 core 模块、28 个 CLI 子命令、一次跑批留下 15 类产物。
+图里逐列对齐「命令 / 产物 / 页面」三种形态，并把**实现了但页面上看不到的**单独列出来
+（独立字段基准、准入判定——目前只在 `field_baseline.json` / `admission.json` 这类产物里）。
+确权预检卡与合规自查表已接到检查项页底部：`check` 写 `provenance.json`，
+`export --provenance` 嵌进 `data.json`，页面原样印；缺清单时页面明说「这批没生成清单」，
+不让整块消失——消失会被读成「这批没有确权问题」。
+
+逐条说明与重取命令见 [docs/CAPABILITIES_ZH.md](docs/CAPABILITIES_ZH.md)
+（28 个命令分五组、34 个模块分四层、可见性对齐表、确权卡与合规表的真实措辞）。
 
 ## 边界（写在最前面，避免误解）
 
@@ -226,32 +260,33 @@ just pack 2026-11-18 $(git rev-parse --short HEAD) "$(git config user.email)"
 > （见 [D26](docs/DECISIONS.md)）。
 > `just all` 会用当天数据重跑，数字会漂移；路演/引用前不要执行，除非确实要刷新时点。
 
+## 架构（一张图）
+
+![数验 Assay 模块架构：四层依赖、机器核对的纯度边界、未来扩展点](docs/architecture-modules.svg)
+
+图上四层与「纯判定 6 个模块」不是示意，而是逐条对应
+`scripts/check-architecture.py` 的 `PURE_MODULES` 与 `ALLOWED_EDGES`：
+依赖方向、纯度、一个概念一处实现，都由 `just check-arch` / `just check-invariants` 机核，
+改代码不改图会被门禁抓住。文字版契约见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
 ## 目录结构
 
 ```
 assay/
-├── Cargo.toml               # workspace：core / cli / web
+├── Cargo.toml               # workspace：core / cli / api / web
 ├── Justfile                 # 唯一入口，本地与 CI 跑同一套命令
 ├── crates/
-│   ├── core/                # 库：所有可复用逻辑
-│   │   ├── api.rs           #   平台三个接口 + 原始字节抓取
-│   │   ├── audit.rs         #   并发体检 → items.jsonl + catalog_snapshot.json
-│   │   ├── scoring.rs       #   字段一致性三分类 + 问题分
-│   │   ├── matrix.rs        #   空值矩阵（0/1 位图、列计数、空值率）
-│   │   ├── lean.rs          #   Lean 模块与定理生成
-│   │   ├── proof.rs         #   快照 → 定理 → lean → proofs.json
-│   │   ├── evidence.rs      #   原始响应落盘 + SHA-256
-│   │   ├── aggregate.rs     #   聚合：summary.json / 数据集目录
-│   │   ├── export.rs        #   导出 web/data.json
-│   │   ├── explain.rs       #   解释层：模型写话 + 重试
-│   │   ├── single.rs        #   单数据集报告（Markdown）
-│   │   ├── guard.rs         #   数字护栏
-│   │   ├── config.rs        #   模型 key 读取（不落盘、不打印）
-│   │   ├── model.rs         #   数据模型（serde camelCase）
-│   │   └── util.rs          #   日期、四舍五入、文件名安全化
-│   ├── cli/                 # 二进制 assay（audit/report/…/reports/…/serve/tamper）
-│   └── web/                 # Leptos + WASM 前端（trunk 打包）
-├── web/                     # 数据产物：data.json / evidence/ / reports/ / TopProofs.lean
+│   ├── core/                # 库：34 个模块，按四层组织（见图）
+│   │   ├── ① 纯判定（无 IO）   checks / scoring / matrix / guard / bundle / util
+│   │   ├── ② 采集与存证       api(trait) / hzdata·news·fixture_source / audit /
+│   │   │                      evidence / redact / pack / raw_table / model / config
+│   │   ├── ③ 结论与产物       aggregate / export / single / proof·lean / policy /
+│   │   │                      admission / field_baseline / drift / history / diff / toolchain
+│   │   └── ④ 合规与 AI        provenance / explain / eval / aigc / ui
+│   ├── cli/                 # 二进制 assay（audit/proof/verify/policy/eval/kit…）
+│   ├── api/                 # 只读查询（axum + sqlx/Postgres），依赖 core
+│   └── web/                 # Leptos + WASM 前端（trunk 打包），零内部依赖
+├── web/                     # 数据产物：data.json / policy.json / evidence/ / reports/ / TopProofs.lean
 ├── data/                    # 聚合结果快照（可离线核对）
 ├── fixtures/                # 黄金文件（CI 用，不联网）
 ├── ci/                      # 证明门禁脚本

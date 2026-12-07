@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010" viewBox="0 0 1600 1010" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <!--
+    数验 Assay · 三个硬亮点（配 docs/highlights.md 使用）
+
+    所有数字都是实测值，重取命令：
+      定理 / 对账结论 → grep -c '^theorem' web/TopProofs.lean；640 组 × 10 条规则
+      Rust 规模       → find crates -name '*.rs' | wc -l；xargs wc -l
+      测试 / 门禁     → grep -rho '#\[test\]' crates | wc -l；Justfile 的 gates 变量
+      unsafe          → scripts/unsafe-allow-registry.txt（2 条，均为 dead_code）
+      依赖            → Cargo.toml 的 [workspace.dependencies]
+      二进制 / WASM   → target/release/assay；crates/web/dist/*.wasm
+  -->
+  <rect width="1600" height="1010" fill="#f5f4f1"/>
+
+  <text x="48" y="52" font-size="27" font-weight="800" fill="#14161a">数验 Assay · 三个硬亮点</text>
+  <text x="48" y="80" font-size="13" fill="#4d5462">没有一个数字是形容词：形式化验证可执行、全 Rust 可清点、成本可核算</text>
+  <line x1="48" y1="94" x2="1552" y2="94" stroke="#d8d5cd"/>
+
+  <!-- ============ 块 1 形式化验证 ============ -->
+  <rect x="48" y="110" width="1072" height="246" rx="10" fill="#f2f8f4" stroke="#a8d5ba" stroke-width="1.4"/>
+  <rect x="48" y="110" width="6" height="246" rx="3" fill="#2f7a55"/>
+
+  <text x="76" y="142" font-size="15" font-weight="800" fill="#08492a">① 形式化验证 · 两层，不是一层</text>
+  <text x="76" y="160" font-size="10.5" fill="#2f7a55">把「我觉得对」换成「机器算过」</text>
+
+  <text x="76" y="212" font-size="38" font-weight="800" fill="#08492a">4,970</text>
+  <text x="76" y="234" font-size="11" fill="#2f7a55">条定理 · 数据层</text>
+
+  <text x="76" y="286" font-size="38" font-weight="800" fill="#08492a">6,400</text>
+  <text x="76" y="308" font-size="11" fill="#2f7a55">条结论 · 规则层</text>
+  <line x1="252" y1="128" x2="252" y2="338" stroke="#c8e2d3"/>
+
+  <text x="276" y="190" font-size="12" font-weight="700" fill="#14161a">数据层：每条定理只钉一个具体数据集的数值命题</text>
+  <text x="276" y="208" font-size="10.5" fill="#4d5462">「lag_over90 / audited == 0.562」这种一句话，交给 Lean 4 内核逐条穷尽校验；</text>
+  <text x="276" y="224" font-size="10.5" fill="#4d5462">把任何一个数字改掉一位，lake build 当场失败 —— 不是测试报错，是证明不成立。</text>
+
+  <text x="276" y="254" font-size="12" font-weight="700" fill="#14161a">规则层：不 import 实现，独立写一份规格再对账</text>
+  <text x="276" y="272" font-size="10.5" fill="#4d5462">lean/FiresSpec.lean 用 Bool 语义重写 10 条判定规则，阈值字面量刻意复制而非引用实现常量；</text>
+  <text x="276" y="288" font-size="10.5" fill="#4d5462">与 checks::fires_core 在 640 组输入 × 10 条规则上逐条比对，6,400 条结论全一致。</text>
+
+  <text x="276" y="318" font-size="12" font-weight="700" fill="#8f1d17">边界：证的是「这批结论成立」与「规则没被偷偷改」，不是「整个软件正确」</text>
+  <text x="276" y="336" font-size="10.5" fill="#8f1d17">说不清边界的形式化，第一次追问就会崩 —— 所以边界直接写在亮点旁边。</text>
+
+  <!-- ============ 块 2 全 Rust ============ -->
+  <rect x="48" y="368" width="1072" height="246" rx="10" fill="#fdf7ef" stroke="#e8c9a0" stroke-width="1.4"/>
+  <rect x="48" y="368" width="6" height="246" rx="3" fill="#7a4a12"/>
+
+  <text x="76" y="400" font-size="15" font-weight="800" fill="#7a4a12">② 全 Rust 实现 · 一条工具链走到底</text>
+  <text x="76" y="420" font-size="10.5" fill="#7a4a12">采集、判定、证明、前端、接口，同一门语言</text>
+
+  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">71,307</text>
+  <text x="76" y="490" font-size="11" fill="#7a4a12">行 Rust · 162 个文件</text>
+
+  <text x="76" y="542" font-size="38" font-weight="800" fill="#7a4a12">0</text>
+  <text x="76" y="562" font-size="11" fill="#7a4a12">处 unsafe</text>
+  <text x="76" y="578" font-size="11" fill="#7a4a12">2 条例外 = dead_code 豁免</text>
+  <line x1="252" y1="386" x2="252" y2="596" stroke="#efdcc2"/>
+
+  <text x="276" y="450" font-size="12" font-weight="700" fill="#14161a">4 个 crate，前后端同语言</text>
+  <text x="276" y="468" font-size="10.5" fill="#4d5462">core 24,049 · cli 5,113 · api 1,216 · web 40,929</text>
+  <text x="276" y="484" font-size="10.5" fill="#4d5462">前端是四个 crate 里最大的一个（40,929 行），Leptos 编译成 WASM，没有 TypeScript、没有 node_modules。</text>
+
+  <text x="276" y="512" font-size="12" font-weight="700" fill="#14161a">产品侧零运行时依赖</text>
+  <text x="276" y="530" font-size="10.5" fill="#4d5462">不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.6 MB，一台笔记本就是全部环境。</text>
+
+  <text x="276" y="560" font-size="12" font-weight="700" fill="#14161a">依赖克制到可以一个个念出来</text>
+  <text x="276" y="578" font-size="10.5" fill="#4d5462">workspace 直接依赖 7 个：serde / serde_json / sha2 / thiserror / ureq / clap / clap_complete；</text>
+  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,440 条测试 · 54 条门禁兜底。</text>
+
+  <!-- ============ 块 3 成本 ============ -->
+  <rect x="48" y="626" width="1072" height="246" rx="10" fill="#f2f6fa" stroke="#b9cfe4" stroke-width="1.4"/>
+  <rect x="48" y="626" width="6" height="246" rx="3" fill="#1f4d75"/>
+
+  <text x="76" y="658" font-size="15" font-weight="800" fill="#1f4d75">③ 成本 · 静态托管，0 元/月</text>
+  <text x="76" y="678" font-size="10.5" fill="#1f4d75">成本结构透明：该为零的地方为零，该自托管的地方不上云</text>
+
+  <text x="76" y="728" font-size="38" font-weight="800" fill="#1f4d75">0</text>
+  <text x="76" y="750" font-size="11" fill="#1f4d75">元 / 月 托管成本</text>
+
+  <text x="76" y="802" font-size="38" font-weight="800" fill="#1f4d75">1</text>
+  <text x="76" y="824" font-size="11" fill="#1f4d75">个二进制，从采集到报告</text>
+  <line x1="252" y1="644" x2="252" y2="854" stroke="#cfe0ef"/>
+
+  <text x="276" y="708" font-size="12" font-weight="700" fill="#14161a">部署：GitHub Pages 静态站</text>
+  <text x="276" y="726" font-size="10.5" fill="#4d5462">没有服务器、没有数据库、没有对象存储；页面断网也能打开，证据是静态文件，服务挂了照样能验。</text>
+
+  <text x="276" y="756" font-size="12" font-weight="700" fill="#14161a">数据库和 LLM 都是可选项</text>
+  <text x="276" y="774" font-size="10.5" fill="#4d5462">api 只读服务不给也能用；不配 ASSAY_LLM_KEY 也能完整跑批，解释层是唯一会碰模型的地方。</text>
+
+  <text x="276" y="804" font-size="12" font-weight="700" fill="#14161a">没有按次计费的环节</text>
+  <text x="276" y="822" font-size="10.5" fill="#4d5462">24,322 条目录跑批、500 份证据重算 SHA-256（中位 70 ms），都在一台笔记本上完成；</text>
+  <text x="276" y="838" font-size="10.5" fill="#4d5462">跑一遍和跑一百遍的边际成本相同 —— 这也是「基准日固定」这条设计的经济学理由。</text>
+
+  <!-- ============ 底条 ============ -->
+  <rect x="48" y="884" width="1504" height="94" rx="10" fill="#fff" stroke="#b9c0cb"/>
+  <text x="72" y="916" font-size="15" font-weight="800" fill="#14161a">三个亮点都不靠形容词：每一个数字都能被你当场推翻 —— 而它仍然成立。</text>
+  <text x="72" y="942" font-size="11.5" fill="#4d5462">可复核入口：just proofs · just check-rule-parity · just check · just serve（断网）</text>
+  <text x="72" y="962" font-size="11.5" fill="#4d5462">做不到的也写在明处：准确性不评价、样例级不全量、合规只勾事实、模型不参与取数。</text>
+
+  <!-- ============ 右栏 1：追问 ============ -->
+  <rect x="1144" y="110" width="408" height="246" rx="10" fill="#fff" stroke="#a8d5ba" stroke-width="1.4"/>
+  <text x="1166" y="140" font-size="14" font-weight="800" fill="#08492a">专家会追问什么</text>
+  <text x="1166" y="158" font-size="10.5" fill="#2f7a55">主动给证伪路径，而不是等被问</text>
+
+  <text x="1166" y="188" font-size="11.5" font-weight="700" fill="#14161a">「定理是不是凑出来的？」</text>
+  <text x="1166" y="206" font-size="10" fill="#4d5462">随机挑一条，改一个数字，lake build</text>
+  <text x="1166" y="220" font-size="10" fill="#4d5462">当场报错。四位数不是重点，能被改坏才是。</text>
+
+  <text x="1166" y="250" font-size="11.5" font-weight="700" fill="#14161a">「规则对不对，不是你说了算？」</text>
+  <text x="1166" y="268" font-size="10" fill="#4d5462">规格侧刻意不 import 实现常量，否则就是</text>
+  <text x="1166" y="282" font-size="10" fill="#4d5462">「实现和自己相等」。parity 才是那条尺子。</text>
+
+  <text x="1166" y="312" font-size="11.5" font-weight="700" fill="#14161a">「全 Rust 是不是只写了壳？」</text>
+  <text x="1166" y="330" font-size="10" fill="#4d5462">162 个文件、1,440 条测试、54 条门禁、</text>
+  <text x="1166" y="344" font-size="10" fill="#4d5462">零 unsafe —— 都可以一条命令数出来。</text>
+
+  <!-- 右栏 2：一句话版 -->
+  <rect x="1144" y="368" width="408" height="246" rx="10" fill="#fbfaf8" stroke="#b9c0cb" stroke-width="1.4"/>
+  <text x="1166" y="398" font-size="14" font-weight="800" fill="#14161a">五个「可」</text>
+  <text x="1166" y="416" font-size="10.5" fill="#5a6270">背下这五条，就是整个项目的骨架</text>
+
+  <text x="1166" y="448" font-size="11.5" font-weight="700" fill="#08492a">数据可复核</text>
+  <text x="1236" y="448" font-size="11" fill="#4d5462">原始字节 + SHA-256，浏览器里能重算</text>
+
+  <text x="1166" y="478" font-size="11.5" font-weight="700" fill="#08492a">结论可证明</text>
+  <text x="1236" y="478" font-size="11" fill="#4d5462">4,970 条定理过 Lean 4 内核</text>
+
+  <text x="1166" y="508" font-size="11.5" font-weight="700" fill="#08492a">规则可对账</text>
+  <text x="1236" y="508" font-size="11" fill="#4d5462">规格与实现 6,400 条结论全一致</text>
+
+  <text x="1166" y="538" font-size="11.5" font-weight="700" fill="#1f4d75">前端可离线</text>
+  <text x="1236" y="538" font-size="11" fill="#4d5462">纯静态 WASM，断网可演示</text>
+
+  <text x="1166" y="568" font-size="11.5" font-weight="700" fill="#7a4a12">成本可为零</text>
+  <text x="1236" y="568" font-size="11" fill="#4d5462">静态托管，无服务器与按次计费</text>
+
+  <text x="1166" y="598" font-size="10" fill="#8a8f99">五条各自对应一条门禁或一个产物，不是宣传语。</text>
+
+  <!-- 右栏 3：别把它说成什么 -->
+  <rect x="1144" y="626" width="408" height="246" rx="10" fill="#fdecea" stroke="#e9b3ad" stroke-width="1.4"/>
+  <text x="1166" y="656" font-size="14" font-weight="800" fill="#8f1d17">别把它说成什么</text>
+  <text x="1166" y="674" font-size="10.5" fill="#8f1d17">亮点讲清楚，边界也讲清楚，才经得起追问</text>
+
+  <text x="1166" y="704" font-size="11" font-weight="700" fill="#8f1d17">不是「证明了整个软件正确」</text>
+  <text x="1166" y="720" font-size="10" fill="#4d5462">证的是这批数据结论与规则规格，不是通用正确性</text>
+
+  <text x="1166" y="750" font-size="11" font-weight="700" fill="#8f1d17">不是「AI 生成测评结论」</text>
+  <text x="1166" y="766" font-size="10" fill="#4d5462">模型只在解释层写人话，不参与取数与判定</text>
+
+  <text x="1166" y="796" font-size="11" font-weight="700" fill="#8f1d17">不是「全量 2.26 亿行都测了」</text>
+  <text x="1166" y="812" font-size="10" fill="#4d5462">24,322 条目录全景 + 500 条样例级深检</text>
+
+  <text x="1166" y="842" font-size="11" font-weight="700" fill="#8f1d17">不是「合规 / 权属判定器」</text>
+  <text x="1166" y="858" font-size="10" fill="#4d5462">只勾机器查得到的事实，判断留白给人和机构</text>
+</svg>

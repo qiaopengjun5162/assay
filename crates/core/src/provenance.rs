@@ -145,7 +145,7 @@ pub fn build(datasets: &[Dataset], decl: &Declarations) -> Result<Provenance> {
                 "rights-fields-identical",
                 "样例字段与声明字段是否一致",
                 fmt(&format!(
-                    "本批 {n} 条中，{}条声明列数与样例列数一致（逐字段相同性{}）",
+                    "本批 {n} 条中，{} 条声明列数与样例列数一致（逐字段相同性{}）",
                     datasets
                         .iter()
                         .filter(|d| d.sample_cols == d.declared_cols)
@@ -164,7 +164,7 @@ pub fn build(datasets: &[Dataset], decl: &Declarations) -> Result<Provenance> {
                 "rights-change-trace",
                 "有无改动痕迹",
                 fmt(&format!(
-                    "本批 {} 条中，{}条出现声明字段与样例字段不一致",
+                    "本批 {} 条中，{} 条出现声明字段与样例字段不一致",
                     n,
                     datasets
                         .iter()

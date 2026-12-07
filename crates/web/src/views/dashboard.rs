@@ -3,7 +3,7 @@
 //! 部门页（`#/dept/<名>`）归 W048，实现落在 `views::dept`；部门索引（`#/depts`）归 W049。
 
 use crate::charts::{self, Bar};
-use crate::model::Data;
+use crate::model::{Checklist, Data, Provenance};
 use crate::shell::{boundary_notice, checks_section, fmt_num, Route};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::copy::dashboard as text;
@@ -222,6 +222,7 @@ pub(crate) fn checks_page(data: Data, route: RwSignal<Route>) -> impl IntoView {
         </p>
         <p class="verify"><a class="btn" href="#/">{text::BACK_CATALOG}</a></p>
         {checks_section(&data.checks, total_checked, shown)}
+        {provenance_section(data.provenance.as_ref())}
         <section class="panel boundary" aria-label=text::BOUNDARY_LABEL>
             <h2>{text::BOUNDARY_TITLE}</h2>
             <p class="explain">
@@ -237,5 +238,78 @@ pub(crate) fn checks_page(data: Data, route: RwSignal<Route>) -> impl IntoView {
                 }).collect_view()}
             </dl>
         </section>
+    }
+}
+
+/// 确权预检卡与合规自查表：批次级产物，原样照印。
+///
+/// 三条口径：
+/// - 免责声明逐字印在每张表最前——「不构成结论」这句话只在 `provenance.rs` 写一次，
+///   前端转述一遍就变成第二个版本；
+/// - 每项都给「机器查到什么」+「要人看什么」，留白项不补结论；
+/// - 缺这一档时明说「这批没生成清单」。整块消失会被读成「这批没问题」，
+///   而真实情况往往是 `check` 还没跑到那一步。
+fn provenance_section(p: Option<&Provenance>) -> impl IntoView {
+    match p {
+        None => view! {
+            <section class="panel boundary" aria-label="确权与合规清单">
+                <h2>"确权预检卡与合规自查表"</h2>
+                <p class="explain">
+                    "这批没生成清单——「check」还没跑到这一步，或这是一批老产物。"
+                    "没有清单不等于没有问题。"
+                </p>
+            </section>
+        }
+        .into_any(),
+        Some(p) => view! {
+            <section class="panel boundary" aria-label="确权与合规清单">
+                <h2>"确权预检卡与合规自查表"</h2>
+                {checklist_view(&p.rights)}
+                {checklist_view(&p.compliance)}
+            </section>
+        }
+        .into_any(),
+    }
+}
+
+fn checklist_view(list: &Checklist) -> impl IntoView {
+    let title = list.title.clone();
+    let disclaimer = list.disclaimer.clone();
+    let items = list
+        .items
+        .iter()
+        .map(|it| {
+            let (class, label) = state_label(&it.state);
+            view! {
+                <div class="boundary-item" id=format!("prov-{}", it.id)>
+                    <dt>{it.title.clone()}</dt>
+                    <dd>
+                        <span class=format!("chip {class}")>{label}</span>
+                        " "
+                        {it.fact.clone()}
+                        <span class="prov-hint">" " {it.hint.clone()}</span>
+                        {(!it.basis.is_empty()).then(|| view! {
+                            <span class="prov-basis">" 依据链 " {it.basis.clone()}</span>
+                        })}
+                    </dd>
+                </div>
+            }
+        })
+        .collect_view();
+    view! {
+        <h3>{title}</h3>
+        <p class="explain">{disclaimer}</p>
+        <dl class="boundary-list" id=format!("prov-list-{}", list.id)>{items}</dl>
+    }
+}
+
+/// 状态 → (色块类名, 人话)。文案与 `provenance.rs::CheckState::as_str` 同义，
+/// 前端刻意不依赖 core，只能持一份副本；认不出的值落到「需人工判断」——
+/// 宁可多留一项给人，也不要假装机器查过。
+fn state_label(state: &str) -> (&'static str, &'static str) {
+    match state {
+        "checked" => ("ok", "已查"),
+        "environment" => ("", "由环境保障"),
+        _ => ("warn", "需人工判断"),
     }
 }

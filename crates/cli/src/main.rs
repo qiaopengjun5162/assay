@@ -128,6 +128,12 @@ pub(crate) enum Command {
         /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条数据上方。
         #[arg(long)]
         history: Option<String>,
+        /// 确权卡与合规自查表（`provenance.json`），默认 `<out>/provenance.json`。
+        ///
+        /// 读到了就嵌进 `data.json` 的 `provenance`，前端在检查项页底部原样印出来。
+        /// 文件不在写 `null`——`check` 没跑到那一步是正常顺序，不该让导出失败。
+        #[arg(long)]
+        provenance: Option<String>,
     },
     /// 批量生成单数据集报告（前 N 名，Markdown，写进站点目录）
     Reports {

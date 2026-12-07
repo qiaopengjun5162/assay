@@ -47,6 +47,12 @@
 # 会掺进字体度量的值（`line-height: normal`）记为 -1，而不是某个平台的实测值——
 # 记实测值就是在比两套字体，不是比两套 CSS。
 #
+# 宽度里还有一处会「翻转」的噪声：经典滚动条占 15px 布局宽度，而这一页滚不滚取决于
+# 内容高度——高度由字体度量决定，于是同一个 compare 页在 macOS 上刚越过视口、在 Linux
+# 上刚没越过，`.wrap` 就一边 805 一边 820，其余四个结构件一起差 15。修在源样式里
+# （`html { scrollbar-gutter: stable }`，见 `style/base/reset.css`），量尺不必知道这件事；
+# 这里记一笔，免得下次看到五个宽度齐差 15 就去 `--update`——那只是把抖动刻进参照系。
+#
 # ── 基线文件（W091 起是多档容器）────────────────────────────────────────
 #
 # `crates/web/geometry-baseline.json` 现在是 `{"version":2,"tiers":{...}}`，
@@ -297,6 +303,13 @@ function num(v) {
 
 function measure(doc, win) {
   out.push('VIEW=' + NAME);
+  // 量之前把竖向滚动条钉在「有」：经典滚动条占 15px，而「这一页要不要滚」
+  // 只由内容高度与视口高度相差多少决定。compare 页实测 scrollHeight=1182、
+  // 视口 1180——就差 2px；换一套字体（macOS ↔ CI 的 Linux）内容矮一点点
+  // 就不滚了，`.wrap` 在 805 与 820 之间跳，与「CSS 把宽度改坏」长得一模一样。
+  // 宽度该反映版式，不该反映这 2px。基线里的 805 / 375 本来也都是「有滚动条」
+  // 时的值，钉住之后两个平台量的是同一件事。
+  doc.documentElement.style.overflowY = 'scroll';
   for (var i = 0; i < SEL.length; i++) {
     var s = SEL[i];
     var list = doc.querySelectorAll(s);

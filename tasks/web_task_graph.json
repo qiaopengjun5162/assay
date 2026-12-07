@@ -1869,7 +1869,7 @@
       "area": "gate",
       "kind": "gate",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "新门禁接进 just check",
       "why": "没接进 just check 的门禁等于不存在。这道任务把六处接头一次性对齐，并给每个新门禁配负向自测。",
       "files": [

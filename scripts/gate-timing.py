@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -64,6 +65,12 @@ BUDGET_S: dict[str, int] = {
     "clean-out": 10,
     "check-unsafe": 10,
     "check-decisions-index": 10,
+    # 纯静态扫描：一层目录依赖 / 一处 base 判定 / 一次 PNG 摘要比对 / 一组假输入。
+    # 实测都在 1s 内（0.08–0.51s），统一给 10s 下限；og-check 要读整张 78KB PNG，给 15s。
+    "check-web-layers": 10,
+    "check-pr-target": 10,
+    "merge-guard-selftest": 10,
+    "og-check": 15,
     # 1–10s 实测（× 3）
     "check-doc-facts": 15,
     "check-arch": 15,
@@ -73,6 +80,15 @@ BUDGET_S: dict[str, int] = {
     "check-cli-json": 10,
     "check-cli-json-selftest": 10,
     "wasm-offline-selftest": 15,
+    # 首屏体积：只读 dist 里现成的文件做 gzip（wasm 5.6MB 一档），实测 0.2s；
+    # 0.5s 是冷盘抖动，给它二十倍仍不到 5 秒的目标。
+    "web-budget": 10,
+    # 41 条真实入口逐条点，实测 5.7s（含一次负向：站点缺 data.json）。
+    "verify-ui": 20,
+    # 纯键盘全流程，每一步要等焦点落定，实测 13.4s；比 verify-ui 慢一倍是正常的。
+    "verify-ui-keys": 45,
+    # 八视图 × 三档盒模型，实测 27.2s（1280 + 820 + 390 各一轮）。
+    "ui-geom": 90,
     "ui-zoom": 50,
     # 十六次 axe 扫描（八视图 × 亮暗），实测 20.2s；与 ui-zoom 同一量级。
     "ui-theme": 40,
@@ -105,6 +121,20 @@ BUDGET_S: dict[str, int] = {
 }
 # 没登记的项按这个算：宁可宽一点，别让新门禁第一天就天天报警。
 DEFAULT_BUDGET = 120
+
+
+def gates_from_justfile() -> list[str]:
+    """读 Justfile 里的门禁清单。
+
+    与 `gate-negative.sh` / `check-invariants.sh` 读的是同一个变量：三张表
+    （清单 / 负向登记 / 预算）靠同一个来源才能逐项对得上。用默认预算顶住的项
+    不算登记——`--selftest` 会把它们点出来，否则「预算是多少」就退回传说。
+    """
+    text = (ROOT / "Justfile").read_text(encoding="utf-8")
+    m = re.search(r'^gates[ \t]*:=[ \t]*"([^"]+)"', text, re.M)
+    if not m:
+        return []
+    return m.group(1).split()
 
 
 def budget_of(target: str) -> int:
@@ -212,6 +242,15 @@ def selftest() -> int:
     expect("失败且超预算也判 fail", verdict(99.0, 10, 1), "fail")
     expect("没登记的项有默认预算", budget_of("某个新门禁"), DEFAULT_BUDGET)
     expect("登记过的项用登记值", budget_of("test"), BUDGET_S["test"])
+
+    # 三张表必须逐项相等：清单里每一道都要有显式预算。
+    # 缺一条就是「预算回到了传说」，而预算恰恰是这门禁唯一要守的东西。
+    gates = gates_from_justfile()
+    if not gates:
+        problems.append("Justfile 里读不到 gates 清单（或清单为空）")
+    missing = [g for g in gates if g not in BUDGET_S]
+    if missing:
+        problems.append("这些门禁没有显式预算，只剩默认值：" + "、".join(missing))
 
     rows = [("fast", 1.0, 10, 0), ("slow", 99.0, 10, 0)]
     md = summary_markdown(rows, 100.0, 20, None)

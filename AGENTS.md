@@ -142,7 +142,7 @@
 ## 常用验证
 
 ```bash
-just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界
+just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
 just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则）
@@ -153,6 +153,15 @@ just coverage         # 两组数（逻辑主体 / 含 api）与各自地板，�
 just mutants          # 变异测试：往源码里塞错，考测试集抓不抓得住（约 11 分钟）
 just lint-docs
 just smoke            # 联网，200 条，产物进 out-smoke/
+
+# 前端门禁单跑（`just check` 里也有，单独跑用于定位；都要先 just web）
+just web && just verify-ui   # 41 条真实入口逐条点
+just verify-ui-keys          # 纯键盘：Tab / Shift+Tab / Enter / Esc，每步断言 activeElement
+just ui-geom                 # 布局几何：八视图 × 三档断点，与各档基线比
+just ui-zoom                 # 文字 200% 下不重叠、不溢出、不硬截
+just ui-theme                # 双主题矩阵：对比度 / 主题真生效 / 深色里没有浅色硬编码
+just ui-print                # 打印产出：五条纸面判据（要 poppler）
+just web-budget              # 首屏体积：wasm / css / data.json 的 gzip 传输体积
 ```
 
 `just check` 不包含 `just mutants`：它比其余门禁慢两个数量级，塞进去只会让人绕过整条闸门。
@@ -194,5 +203,5 @@ CI 里它是独立 job（必须跑）。本地改了判定逻辑或补了测试�
 |---|---|---|
 | `just mutants` 不进 `just check` | 比其余门禁慢两个数量级，塞进闸门只会让人整条绕过 | 永远不进；CI 里是独立必跑 job，本地改了判定逻辑或补测试后手动跑一次 |
 | 产品不刷新冻结产物（不跑 `just all`） | 时点冻结，重跑等于换结论 | 任务明确要求换时点时；跑完要同步 README 与 `check-doc-facts` |
-| 前端几何 / 走查类门禁不进 `just check`（`ui-zoom` / `ui-theme` 除外：都只要无头 Chrome，不读已部署产物，20 秒上下跑完，判的分别是「字放大后就地压字」「两套皮肤哪一套读不清或没换色」这两整类） | 其余需要浏览器与已部署产物 | CI 有独立 job；改布局或调配色后本地手动跑一次 |
+| 要浏览器又只验「截图里看得见的东西」的门禁不进 `just check`（`ui-shots` 390px 溢出、`a11y` axe 扫描、`verify-offline` 断网壳）；走查 / 键盘 / 几何 / 缩放 / 主题 / 打印 / 首屏体积这七类已经在里面——它们判的是「入口点得通」「焦点走得到」「盒模型没被顺手改小」「纸面不出控件」，改错时能被本地拦住 | 这三道要么只出图像、要么要装站点：判据在截图与已部署产物上，本地重复跑收益低 | CI 的 wasm job 全跑；改布局或配色后本地手动补 `ui-shots` 与 `a11y` |
 | 平台脏行（非法时间戳等）跳过而不修数据 | 数据是别人的，改了就不可复核 | 平台自己修好；我方只跟着改校验的空洞条件 |

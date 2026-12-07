@@ -34,6 +34,7 @@ examine_globs = [
     "crates/core/src/redact.rs",         # PII 脱敏：漏判泄露个人信息，误判毁掉真实业务数据
     "crates/core/src/diff.rs",           # 两份产物对账：一致率算错会把「变了」说成「没变」，比不判更危险
     "crates/core/src/aigc.rs",           # AI 生成内容隐式标识：编号算错或标识读错，会把「查到了」说成「没有」，或反向
+  "crates/core/src/toolchain.rs",      # 工具链身份进证明链（D109）：字段漏记或读错，复核者就失去了定位脏批次的那一行
 ]
 
 # 只测 assay-core 自己的单测，不连带跑 cli / api / web——它们不覆盖 core 的判定分支。
@@ -68,5 +69,4 @@ test_package = ["assay-core"]
 # 所以乘数从 5 提到 10：上限 ≈ 104 秒，是实测最慢「杀死」的两倍。
 # 代价只有那 10 个「循环不前进」的变异体各自从 ~52 秒拖到 ~104 秒，
 # 摊到 8 个分片里大约 +100 秒/片，离 40 分钟的 job 上限还远。
-timeout_multiplier = 10
 timeout_multiplier = 10

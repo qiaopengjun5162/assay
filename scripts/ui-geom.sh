@@ -379,8 +379,14 @@ dept|/#/dept/%E5%AE%81%E6%B3%A2%E5%B8%82%E7%BB%9F%E8%AE%A1%E5%B1%80|.board .row 
 depts|/#/depts|.deptcard
 proofs|/#/proofs|.board .row a.rowlink
 checks|/#/checks|.checktable tbody tr
-compare|/#/compare|.cmp
+compare|/#/compare|#cmp-a option
 '
+
+# compare 的就绪标记不是 `.cmp`：那个根容器在数据到手之前就渲染了（此时显示「缺批」
+# 空态）。空态比完整表格短一百多像素，820 档下刚好不再需要垂直滚动条，`.wrap` 就
+# 从 805 变成 820——与「CSS 把宽度改坏」长得一模一样。CI 机器慢，稳定量到空态；
+# 本地机器快，稳定量到完整态，于是同一份代码本地恒绿、CI 恒红。`#cmp-a option`
+# 要等历史批次解析完才出现，量到的才是这一页真正的布局。
 
 # `--disable-features=OverlayScrollbar` 与 ui-shots.sh 同一理由：macOS 的覆盖式
 # 滚动条不占布局宽度，CI 的 Linux 经典滚动条占 15px。不统一，`.wrap` 的可用宽度

@@ -14,12 +14,12 @@ build:
 # 格式化（Rust + TOML）
 fmt:
     cargo fmt --all
-    taplo fmt
+    git ls-files -z '*.toml' | xargs -0 taplo fmt
 
 # 格式检查
 fmt-check:
     cargo fmt --all -- --check
-    taplo fmt --check
+    git ls-files -z '*.toml' | xargs -0 taplo fmt --check
 
 # 拼写检查（typos-cli）
 typos:

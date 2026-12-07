@@ -1767,7 +1767,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "真人走查覆盖新入口",
       "why": "项目已经吃过一次亏：自动化全绿，但分页第一版根本到不了第五页。新加的对比页、命令面板、导出必须进走查。",
       "files": [

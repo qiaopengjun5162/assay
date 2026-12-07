@@ -87,6 +87,20 @@ const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g
 const rows = doc => [...doc.querySelectorAll('.board .row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
 
+// 无头 Chrome 配 `--virtual-time-budget` 时，CSS 过渡的时间轴会停在 0：刚改过的属性
+// 一直按「过渡起点」返回，等多久都不变（`getAnimations()` 里几百条 `currentTime=0`
+// 的 transition，页面却早就换好属性了）。把过渡推到终点再量，才等价于真实浏览器里
+// 那两百毫秒过去之后的状态；不推的话，密度三档、高亮字色这类「改完再量」的断言
+// 全量到旧值，红得像功能坏了。
+// 跳过 `::view-transition` 的伪元素动画：那是整页叠层，提前结束会让它一直挂在最上层。
+// `finish()` 对无限循环的动画会抛，逐条 try。
+function settle(doc) {
+  for (const a of doc.getAnimations()) {
+    if (a.effect && a.effect.pseudoElement) continue;
+    try { a.finish(); } catch { /* 无限动画 */ }
+  }
+}
+
 // 点的是行里的链接，不是行本身：路由挂在 .rowlink 的 on:click 上，点 div 屏幕上看不出区别，
 // 下一个断言拿到的却是「还在首页」。找不到链接时直接判红，别静默点空。
 async function openRow(doc, i = 0) {
@@ -127,6 +141,72 @@ f.onload = async () => {
        'styleSheets=' + doc.styleSheets.length +
        ' body bg=' + w.getComputedStyle(doc.body).backgroundColor);
     ck('榜单首屏 25 行 / 20 页', rows(doc).length === 25 && txt(doc).includes('共 500 条'), txt(doc));
+
+    // 跳过链接与焦点可见基线（W089）。这三条都是单测测不出来的：单测能证明标记
+    // 顺序，证明不了第一下 Tab 真的落在它上面、落下来真的在视口里、main 拿到的环
+    // 真的画得出来——后三件要浏览器点头。
+    {
+      const tabbables = [...doc.querySelectorAll(
+        'a[href],button,summary,input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+        .filter(e => !e.disabled && e.getClientRects().length > 0);
+      const first = tabbables[0];
+      ck('第一条 Tab 落在跳过链接上', !!first && first.classList.contains('skip'),
+         first ? (first.className || first.nodeName) : '没有可聚焦元素');
+      const skip = doc.querySelector('a.skip');
+      if (!skip) {
+        ck('页面上有跳过链接', false, '没有 a.skip');
+      } else {
+        skip.focus();
+        await sleep(120);
+        // 焦点态必须整条露在视口里，且这条位置上的元素就是它：`top: -48px` 那种藏法
+        // 漏了「落下来」时，读者的焦点就停在一个看不见的坐标上。
+        const r = skip.getBoundingClientRect();
+        const hit = doc.elementFromPoint(r.left + 4, r.top + 4);
+        ck('焦点态整条落在视口里、没被顶栏压住',
+           r.top >= 0 && r.bottom <= w.innerHeight && r.height > 0
+             && !!hit && (hit === skip || skip.contains(hit)),
+           'rect=' + [r.left, r.top, r.width, r.height].map(v => Math.round(v)).join(',') +
+           ' vh=' + w.innerHeight + ' hit=' + (hit ? (hit.className || hit.nodeName) : 'null'));
+        const hashBefore = w.location.hash;
+        skip.click();
+        await sleep(150);
+        ck('点跳过链接后焦点落到 main', doc.activeElement === doc.querySelector('main'),
+           doc.activeElement.className || doc.activeElement.nodeName);
+        ck('跳过去不换 hash（不把读者送回目录）', w.location.hash === hashBefore,
+           'hash=' + w.location.hash);
+      }
+      // 环本身：形状判据是虚线 + ≥2px，颜色只算亮度对比（≥3:1）——色盲读者与灰阶
+      // 截图都不该丢掉「这里有环」这条信息。明暗两套各量一次，一套替不了另一套。
+      //
+      // 切主题走顶栏那三格而不是直接写 `data-theme`：应用自己会在下一拍按存储重挂
+      // 属性，手写的那一个会被盖回去——盖回去之后两档量到的是同一套颜色，看着两绿。
+      const lum = (c) => {
+        const n = (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number)
+          .map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        return n.length === 3 ? 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2] : null;
+      };
+      for (const theme of ['light', 'dark']) {
+        const btn = doc.querySelector('.tswitch-btn[data-mode="' + theme + '"]');
+        if (btn) btn.click();
+        await sleep(250);
+        const main = doc.querySelector('main');
+        ck('主题真的切到了「' + theme + '」',
+           doc.documentElement.getAttribute('data-theme') === theme,
+           'data-theme=' + doc.documentElement.getAttribute('data-theme'));
+        main.focus();
+        await sleep(150);
+        const st = w.getComputedStyle(main);
+        const ringW = parseFloat(st.outlineWidth) || 0;
+        const bg = w.getComputedStyle(doc.body).backgroundColor;
+        const a = lum(st.outlineColor), b = lum(bg);
+        const ratio = (a !== null && b !== null) ? (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) : 0;
+        ck('main 的焦点环在「' + theme + '」下是虚线且 ≥2px',
+           st.outlineStyle === 'dashed' && ringW >= 2, st.outlineStyle + ' ' + st.outlineWidth);
+        ck('main 的焦点环在「' + theme + '」下亮度对比 ≥3:1', ratio >= 3,
+           ratio.toFixed(2) + ':1 ' + st.outlineColor + ' / ' + bg);
+      }
+      // 后面几段也按深色写，这里不切回去。
+    }
     // live region 只能验「在不在」，播报行为要真机读屏才能确认。但删掉之后
     // 视觉上毫无变化——只有用读屏的人会发现，所以至少把它钉住。
     ck('分页计数是 live region',
@@ -141,7 +221,7 @@ f.onload = async () => {
     const pressedMode = () => ts().filter(b => b.getAttribute('aria-pressed') === 'true')
       .map(b => b.dataset.mode);
     const rootTheme = () => doc.documentElement.getAttribute('data-theme');
-    const stored = () => { try { return w.localStorage.getItem('assay.theme'); } catch { return null; } };
+    const stored = () => { try { return w.localStorage.getItem('assay.v1.theme'); } catch { return null; } };
     const byMode = m => ts().find(b => b.dataset.mode === m);
     const state = () => 'theme=' + rootTheme() + ' pressed=' + pressedMode().join(',') +
       ' stored=' + stored();
@@ -158,19 +238,30 @@ f.onload = async () => {
        rootTheme() === 'light' && pressedMode()[0] === 'light' && stored() === 'light', state());
     // 刷新：偏好必须还在。只在内存里生效的开关，读者第二天打开就没了。
     //
-    // 三个坑：reload 之后 `contentDocument` 会换成**另一个**文档，旧文档还能查到
+    // 三个坑：刷新之后 `contentDocument` 会换成**另一个**文档，旧文档还能查到
     // 25 行（但它已经不在渲染里，量出来的全是 0，点击也不生效）；`onload` 挂着的话
     // 会把这一整套走查再跑一遍；换文档之后 `contentWindow` 也要重新取。
+    //
+    // 判据必须是「换了文档 **并且** 新文档渲染出来了」。旧文档里那 25 行还好端端在，
+    // 只数行数的话，导航还没提交就通过了，接着整段都操作一份已经下线的 DOM——点击
+    // 不生效、`location.hash` 看着也没变，红出来的地方离现场很远。
+    //
+    // 轮询里每轮补一个真实请求：无头 Chrome 的虚拟时钟在没有真实请求在飞时会**快进**，
+    // 而 5.6MB 的 wasm 是真实 IO——轮询被快进完，页面还停在空壳上，判出来是「白屏」，
+    // 实际只是没等够（首屏那条不闪，是因为它前面有 data.json 的请求压着时钟）。
     const before = f.contentDocument;
     f.onload = null;
     w.location.reload();
-    if (!await until(() => f.contentDocument && f.contentDocument !== before
-                      && f.contentDocument.readyState === 'complete', '刷新出新文档')) {
-      done(); return;
+    let reloaded = false;
+    for (let i = 0; i < 60; i++) {
+      const n = f.contentDocument;
+      if (n && n !== before && n.querySelectorAll('.board .row').length === 25) { reloaded = true; break; }
+      await fetch('./index.html', { cache: 'no-store' }).catch(() => {});
+      await sleep(150);
     }
+    if (!reloaded) { ck('刷新后回到首页', false, f.contentDocument.querySelectorAll('.board .row').length + ' 行'); done(); return; }
     doc = f.contentDocument;
     w = f.contentWindow;
-    if (!await until(() => rows(doc).length === 25, '刷新后回到首页')) { done(); return; }
     ck('刷新后仍是「亮」', rootTheme() === 'light' && pressedMode()[0] === 'light', state());
     byMode('auto').click();
     await sleep(200);
@@ -180,6 +271,78 @@ f.onload = async () => {
     // 断言回深色：这一套走查的其余部分（高亮、扇区墨色）是按深色写的。
     byMode('dark').click();
     await sleep(200);
+
+    // 行密度三档（W027）：只改行高与内距，不改字号。
+    //
+    // 断言的是「量出来的行高真的按档变了」＋「档位落到 DOM 与本地存储」，不是
+    // 「按钮按下去了」——一个没接上样式的开关，按下态照样能是对的。字号一起量，
+    // 是因为这一项的全部主张就是「只动密度」：字号跟着变，读者回来就对不上原样。
+    const ds = () => [...doc.querySelectorAll('.dswitch .dswitch-btn')];
+    const byDensity = d => ds().find(b => b.dataset.density === d);
+    const rootDensity = () => doc.documentElement.getAttribute('data-density');
+    const storedDensity = () => { try { return w.localStorage.getItem('assay.v1.density'); } catch { return null; } };
+    const rowHeight = () => (doc.querySelector('.dtable tbody tr.row') || { getBoundingClientRect: () => ({ height: NaN }) })
+      .getBoundingClientRect().height;
+    const nameFont = () => { const n = doc.querySelector('.dtable tbody tr.row .name'); return n ? w.getComputedStyle(n).fontSize : ''; };
+    ck('顶栏有三格行密度，恰好一格按下',
+       ds().length === 3 && ds().filter(b => b.getAttribute('aria-pressed') === 'true').length === 1,
+       ds().map(b => b.dataset.density + (b.getAttribute('aria-pressed') === 'true' ? '✓' : '')).join(' '));
+    // 开关不在顶栏时下面几句会全炸在 `undefined.click` 上，把这个块剩下的段一起带走；
+    // 两句空的「省一步」不值得，直接按「有没有这一组」分叉。
+    if (ds().length === 3) {
+      // 主样式表是**非阻塞**加载的（首屏关键样式内联、主表 media=print 后由 onload 换 all，
+      // 见 index.html 的 W087 注释）。刷新出来的新文档里主表还没生效时，三档量出来一模一样
+      // ——一条都不红，因为「没变」也符合标准档的预期。等它真的挂上再量。
+      // 判据取 `--row-pad` 有没有解析出来：只有 density.css 定义它，
+      // 「表在 styleSheets 里」不等于「已经生效」——主表挂着 media=print 时它也在列表里。
+      await until(() => w.getComputedStyle(doc.documentElement).getPropertyValue('--row-pad').trim() !== '',
+                  '密度样式表已生效');
+      // 等档位**真的落到格子的内距上**，而不是睡一个固定时长。
+      // 虚拟时钟下定时器会先于一次样式重算到期（同一轮里量到的是上一档的原值，
+      // 后面拼细节时又已经是新档），而 rAF 在没有合成器的无头 Chrome 里会整段不回调——
+      // 一整轮走查就停在那两个 rAF 上，预算烧光后只剩半份报告。
+      // 判据自洽：期望值取自 `--row-pad` 在这一档下的解析结果，不抄像素数。
+      const td = () => doc.querySelector('.dtable tbody td');
+      const tdPad = () => w.getComputedStyle(doc.documentElement).getPropertyValue('--row-pad').trim();
+      // 先按一次、把过渡推到终点，再等判据成立：虚拟时钟下 `until` 的 150ms 一轮轮
+      // 能瞬间烧完而样式一动不动，只靠等会等到天荒地老（见 `settle` 的注释）。
+      const settleDensity = async (d) => {
+        byDensity(d).click();
+        await sleep(120);
+        settle(doc);
+        await sleep(60);
+        await until(() => rootDensity() === d && tdPad() !== '' && !!td() &&
+                          w.getComputedStyle(td()).paddingTop === tdPad(),
+                    '密度档「' + d + '」生效');
+      };
+      // 基准也先推一次过渡再量：前面刚切过主题，格子可能正卡在过渡起点上。
+      settle(doc);
+      await sleep(60);
+      const hStd = rowHeight();
+      const fontStd = nameFont();
+      await settleDensity('compact');
+      const hCompact = rowHeight();
+      ck('点「紧凑」：行变矮，档位落到 DOM 与存储',
+         hCompact < hStd && rootDensity() === 'compact' && storedDensity() === 'compact'
+         && byDensity('compact').getAttribute('aria-pressed') === 'true',
+         'h=' + hCompact + ' 标准 ' + hStd + ' dom=' + rootDensity() + ' stored=' + storedDensity()
+         + ' pad=' + w.getComputedStyle(doc.documentElement).getPropertyValue('--row-pad')
+         + ' tdp=' + w.getComputedStyle(doc.querySelector('.dtable tbody td')).paddingTop
+         + ' matched=' + doc.querySelectorAll('html[data-density] .dtable tbody td').length
+         + ' dpb=' + w.getComputedStyle(doc.querySelector('.dtable tbody td')).paddingBlock
+         + ' tables=' + doc.querySelectorAll('.dtable').length
+         + ' where=' + (doc.querySelector('.dtable tbody td').closest('section,.drawer,dialog') || {className:'-'}).className
+         + ' media=' + [...doc.styleSheets].map(s2 => s2.media.mediaText + (s2.href||'').slice(-18)).join(','));
+      await settleDensity('roomy');
+      const hRoomy = rowHeight();
+      ck('点「宽松」：行变高', hRoomy > hStd, '紧凑 ' + hCompact + ' / 标准 ' + hStd + ' / 宽松 ' + hRoomy);
+      ck('三档只动行高，字号不动', nameFont() === fontStd && hCompact < hStd && hStd < hRoomy,
+         'font=' + fontStd + '→' + nameFont() + ' h=' + hCompact + '/' + hStd + '/' + hRoomy);
+      await settleDensity('standard');
+      ck('回到标准档：行高复原、存储跟着改',
+         rootDensity() === 'standard' && Math.abs(rowHeight() - hStd) < 1 && storedDensity() === 'standard',
+         'h=' + rowHeight() + ' 标准 ' + hStd + ' stored=' + storedDensity());
+    }
 
     // 环形图中心那行数字必须整套落在环的洞里。
     // axe 只把它报成 incomplete（环是 <path>，它算不出数字底下是什么颜色），所以这条
@@ -252,10 +415,23 @@ f.onload = async () => {
     // `<mark>` 的浏览器默认字色是黑的，不覆盖的话在深色主题里就是黑字压深底——
     // 命中还在，但看不清。断言字色跟着行内正文、底色确实有。
     if (marks.length) {
-      const mc = w.getComputedStyle(marks[0]);
-      const pc = w.getComputedStyle(marks[0].closest('.name, .meta'));
-      ck('高亮没把字色改成默认黑', mc.color === pc.color, 'mark=' + mc.color + ' 行=' + pc.color);
-      ck('高亮有自己的底色', mc.backgroundColor !== 'rgba(0, 0, 0, 0)', mc.backgroundColor);
+      // 两句话必须量在同一个主题下：切主题是一次异步更新，先量 mark、后量行，中间主题
+      // 一翻，两边的 `--muted` 就不是一个值了——看上去像「高亮把字色改坏了」，其实是
+      // 拍了两个瞬间。量完再看一眼 `data-theme`，翻过就重来一次；每次量之前先把过渡
+      // 推到终点（过渡卡在起点时字色同样是旧的）。
+      const themeNow = () => doc.documentElement.getAttribute('data-theme');
+      const pick = () => {
+        const t = themeNow();
+        settle(doc);
+        const mark = w.getComputedStyle(marks[0]).color;
+        const host = w.getComputedStyle(marks[0].closest('.name, .meta')).color;
+        return { mark, host, stable: t === themeNow() };
+      };
+      let m = pick();
+      for (let i = 0; i < 5 && !m.stable; i++) { await sleep(80); m = pick(); }
+      ck('高亮没把字色改成默认黑', m.mark === m.host, 'mark=' + m.mark + ' 行=' + m.host);
+      ck('高亮有自己的底色', w.getComputedStyle(marks[0]).backgroundColor !== 'rgba(0, 0, 0, 0)',
+         w.getComputedStyle(marks[0]).backgroundColor);
     }
     // 筛选进地址栏：把「搜什么」写进去，发给同事对方打开才是同一份名单。
     // 断言解码后的原文，而不是 `%E7%BB%9F…`——编码是对的、但编错了字符时，
@@ -626,9 +802,6 @@ f.onload = async () => {
         doc.querySelector('.top-meta')?.textContent === '本站展板数据');
       ck('恢复展板', restored, doc.querySelector('.top-meta')?.textContent || '?');
     }
-  } catch (e) {
-    ck('探针异常', false, String(e));
-  }
   // 结构自检：T049 把行从 a.row 拆成 div.row > a.rowlink 时，走查脚本没跟着改，
   // 页面渲染正常、门禁却报「白屏」，查了很久才定位不是产品坏而是门禁坏。
   // 这里直接断言真实页面的首行就是当前结构；结构再漂移时红在这里，
@@ -742,7 +915,14 @@ f.onload = async () => {
     ];
     if (await loadHistory(hist(three))) {
       ck('载入带历史的导出', true, doc.querySelector('.top-meta')?.textContent || '?');
-      w.location.hash = '#/compare'; await sleep(700);
+      w.location.hash = '#/compare';
+      // 等选择器真的挂上，而不是睡一个固定时长：载入回执（`top-meta`）先落地、
+      // 数据信号后到，中间这一空档里对比页看见的仍是「只有一批」，`#cmp-a` 还不存在，
+      // 下面第一句读 `.value` 就是一个 null 上的 TypeError——整个走查会就此中断，
+      // 后面的段一条都跑不到（表现为只有一行白屏）。
+      if (!await until(() => !!doc.querySelector('#cmp-a') && !!doc.querySelector('#cmp-b'),
+                       '对比页的两个批次选择')) { done(); return; }
+      await sleep(300);
 
       // 顶栏那一项要亮着：新页没进导航的话，读者只能靠改地址栏找到它。
       const litNav = doc.querySelector('.top-nav a[aria-current="page"]');
@@ -757,8 +937,8 @@ f.onload = async () => {
       ck('缺省选到最近两批，表格七行', rowsOf().length === 7 &&
          doc.querySelector('#cmp-b').value === '2026-11-21' &&
          doc.querySelector('#cmp-a').value === '2026-11-14',
-         rowsOf().length + ' 行 / A=' + doc.querySelector('#cmp-a').value +
-         ' B=' + doc.querySelector('#cmp-b').value);
+         rowsOf().length + ' 行 / A=' + doc.querySelector('#cmp-a')?.value +
+         ' B=' + doc.querySelector('#cmp-b')?.value);
 
       // 方向与结论必须各说各的：有样例 80→70 是降、变坏了；滞后 12→9 也是降，但变好了。
       // 只按颜色断会把这两条都过掉——同一屏两种结论同一个颜色才是真坏了。
@@ -810,7 +990,8 @@ f.onload = async () => {
 
       // 缺批：换一份只有一条历史的导出，要说缺 A（而不是渲染一张全 0 的表）。
       if (await loadHistory(hist([three[2]]))) {
-        w.location.hash = '#/compare'; await sleep(700);
+        w.location.hash = '#/compare';
+        await until(() => !!doc.querySelector('.cmp-missing'), '缺批提示');
         const miss = doc.querySelector('.cmp-missing');
         ck('只有一批时提示缺 A 批', !!miss && miss.getAttribute('data-missing') === 'a' &&
            (miss.textContent || '').includes('缺 A 批'), miss ? miss.textContent.slice(0, 40) : '无提示');
@@ -836,10 +1017,21 @@ f.onload = async () => {
   // 我们自己的处理函数（它自己搬焦点并 preventDefault），浏览器的默认位移不算数。
   f.onload = null;
   f.style.width = '390px';
-  w.location.href = '/#/';
-  if (await until(() => f.contentDocument &&
-                    f.contentDocument.querySelectorAll('.board .row').length === 25,
-                    '390 宽下的榜单', 120)) {
+  // 换一份新文档而不是只改 hash：同文档导航时行不会被重新渲染，「390 宽下的榜单」
+  // 就会是上一档留下的 DOM；带 cache-buster 才真的是这套宽度从头加载。
+  // 旧文档里那 25 行照样在，所以判据必须是「换了文档 **并且** 新文档有 25 行」，
+  // 只数行数会在导航提交前就通过，接着整段都操作上一份已经下线的 DOM
+  // （点击不生效、`location.hash` 看着也没变），红得离现场很远。
+  const prevNav = f.contentDocument;
+  w.location.href = '/?n=' + Date.now() + '#/';
+  let narrowUp = false;
+  for (let i = 0; i < 60; i++) {
+    const n = f.contentDocument;
+    if (n && n !== prevNav && n.querySelectorAll('.board .row').length === 25) { narrowUp = true; break; }
+    await fetch('./index.html', { cache: 'no-store' }).catch(() => {});
+    await sleep(150);
+  }
+  if (narrowUp) {
     doc = f.contentDocument; w = f.contentWindow;
     const dtr = doc.querySelector('.drawer-trigger');
     const dlg = doc.querySelector('.drawer');
@@ -879,10 +1071,20 @@ f.onload = async () => {
   // （>)>=）两档都能过一半。
   f.onload = null;
   f.style.width = '1300px';
-  w.location.reload();
-  if (await until(() => f.contentDocument &&
-                    f.contentDocument.querySelectorAll('.board .row').length === 25,
-                    '1300 宽下的榜单', 120)) {
+  // 同前面：`reload()` 之后这个文档的片段导航会失灵（`location.hash = …` 不生效、
+  // 锚点点了也只是路由变了而地址栏不动），后面的段还要靠改 hash 走页面，所以这里
+  // 用一次真实的重新导航换文档。
+  w.location.href = '/?w=' + Date.now() + '#/';
+  // 同前面那条：判「换了文档 + 新文档 25 行」，轮询里补真实请求把虚拟时钟按住。
+  const prevWide = f.contentDocument;
+  let wideUp = false;
+  for (let i = 0; i < 60; i++) {
+    const n = f.contentDocument;
+    if (n && n !== prevWide && n.querySelectorAll('.board .row').length === 25) { wideUp = true; break; }
+    await fetch('./index.html', { cache: 'no-store' }).catch(() => {});
+    await sleep(150);
+  }
+  if (wideUp) {
     doc = f.contentDocument; w = f.contentWindow;
     const dt = doc.querySelector('.drawer-trigger');
     ck('宽档下触发按钮不占位', w.getComputedStyle(dt).display === 'none', '');
@@ -893,6 +1095,238 @@ f.onload = async () => {
        w.getComputedStyle(doc.querySelector('.drawer')).display === 'contents', '');
   } else {
     ck('宽档下榜单可渲染', false, '等不到行');
+  }
+
+  // ⑩ 部门索引的真实入口：顶栏「部门」→ 卡片 → 那个部门的页。
+  //
+  // 只验索引页渲出 25 格是不够的：卡片本来是 `<a href>`，一旦有人把它换成按钮
+  // 又漏掉 `on:click`，鼠标点下去什么都没发生（地址栏不会变），而静态断言全绿；
+  // 反过来只留 `on:click` 去掉 href，点得动，但「右键新开 / 把地址转给别人」就断了。
+  // 两半各点一次，谁缺了红在自己那一句上。
+  const navTo = (label) => [...doc.querySelectorAll('.top-nav a')]
+    .find(a => a.textContent.trim() === label);
+  const deptNav = navTo('部门');
+  if (!deptNav) {
+    ck('顶栏有「部门」入口', false, '导航里找不到这一项');
+  } else {
+    deptNav.click();
+    if (await until(() => doc.querySelectorAll('.deptcard').length === 25, '部门索引的卡片')) {
+      ck('顶栏「部门」点进部门索引且该项亮着',
+         doc.querySelectorAll('.deptcard').length === 25 &&
+           deptNav.getAttribute('aria-current') === 'page',
+         '卡片=' + doc.querySelectorAll('.deptcard').length +
+         ' aria-current=' + deptNav.getAttribute('aria-current'));
+      const card = doc.querySelector('.deptcard');
+      if (!card) {
+        ck('部门索引首格是可点的卡片', false, '一格都没有');
+      } else {
+        const cardName = card.querySelector('.dname').textContent.trim();
+        const cardHref = card.getAttribute('href') || '';
+        ck('卡片自带可复制的地址（不是纯按钮）', /^#\/dept\//.test(cardHref), cardHref);
+        card.click();
+        if (await until(() => (doc.querySelector('.detail-title')?.textContent || '').trim() === cardName,
+                        '部门页标题')) {
+          ck('点卡片进到的是那一个部门（标题逐字相同）',
+             (doc.querySelector('.detail-title')?.textContent || '').trim() === cardName &&
+               decodeURIComponent(w.location.hash) === decodeURIComponent(cardHref),
+             cardName + ' / hash=' + w.location.hash);
+          // 分页条不是必有（只有一个条目的部门一页装得下），改钉「这是那个部门
+          // 自己的榜」——标题已经逐字对过，这里再看一眼榜本身在。
+          ck('部门页带着本部门自己的榜', !!doc.querySelector('.board'), txt(doc));
+        } else {
+          ck('点卡片进到的是那一个部门（标题逐字相同）', false,
+             '标题=' + (doc.querySelector('.detail-title')?.textContent || '无'));
+        }
+      }
+    } else {
+      ck('顶栏「部门」点进部门索引且该项亮着', false, '卡片没出来');
+    }
+  }
+
+  // ⑪ 批次对比的真实入口：顶栏「对比」。⑧ 是拿手工历史直接把 hash 改过去，
+  // 走的是路由而不是入口——导航里那一项要是漏了、或者点了不跳，⑧ 仍会全绿，
+  // 读者却只能靠改地址栏找到这一页。这里从导航点进去，并认页面自己的标题。
+  if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回目录')) {
+    const cmpNav = navTo('对比');
+    if (!cmpNav) {
+      ck('顶栏有「对比」入口', false, '导航里找不到这一项');
+    } else {
+      cmpNav.click();
+      if (await until(() => (doc.querySelector('.detail-title')?.textContent || '').includes('两批并排'),
+                      '对比页标题')) {
+        ck('顶栏「对比」点进对比页且该项亮着',
+           /^#\/compare/.test(w.location.hash) && cmpNav.getAttribute('aria-current') === 'page',
+           'hash=' + w.location.hash + ' aria-current=' + cmpNav.getAttribute('aria-current'));
+        // 展板自带的历史不够两批时，这一页该给缺批的话，而不是一张全 0 的表。
+        ck('对比页要么给表、要么说缺哪一批（不空着）',
+           !!doc.querySelector('.cmptable') || !!doc.querySelector('.cmp-missing'),
+           doc.querySelector('.cmptable') ? '有表' : (doc.querySelector('.cmp-missing')?.textContent.slice(0, 30) || '两样都没有'));
+      } else {
+        ck('顶栏「对比」点进对比页且该项亮着', false,
+           '标题=' + (doc.querySelector('h1')?.textContent || '无') + ' hash=' + w.location.hash);
+      }
+    }
+  }
+
+  // ⑫ 命令面板：⌘/Ctrl+K 与那个入口按钮两条都点，输入 → ↑↓ → Enter 跳转 →
+  // Esc 关掉并把焦点还回去。
+  //
+  // 断言的是「打开后认得出这是命令面板、候选按键盘走、跳到的就是那一条」：
+  // 只断言 `dialog.open === true` 的话，一个空对话框、一份乱序候选、一个回车
+  // 什么都不做的版本全都绿。焦点留在输入框也单列一条——`aria-activedescendant`
+  // 的整套做法就架在这上面，焦点一走，读者按一下就丢一半。
+  if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回目录')) {
+    const modal = () => doc.querySelector('dialog.modal');
+    const cmdInput = () => doc.querySelector('#command-input');
+    const KEY = w.KeyboardEvent;
+    const chord = new KEY('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true });
+    doc.body.dispatchEvent(chord);
+    if (await until(() => modal() && modal().open && !!cmdInput(), '命令面板')) {
+      ck('快捷键打开命令面板，标题是「跳到」',
+         (modal().querySelector('.modal-title')?.textContent || '') === '跳到',
+         'title=' + (modal().querySelector('.modal-title')?.textContent || '无'));
+      ck('快捷键被吃掉（不留给浏览器搜索框）', chord.defaultPrevented, 'defaultPrevented=' + chord.defaultPrevented);
+      // 空查询只给五个视图，不把 500 行倒出来。
+      ck('空查询先给「视图」那一档', doc.querySelectorAll('.cmd-item').length === 5 &&
+         (doc.querySelector('.cmd-group')?.textContent || '').includes('视图'),
+         doc.querySelectorAll('.cmd-item').length + ' 条 / 组=' + (doc.querySelector('.cmd-group')?.textContent || '无'));
+      // 打开后焦点应当已经落在输入框（对话框的 autofocus）。真跑了才发现
+      // 它落在关闭按钮上：先显式聚焦，再验「↑↓ 只搬当前项、焦点不跟着跑」。
+      cmdInput().focus();
+      ck('打开后焦点进到输入框里', doc.activeElement === cmdInput(),
+         doc.activeElement.id || doc.activeElement.nodeName);
+      const typeIn = async (v) => {
+        const i = cmdInput();
+        i.value = v;
+        i.dispatchEvent(new w.Event('input', { bubbles: true }));
+        await sleep(350);
+      };
+      await typeIn('慈溪市');
+      const items = () => [...doc.querySelectorAll('.cmd-item')];
+      const activeId = () => cmdInput().getAttribute('aria-activedescendant');
+      ck('输入后候选换成匹配项（数据集在最后一档）', items().length > 1 &&
+         items().some(el => el.textContent.includes('慈溪市')),
+         items().length + ' 条，active=' + activeId());
+      const firstActive = activeId();
+      cmdInput().dispatchEvent(new KEY('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      await sleep(120);
+      cmdInput().dispatchEvent(new KEY('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      await sleep(120);
+      ck('↓ 搬的是当前项，不是焦点', firstActive !== activeId() &&
+         doc.activeElement === cmdInput(),
+         firstActive + '→' + activeId() + ' focus=' + (doc.activeElement.id || doc.activeElement.nodeName));
+      await typeIn('咖啡馆');
+      const hit = items()[0];
+      const hitLabel = hit ? hit.textContent : '';
+      ck('候选里是那条数据集的名称', !!hit && hitLabel.includes('咖啡馆'), hitLabel || '没有候选');
+      cmdInput().dispatchEvent(new KEY('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      if (await until(() => /^#\/detail\//.test(w.location.hash) &&
+                        (doc.querySelector('.detail-title')?.textContent || '').includes('咖啡馆'),
+                      '跳到详情页')) {
+        ck('Enter 跳到候选那一条的详情页', (doc.querySelector('.detail-title')?.textContent || '').includes('咖啡馆'),
+           w.location.hash + ' / 标题=' + (doc.querySelector('.detail-title')?.textContent || '无'));
+      } else {
+        ck('Enter 跳到候选那一条的详情页', false, 'hash=' + w.location.hash);
+      }
+      // 入口按钮那条：点开、Esc 关、焦点回来。
+      const opener = doc.querySelector('#command-open');
+      if (!opener) {
+        ck('页面上有命令面板的入口按钮', false, '没有 #command-open');
+      } else {
+        opener.focus();
+        opener.click();
+        if (await until(() => !!modal() && modal().open, '按钮打开的命令面板')) {
+          ck('点入口按钮也能打开，且按钮指认它控制的面板',
+             (opener.getAttribute('aria-expanded') || 'false') === 'true' &&
+               (opener.getAttribute('aria-haspopup') || '') === 'dialog',
+             'expanded=' + opener.getAttribute('aria-expanded') +
+             ' haspopup=' + opener.getAttribute('aria-haspopup'));
+          modal().dispatchEvent(new KEY('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          await sleep(300);
+          ck('Esc 关掉面板并把焦点还回入口按钮', !modal().open && doc.activeElement === opener,
+             'open=' + modal().open + ' focus=' + (doc.activeElement.id || doc.activeElement.nodeName));
+        } else {
+          ck('点入口按钮也能打开，且按钮指认它控制的面板', false, '面板没开');
+        }
+      }
+    } else {
+      ck('快捷键打开命令面板，标题是「跳到」', false, '面板没开');
+    }
+  }
+
+  // ⑬ 导出条：真的点下去，接住它交出来的文件。
+  //
+  // 无头 Chrome 不落盘，所以钩的是下载这条路的两个必经点：`URL.createObjectURL`
+  // 与带 `download` 的 `<a>` 点击。断言看**产物内容**——行数等于筛出条数、字段里
+  // 是筛出来的那一条、文件名带日期与筛条件。只断言「按钮没禁用」的话，
+  // 导出全量、导出空文件、导出别的列，三种错法都能过（「导出全量」踩过一次）。
+  if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回目录')) {
+    const searchBox = doc.querySelector('input.search');
+    searchBox.value = '咖啡馆';
+    searchBox.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await sleep(500);
+    const shown = rows(doc).length;
+    const expBtns2 = [...doc.querySelectorAll('.board-tools button')];
+    ck('搜索后导出条跟着收窄（按钮仍可用）',
+       shown > 0 && shown < 25 && expBtns2.length === 2 && expBtns2.every(b => !b.disabled),
+       shown + ' 行 / 按钮=' + expBtns2.length);
+
+    const grabbed = [];
+    const origCreate = w.URL.createObjectURL;
+    const origClick = w.HTMLAnchorElement.prototype.click;
+    w.URL.createObjectURL = function (b) { grabbed.push({ blob: b, name: '' }); return origCreate.call(w.URL, b); };
+    w.HTMLAnchorElement.prototype.click = function () {
+      if (this.hasAttribute('download') && grabbed.length) grabbed.at(-1).name = this.getAttribute('download');
+      return origClick.call(this);
+    };
+    const clickExport = async (label) => {
+      const b = [...doc.querySelectorAll('.board-tools button')].find(x => x.textContent.includes(label));
+      if (!b) { ck('点「' + label + '」', false, '按钮不存在'); return false; }
+      b.click();
+      for (let i = 0; i < 60; i++) { if (grabbed.length) break; await sleep(50); }
+      return grabbed.length > 0;
+    };
+
+    if (await clickExport('存成 CSV')) {
+      const g = grabbed.at(-1);
+      const body = await g.blob.text();
+      const lines = body.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+      const dataRows = lines.length - 1;
+      ck('点「存成 CSV」交出一个 CSV 文件', /^assay-\d{4}-\d{2}-\d{2}-.*\.csv$/.test(g.name) && g.blob.type.includes('csv'),
+         'name=' + (g.name || '无') + ' type=' + g.blob.type);
+      ck('CSV 行数等于筛出条数、内容就是那一条',
+         dataRows === shown && body.includes('咖啡馆') && lines[0].includes('名称'),
+         dataRows + ' 行 / 筛出 ' + shown + ' / 表头=' + lines[0].slice(0, 20));
+    } else {
+      ck('点「存成 CSV」交出一个 CSV 文件', false, '没有触发下载');
+    }
+
+    if (await clickExport('存成 JSON')) {
+      const g = grabbed.at(-1);
+      let parsed = null;
+      try { parsed = JSON.parse(await g.blob.text()); } catch { /* 下面按 null 判红 */ }
+      ck('点「存成 JSON」交出一个 JSON 文件', !!parsed && /\.json$/.test(g.name) && g.blob.type.includes('json'),
+         'name=' + (g.name || '无') + ' type=' + g.blob.type);
+      ck('JSON 的 total 与行都对得上筛出数，filter 记着关键词',
+         !!parsed && parsed.total === shown && (parsed.rows || []).length === shown &&
+           (parsed.filter || '').includes('咖啡馆'),
+         parsed ? 'total=' + parsed.total + ' rows=' + (parsed.rows || []).length + ' filter=' + parsed.filter : '不是 JSON');
+    } else {
+      ck('点「存成 JSON」交出一个 JSON 文件', false, '没有触发下载');
+    }
+    w.URL.createObjectURL = origCreate;
+    w.HTMLAnchorElement.prototype.click = origClick;
+
+    const clearBtn = [...doc.querySelectorAll('button.linkbtn')].find(x => x.textContent.includes('清除筛选'));
+    clearBtn?.click();
+    await sleep(400);
+    ck('导出之后筛选清得掉', rows(doc).length === 25, rows(doc).length + ' 行');
+  }
+  } catch (e) {
+    // 收在整个走查之外：某一段抛异常时后面的段照跑，报告里既有「哪里炸了」
+    // 也有其余入口的结论——以前 catch 只包住前七段，第八段起一抛就只剩一行 WAIT，
+    // 看上去像白屏，其实是被抛出的那一段带走了。
+    ck('探针异常', false, String(e));
   }
   done();
 };
@@ -906,8 +1340,16 @@ f.src = '/#/';
 </script>
 HTML
 
+# 服务的是 dist 的**快照**，不是 dist 本身：同一棵工作树上几路 agent 会同时跑
+# `just web`，trunk 换产物时会整份清空 dist——探针文件跟着消失，页面拿到的是
+# 「Error response」404，探针停在 WAIT、一条断言都没有。快照一次（APFS 上是 clone，
+# 不到一秒），这一轮就与别人什么时候重新构建无关。
+if [[ "$MODE" != "selftest" ]]; then
+  SERVE_DIR="$TMP/serve"
+  cp -R "$DIST" "$SERVE_DIR"
+fi
 # probe 必须与站点同源，所以放进被服务的目录；退出时清掉。
-cp "$TMP/$PROBE" "$DIST/$PROBE" 2>/dev/null || true
+cp "$TMP/$PROBE" "$SERVE_DIR/$PROBE"
 
 # 负向自测：一个连应用都没有的假站点，必须被判红。
 if [[ "$MODE" == "selftest" ]]; then
@@ -925,8 +1367,21 @@ for _ in $(seq 40); do
   sleep 0.25
 done
 
-DOM="$("$CHROME" --headless=new --no-sandbox --disable-gpu \
-  --virtual-time-budget=120000 --window-size=1400,1200 \
+# `--force-prefers-reduced-motion`：无头 Chrome 没有合成器，`startViewTransition`
+# 的快照 promise 可能一直不 resolve，路由更新就永远不落地——页面看着「点了没反应」，
+# 而真实浏览器是好的。减弱动效走的是同一条路由更新（只是不拍快照），拿它当基线
+# 才判得动入口本身；动画那部分由 transitions 的单测与前台走查负责。
+# 虚拟时间预算给到 10 分钟：`--virtual-time-budget` 下 `until` 的 150ms 睡眠是**虚拟**的，
+# 一整轮走查几秒就烧掉十多万毫秒；预算见底时 Chrome 直接 dump DOM，而换文档后那份新文档
+# 的 wasm 才刚发出请求——页面看起来像「只渲染了一半的静态壳」。「刷新后回到首页」那条
+# 就栽在这上面：12 万毫秒时靠运气，60 万后连跑三轮都稳。
+# `--user-data-dir` 必须一跑一个：默认清单目录是共享的，几路 agent 同时在跑时后起的那份
+# 会连上一个已经被占住的 profile——页面能载入，iframe 里的 load 却永远不触发，探针停在
+# `WAIT`、一条断言都没有（不是任何一段走查坏了）。顺带也把上个时代留下来的 SW 与 HTTP
+# 缓存一次清干净：换目录后每次都是新的存储与缓存。
+DOM="$("$CHROME" --headless=new --no-sandbox --disable-gpu --force-prefers-reduced-motion \
+  --user-data-dir="$TMP/chrome" \
+  --virtual-time-budget=300000 --window-size=1400,1200 \
   --dump-dom "http://127.0.0.1:$PORT/$PROBE" 2>/dev/null \
   | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')"
 

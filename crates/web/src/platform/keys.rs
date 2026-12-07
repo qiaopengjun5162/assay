@@ -219,6 +219,10 @@ impl Chord {
     }
 
     /// 说明表里的显示样子，按平台落成 ⌘ 或 Ctrl。
+    ///
+    /// Shift 只在**键名本身会因此变样**时才印（`g` → `G`）。`?` 不按 Shift 打不出来，
+    /// 但印成 `⇧?` 会让人以为要按两下——它已经把 Shift 吃进键名里了。反过来，按
+    /// 平台无关的写法登记（`shift+?`）时必须由这里兜住显示，否则说明表与解键各说各话。
     pub fn label(self, platform: Platform) -> String {
         let mut out = String::new();
         let sep = platform.joiner();
@@ -233,7 +237,7 @@ impl Chord {
             });
             out.push_str(sep);
         }
-        if self.mods.shift {
+        if self.mods.shift && self.key.label(false) != self.key.label(true) {
             out.push_str(match platform {
                 Platform::Mac => "⇧",
                 Platform::Other => "Shift",
@@ -468,10 +472,20 @@ pub fn focus_first(selector: &str) -> bool {
     dom::query_selector(&root, selector).is_some_and(|el| focus_and_reveal(&el))
 }
 
+/// 圈里算「能接住焦点」的东西。`:not([disabled])` 与 `tabindex="-1"` 都要排除：
+/// 它们要么排在 Tab 序外，要么 `focus()` 根本落不上去。
+const FOCUSABLE: &str = "a[href], button:not([disabled]), input:not([disabled]), \
+     select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
+
 /// 跳到 `selector` 选中的第一条或最后一条。
 ///
-/// 先滚再聚焦：滚过来是为了让人看见落点，聚焦是为了下一键（Tab / Enter）接得上；
-/// 行节点不带 `tabindex` 时聚焦会失败，但滚动已经发生，不算白按。
+/// 先滚再聚焦：滚过来是为了让人看见落点，聚焦是为了下一键（Tab / Enter）接得上。
+///
+/// **命中的元素不一定自己接得住焦点**。`ROW_SELECTOR` 同时收 `.rowlink` 与
+/// `tr.row`：跳「第一条」时 `query_all` 按文档序给回的是行本身——行没有 `tabindex`，
+/// 于是 `focus()` 静默失败，`g` 只滚不聚焦，焦点留在 `<body>`，下一键还是从头开始。
+/// 跳「最后一条」时恰好命中的是链接，所以两条路径一条能用一条不能用，看不出规律。
+/// 这里统一把落点换成效命中元素里第一个可聚焦的后代，找不到才用它自己。
 pub fn jump_edge(selector: &str, edge: Edge) -> bool {
     let Some(root) = dom::document().and_then(|d| d.body()).map(Element::from) else {
         return false;
@@ -481,11 +495,12 @@ pub fn jump_edge(selector: &str, edge: Edge) -> bool {
         Edge::First => hits.first(),
         Edge::Last => hits.last(),
     };
-    let Some(el) = el else {
+    let Some(hit) = el else {
         return false;
     };
-    dom::scroll_into_view(el, false);
-    let _ = focus_and_reveal(el);
+    let target = dom::query_selector(hit, FOCUSABLE).unwrap_or_else(|| hit.clone());
+    dom::scroll_into_view(&target, false);
+    let _ = focus_and_reveal(&target);
     true
 }
 
@@ -516,7 +531,7 @@ mod tests {
     fn registry() -> Registry {
         let mut r = Registry::new();
         for (spec, cmd, scope) in [
-            ("?", Command::Help, Scope::OutsideText),
+            ("shift+?", Command::Help, Scope::OutsideText),
             ("/", Command::Search, Scope::OutsideText),
             ("g", Command::First, Scope::OutsideText),
             ("mod+g", Command::First, Scope::Always),
@@ -629,6 +644,23 @@ mod tests {
         );
     }
 
+    /// 按 `?` 必然带 Shift（Shift+/），所以登记表里必须写成 `shift+?` 才解得开；
+    /// 而显示时不能再印一个 `⇧`——否则说明面板上会出现「⇧?」，读者会去找一个
+    /// 不存在的两步按法。
+    #[test]
+    fn the_question_mark_is_registered_with_the_shift_it_always_carries() {
+        let typing_somewhere = false;
+        let pressed = Chord::from_event("?", false, false, true, false).expect("认得 ?");
+        assert_eq!(
+            registry().resolve(&pressed, typing_somewhere),
+            Some(Command::Help),
+            "按住 Shift 打出来的 ? 必须能开说明面板"
+        );
+        for platform in [Platform::Mac, Platform::Other] {
+            assert_eq!(chord("shift+?").label(platform), "?", "{platform:?}");
+        }
+    }
+
     #[test]
     fn platform_detection_reads_mac_from_the_user_agent() {
         assert_eq!(
@@ -652,7 +684,7 @@ mod tests {
     fn every_registered_chord_resolves_to_its_own_command() {
         let r = registry();
         assert_eq!(
-            r.resolve(&chord("?"), false),
+            r.resolve(&chord("shift+?"), false),
             Some(Command::Help),
             "问号要能打开说明"
         );
@@ -684,8 +716,8 @@ mod tests {
     #[test]
     fn unregistered_chords_are_ignored() {
         let r = registry();
-        assert_eq!(r.resolve(&chord("?"), false), Some(Command::Help));
-        let alt_help = Chord::from_event("?", false, false, false, true).expect("认得 ?");
+        assert_eq!(r.resolve(&chord("shift+?"), false), Some(Command::Help));
+        let alt_help = Chord::from_event("?", false, false, true, true).expect("认得 ?");
         assert_eq!(r.resolve(&alt_help, false), None, "多按一个 Alt 就不该命中");
     }
 
@@ -746,12 +778,12 @@ mod tests {
     fn re_registering_a_chord_is_refused_with_the_existing_command() {
         let mut r = registry();
         let err = r
-            .push(chord("?"), Command::Search, Scope::Always)
+            .push(chord("shift+?"), Command::Search, Scope::Always)
             .unwrap_err();
         assert_eq!(err.existing, Command::Help, "要指出是谁先占了它");
-        assert_eq!(err.chord, chord("?"));
+        assert_eq!(err.chord, chord("shift+?"));
         assert_eq!(
-            r.resolve(&chord("?"), false),
+            r.resolve(&chord("shift+?"), false),
             Some(Command::Help),
             "被拒的那条不能覆盖原表"
         );

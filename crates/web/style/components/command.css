@@ -1,5 +1,170 @@
-/* command.css：归 W063 命令面板 所有，现在是空占位。
+/* 命令面板：归 W063 所有。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 一块「输入框 + 候选表」的模态，复用 `.modal` 的框体（它已经管了居中、背衬、
+ * 焦点环与动效），这里只排里面的三行：说明、输入、列表。
+ *
+ * 几条刻意的：
+ *   - 输入框占满整行、字号取 `--fs-15`。命令面板的输入框是这一屏唯一要做的事，
+ *     做成和筛选条一样的小号会让人以为它只是「又一个筛选框」。
+ *   - 候选行用 `grid` 两列（名称 | 部门）。第二列 `auto`、第一列 `minmax(0, 1fr)`：
+ *     部门短就贴右，名称长就截断——反过来写会让长部门把名称挤成一条缝。
+ *   - 高亮用**左侧竖条 + 底色**两层，不只换底色：深浅主题下 `--bg-sunk` 与
+ *     `--panel` 的差都很小，只换底色时「当前项是哪一条」几乎看不出来。
+ *   - 列表自己滚（`max-height` + `overflow-y`），面板高度就不跟着候选数跳。
+ *     跳动的框会让刚看清位置的读者按空一次 ↑↓。
+ *   - 分组标题 `position: sticky`：滚到中途时仍知道下面这一截是「规则」还是「数据集」。
+ *   - 颜色一律 token，不写字面色值；深色主题整块跟着翻，不用另写一份。
  */
+
+/* 入口按钮：入流（不悬浮），位置与快捷键说明一致，正文之后、页脚之前。 */
+.cmd-open-row {
+  margin: var(--s-5) 0 0;
+  text-align: center;
+}
+
+.cmd-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4);
+  font: inherit;
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.cmd-open:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cmd-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 组合键本身。等宽字体 + 一像素边框：读起来像一颗键，而不是一段正文。 */
+.cmd-key {
+  font-family: var(--mono);
+  font-size: var(--fs-11);
+  line-height: 1;
+  padding: var(--p-2) var(--s-1);
+  color: var(--muted);
+  background: var(--bg-sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.cmd-lead {
+  margin: 0 0 var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+
+.cmd-field {
+  display: block;
+}
+
+.cmd-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--s-3);
+  font: inherit;
+  font-size: var(--fs-15);
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.cmd-input::placeholder {
+  color: var(--muted);
+}
+
+.cmd-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+/* 候选表。`overscroll-behavior` 防「滚到底之后页面跟着滚」——
+   模态后面那一页不该在读者翻候选时移动。 */
+.cmd-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: var(--s-2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-2);
+}
+
+.cmd-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: var(--s-2) 0 var(--s-1);
+  padding: var(--p-1) var(--s-2);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.cmd-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+/* 鼠标划过与键盘选中要给同一种反馈：两层信号各说各的，读者会以为有两个当前项。 */
+.cmd-item:hover {
+  background: var(--bg-sunk);
+}
+
+.cmd-item.is-active {
+  background: var(--bg-sunk);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.cmd-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: var(--fs-13);
+}
+
+.cmd-item-detail {
+  color: var(--muted);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.cmd-more,
+.cmd-empty {
+  margin: var(--s-2) 0;
+  padding: var(--s-2) var(--s-3);
+  color: var(--muted);
+  font-size: var(--fs-12);
+}
+
+.cmd-empty {
+  line-height: var(--lh-snug);
+}
+
+/* 底部按键提示。`--muted` 而不是 `--line`：它是给人读的，不是分割线。 */
+.cmd-hint {
+  margin: var(--s-3) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-11);
+  font-family: var(--mono);
+}

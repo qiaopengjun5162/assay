@@ -148,6 +148,17 @@ web-coverage:
 web-coverage-selftest:
     ./scripts/web-coverage.sh --selftest
 
+# 首屏体积预算：wasm（逐个）/ css（合计）/ data.json 三项按 **gzip 传输体积**判定。
+# 按压后而不是原始字节：手机上会不会白屏取决于链路上真传多少。data.json 的预算从
+# `constants.rs` 解析，不在这里造第二套数字；产物缺失是 exit 2，不把「没有文件」当 0 字节。
+# 读 `crates/web/dist`，跑前先 `just web`。
+# --selftest 只喂假数字调判定函数（8 例），没有 dist 也能做。
+web-budget:
+    ./scripts/web-budget.sh
+
+web-budget-selftest:
+    ./scripts/web-budget.sh --selftest
+
 # 证明门禁：拒绝 sorry，内核必须 PASS
 proofs file="fixtures/expected.lean":
     cargo run --release -q -p assay -- check-proofs {{file}}
@@ -249,11 +260,14 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest ui-zoom"
+gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
 # 第一行的自测不算一道门禁（它验的是计时器本身：超预算会报警、停了会点名）。
+# 末尾六道是浏览器门禁（`verify-ui` / `verify-ui-keys` / `ui-geom` / `ui-theme` /
+# `ui-zoom` / `ui-print`）与 `web-budget`：都读 `crates/web/dist`，没构建过会 exit 2
+# 并让你先跑 `just web`——不是红，是没准备好。
 check:
     python3 scripts/gate-timing.py --selftest
     python3 scripts/gate-timing.py {{gates}}
@@ -441,14 +455,29 @@ ui-shots *ARGS:
 
 # 200% 文字：七视图 × 两模式（字号 ×2 / 视口折半 + 2 倍像素比），判重叠、横向溢出、
 # 文字被截。前两道视觉门都假定字号是 15px，字放大一倍后容器写死的高度、并排挤着的
-# 标题与数字、ellipsis 兜着的长串才是出事的地方。跑前先 `just web`；
+# 标题与数字、ellipsis 兜着的长串才是出事的地方。进 `check`（实测 20s）。跑前先 `just web`；
 # --selftest 给三条判据各造一个假例（固定高度截断 / 负外边距重叠 / 不换行溢出），
 # 外加一个省略号截断的警告例和一个干净页做正向对照——「永远红」的门禁也一样没用。
 ui-zoom *ARGS:
     bash scripts/ui-zoom.sh {{ARGS}}
 
+# 双主题矩阵：八视图 × 亮/暗两套逐条判「对比度 / 主题生效 / 深色里还留着浅色硬编码」。
+# 主题是两套皮肤——一套里量到的对比度不能替另一套作保，一条只在亮色下成立的令牌同样
+# 不能。进 `check`（20 秒，要无头 Chrome 与构建好的 dist）。跑前先 `just web`。
+# --selftest 给三条判据各造一个假例（浅灰字压白底 / 有 data-theme 没深色块 / 字色抄亮色值），
+# 外加一个干净页做正向对照——「永远红」的门禁也一样没用。
+ui-theme *ARGS:
+    bash scripts/ui-theme.sh {{ARGS}}
+
+# 打印产出校验：八视图 × 亮暗各打一份 PDF，逐条判「控件没上纸 / 白底黑字 /
+# 折叠全展开 / 外链印 URL / 宽表没截断」。要 poppler（pdftotext / pdftoppm）。
+# 进 `check`（实测 48s，是本地最慢的一道），CI 的 wasm job 也跑。
+ui-print *ARGS:
+    bash scripts/ui-print.sh {{ARGS}}
+
 # 桌面布局几何回归：1280px 视口把七个视图关键元素的盒模型量成数字，与基线逐项比。
-# 不进 `check`（要浏览器 + 构建好的 dist），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
+# 进 `check`（三档合计实测 27s，要浏览器 + 构建好的 dist），CI 的 wasm job 也跑。
+# 跑前先 `just web`。
 # 它管 `ui-shots` 看不见的那一类：不溢出、不报错、截图「看着差不多」，
 # 但 max-width / 字号 / 内边距 / 行高 / 圆角被顺手改掉了。
 # 改对了要前进基线：just ui-geom --update（并在提交里说明为什么）。
@@ -456,12 +485,21 @@ ui-geom *ARGS:
     bash scripts/ui-geom.sh {{ARGS}}
 
 # 真人走查：无头 Chrome 逐条点击真实入口（搜索 / 筛选 / 翻页 / 三种详情 / 上传自己的数据）
-# 不进 `check`（本地全量门禁只跑不依赖浏览器的部分，提交前会跑十几次，40 秒攒起来很可观），
-# 但 **CI 会跑**：wasm job 构建完 dist 之后单独跑一遍。
+# 进 `check`（实测 5.7s，要无头 Chrome 与构建好的 dist），CI 的 wasm job 构建完 dist 后也跑一遍。
 # 本地：just web && just verify-ui；连线上一起验：just verify-ui -- --live；
-# --selftest 是门禁的负向自测。
+# --selftest 是门禁的负向自测（CI 里先跑它）。
 verify-ui *ARGS:
     bash scripts/verify-ui.sh {{ARGS}}
+
+# 纯键盘全流程：全程不碰鼠标，只用 Tab / Shift+Tab / Enter / Esc 走完
+# 目录 → 详情 → 返回，每一步断言 activeElement。`verify-ui` 的每一条都是 `el.click()`，
+# 那是指针事件，键盘路径断了它照旧全绿。
+# 键位从 shortcuts.rs 的登记表读，不在这里另抄一份。
+# 进 `check`（实测 13.4s，要无头 Chrome 与构建好的 dist），CI 的 wasm job 也跑。
+# 跑前先 `just web`。
+# --selftest 是门禁的负向自测：抹掉页面里的 tabindex，焦点落不到详情页的结论段，必须判红。
+verify-ui-keys *ARGS:
+    bash scripts/verify-ui-keys.sh {{ARGS}}
 
 # 断网壳实测：装一次站点 → 503 断网重载 → 关监听断网重载，两段都必须仍能打开、
 # 且明确标着「离线 · 存档，不是新数据」。离线是既定场景，但离线能不能开只有这里验。

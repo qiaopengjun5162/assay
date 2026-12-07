@@ -1,8 +1,8 @@
 <!doctype html>
 <!-- 配色三态（W013）：data-theme 只写解析后的 light / dark，「跟随系统」在下面那段
      内联脚本里解析成其中一档——样式表里所有深色规则都认这个字面量，所以 DOM 上
-     没有第三种值。偏好存在 localStorage 的 assay.theme 里（前缀与键见
-     platform/storage.rs 与 state/prefs.rs，改名要三处一起改）。 -->
+     没有第三种值。偏好存在 localStorage 的 assay.v1.theme 里（前缀在
+     platform/storage.rs，版本段与键在 state/prefs.rs，改名要三处一起改）。 -->
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
@@ -61,6 +61,17 @@
     />
 
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <!--
+      可安装清单（W094）：不引 service worker，只让它能装到桌面。
+      start_url 相对写成 `./#/`、scope 写 `./`——站点挂在 GitHub Pages 的 /assay/ 子路径，
+      写成 `/` 会装出一个指向站点根的快捷方式，点开 404。
+      清单与两张图标都要进 dist：`rel="manifest"` 只是引用，trunk 只搬它认识的 path，
+      所以三件各配一行 copy-file。三件也登记在 web/manifest.json 里，缺一张 verify-bundle 就红。
+    -->
+    <link data-trunk rel="copy-file" href="../../web/app.webmanifest" />
+    <link data-trunk rel="copy-file" href="../../web/icon-192.png" />
+    <link data-trunk rel="copy-file" href="../../web/icon-512.png" />
+    <link rel="manifest" href="./app.webmanifest" />
     <!-- 状态栏 / 地址栏颜色：静态值取亮色画布，首帧脚本按解析结果改它 -->
     <meta name="theme-color" content="#f7f6f3" />
 
@@ -74,8 +85,13 @@
     <script>
       (() => {
         let mode = "";
+        // 顺序与 `state::prefs::Field::read` 一致：先认版本键，认不得才看抬版本之前的旧键。
+        // 旧键兜一次，升级才不至于把读者选好的暗色丢在门外——那样首帧会按系统给一帧亮色。
         try {
-          mode = localStorage.getItem("assay.theme") || "";
+          mode =
+            localStorage.getItem("assay.v1.theme") ||
+            localStorage.getItem("assay.theme") ||
+            "";
         } catch {
           // 无痕窗口或「阻止所有 Cookie」：当作没存过
         }
@@ -95,12 +111,69 @@
     </script>
 
     <!--
+      首屏关键样式（W087）：内联，不另发请求。位置必须在这里——首帧脚本之后、样式表之前：
+      先定配色，再画第一笔，顺序反过来就是深色系统上先白一屏。
+      内容是正式样式表的**子集**，每段前的 `s:` 注释是出处（令牌也照抄值，不现编颜色）；
+      `ui/critical_css.rs` 的单测把每一条声明回查那一份源文件，改了源样式不改这里它就红
+      ——与 `lean/FiresSpec.lean` 对实现字面量的做法同一个理由：复制一份，再用门禁钉住相等。
+      只放首屏要用的那几块（底色与字体基线、内容栏、顶栏、骨架）。单测同时钉住 4 KB 上限，
+      塞不下的留在 main.css；因此 main.css 可以 media="print" 非阻塞加载，noscript 里留一份
+      阻塞版本（脚本被拦时样式还得完整，只是应用本来也起不来）。
+    -->
+    <style id="critical">
+    /*s:tokens/color.css*/
+    :root { --bg: #f7f6f3; --bg-sunk: #efeee9; --panel: #ffffff; --ink: #111319; --line: #e3dfd7; --bad: #b3261e; --band: #121418; --band-ink-2: #c3c8d2; --band-line: rgb(255 255 255 / 14%); }
+    /*s:tokens/type.css*/
+    :root { --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; --fs-12: 12.5px; --fs-13: 13.5px; --fs-15: 15px; --fs-17: 17px; --fs-display: clamp(36px, 4.2vw, 58px); --lh-tight: 1.1; --lh-snug: 1.4; --lh-body: 1.62; }
+    /*s:tokens/space.css*/
+    :root { --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 72px; --radius: 4px; --radius-lg: 8px; --page-max: 1180px; --gutter: 28px; --topbar-h: 56px; --p-0: 0px; --p-2: 2px; }
+    /*s:tokens/theme-dark.css*/
+    html[data-theme="dark"] { color-scheme: dark; --bg: #010102; --bg-sunk: #000000; --panel: #0b0c0e; --ink: #f2f3f5; --line: #1e2024; --bad: #ff6b81; --band: #0b0c0e; --band-ink-2: #b8bcc4; --band-line: #1e2024; }
+    /*s:base/reset.css*/
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: var(--p-0); background: var(--bg); color: var(--ink); font: var(--fs-15) / var(--lh-body) var(--font-sans); }
+    /*s:layout/shell.css*/
+    .wrap { max-width: var(--page-max); margin: 0 auto; padding: var(--p-0) var(--gutter) var(--s-8); position: relative; }
+    /*s:layout/topbar.css*/
+    .topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--s-3); height: var(--topbar-h); margin-bottom: var(--s-2); }
+    .topbar::before { content: ""; position: absolute; inset: 0; left: calc(var(--gutter) * -1); right: calc(var(--gutter) * -1); z-index: -1; background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom: 1px solid var(--line); }
+    .brand { font-size: var(--fs-17); font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+    .brand .mark { color: var(--bad); }
+    .top-nav { margin-left: auto; display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-13); }
+    /*s:components/skeleton.css*/
+    .sk-bar { display: block; border-radius: var(--radius); background: linear-gradient(90deg, var(--bg-sunk) 25%, var(--line) 50%, var(--bg-sunk) 75%); background-size: 200% 100%; animation: sk-pulse 1.2s ease-in-out infinite; }
+    @keyframes sk-pulse { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    .sk-hero { padding: var(--s-8) var(--p-0) var(--s-7); background: var(--band); box-shadow: 0 0 0 100vmax var(--band); clip-path: inset(0 -100vmax); }
+    .sk-h1 { width: 62%; height: calc(var(--fs-display) * var(--lh-tight)); margin-bottom: var(--s-4); }
+    .sk-hero .sk-bar { background: linear-gradient(90deg, var(--band-line) 25%, var(--band-ink-2) 50%, var(--band-line) 75%); background-size: 200% 100%; }
+    .sk-stats { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; margin: var(--s-6) 0 var(--s-3); }
+    .sk-stat { display: block; padding: var(--s-4) var(--s-5); border-left: 1px solid var(--line); min-width: 0; }
+    .sk-stat:nth-child(4n + 1) { border-left: 0; }
+    .sk-stat-lbl { height: calc(var(--fs-12) * 1.45); margin-top: var(--s-1); }
+    .sk-board { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--panel); }
+    .sk-row { display: grid; grid-template-columns: 48px 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
+    .sk-name { width: 70%; font-size: var(--fs-15); line-height: var(--lh-snug); height: calc(var(--fs-15) * var(--lh-snug)); }
+    .sk-meta { width: 46%; font-size: var(--fs-12); line-height: var(--lh-body); height: calc(var(--fs-12) * var(--lh-body)); margin-top: var(--p-2); }
+    @media (prefers-reduced-motion: reduce) { .sk-bar, .sk-hero .sk-bar { animation: none; background: var(--bg-sunk); } }
+    </style>
+
+    <!--
       样式拆在 style/ 下，main.css 只做 @import。这里必须用 copy-dir 而不是 rel="css"：
       后者只把入口那一份复制进 dist，@import 的子文件根本不在，浏览器拿到 63 个 404。
       更糟的是它不报错——页面只是少一截样式，门禁全绿。
+
+      首屏已由上面那段内联兜住，所以这里**不阻塞渲染**：`media="print"` 时浏览器按低优先级
+      取它，onload 再把 media 掰回 all。noscript 那份是脚本被拦时的退路——不带 media 的
+      链接本来就是阻塞的，正是要它阻塞。
     -->
     <link data-trunk rel="copy-dir" href="style" />
-    <link rel="stylesheet" href="./style/main.css" />
+    <link
+      rel="stylesheet"
+      href="./style/main.css"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript><link rel="stylesheet" href="./style/main.css" /></noscript>
     <link data-trunk rel="copy-file" href="../../web/og.png" />
     <link data-trunk rel="copy-file" href="../../web/favicon.svg" />
     <link data-trunk rel="copy-file" href="../../web/data.json" />

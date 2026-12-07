@@ -863,17 +863,14 @@ pub mod board {
     }
     pub const NO_SAMPLE: &str = "无样例";
 
-    /// 筛选行。
+    /// 筛选行。排序那四个字（组名 + 三格标签）在 `copy::segmented`：W033 接线后
+    /// `<select>` 没了，同一句话只能有一个家。
     pub const FILTERS_LABEL: &str = "筛选与排序";
     /// 抽屉标题（窄屏）。比 `FILTERS_LABEL` 短：抽屉顶上就这一行，而且按钮文案与它
     /// 同词，读者按下「筛选」、升起的标题也是「筛选」，对得上。
     pub const FILTERS_DRAWER_TITLE: &str = "筛选";
     pub const SEARCH_PLACEHOLDER: &str = "搜索名称、部门或说明，空格分词…";
     pub const SEARCH_LABEL: &str = "搜索数据集名称、部门或说明";
-    pub const SORT_LABEL: &str = "排序方式";
-    pub const SORT_SCORE: &str = "按事实标记";
-    pub const SORT_EMPTY: &str = "按空值率";
-    pub const SORT_LAG: &str = "按停更时长";
 
     /// 分面。部门那组要额外说一句「勾上就是只看这个部门」，问题类型那组不用。
     pub const FACET_DEPT_HINT: &str = "勾上就是只看这个部门；同组多个部门取或";
@@ -1003,6 +1000,14 @@ pub mod footer {
     /// 尾注：纯静态、不埋点，重算用的是读者自己的 CPU。
     pub const NOTE: &str = "这是一个纯静态页面：没有账号、没有埋点、不向服务器发任何写请求。";
     pub const NOTE_CPU: &str = "「在浏览器里重算」用的是你自己这台机器上的 CPU。";
+
+    /// 本地偏好：说明由 `state::prefs::privacy_note()` 数出来（存了几个字段，
+    /// 抄成常量就会和 schema 分叉），这里只放按钮与它的结果。
+    pub const PREF_CLEAR: &str = "清除本机偏好";
+    pub const PREF_CLEAR_TITLE: &str = "清掉存在本机的配色与行密度，刷新后回到默认";
+    pub const PREF_CLEARED: &str = "已清除，刷新后回到默认。";
+    /// 清除失败（无痕窗口、配额满、存储被挡）时的说法：当次不生效，但页面没坏。
+    pub const PREF_CLEAR_FAILED: &str = "这台浏览器没让清，刷新后可能仍是旧值。";
 }
 
 /// 样例表：缺失说明、整列标记、计数行与范围声明。

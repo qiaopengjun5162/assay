@@ -286,13 +286,22 @@ pub(crate) fn verify_bundle(root: &str) -> i32 {
 
 /// 扫描产物根目录，得到「路径 + 哈希 + 字节数」。
 ///
-/// 只收四类：`data.json`、`TopProofs.lean`、`evidence/**`、`reports/**`。
-/// 前端静态资源（favicon、og.png）不进清单——换张图会在 diff 里明摆着，
+/// 只收这几类：`data.json`、`TopProofs.lean`、`evidence/**`、`reports/**`，外加可安装用到的
+/// `app.webmanifest` 与两张图标。
+/// 其余前端静态资源（favicon、og.png）不进清单——换张图会在 diff 里明摆着，
 /// 收进来只会让每次改图都动一次整仓哈希，把「这批产物变没变」这个信号淹掉。
-/// `manifest.json` 自己也不收：清单不能包含自己，否则哈希不收敛。
+/// 清单三件是例外：它们靠**路径**被 `index.html` 的 `<link rel="manifest">` 引着，
+/// 缺一张或清单写坏不是「换了张图」，而是装上桌面后没图标、子路径下点开 404，
+/// 页面上看不出一点异样。`manifest.json` 自己也不收：清单不能包含自己，否则哈希不收敛。
 fn scan_bundle(root: &Path) -> Result<Vec<bundle::Entry>, String> {
     let mut out = Vec::new();
-    for name in ["data.json", "TopProofs.lean"] {
+    for name in [
+        "data.json",
+        "TopProofs.lean",
+        "app.webmanifest",
+        "icon-192.png",
+        "icon-512.png",
+    ] {
         let p = root.join(name);
         if p.is_file() {
             push_entry(root, &p, &mut out)?;

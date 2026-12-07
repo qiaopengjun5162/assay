@@ -8,8 +8,9 @@
 //! 对象是路由表，不是这里的信号。
 
 use crate::model::Data;
-use crate::platform::{dom, http, url};
+use crate::platform::{dom, http, url, view_transition};
 use crate::shell::{hash_query_page, parse_route, query_page, set_page_in_hash, Route};
+use crate::ui::command::CommandPalette;
 use crate::ui::error_panel::Failure as LoadFailure;
 use crate::ui::navigation::{
     fetch_site_data, read_own_data, BootFailure, EmptyCatalog, LoadErrorBanner, LoadNotice,
@@ -57,6 +58,11 @@ pub fn App() -> impl IntoView {
     // 浏览器前进/后退、手改 hash 都要能切视图
     {
         use wasm_bindgen::prelude::*;
+        // 上一次真正交给渲染的视图。**不能用 `route` 信号自己比**：视图里的链接
+        // （目录行、面包屑、顶栏）在 `on:click` 里已经先 `route.set` 了，等
+        // `hashchange` 跑到这里，信号里早就是新值——比出来永远是「同一页」，
+        // 过渡一次也不会发起。所以另记一份「屏幕上那份」，切完再跟上。
+        let mut shown = parse_route(&url::current_hash());
         let cb = Closure::<dyn FnMut(dom::Event)>::new(move |_| {
             if let Some(w) = dom::window() {
                 let hash = w.location().hash().unwrap_or_default();
@@ -77,7 +83,14 @@ pub fn App() -> impl IntoView {
                         page.set(1);
                     }
                 }
-                route.set(r.clone());
+                // 换视图这一步包进过渡（W069）：只有视图真的变了才动，同页只换
+                // 参数（页码 / 筛选）直接切；不支持、系统要求减弱动效也直接切，
+                // 判定与降级都在 `platform::view_transition`，这里不重复判。
+                view_transition::switch(&shown, &r, {
+                    let next = r.clone();
+                    move || route.set(next)
+                });
+                shown = r.clone();
                 // 页码只在这个 hash **写了**该键时才跟：从详情页回到 `#/`（不带
                 // 任何键）时必须保住原页码，那是 D41 特意把信号提到根组件的原因。
                 // 手改地址栏写 `?p=7` 则会走到这里，跟着改。
@@ -207,6 +220,10 @@ pub fn App() -> impl IntoView {
                 // 顺带让「载入自己的 data.json」也能比自己的两批。
                 (Some(d), Route::Compare) => compare_view(d.history.clone(), route).into_any(),
             }}
+            // 命令面板（W063）挂在组合根、跟着根组件活：窗口级 ⌘K 监听只挂一次，
+            // 跳转与索引都读同一份 `data`。放在视图之外——它跳的是别的视图，
+            // 不该因为当前这一页重渲染而跟着卸载重建。
+            <CommandPalette data=data />
             // 复制、导出这类操作的回执挂在这里，一次就够：跟着视图走的话，
             // 跳页会把还在读的那一条一起带走（W065 / W071）。
             <ToastHost />

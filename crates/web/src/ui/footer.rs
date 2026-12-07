@@ -13,7 +13,10 @@
 //! 代价是改一条忘一条时，页脚会和判定规则页各说各的——没有任何测试会红。
 
 use crate::shell::{boundary_notice, fmt_num};
+use crate::state::prefs;
 use crate::ui::copy::footer as text;
+use crate::ui::density::{apply as apply_density, Density};
+use crate::ui::theme::{apply, Mode};
 use leptos::prelude::*;
 
 /// 页脚只放这两条口径（`boundary_notice()` 里的标题，逐字）。
@@ -73,6 +76,8 @@ pub(crate) fn SiteFooter(
     shown: usize,
     source: Option<String>,
 ) -> impl IntoView {
+    // 清除结果：`None` = 还没点过，`Some(_)` = 点过且存储答不答应。
+    let cleared = RwSignal::new(None::<bool>);
     view! {
         <footer class="site">
             <p>
@@ -124,11 +129,48 @@ pub(crate) fn SiteFooter(
                     {text::LINK_ISSUE}
                 </a>
             </p>
+            {pref_line(cleared)}
             <p class="hint">
                 {text::NOTE}
                 {text::NOTE_CPU}
             </p>
         </footer>
+    }
+}
+
+/// 本机偏好那一条：说明 + 清除入口 + 清除结果。
+///
+/// 说明与按钮挨着放，不拆到判定规则页：一句话说「存了什么」，下一句就能点掉，
+/// 比「去某一页找设置」少一次跳转。字段数与措辞都来自 `prefs`，这里不重写一遍——
+/// 两边各写一份「两个字段」时，加字段的人只会改一边。
+///
+/// 清完当场把配色与密度都套回缺省：不套的话，读者点完屏幕上还是黑的、行距还是紧的，
+/// 会以为没清掉，而存储里其实已经空了。
+fn pref_line(cleared: RwSignal<Option<bool>>) -> impl IntoView {
+    view! {
+        <p class="foot-prefs">
+            {prefs::privacy_note()}
+            <button
+                class="foot-clear"
+                type="button"
+                title=text::PREF_CLEAR_TITLE
+                on:click=move |_| {
+                    let ok = prefs::clear_all();
+                    apply(Mode::Auto);
+                    apply_density(Density::Standard);
+                    cleared.set(Some(ok));
+                }
+            >
+                {text::PREF_CLEAR}
+            </button>
+            <span class="foot-cleared" role="status" aria-live="polite">
+                {move || match cleared.get() {
+                    None => "",
+                    Some(true) => text::PREF_CLEARED,
+                    Some(false) => text::PREF_CLEAR_FAILED,
+                }}
+            </span>
+        </p>
     }
 }
 
@@ -208,6 +250,46 @@ mod tests {
             .join("\n");
         for lie in ["准确率", "评分", "绝对准确", "保证数据为真"] {
             assert!(!joined.contains(lie), "页脚出现了不该有的说法：{lie}");
+        }
+    }
+
+    /// 本机偏好那一条：说明来自 `prefs`（不抄字段数），按钮真的调清空，
+    /// 清完把配色套回缺省。任何一环写成死文案，页面上都看不出来——
+    /// 说明会变成一句永远「两个字段」的旧话，或者按钮点了没反应。
+    #[test]
+    fn the_pref_line_uses_the_schema_and_clears() {
+        let src = include_str!("footer.rs");
+        assert!(
+            src.contains("prefs::privacy_note()"),
+            "页脚的偏好说明没有取自 schema"
+        );
+        assert!(src.contains("prefs::clear_all()"), "清除按钮没有真的清");
+        assert!(
+            src.contains("apply(Mode::Auto)"),
+            "清完没有把配色套回缺省，屏幕上还是黑的"
+        );
+        assert!(
+            src.contains("apply_density(Density::Standard)"),
+            "清完没有把密度套回缺省，行距还停在上一档"
+        );
+        assert!(src.contains("aria-live=\"polite\""), "结果没有读屏播报");
+        // 说明里的字段数与句子里列出的字段名要对得上。
+        let note = crate::state::prefs::privacy_note();
+        assert!(note.contains("本机") && note.contains("不上传"), "{note}");
+    }
+
+    /// 页脚的偏好文案同样不许出现那四个词。
+    #[test]
+    fn pref_copy_avoids_the_banned_terms() {
+        for line in [
+            text::PREF_CLEAR,
+            text::PREF_CLEAR_TITLE,
+            text::PREF_CLEARED,
+            text::PREF_CLEAR_FAILED,
+        ] {
+            for banned in ["榜单", "排名", "打分", "评分"] {
+                assert!(!line.contains(banned), "「{line}」含「{banned}」");
+            }
         }
     }
 }

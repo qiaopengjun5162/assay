@@ -67,6 +67,38 @@ footer.site .foot-links a {
   font-weight: 600;
 }
 
+/* 本机偏好：说明一句 + 就地一个清除按钮。
+ *
+ * 按钮走「链接式」而不是实心块：页脚已经有命令块与五个链接，再加一个实心按钮
+ * 会把收尾那块的重心抢走。但它必须是 button（可聚焦、有 :active），
+ * 所以用下划线 + 令牌色的文字按钮，不用 `<a href="#">`。
+ * 清除结果是 role=status，空的时候不占位——`aria-live` 的容器常驻即可。 */
+footer.site .foot-prefs {
+  margin-top: 10px;
+}
+footer.site .foot-clear {
+  margin-left: 6px;
+  padding: var(--p-0);
+  font: inherit;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+footer.site .foot-clear:hover {
+  color: var(--ink);
+  border-bottom-color: currentcolor;
+}
+footer.site .foot-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+footer.site .foot-cleared {
+  margin-left: 6px;
+  color: var(--muted);
+}
+
 /* 窄屏：命令块占满一行，读者不用把拇指横着找。 */
 @media (max-width: 560px) {
   footer.site .foot-verify .cmd {

@@ -54,6 +54,7 @@ GATES=(
   "check-web-layers|selftest|门禁自带 --selftest：views / ui / state 各新增一处 web_sys、纯函数层引 Leptos、ui 反向依赖，十一组样本都要红"
   "check-web-platform|selftest|门禁自带 --selftest：views / ui / state 各塞一处 web_sys 或裸 window/document/localStorage 都得红、命中数与建议要对，注释 / 字符串 / 已走 platform 的写法不误杀"
   "web-coverage|selftest|门禁自带 --selftest：跌破地板 / 整目录消失 / 零可计行 / 空表 / 单条地板抬到 100 都要红，边界与真实测量不误杀"
+  "web-budget|selftest|门禁自带 --selftest：恰好等于预算放过、超 1 字节 / wasm / css / data.json 超限各判红，零字节不除零，超限样本必须打出 FAIL 标记"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
   "check-pr-target|selftest|门禁自带 --selftest：7 组输入里 4 组非法必须红（本地无 base 时实跑跳过）"
   "test|tool|nextest：一条测试失败即红"
@@ -85,7 +86,12 @@ GATES=(
   "verify-package-selftest|self|审计包自验的四类反例"
   "offline-selftest|self|断网演练的自测：出网必须被挡住"
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
+  "verify-ui|selftest|门禁自带 --selftest：假站点先把每条入口的失败形态演一遍（缺 data.json 报错越 linger 都不许），干净站点 41 条全过"
+  "verify-ui-keys|selftest|门禁自带 --selftest：抹掉页面里的 tabindex，焦点 Tab 不到详情页结论段，必须判红"
+  "ui-geom|selftest|门禁自带 --selftest：给逐档容差与 SKIP 口径各造假例，改一处 padding 必须红、真实测量不许误杀"
   "ui-zoom|selftest|门禁自带 --selftest：固定高度截断 / 负外边距重叠 / 不换行溢出 / 省略号四种假例都得红，干净页不误杀"
+  "ui-theme|selftest|门禁自带 --selftest：浅灰字压白底（对比度）/ 有 data-theme 没深色块（主题没生效）/ 字色抄亮色值（硬编码）三种假例都得红，干净页两套都不误杀"
+  "ui-print|selftest|门禁自带 --selftest：控件印上纸 / 深色原样打成黑底 / 折叠不展开+不印地址+表格顶宽被截，三条假例各自判红在对应判据上，干净站点不误杀"
 )
 
 justfile_path() {

@@ -524,6 +524,14 @@ jobs:
           test -f crates/web/dist/TopProofs.lean
           ls -lh crates/web/dist | head
 
+      # 首屏体积：wasm / css / data.json 按 gzip 传输体积判。判的是**构建产物**，
+      # 所以必须紧跟 dist 之后、在其它视觉门之前——它最便宜，也最容易被「多引一个库」
+      # 一步打穿。先跑负向自测（判定函数 8 例），再信它对真实产物的结论。
+      - name: 首屏体积预算（含负向自测）
+        run: |
+          bash scripts/web-budget.sh --selftest
+          bash scripts/web-budget.sh
+
       # 41 条真实入口断言 + 一条负向检查（站点缺 data.json 必须报错）。
       #
       # D42 当时把它定为「交付前本地门禁」，理由是 CI 没有浏览器。现在条件变了：
@@ -533,7 +541,18 @@ jobs:
       #
       # 脚本自己会找 google-chrome / chromium，找不到就 exit 2（不会静默跳过）。
       - name: 真实入口走查（无头 Chrome）
-        run: bash scripts/verify-ui.sh
+        run: |
+          bash scripts/verify-ui.sh --selftest
+          bash scripts/verify-ui.sh
+
+      # 纯键盘全流程：verify-ui 的 41 条全部是 `el.click()`——指针事件，键盘路径断了
+      # 它照旧全绿。这里只按 Tab / Shift+Tab / Enter / Esc，从页首走到详情再退回，
+      # 每一步断言 activeElement。先跑 --selftest（抹掉 tabindex 之后焦点落不到详情页的
+      # 结论段，必须判红），再信它对真实页面说出的绿。
+      - name: 纯键盘全流程（含负向自测）
+        run: |
+          bash scripts/verify-ui-keys.sh --selftest
+          bash scripts/verify-ui-keys.sh
 
       # 断网壳：装一次站点，然后 503 与「关监听」两段断网各重载一次，都必须仍然
       # 渲染出条目并标着「离线 · 存档，不是新数据」。离线是既定场景，但「断网还能
@@ -570,7 +589,9 @@ jobs:
       # 字体不同，就会红一片，而那种红与布局写坏长得一模一样。每档各带容差，
       # 某档本来没有的内容记跳过并计数，不按缺失判死。
       - name: 布局几何（七个视图 × 三档，与各自基线比对）
-        run: bash scripts/ui-geom.sh
+        run: |
+          bash scripts/ui-geom.sh --selftest
+          bash scripts/ui-geom.sh
 
       # 200% 文字：前两道视觉门都假定字号是 15px。系统字号放大到 200% 之后，写死的
       # 容器高度开始切字、并排的标题与数字开始互相压住、ellipsis 之外的长串直接溢出。
@@ -579,6 +600,27 @@ jobs:
         run: |
           bash scripts/ui-zoom.sh --selftest
           bash scripts/ui-zoom.sh
+
+      # 双主题矩阵：主题是两套皮肤，一套里量到的对比度不能替另一套作保。
+      # 再抓两种 axe 看不见的病：data-theme 写了令牌没换（页面还是亮色的，axe 照样 0），
+      # 和深色页上仍在用亮色硬编码（黑底白斑，axe 只当对比度正常）。
+      # 同样先跑 --selftest：三条判据各一个假例，都得红，干净页两套都不误杀。
+      - name: 双主题矩阵（八视图 × 亮暗，含负向自测）
+        run: |
+          bash scripts/ui-theme.sh --selftest
+          bash scripts/ui-theme.sh
+
+      # 打印产出校验：打印样式是一种只在第三种介质上才成立的形态，屏幕上怎么翻都看不出
+      # 问题，所以用无头 Chrome 真打 PDF，再从纸面上数五条判据（控件没上纸 / 白底黑字 /
+      # 折叠全展开 / 外链印 URL / 宽表没截断）。要 poppler 取文本与灰度。
+      # 同样先跑 --selftest：三条假例各自判红在对应判据上，干净站点不误杀。
+      - name: 安装 poppler
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - name: 打印产出（八视图 × 亮暗，含负向自测）
+        run: |
+          bash scripts/ui-print.sh --selftest
+          bash scripts/ui-print.sh
 
       # 分享卡片：图里嵌着它那批数据的摘要，与这棵树上的 data.json 对不上就红。
       # 手放的图没有摘要块，同样红——那正是这张卡曾经的样子。

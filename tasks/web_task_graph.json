@@ -639,7 +639,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "行密度三档",
       "why": "500 行数据有人要一屏看 40 条，有人要看得清。密度做成可记忆的偏好，比替用户决定更诚实。",
       "files": [
@@ -1274,7 +1274,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "命令面板",
       "why": "五百个数据集靠翻页找太慢。命令面板把「跳到某个数据集、某个视图、某条规则」压成一个输入框，全部在 Rust 里算。",
       "files": [
@@ -1381,7 +1381,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "视图切换过渡",
       "why": "换页是白屏一闪。用 View Transitions 做淡入，不支持时立即切换，不能为了动效牺牲可用性。",
       "files": [
@@ -1433,7 +1433,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "打印样式重构",
       "why": "评审会把详情页打完带进会场。现在的打印结果把导航和按钮一起印上去了。",
       "files": [
@@ -1532,7 +1532,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "偏好持久化与隐私说明",
       "why": "主题与密度存进浏览器，就必须说清存了什么、怎么清。不做说明的本地存储是默认不透明。",
       "files": [
@@ -1580,7 +1580,7 @@
       "area": "rustify",
       "kind": "refactor",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "路由定义只剩一处",
       "why": "路由现在三处维护：枚举、kind_name、ALL_KINDS。新增一个视图要改三处，漏一处不会报错，只会少一个入口。",
       "files": [
@@ -1681,7 +1681,7 @@
       "area": "quality",
       "kind": "perf",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "首屏关键样式内联",
       "why": "样式表被拆成几十个文件后，首屏要等一串请求。关键路径的那几条规则必须内联进 html。",
       "files": [
@@ -1714,7 +1714,7 @@
       "area": "quality",
       "kind": "a11y",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "无障碍基线复位",
       "why": "视觉改造最容易破坏的就是焦点顺序与跳转链接。改造完成后必须把基线重新钉一次。",
       "files": [
@@ -1731,7 +1731,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "纯键盘全流程门禁",
       "why": "现有走查脚本用鼠标点。命令面板与快捷键上线后，键盘路径成了主路径，却没人验。",
       "files": [
@@ -1767,7 +1767,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "真人走查覆盖新入口",
       "why": "项目已经吃过一次亏：自动化全绿，但分页第一版根本到不了第五页。新加的对比页、命令面板、导出必须进走查。",
       "files": [
@@ -1804,7 +1804,7 @@
       "area": "quality",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "可安装清单",
       "why": "离线可用之后差一步就能装到桌面。清单文件是这一步的全部成本。",
       "files": [
@@ -1821,7 +1821,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "双主题矩阵门禁",
       "why": "深色模式上线时逐页看过，之后没人再看。主题是两套皮肤，扇描就得扫两遍。",
       "files": [
@@ -1853,7 +1853,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "打印产出校验",
       "why": "打印样式改完没人会真的按打印预览。用无头浏览器出 pdf 数页数，比「看起来应该没问题」可靠。",
       "files": [
@@ -1869,7 +1869,7 @@
       "area": "gate",
       "kind": "gate",
       "size": "L",
-      "status": "todo",
+      "status": "done",
       "title": "新门禁接进 just check",
       "why": "没接进 just check 的门禁等于不存在。这道任务把六处接头一次性对齐，并给每个新门禁配负向自测。",
       "files": [
@@ -1901,7 +1901,7 @@
       "area": "gate",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "架构与决策文档同步",
       "why": "前端从三个文件变成八个目录，文档不跟上，下一个人会按旧结构找代码。",
       "files": [
@@ -1919,7 +1919,7 @@
       "area": "gate",
       "kind": "verify",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "新界面交付演练",
       "why": "所有门禁都是分项证据，只有一次从头到尾的演练能证明它们合起来还能用。",
       "files": [

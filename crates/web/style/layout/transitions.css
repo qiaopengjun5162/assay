@@ -1,5 +1,54 @@
-/* transitions.css：归 W069 视图切换过渡 所有，现在是空占位。
+/* transitions.css：路由切换的淡入（W069）。
  *
- * 为什么先建出来：@import 清单在 main.css 里只能写一次。真要写这块时再回来
- * 加清单，就意味着每个任务都得改 main.css——一百个任务改同一个文件，等于没有并行。
+ * 这是 `platform/view_transition.rs` 的另一半：那边决定「这一次要不要走过渡」，
+ * 这边决定「走的时候长什么样」。两边只在「换视图」这一件事上出现，别处不要复用
+ * `::view-transition-*` 的选择器。
+ *
+ * 三条：
+ *   1. **只淡，不缩放**。整页缩放会让 40 行表格与图表的字一起变形，读者下一次进来
+ *      看到的是模糊的中间帧；淡入淡出不改变任何块的位置。
+ *   2. **时长只引用动效令牌**（`--dur-2` = 180ms，见 tokens/motion.css）。过渡比
+ *      单块的进场再短一点，因为它是全屏的：240ms 的全屏淡入已经能感觉到「等」。
+ *   3. **快照层不吃点击**。过渡期间旧页面是一张盖住全屏的图，默认会截走 pointer
+ *      事件——点一下只落到图上，得等 180ms 动画结束才有反应。置成 none 之后点击
+ *      直接穿透到真实节点，动效与可交互互不排队。
+ *
+ * 系统要求减弱动效时 Rust 侧根本不发起过渡；下面那段是兜底——读者在过渡跑到一半时
+ * 把开关拨过去，正在跑的这一笔也该立刻收尾。
  */
+
+/* 整棵伪元素树都不接收指针事件：新页面在快照还盖着的时候就能点。 */
+::view-transition {
+  pointer-events: none;
+}
+
+/* 旧页面：先淡出、稍快一点让位；`both` 保证动画结束后停在 0，不会回闪一下。 */
+::view-transition-old(root) {
+  animation: assay-vt-out var(--dur-2) var(--ease-out) both;
+}
+
+/* 新页面：同一时长淡入，与上面交叉。 */
+::view-transition-new(root) {
+  animation: assay-vt-in var(--dur-2) var(--ease-out) both;
+}
+
+@keyframes assay-vt-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes assay-vt-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 0.01ms 而不是 0s：0s 有些浏览器会跳过动画结束事件，仍留着一帧遮罩。 */
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.01ms;
+  }
+}

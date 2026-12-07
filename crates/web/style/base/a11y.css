@@ -1,17 +1,85 @@
-/* 键盘与读屏：整站的焦点约定只写在这里。
+/* 键盘与读屏：整站的焦点约定只写在这里，别处不再画环。
  *
- * W089 会再补一次基线（焦点顺序、落点），但规则本身现在就归位了：
- * 焦点环散在各组件里时，同一种按钮会出现三种描边。
+ * 为什么收成一处：同一种控件曾经有三套描边——`base/reset.css` 的全局
+ * `:focus-visible`、`components/interactions.css` 的兜底层、`layout/shell.css` 的
+ * `main:focus { outline: none }`。三处都编译得过，改一处另两处照样安静；
+ * 结果是链接有一圈、按钮有一圈、跳过去之后的 `main` 一圈都没有。
+ *
+ * 判据是**形状**，颜色只做辅助：
+ *
+ * - 环两档粗细。控件 2px 实线（WCAG 2.4.13 的下限口径），落在一整片内容上时
+ *   3px **虚线**——虚线 + 更粗，是「落到区域」与「落到控件」的记号差异，
+ *   灰阶截图和色盲读者都分得出来。
+ * - 环外侧垫一圈页面底色。环压在强调蓝链接、深色按钮、红底告警块上时，
+ *   `--accent` 可能和底色贴色，垫一层才保证总有一侧可读；那一层跟着
+ *   `html[data-theme="dark"]` 重定义的 `--bg` 一起换，明暗两套都不糊。
+ *
+ * `main:focus` 用 `:focus` 而不是 `:focus-visible`：它只被跳过链接程序化聚焦，
+ * 手没按键盘，Safari 在这一步不认 `:focus-visible`。
  */
-/* 键盘焦点：整站只认这一套描边。以前只有下拉框和部门卡有，链接/按钮靠浏览器
- * 默认环——在深色代码块和红色卡片上几乎看不见。 */
-a:focus-visible,
-button:focus-visible,
-[tabindex="0"]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 3px;
+
+/* 这一层的三个量。宽度走 `--p-*`，不写字面像素。 */
+:root {
+  --ring-w: var(--p-2);
+  --ring-gap: var(--p-2);
+  /* 区域（main）的环更粗：3px + 虚线，和控件那圈一眼分得开。 */
+  --ring-w-region: calc(var(--p-2) + var(--p-1));
 }
 
-/* 跳过导航与 main 的聚焦描边在 `layout/shell.css`：它们与骨架的几何绑在一起
- * （绝对定位挂在 .wrap 上、落下来要压住顶栏），放在这里就与标记分家。 */
+/* 控件焦点：整站只认这一套。元素级特异性（`button:focus-visible` 是 0,1,1），
+ * 组件自己写了同一个属性就靠后取胜——这一层只兜谁都没写的那一块。 */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible,
+[tabindex="0"]:focus-visible,
+label[class]:has(input:focus-visible) {
+  outline: var(--ring-w) solid var(--accent);
+  outline-offset: var(--ring-gap);
+  border-radius: 3px;
+  box-shadow: 0 0 0 var(--ring-gap) var(--panel);
+}
+
+/* 主内容被跳过链接聚焦：环贴盒内侧画。正 offset 会把 main 撑得比视口宽，
+ * 横向多出一条滚动条——跳过去本来是为了少按几下，不该反手给一条新滚动条。
+ *
+ * 里面再垫一条 1px 页面底色：`--accent` 在浅色主题下是深蓝，落在首屏那块深底
+ * 上只有 2.4:1 左右，靠这一条把「边界在这里」重新拉回来；深色主题下底色贴黑、
+ * 这条隐掉，而那时的 `--accent` 是浅蓝，本来就在深底上 8:1。 */
+main:focus {
+  outline: var(--ring-w-region) dashed var(--accent);
+  outline-offset: calc(var(--ring-w-region) * -1);
+  box-shadow: inset 0 0 0 var(--p-1) var(--bg);
+  border-radius: 0;
+}
+
+/* 跳过导航：平时藏在视口之上，键盘按到才落下来。
+ *
+ * `position: absolute` 挂在 `.wrap` 上（它是 `position: relative`），左端与内容栏
+ * 对齐，不贴窗口边缘。藏起来用 `top: calc(var(--topbar-h) * -1)`——整条顶栏高度
+ * 之外，比写死 `-48px` 稳：顶栏高度一改也不必跟着改这份坐标。只用 `clip` 或视觉
+ * 隐藏的话，Tab 到它时读者看不见自己落到了哪。
+ *
+ * 落点是顶栏**下方**，不是 `top: 0`：顶栏吸顶且 z-index 高于内容，落在 0 会被
+ * 那层 86% 半透背景压住——环和字都在，却像蒙了层雾。z-index 再抬到顶栏之上，
+ * 是给「顶栏换成两行」这类窄屏情形兜底。
+ */
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: calc(var(--topbar-h) * -1);
+  z-index: 40;
+  background: var(--ink);
+  color: var(--bg);
+  padding: var(--p-10) var(--p-14);
+  border-radius: 0 0 8px 8px;
+  font-size: var(--fs-px-14);
+  font-weight: 600;
+}
+.skip:focus {
+  top: calc(var(--topbar-h) + var(--s-1));
+  text-decoration: none;
+}

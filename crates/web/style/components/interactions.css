@@ -13,12 +13,12 @@
  * （进行中的那排按钮不是「不可用」）照样在。
  */
 
-/* 这一层的四个量。抬升量用令牌算，不写 `-1px`：位移跟着间距刻度走。 */
+/* 这一层的两个量。抬升量用令牌算，不写 `-1px`：位移跟着间距刻度走。
+ * 环的两个量（`--ring-w` / `--ring-gap`）在 `base/a11y.css`——整站只该有一套环，
+ * 分两份写会让按钮和链接的描边慢慢走散。 */
 :root {
   --press-lift: calc(var(--p-1) * -1);
   --press-sink: var(--p-1);
-  --ring-w: var(--p-2);
-  --ring-gap: var(--p-2);
 }
 
 .btn {
@@ -151,19 +151,8 @@
   translate: 0 var(--press-sink);
 }
 
-/* 焦点环：形状先于颜色。环是一圈 2px 实线，外侧再垫一圈底色当隔离带——
- * 悬在强调蓝链接、深色按钮、红底告警块上时，蓝色环可能和底色贴色，垫一圈底色
- * 才保证环永远有一侧可读。特异性按元素写（`button:focus-visible` 是 0,1,1）：
- * 更高的组件级 `:focus-visible` 赢，更低的 `outline: none` 会被这一层重新画出来。 */
-a:focus-visible,
-button:focus-visible,
-summary:focus-visible,
-[role="button"]:focus-visible,
-label[class]:has(input:focus-visible) {
-  outline: var(--ring-w) solid var(--accent);
-  outline-offset: var(--ring-gap);
-  box-shadow: 0 0 0 var(--ring-gap) var(--panel);
-}
+/* 焦点环的兜底层（形状、隔离带、特异性口径）在 `base/a11y.css`，
+ * 这里不再重画一遍；按钮与文字按钮那两条只是同一套量的组件级重述。 */
 
 /* 禁用：不可点、读屏知道。原生 `disabled` 由浏览器宣布；`aria-disabled` 只有属性、
  * 拦不住点击，所以补 `pointer-events: none`——顺手也停掉了悬停抬起，「不动」本身

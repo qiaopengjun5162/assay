@@ -27,14 +27,9 @@ body {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-/* 键盘焦点必须看得见，鼠标点击不该留下框。
-   :focus-visible 是这两种情况的唯一可靠区分——用 :focus 会让点击后
-   留一圈框，用 outline:none 会让键盘用户彻底失明。 */
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 3px;
-}
+/* 键盘焦点必须看得见，鼠标点击不该留下框——规则本身在 `base/a11y.css`，
+   这里只留一句指向：同一圈的形状写两处，改一处另处照样编译。 */
+
 
 img,
 svg {

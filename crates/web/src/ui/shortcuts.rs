@@ -39,7 +39,9 @@ const ROW_SELECTOR: &str = ".row .rowlink, .dtable tbody tr.row";
 fn registry() -> keys::Registry {
     let mut table = keys::Registry::new();
     let entries = [
-        ("?", Command::Help, Scope::OutsideText),
+        // `?` 是 Shift+/，按下去 `ev.key()` 就是 `?` 且 `shiftKey` 为真。写不带 Shift 的
+        // `?` 匹配不上（`resolve` 要求修饰键逐个相等），说明面板会成为一个按不开的键。
+        ("shift+?", Command::Help, Scope::OutsideText),
         ("/", Command::Search, Scope::OutsideText),
         ("g", Command::First, Scope::OutsideText),
         ("mod+g", Command::First, Scope::Always),

@@ -13,6 +13,7 @@
 
 use crate::shell::Route;
 use crate::ui::copy::topbar as text;
+use crate::ui::density::DensitySwitch;
 use crate::ui::theme::ThemeSwitch;
 use leptos::prelude::*;
 
@@ -133,6 +134,9 @@ pub(crate) fn Topbar(
             // 配色三态（W013）：跟在导航后面、上传区之前。顶栏是它唯一的位置——
             // 配色是全局观感，不属于任何一页，收进某个视图就会出现「换个页面就没得调」。
             <ThemeSwitch />
+            // 行密度三档（W027）：和配色一样是全局观感，不属于任何一页——
+            // 收进目录页就会出现「在详情里没法调，回去又得重新滚回来」。
+            <DensitySwitch />
             {children()}
         </header>
     }

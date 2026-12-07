@@ -972,6 +972,24 @@ mod tests {
         assert_eq!(parse_cycle("每季度一次"), CycleKind::Quarterly);
     }
 
+    /// `parse_cycle` 剥尾条件 `trimmed.len() > tail.len()` 有一个等价变异体
+    /// `>=`：只有当词表里存在「键本身恰好（或短于）尾巴」时才产生分歧——
+    /// 那时剥完成空串，`lookup("")` 与 `lookup("更新")` 同为 None，结局仍相同。
+    /// 白名单因此允许它活着。这条把前提做成断言：谁往 `CYCLE_TABLE` 加
+    /// 「更新」这类两字键，这里先红，那条等价变异必须重新判，不能沿用。
+    #[test]
+    fn cycle_table_has_no_key_equal_to_a_strippable_tail() {
+        for (key, _) in CYCLE_TABLE {
+            for tail in ["一次", "更新"] {
+                assert!(
+                    !(key.len() <= tail.len() && key.ends_with(tail)),
+                    "词表键「{key}」正好是（或短于）尾巴「{tail}」：\
+                     parse_cycle 的 `len > tail.len()` 等价变异前提被打破，需重判"
+                );
+            }
+        }
+    }
+
     /// 「不更新」必须在剥尾之前被认出：先剥「更新」会剩一个「不」，
     /// 停更就变成未知。这条钉的是**顺序**，不是文案。
     #[test]

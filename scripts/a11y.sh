@@ -160,19 +160,45 @@ f.onload = async () => {
   // File / DataTransfer 必须从 iframe 自己的 realm 造，跨 realm 的事件收不到。
   // 面板有没有挂出来也进输出：`--dump-dom` 只导顶层文档，iframe 里的东西在
   // 结果里看不见，不记一行就分不出「扫过错误面板」和「扫了一页正常目录」。
+  //
+  // 这个探针失败时必须自己说清卡在哪一步。第一版只输出一个 `panel=missing`，
+  // 而它同时覆盖五种情况：没有文件输入框、`files` 赋值被拒、change 没被接收、
+  // 解析还没跑完、面板挂出来了但缺头行——本地全绿、CI 报 missing 时，这个词
+  // 一个都排除不了，只能靠猜。所以每一步都留痕。
   let panel = 'n/a';
   if (new URLSearchParams(location.search).get('r') === 'error') {
-    const dt = new doc.defaultView.DataTransfer();
-    dt.items.add(new doc.defaultView.File(['{"datasets":[{"id":"a"}]}'], 'broken.json',
-      { type: 'application/json' }));
+    const W = doc.defaultView;
     const inp = doc.querySelector('.load-btn input');
-    inp.files = dt.files;
-    inp.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
-    for (let i = 0; i < 200; i++) { await sleep(30); if (doc.querySelector('.load-error')) break; }
-    const raw = doc.querySelector('.errpanel-raw');
-    if (raw) raw.open = true;
-    await sleep(80);
-    panel = (raw && doc.querySelector('.load-error .errpanel-head')) ? 'ok' : 'missing';
+    if (!inp) {
+      panel = 'missing:no-input';
+    } else {
+      // 数一遍观察窗口里新增的节点：0 说明 change 根本没被接收（处理器没绑上）；
+      // 有增长但没等到面板，说明处理器跑过、只是没走到挂载那一步。
+      let added = 0;
+      const mo = new W.MutationObserver(ms => {
+        for (const m of ms) added += m.addedNodes.length;
+      });
+      mo.observe(doc.body, { childList: true, subtree: true });
+      const dt = new W.DataTransfer();
+      dt.items.add(new W.File(['{"datasets":[{"id":"a"}]}'], 'broken.json',
+        { type: 'application/json' }));
+      inp.files = dt.files;
+      inp.dispatchEvent(new W.Event('change', { bubbles: true }));
+      // 12 秒虚拟时间：原来是 6 秒，而 release 构建的解析 + 首屏重排在慢机器上
+      // 接近上限，卡边的时候红的是时间而不是行为。
+      let el = null;
+      for (let i = 0; i < 400; i++) { await sleep(30); el = doc.querySelector('.load-error'); if (el) break; }
+      mo.disconnect();
+      if (!el) {
+        panel = 'missing:no-panel(inp=1,files=' + inp.files.length + ',added=' + added + ')';
+      } else {
+        const raw = doc.querySelector('.errpanel-raw');
+        if (raw) raw.open = true;
+        await sleep(80);
+        panel = (raw && doc.querySelector('.load-error .errpanel-head'))
+          ? 'ok' : 'missing:no-head(raw=' + (raw ? 1 : 0) + ')';
+      }
+    }
   }
 
   // 主题切换会重新起一遍颜色过渡（topbar 的 `color`），关对话框也会留下正在跑的

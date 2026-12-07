@@ -50,6 +50,10 @@ lint-docs-changed:
 check-thresholds:
     ./scripts/check-thresholds.sh
 
+# 政策产物门禁：web/policy.json 必须等于当前代码导出的政策（D110）
+check-policy:
+    bash scripts/check-policy.sh
+
 # 证据哈希字节序跨端一致：core 唯一定义，前端重算 / 复制命令 / 线上终检三份副本逐字比对
 check-evidence-marker:
     ./scripts/check-evidence-marker.sh --selftest
@@ -260,7 +264,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。

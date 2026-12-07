@@ -1,0 +1,408 @@
+//! 判定政策（policy）作为可发布产物，以及「换了政策会翻多少条」的重放（D110）。
+//!
+//! 阈值与权重仍然只在 `checks.rs` 写一次；这里产出的 `policy.json` 是**派生物**，
+//! 由 `assay policy dump` 从登记表导出。它存在的理由只有一个：让「这批是按什么
+//! 标准判的」成为产物里逐字的一行，而不是一句版本号。
+//!
+//! 重放（`replay`）回答的是改阈值时最该先看、此前却只能靠重跑整批才能知道的数：
+//! 有多少条结论会翻面、翻在哪条规则、样例是哪几条。判定本身不重写——它还是走
+//! `checks::fires_with`，只是把阈值换成候选值。两遍都用同一份代码，正是为了不让
+//! 「重放」变成第二套判定。
+
+use crate::checks::{self, Kind, Thresholds};
+use crate::scoring::SchemaKind;
+use crate::Result;
+use serde::{Deserialize, Serialize};
+
+/// `policy.json` 的格式标识。加字段不递增，删改语义才递增。
+pub const POLICY_SCHEMA: &str = "assay-policy/v1";
+
+/// 一份政策。阈值部分要能独立于代码演进，所以整份都可序列化。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Policy {
+    pub schema: String,
+    pub thresholds: PolicyThresholds,
+    pub checks: Vec<PolicyCheck>,
+    /// 指纹：权重、阈值、词表任何一处变了它就变。填充由 [`Policy::seal`] 做。
+    #[serde(default)]
+    pub digest: String,
+}
+
+/// 可调阈值。滞后两个只作记录：`overdue` 在取事实时就算死了，重放不重算。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyThresholds {
+    pub desc_min: usize,
+    pub empty_rate_high: f64,
+    pub lag_warn_days: i64,
+    pub lag_long_days: i64,
+}
+
+/// 登记表里的一条。`weight` 与 `fixed` 决定它怎么进问题分。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyCheck {
+    pub id: String,
+    pub dim: String,
+    pub title: String,
+    pub weight: f64,
+    pub note: String,
+}
+
+impl Policy {
+    /// 当前生效政策：完全由 `checks.rs` 与三个常量决定。
+    #[must_use]
+    pub fn current() -> Self {
+        let mut p = Self {
+            schema: POLICY_SCHEMA.to_string(),
+            thresholds: PolicyThresholds {
+                desc_min: checks::DESC_MIN,
+                empty_rate_high: checks::EMPTY_RATE_HIGH,
+                lag_warn_days: checks::LAG_WARN_DAYS,
+                lag_long_days: checks::LAG_LONG_DAYS,
+            },
+            checks: checks::ALL
+                .iter()
+                .map(|c| PolicyCheck {
+                    id: c.id.to_string(),
+                    dim: c.dim.to_string(),
+                    title: c.title.to_string(),
+                    weight: c.weight,
+                    note: c.note.to_string(),
+                })
+                .collect(),
+            digest: String::new(),
+        };
+        p.seal();
+        p
+    }
+
+    /// 算指纹并写回。除了这里的字段，还把规则表指纹（`checks::fingerprint`）
+    /// 一起拌进去——词表、命中条件改了而这份 JSON 没重导出时，两者会不一致。
+    pub fn seal(&mut self) -> &mut Self {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(self.schema.as_bytes());
+        h.update(b"|");
+        h.update(format!("{:.4}", self.thresholds.empty_rate_high).as_bytes());
+        h.update(b"|");
+        h.update(self.thresholds.desc_min.to_string().as_bytes());
+        h.update(b"|");
+        h.update(self.thresholds.lag_warn_days.to_string().as_bytes());
+        h.update(b"|");
+        h.update(self.thresholds.lag_long_days.to_string().as_bytes());
+        h.update(b"|");
+        for c in &self.checks {
+            h.update(c.id.as_bytes());
+            h.update(b"|");
+            h.update(format!("{:.4}", c.weight).as_bytes());
+            h.update(b"|");
+            h.update(c.title.as_bytes());
+            h.update(b"\n");
+        }
+        h.update(b"|rules|");
+        h.update(checks::fingerprint().as_bytes());
+        self.digest = format!("{:x}", h.finalize())[..16].to_string();
+        self
+    }
+
+    /// 转成判定用的阈值。空值率阈值不在这里——它烘在造事实那一步，
+    /// 见 [`RowFacts::pure`]。
+    #[must_use]
+    pub fn thresholds(&self) -> Thresholds {
+        Thresholds {
+            desc_min: self.thresholds.desc_min,
+        }
+    }
+
+    /// 校验：格式号认识、规则 id 与登记表逐条对上（顺序不管，缺和多都算错）、
+    /// 指纹与内容自洽。
+    ///
+    /// 指纹这条挡的是「手改了一遍数值却忘了重签」：不挡的话重放会拿着一份
+    /// 内容与指纹不符的文件，报出来的影响面对不上它自称的那份政策。
+    pub fn validate_ids(&self) -> Result<()> {
+        let want: Vec<&str> = checks::ALL.iter().map(|c| c.id).collect();
+        let got: Vec<&str> = self.checks.iter().map(|c| c.id.as_str()).collect();
+        if want.len() != got.len() {
+            return Err(crate::Error::Other(format!(
+                "policy 有 {} 条规则，登记表是 {} 条",
+                got.len(),
+                want.len()
+            )));
+        }
+        for id in &want {
+            if !got.contains(id) {
+                return Err(crate::Error::Other(format!("policy 缺规则 `{id}`")));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.schema != POLICY_SCHEMA {
+            return Err(crate::Error::Other(format!(
+                "policy 格式是 {}，本程序只认 {POLICY_SCHEMA}",
+                self.schema
+            )));
+        }
+        self.validate_ids()?;
+        if !self.digest.is_empty() {
+            let want = self.clone().seal().digest.clone();
+            if want != self.digest {
+                return Err(crate::Error::Other(format!(
+                    "指纹与内容不符（记的是 {}，重算是 {want}）——手改过就用 `policy-dump --from` 重签",
+                    self.digest
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 重放用的事实：从 `data.json` 的一行还原，够填 `PureFacts` 即可。
+///
+/// 刻意不还原成 `Dataset`：重放不需要名字、部门、时间字符串，多还原一处就多
+/// 一处会分叉的解析。`emptyRate` 留着原值，是因为它要按候选阈值重新比。
+#[derive(Debug, Clone)]
+pub struct RowFacts {
+    pub id: String,
+    pub name: String,
+    pub schema_kind: SchemaKind,
+    pub all_empty_cols: usize,
+    pub empty_rate: f64,
+    pub desc_len: usize,
+    pub has_preview: bool,
+    pub sample_rows: usize,
+    pub stopped: bool,
+    pub overdue: bool,
+}
+
+impl RowFacts {
+    /// 按给定阈值造 `PureFacts`。空值率布尔在这里才算，所以换策略不用改判定。
+    #[must_use]
+    pub fn pure(&self, t: &Policy) -> checks::PureFacts {
+        checks::PureFacts {
+            schema_kind: self.schema_kind,
+            all_empty_cols: self.all_empty_cols,
+            empty_rate_high: self.empty_rate > t.thresholds.empty_rate_high,
+            desc_len: self.desc_len,
+            has_preview: self.has_preview,
+            sample_rows: self.sample_rows,
+            stopped: self.stopped,
+            overdue: self.overdue,
+        }
+    }
+}
+
+/// 一条规则上的翻面。
+#[derive(Debug, Clone)]
+pub struct Flip {
+    pub id: String,
+    pub was_fired: bool,
+    pub now_fires: bool,
+}
+
+impl Flip {
+    /// 是否真的翻面（命中状态变了）。
+    #[must_use]
+    pub fn flipped(&self) -> bool {
+        self.was_fired != self.now_fires
+    }
+
+    /// 从「不同」的方向：过→不过（收紧了）还是不过→过（放宽了）。
+    #[must_use]
+    pub fn tightened(&self) -> bool {
+        self.now_fires && !self.was_fired
+    }
+}
+
+/// 一条规则在整批上的影响。
+#[derive(Debug, Clone)]
+pub struct RuleImpact {
+    pub rule: Kind,
+    pub rule_id: &'static str,
+    pub before: usize,
+    pub after: usize,
+    /// 最多 `sample` 条翻面样例（id + 名字），供粘贴进 PR。
+    pub samples: Vec<(String, String)>,
+}
+
+impl RuleImpact {
+    #[must_use]
+    pub fn before_after(&self) -> (usize, usize) {
+        (self.before, self.after)
+    }
+}
+
+/// 按候选政策重放整批，返回每条规则的影响。
+///
+/// `sample` 是每条规则留几条样例，0 表示不留。
+#[must_use]
+pub fn replay(rows: &[RowFacts], candidate: &Policy, sample: usize) -> Vec<RuleImpact> {
+    let current = Policy::current();
+    let base_t = current.thresholds();
+    let cand_t = candidate.thresholds();
+    let mut out = Vec::with_capacity(checks::ALL.len());
+    for c in checks::ALL {
+        let mut before = 0;
+        let mut after = 0;
+        let mut samples = Vec::new();
+        for r in rows {
+            let bp = r.pure(&current);
+            let cp = r.pure(candidate);
+            let was = checks::fires_with(c.kind, &bp, &base_t);
+            let now = checks::fires_with(c.kind, &cp, &cand_t);
+            if was {
+                before += 1;
+            }
+            if now {
+                after += 1;
+            }
+            if was != now && samples.len() < sample {
+                samples.push((r.id.clone(), r.name.clone()));
+            }
+        }
+        out.push(RuleImpact {
+            rule: c.kind,
+            rule_id: c.id,
+            before,
+            after,
+            samples,
+        });
+    }
+    out
+}
+
+/// 重放的文本报告。数字都算好了，这里只排版。
+#[must_use]
+pub fn render(impacts: &[RuleImpact], total: usize, candidate_digest: &str) -> String {
+    let flips: usize = impacts
+        .iter()
+        .map(|i| {
+            i.after
+                .saturating_sub(i.before)
+                .max(i.before.saturating_sub(i.after))
+        })
+        .sum();
+    let mut s = format!(
+        "候选 policy {} 对同一批 {total} 条重放：\n",
+        &candidate_digest[..candidate_digest.len().min(16)]
+    );
+    if flips == 0 {
+        s.push_str("所有规则的命中集合都不变——这次只动了政策文本，没动结论。\n");
+        return s;
+    }
+    s.push_str(&format!("合计 {flips} 处命中变化。逐条：\n"));
+    for i in impacts {
+        let (b, a) = i.before_after();
+        if b == a {
+            continue;
+        }
+        let dir = if a > b {
+            "不过→过（放宽）"
+        } else {
+            "过→不过（收紧）"
+        };
+        s.push_str(&format!(
+            "  {}：{b} → {a}，差 {}，{dir}\n",
+            i.rule_id,
+            a.abs_diff(b)
+        ));
+        for (id, name) in &i.samples {
+            s.push_str(&format!("    · {id} {name}\n"));
+        }
+    }
+    s.push_str("报告与证明需按新政策重新生成；证据包不变。\n");
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(desc_len: usize, empty_rate: f64) -> RowFacts {
+        RowFacts {
+            id: "X".into(),
+            name: "n".into(),
+            schema_kind: SchemaKind::Consistent,
+            all_empty_cols: 0,
+            empty_rate,
+            desc_len,
+            has_preview: true,
+            sample_rows: 5,
+            stopped: false,
+            overdue: false,
+        }
+    }
+
+    #[test]
+    fn current_policy_covers_every_registered_rule() {
+        let p = Policy::current();
+        assert_eq!(p.checks.len(), checks::ALL.len());
+        p.validate().unwrap();
+        assert_eq!(p.thresholds.desc_min, checks::DESC_MIN);
+    }
+
+    #[test]
+    fn digest_moves_when_a_threshold_moves() {
+        let a = Policy::current();
+        let mut b = Policy::current();
+        b.thresholds.desc_min += 1;
+        b.seal();
+        assert_ne!(a.digest, b.digest);
+        // 同内容两次签名必须相同，否则指纹不可比。
+        let mut c = Policy::current();
+        c.seal();
+        assert_eq!(a.digest, c.digest);
+    }
+
+    #[test]
+    fn validate_rejects_unknown_schema_and_missing_rule() {
+        let mut p = Policy::current();
+        p.schema = "assay-policy/v9".into();
+        assert!(p.validate().is_err());
+        let mut q = Policy::current();
+        q.checks.pop();
+        assert!(q.validate().is_err());
+    }
+
+    #[test]
+    fn replay_reports_flip_counts_and_samples() {
+        let rows = vec![row(9, 0.1), row(11, 0.1), row(9, 0.5)];
+        let mut cand = Policy::current();
+        cand.thresholds.desc_min = 10; // 与当前同值
+        cand.seal();
+        let same = replay(&rows, &cand, 2);
+        assert!(same.iter().all(|i| i.before == i.after));
+
+        // 收窄到 9：`desc_len < 9` 对 9 不成立，那两条从命中变不命中。
+        cand.thresholds.desc_min = 9;
+        cand.seal();
+        let diff = replay(&rows, &cand, 2);
+        let desc = diff.iter().find(|i| i.rule_id == "desc-too-short").unwrap();
+        assert_eq!(desc.before, 2);
+        assert_eq!(desc.after, 0);
+        assert_eq!(desc.samples.len(), 2);
+    }
+
+    #[test]
+    fn empty_rate_threshold_is_applied_at_fact_time() {
+        let mut cand = Policy::current();
+        cand.thresholds.empty_rate_high = 0.6;
+        cand.seal();
+        let rows = vec![row(20, 0.5)];
+        let imp = replay(&rows, &cand, 0);
+        let e = imp.iter().find(|i| i.rule_id == "empty-rate-high").unwrap();
+        assert_eq!(e.before, 1, "0.5 > 0.3 当前命中");
+        assert_eq!(e.after, 0, "0.5 > 0.6 不成立，放宽后不命中");
+    }
+
+    #[test]
+    fn render_says_nothing_changed_when_identical() {
+        let p = Policy::current();
+        let rows = vec![row(9, 0.1)];
+        let out = render(&replay(&rows, &p, 0), rows.len(), &p.digest);
+        assert!(out.contains("都不变"));
+    }
+}

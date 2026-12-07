@@ -234,6 +234,36 @@ pub(crate) enum Command {
     /// 只读，不改任何文件。缺必需件退出码 1；只有「提醒」（缺快照、证明来自实时抓取等）
     /// 时退出码 0——提醒是结论会变弱，不是产物坏了。
     Doctor,
+    /// 导出当前判定政策（阈值 / 权重 / 规则表）为 `policy.json`
+    ///
+    /// 产物是 `checks.rs` 的派生物，不是第二份真相；随批次一起发布，
+    /// 让「这批按什么标准判的」成为逐字的一行而不是一句版本号。
+    PolicyDump {
+        /// 写出路径；省略则打到 stdout
+        #[arg(long)]
+        out: Option<String>,
+        /// 从已有 policy 文件重签（手改数值后用），路径给这里就不再取当前值
+        #[arg(long)]
+        from: Option<String>,
+    },
+    /// 按候选政策对一批 `data.json` 重放，打印命中翻面
+    ///
+    /// 只重算命中集合，不重新挑选、不重生成报告与证明。退 0：有翻面；
+    /// 退 3：政策与登记表对不上（缺规则 / 格式不认识）。
+    PolicyReplay {
+        /// 要重放的一批数据
+        #[arg(long, default_value = "web/data.json")]
+        data: String,
+        /// 候选政策文件
+        #[arg(long)]
+        policy: String,
+        /// 每条规则最多留几条样例
+        #[arg(long, default_value_t = 3)]
+        sample: usize,
+        /// 机器可读输出
+        #[arg(long)]
+        json: bool,
+    },
     /// 篡改演示：把一条定理的计数 +1，确认内核会拒绝
     Tamper {
         /// 证明文件（默认读 --out 下的 TopProofs.lean）

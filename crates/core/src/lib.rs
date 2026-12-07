@@ -30,6 +30,7 @@ pub mod matrix;
 pub mod model;
 pub mod news_source;
 pub mod pack;
+pub mod policy;
 pub mod proof;
 pub mod provenance;
 pub mod raw_table;

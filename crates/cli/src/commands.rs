@@ -801,6 +801,35 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
         Command::Doctor => {
             std::process::exit(doctor(&out));
         }
+        Command::PolicyDump { out, from } => {
+            let mut p = match from {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(&path)?;
+                    let mut p: assay_core::policy::Policy = serde_json::from_str(&raw)?;
+                    p.validate_ids()?;
+                    p.seal();
+                    p
+                }
+                None => assay_core::policy::Policy::current(),
+            };
+            p.seal();
+            let json = serde_json::to_string_pretty(&p)?;
+            match out {
+                Some(path) => {
+                    std::fs::write(&path, format!("{json}\n"))?;
+                    println!("政策 {} → {path}", p.digest);
+                }
+                None => println!("{json}"),
+            }
+        }
+        Command::PolicyReplay {
+            data,
+            policy,
+            sample,
+            json,
+        } => {
+            std::process::exit(policy_replay(&data, &policy, sample, json));
+        }
         Command::CheckProofs { files } => {
             std::process::exit(check_proofs(&files));
         }
@@ -1599,6 +1628,146 @@ fn platform_of_run(current: &str) -> assay_core::Result<String> {
                 run.display()
             ))
         })
+}
+
+/// 读一批 `data.json` 的行，按候选政策重放，打印翻面。
+///
+/// 只读不写：重放是「改政策前先看一眼影响面」，不该顺手改产物。退出码：
+/// 0 正常（有没有翻面都是 0）/ 3 政策对不上登记表 / 1 读文件失败。
+fn policy_replay(data: &str, policy_path: &str, sample: usize, json: bool) -> i32 {
+    use assay_core::policy::{self, RowFacts};
+
+    let raw = match std::fs::read_to_string(policy_path) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("读不到候选政策 {policy_path}：{e}");
+            return 1;
+        }
+    };
+    let cand: policy::Policy = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("候选政策不是合法 JSON：{e}");
+            return 1;
+        }
+    };
+    if let Err(e) = cand.validate() {
+        eprintln!("{e}");
+        return 3;
+    }
+
+    let raw = match std::fs::read_to_string(data) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("读不到 {data}：{e}");
+            return 1;
+        }
+    };
+    let v: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{data} 不是合法 JSON：{e}");
+            return 1;
+        }
+    };
+    let rows: Vec<RowFacts> = v["datasets"]
+        .as_array()
+        .map(|a| a.iter().filter_map(row_facts).collect())
+        .unwrap_or_default();
+    if rows.is_empty() {
+        eprintln!("{data} 里没有可重放的条目（缺 datasets 或缺字段）");
+        return 1;
+    }
+
+    let impacts = policy::replay(&rows, &cand, sample);
+    if json {
+        let out: Vec<_> = impacts
+            .iter()
+            .map(|i| {
+                serde_json::json!({
+                    "rule": i.rule_id,
+                    "before": i.before,
+                    "after": i.after,
+                    "samples": i.samples,
+                })
+            })
+            .collect();
+        let payload = serde_json::json!({
+            "total": rows.len(),
+            "candidate": cand.digest,
+            "current": policy::Policy::current().digest,
+            "rules": out,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).unwrap_or_default()
+        );
+    } else {
+        print!("{}", policy::render(&impacts, rows.len(), &cand.digest));
+        if cand.digest == policy::Policy::current().digest {
+            println!("（候选与当前政策指纹相同，翻面为 0 是预期的。）");
+        }
+    }
+    0
+}
+
+/// 把 `data.json` 的一行还原成重放事实。缺字段的行跳过而不是当 0。
+fn row_facts(v: &serde_json::Value) -> Option<assay_core::policy::RowFacts> {
+    use assay_core::scoring::SchemaKind;
+    let id = v["id"].as_str()?.to_string();
+    let kind = match v["schemaKind"].as_str()? {
+        "一致" => SchemaKind::Consistent,
+        "列数不一致" => SchemaKind::ColumnCount,
+        "字段集合不一致" => SchemaKind::FieldSet,
+        "仅命名不一致" => SchemaKind::NamingOnly,
+        _ => SchemaKind::NoSample,
+    };
+    Some(assay_core::policy::RowFacts {
+        name: v["name"].as_str().unwrap_or("").to_string(),
+        id,
+        schema_kind: kind,
+        all_empty_cols: v["allEmptyCols"].as_u64().unwrap_or(0) as usize,
+        empty_rate: v["emptyRate"].as_f64().unwrap_or(0.0),
+        desc_len: v["descLen"].as_u64().unwrap_or(0) as usize,
+        has_preview: v["hasPreview"].as_u64().unwrap_or(0) == 1,
+        sample_rows: v["sampleRows"].as_u64().unwrap_or(0) as usize,
+        stopped: v["stopped"].as_bool().unwrap_or(false),
+        overdue: v["overdue"].as_bool().unwrap_or(false),
+    })
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn row_facts_reads_every_field_the_rules_need() {
+        let v = serde_json::json!({
+            "id": "A==", "name": "某局", "schemaKind": "列数不一致",
+            "allEmptyCols": 2, "emptyRate": 0.75, "descLen": 3,
+            "hasPreview": 0, "sampleRows": 0, "stopped": true, "overdue": true
+        });
+        let r = row_facts(&v).expect("齐字段应当能读");
+        assert_eq!(r.id, "A==");
+        assert_eq!(r.schema_kind, assay_core::scoring::SchemaKind::ColumnCount);
+        assert_eq!(r.all_empty_cols, 2);
+        assert!(!r.has_preview);
+        assert!(r.stopped && r.overdue);
+        // 空值率是原值，不在读取时按阈值折成布尔。
+        assert!((r.empty_rate - 0.75).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn row_facts_skips_rows_without_id_or_kind() {
+        assert!(row_facts(&serde_json::json!({"schemaKind": "一致"})).is_none());
+        assert!(row_facts(&serde_json::json!({"id": "x"})).is_none());
+    }
+
+    #[test]
+    fn unknown_schema_label_falls_back_to_no_sample() {
+        let r = row_facts(&serde_json::json!({"id": "x", "schemaKind": "别的写法"})).unwrap();
+        assert_eq!(r.schema_kind, assay_core::scoring::SchemaKind::NoSample);
+    }
 }
 
 #[cfg(test)]

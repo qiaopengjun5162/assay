@@ -305,6 +305,28 @@ source ~/.assay-completion.bash
 
 支持的 shell 就是这三个；写别的名字会报错（退出码 2），不会安静地给你一份空脚本。
 
+## 五点九、你要是改这个站：分层与门禁
+
+这一节给要动 `crates/web` 的人，普通用户不必读。
+
+页面是 Leptos + WASM 静态站，没有后端。源码按「谁能碰浏览器」分层，由两道门禁机器核对，
+不靠记：
+
+- `platform/` 是**唯一**允许 `web_sys` 与裸 `window()` / `document` 的地方，每一处都带
+  native 降级——业务层因此能在 `cargo test` 里整页渲染。`check-web-platform` 零容忍，
+  命中时直接告诉你该搬去哪个 platform 模块。
+- `views/` 只做页面组装，`ui/` 是无状态展示件（不许反向依赖 `views`），`state/` 管地址、
+  偏好与信号，`charts` / `format` / `select` 是纯函数，`app.rs` 只留组合根。
+- 路由只有 `state/router.rs` 一张表：加了视图不给地址，编译就过不去。页面骨架在
+  `ui/navigation.rs`，断点只有一个数（`platform/media.rs`），过渡不支持时怎么降级写在
+  `platform/view_transition.rs`。
+- 令牌的取值仍只在 CSS；Rust 侧只持逻辑要用的数字与关系，用三处测试回查样式表（D107）。
+
+跑门禁先 `just web`（末尾七项读 `crates/web/dist`，没构建过会退 2），再 `just check`。
+53 项里没有「以后补」的那种：新增一道门要同时进 `Justfile` 的 `gates`、
+`scripts/gate-negative.sh` 的 `GATES`、`scripts/gate-timing.py` 的 `BUDGET_S`；要浏览器
+还得在 `scripts/check-local.sh` 写清跳过理由并挂进 CI——少一处就是一道不存在的门。
+
 ## 相关
 
 - [README.md](../README.md) — 一句话介绍 + 30 秒看懂

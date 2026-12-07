@@ -380,14 +380,40 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
 - Leptos 0.7 CSR，trunk 打包；hash 路由：`#/`、`#/detail/<urlencoded id>`、`#/proof/<id>`、
   `#/checks`、`#/dept/<urlencoded 部门名>`，新增两个全量索引 `#/depts`（全部部门）、
   `#/proofs`（全部可证条目）。顶栏四个入口：榜单 / 部门索引 / 证明索引 / 判定规则。
-- 源码按依赖方向拆开（原 `app.rs` 单文件近 1,950 行）：`app.rs` 只留 `App` 组合根（持有
-  全局信号、分派视图），视图实现落 `board.rs`（榜单）、`dashboard.rs`（概览图 / 判定规则 /
-  部门页）、`detail.rs`（详情 / 浏览器复核）、`proof.rs`（证明页），被多处复用的路由解析、
-  格式化、分页条、行组件落 `shell.rs`；不持有状态、也不碰浏览器 API 的展示件落 `ui/`
-  （`topbar.rs` 顶栏与当前页高亮、`footer.rs` 页脚口径与复现命令、`breadcrumb.rs` 面包屑）。
-  依赖严格单向 `app → ui/board/dashboard/detail/proof → shell`，无环；跨模块函数用
-  `pub(crate)`，`#[component]` 的可见性随之带出 props 结构体。
-  测试随被测函数搬到 shell（路由）与 board（导语）的 `mod tests`。见 D43、D58。
+- 源码按「谁能碰浏览器」分四层，由机器核对，不靠记：
+  - `platform/` 是**唯一**允许 `web_sys::`、裸 `window()` / `document()` / `localStorage`
+    的地方。`check-web-platform`（自带 `--selftest`）零容忍，命中时点名该搬去哪个
+    platform 模块；平台层每一处都带 native 降级，所以业务层整页能在 `cargo test` 里渲染。
+    `check-web-layers` 另管三条：业务层零 `web_sys::`（按文件冻结的基线已清空）、
+    `charts` / `format` 不许引 Leptos、`ui` 不许反向依赖 `views`。
+  - `views/` 只做页面组装；`ui/` 是无状态展示件（顶栏、页脚、面包屑、表、抽屉……），
+    不反向依赖 `views`；`state/` 放地址、偏好、锚点与路由；`charts` / `format` / `select` /
+    `domain` 是纯函数；`shell.rs` 只做转发，`app.rs` 只留组合根（持全局信号、按路由分派）。
+  - 依赖严格单向 `app → views → ui/state → shell/纯函数 → platform`，无环；跨模块函数
+    用 `pub(crate)`。测试随被测函数走。见 D43、D58。
+- 路由只有 `state/router.rs` 一张 `ROUTES` 表：解析按表由上往下试，拼接回表里查段名。
+  `Route::place` 是穷尽匹配，给变体加地址漏了就编译不过——「加了视图忘了路由」从
+  「靠人记得」变成「跑不起来」。认不出来的路径回 `Route::NotFound`，不落回目录：
+  落回目录会让读者以为地址有效、只是内容不对，之后照那个形状再写一遍还是错。
+- 骨架在 `ui/navigation.rs`（`PageShell`）：`header` / `nav` / `main` / `footer` 四个
+  landmark 与跳过链接。跳过链接是页面上第一个可 Tab 的东西，且它是一个真链接
+  （`href="#main"`）但点击不换 hash——`#main` 会被路由解析成「回目录」，一按 Tab
+  就被送回首页，比不跳还糟。面包屑不进骨架，它得跟着各视图的 `<h1>` 走。
+- 断点只有 `platform/media.rs` 一个数（`COMPACT_MAX = 720`，闭区间）。业务层写
+  `compact_now()` / `watch_compact()`，不自己拼 `(max-width: …)`、也不自己比宽度；
+  订阅可注销，同一查询只挂一条 DOM 监听，最后一个订阅者走掉就摘除。native 与拿不到
+  `matchMedia` 时按**宽档**兜底：宽档是摊开的那一档，最坏只是窄屏上挤，内容还都在。
+- 过渡在 `platform/view_transition.rs`：`plan()` 是纯函数，三份输入四种结论，降级分
+  `SamePage`（只有参数变）/ `ReducedMotion` / `NoSupport`，三种都立刻改 DOM——动效不是
+  功能，不能为它让翻页慢一帧甚至不翻。`switch()` 保证 `update` 恰好跑一次：过渡照常
+  发起而回调没被调时，只有不经过 `on:click` 的导航会停在原地。
+- 令牌的**取值**仍然只有 CSS 一份（`style/tokens/*.css` 与各视图样式）；Rust 侧持的是
+  逻辑要用的**数字与关系**，再用三处测试把 CSS 那份钉住：`ui/critical_css.rs` 把首屏
+  内联的每条声明按 `/*s:路径*/` 出处回查源样式表里同一个选择器，`ui/density.rs` 的三档
+  内距与 `components/density.css` 逐档对账，`platform/media.rs` 用 `include_str!` 把
+  `facets.css` 的断点读进来比。判据是「内联块必须是被引样式表的子集，逐条相等」，
+  与 `FiresSpec.lean` 对 `fires_core` 的关系同一个理由——引用实现的常量，规格就退化成
+  「实现和自己相等」。为什么这样切、代价是什么见 D107。
 - 数据只读 `data.json`；不做任何写操作、不调平台接口。
 - 八个视图：榜单（搜索/部门/排序/三个筛选，每页 25 条分页）、详情（六维体检卡 + 字段差异 +
   AI 解读 + 证据 + 证明入口 + 报告下载）、证明（PASS、哈希、`TopProofs.lean` 原文按行号排版
@@ -609,6 +635,32 @@ GET /v1/datasets/{ext_id}/history
 8. **CI 不访问政府网站**：CI 只跑单测与黄金文件（`fixtures/expected.lean`）。
 9. **基线只在漂移 PR 合并时前进**：`baseline/summary.json` 代表「上次人工确认过的常态」。
    跑批被判不可信（退出码 2）时绝不写基线——脏数据一进对照系，之后所有漂移判断全废。
+
+## 5a. 门禁全表（`just check` 53 项）
+
+`just check` 是提交前唯一一条闸门，53 项逐项计时，判红只认退出码。下面的分组只是
+阅读顺序，不是权重——任何一项红都相等地红。
+
+| 段 | 门禁 | 守什么 |
+|---|---|---|
+| 格式与静态 | `fmt-check` `clippy` `typos` `check-thresholds` `check-evidence-marker` `check-safe-id` `check-doc-facts` `check-decisions-selftest` `check-decisions` `check-invariants` `check-arch` `check-web-layers` `check-web-platform` `check-unsafe` `check-pr-target` | 编译期能守的规矩：口径单点、不变量登记、分层与平台边界、例外登记、PR base |
+| 测试与覆盖 | `test` `web-coverage` `web-budget` `check-doctest-selftest` `check-doctest` `check-rule-parity` | 单元与集成、纯函数覆盖地板、首屏体积、文档示例、规则规格对账 |
+| 产物与证据 | `deny` `verify-evidence` `verify-reports` `verify-bundle` `og-check` `proofs` | 依赖许可、哈希与报告、清单缺失 / 孤儿 / 被改、分享卡、定理 |
+| 计划与文档 | `gate-negative` `task-graph` `check-links` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `verify-package-selftest` | 门禁自己的负向自测、任务图、死链、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字 |
+| 离线与浏览器 | `offline-selftest` `wasm-offline-selftest` `verify-ui` `verify-ui-keys` `ui-geom` `ui-theme` `ui-zoom` `ui-print` | 断网可用、41 条真实入口、纯键盘、三档几何、双主题、200% 缩放、纸面判据 |
+
+末端七项读 `crates/web/dist`（六道浏览器门禁与 `web-budget`），没构建过会退 2 并让你
+先跑 `just web`——那是「没准备好」，不是红。
+
+**新增一道门要同时进五处，少一处就是一道不存在的门**：
+
+1. `Justfile` 的 `gates` 清单——`just check` 的依赖只从这一行读；
+2. `scripts/gate-negative.sh` 的 `GATES` 表——它给每道门造一个反例并断言会红，`--coverage` 要求 100% 登记；
+3. `scripts/gate-timing.py` 的 `BUDGET_S`——缺一条显式预算，计时器自己的 `--selftest` 就红；
+4. `scripts/check-local.sh`——进不了跨平台子集的写明理由（要浏览器 / 要构建好的产物）；
+5. `.github/workflows/ci.yml` 的对应 job——CI 是唯一替别人发现「本地没跑」的地方。
+
+不登记也能跑的门禁等于一次性的手命令：下一笔 PR 从主干 rebase 时，谁也不知道它该在。
 
 ## 6. 构建与部署
 

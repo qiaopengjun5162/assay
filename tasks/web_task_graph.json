@@ -1901,7 +1901,7 @@
       "area": "gate",
       "kind": "doc",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "title": "架构与决策文档同步",
       "why": "前端从三个文件变成八个目录，文档不跟上，下一个人会按旧结构找代码。",
       "files": [

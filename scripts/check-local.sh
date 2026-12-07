@@ -48,6 +48,7 @@ declare -A SKIP=(
   [og-check]="要无头 Chrome；本机由 just check 跑，CI 在视觉 job 里跑，子集里不再多开一档"
   [ui-zoom]="要无头 Chrome 与构建好的 dist（just web），三平台都能跑但不在子集里重复建一遍前端"
   [ui-theme]="同上：要无头 Chrome、构建好的 dist 与 axe 缓存，同一理由不进子集"
+  [ui-print]="要无头 Chrome、构建好的 dist 与 poppler，还要逐页渲染灰度，同一理由不进子集"
   [web-coverage]="要 cargo-llvm-cov 并整轮重编 assay-web（llvm 插桩），子集里跑会把它变成分钟级；CI 的 coverage job 跑同一条命令"
 )
 

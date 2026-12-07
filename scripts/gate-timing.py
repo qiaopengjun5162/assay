@@ -76,6 +76,8 @@ BUDGET_S: dict[str, int] = {
     "ui-zoom": 50,
     # 十六次 axe 扫描（八视图 × 亮暗），实测 20.2s；与 ui-zoom 同一量级。
     "ui-theme": 40,
+    # 十六份 PDF（八视图 × 亮暗）+ 逐页灰度，实测 48s；分页/像素比 axe 贵，给三倍。
+    "ui-print": 150,
     "verify-package-selftest": 20,
     "check-readme": 20,
     "check-readme-selftest": 30,

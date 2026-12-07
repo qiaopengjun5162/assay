@@ -87,6 +87,7 @@ GATES=(
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
   "ui-zoom|selftest|门禁自带 --selftest：固定高度截断 / 负外边距重叠 / 不换行溢出 / 省略号四种假例都得红，干净页不误杀"
   "ui-theme|selftest|门禁自带 --selftest：浅灰字压白底（对比度）/ 有 data-theme 没深色块（主题没生效）/ 字色抄亮色值（硬编码）三种假例都得红，干净页两套都不误杀"
+  "ui-print|selftest|门禁自带 --selftest：控件印上纸 / 深色原样打成黑底 / 折叠不展开+不印地址+表格顶宽被截，三条假例各自判红在对应判据上，干净站点不误杀"
 )
 
 justfile_path() {

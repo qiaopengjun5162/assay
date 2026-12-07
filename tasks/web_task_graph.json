@@ -1853,7 +1853,7 @@
       "area": "quality",
       "kind": "gate",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "打印产出校验",
       "why": "打印样式改完没人会真的按打印预览。用无头浏览器出 pdf 数页数，比「看起来应该没问题」可靠。",
       "files": [

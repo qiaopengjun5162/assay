@@ -1532,7 +1532,7 @@
       "area": "rustify",
       "kind": "harden",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "偏好持久化与隐私说明",
       "why": "主题与密度存进浏览器，就必须说清存了什么、怎么清。不做说明的本地存储是默认不透明。",
       "files": [

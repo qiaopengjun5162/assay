@@ -1000,6 +1000,14 @@ pub mod footer {
     /// 尾注：纯静态、不埋点，重算用的是读者自己的 CPU。
     pub const NOTE: &str = "这是一个纯静态页面：没有账号、没有埋点、不向服务器发任何写请求。";
     pub const NOTE_CPU: &str = "「在浏览器里重算」用的是你自己这台机器上的 CPU。";
+
+    /// 本地偏好：说明由 `state::prefs::privacy_note()` 数出来（存了几个字段，
+    /// 抄成常量就会和 schema 分叉），这里只放按钮与它的结果。
+    pub const PREF_CLEAR: &str = "清除本机偏好";
+    pub const PREF_CLEAR_TITLE: &str = "清掉存在本机的配色与行密度，刷新后回到默认";
+    pub const PREF_CLEARED: &str = "已清除，刷新后回到默认。";
+    /// 清除失败（无痕窗口、配额满、存储被挡）时的说法：当次不生效，但页面没坏。
+    pub const PREF_CLEAR_FAILED: &str = "这台浏览器没让清，刷新后可能仍是旧值。";
 }
 
 /// 样例表：缺失说明、整列标记、计数行与范围声明。

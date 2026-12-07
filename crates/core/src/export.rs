@@ -1465,12 +1465,34 @@ mod tests {
             url: "https://example.test/detail".to_string(),
             body: Some("{}".to_string()),
         });
+        e.seal_algo = Some("v2".to_string());
+        e.seal_ranges = Some(crate::model::SealRanges {
+            detail: [0, 1],
+            preview: [0, 1],
+        });
         let v = slim_evidence(&e);
         assert!(v.get("detailRequest").is_none(), "请求体留在 evidence.json");
+        for key in [
+            "id",
+            "name",
+            "sha256",
+            "fetchedAt",
+            "detailBytes",
+            "previewBytes",
+            "files",
+            "sealAlgo",
+            "sealRanges",
+        ] {
+            assert!(v.get(key).is_some(), "瘦身后丢了 {key}");
+        }
         let back: EvidenceEntry = serde_json::from_value(v).expect("复核要把这一行读回去");
         assert_eq!(back.id, "id/0");
         assert_eq!(back.name, "数据集 id/0");
         assert_eq!(back.sha256, "deadbeef");
+        assert_eq!(back.detail_bytes, 1);
+        assert_eq!(back.preview_bytes, 1);
+        assert_eq!(back.seal_algo.as_deref(), Some("v2"));
+        assert_eq!(back.seal_ranges.map(|r| r.detail), Some([0, 1]));
         assert!(back.detail_request.is_none(), "完整记录不跟着首屏走");
     }
 

@@ -7,8 +7,13 @@
 Rust 实现逐组合对账：
 
 1. `lake build`：规格本身要过类型检查（含边界定理，拒绝 sorry）；
-2. `lake env lean --run Parity.lean`：生成 640 组输入 × 10 条规则 = 6,400 条结论；
+2. `lake env lean --run Parity.lean`：生成两段对照——640 组输入 × 10 条规则
+   = 6,400 条结论，另加 6 个真实阈值 × 3 个见证点 = 18 条阈值边界结论；
 3. `cargo test --test rule_parity -- --ignored`：Rust 侧逐行重算并比对。
+
+两段各管一类错：主表看规则组合（`fires_core` 把哪条写反了），阈值边界表看
+「> 还是 >=」（主表里 `overdue` / `empty_rate_high` 是薄壳算好的 Bool，
+阈值本身不在域内，写错了 6,400 条会一起对得上）。
 
 对账表**不入库**：入库的表会变成可以手改的第三个真相，而它唯一合法的来源是
 规格的现算结果。
@@ -35,7 +40,10 @@ ROOT = Path(__file__).resolve().parent.parent
 LEAN_DIR = ROOT / "lean"
 TABLE_ENV = "ASSAY_RULE_PARITY_TABLE"
 HEADER = "schema,all_empty_cols,empty_rate_high,desc_len,has_preview,sample_rows,stopped,overdue,kind,verdict"
+LAG_MARKER = "-- lag --"
+LAG_HEADER = "days,limit,verdict"
 EXPECTED_ROWS = 6_400
+EXPECTED_LAG_ROWS = 18
 
 
 def fail(msg: str, code: int = 1) -> NoReturn:
@@ -83,10 +91,24 @@ def generate_table(dest: Path) -> None:
         print(r.stderr, file=sys.stderr)
         fail("生成对照表失败")
     rows = dest.read_text(encoding="utf-8").splitlines()
-    if not rows or rows[0].strip() != HEADER:
-        fail(f"对照表表头不对：{rows[0] if rows else '<空>'}")
-    if len(rows) - 1 != EXPECTED_ROWS:
-        fail(f"对照表 {len(rows) - 1} 行，期望 {EXPECTED_ROWS}——域改了却没同步两边")
+    try:
+        marker_at = rows.index(LAG_MARKER)
+    except ValueError:
+        fail(f"对照表缺 `{LAG_MARKER}` 段：阈值边界（7/10/45/400/90/365）没有对账")
+    main_rows, lag_rows = rows[:marker_at], rows[marker_at + 1 :]
+    if not main_rows or main_rows[0].strip() != HEADER:
+        fail(f"对照表表头不对：{main_rows[0] if main_rows else '<空>'}")
+    if len(main_rows) - 1 != EXPECTED_ROWS:
+        fail(
+            f"对照表 {len(main_rows) - 1} 行，期望 {EXPECTED_ROWS}——域改了却没同步两边"
+        )
+    if not lag_rows or lag_rows[0].strip() != LAG_HEADER:
+        fail(f"阈值边界段表头不对：{lag_rows[0] if lag_rows else '<空>'}")
+    if len(lag_rows) - 1 != EXPECTED_LAG_ROWS:
+        fail(
+            f"阈值边界段 {len(lag_rows) - 1} 行，期望 {EXPECTED_LAG_ROWS}"
+            "——阈值集合或见证点改了却没同步两边"
+        )
 
 
 def compare(table: Path) -> subprocess.CompletedProcess:
@@ -133,7 +155,7 @@ def expect_red(label: str, table: Path, needle: str) -> None:
 def selftest(table: Path) -> None:
     # ① 正的必须过（否则下面的「负」没有意义）。
     expect_pass(table)
-    print("  PASS 正面基线：6,400 条逐条一致")
+    print(f"  PASS 正面基线：{EXPECTED_ROWS} + {EXPECTED_LAG_ROWS} 条逐条一致")
 
     rows = table.read_text(encoding="utf-8").splitlines()
 
@@ -160,10 +182,24 @@ def selftest(table: Path) -> None:
     bad.write_text("\n".join(dropped) + "\n", encoding="utf-8")
     expect_red("抽掉一条规则", bad, "覆盖")
 
-    # ④ 只有表头：空集合上的「一致」是最典型的假绿。
+    # ④ 两段都只剩表头：空集合上的「一致」是最典型的假绿。
     bad = table.with_name("table-empty.csv")
-    bad.write_text(HEADER + "\n", encoding="utf-8")
+    bad.write_text(
+        HEADER + "\n" + LAG_MARKER + "\n" + LAG_HEADER + "\n", encoding="utf-8"
+    )
     expect_red("空表", bad, "行")
+
+    # ⑤ 翻掉一条阈值边界结论：「恰好等于不算超过」写反了。
+    lag_at = rows.index(LAG_MARKER)
+    flips = list(rows)
+    for i in range(lag_at + 2, len(flips)):  # 跳过 marker 与表头
+        parts = flips[i].rsplit(",", 1)
+        parts[1] = "true" if parts[1].strip() == "false" else "false"
+        flips[i] = ",".join(parts)
+        break
+    bad = table.with_name("table-lag-flipped.csv")
+    bad.write_text("\n".join(flips) + "\n", encoding="utf-8")
+    expect_red("翻掉一条阈值边界结论", bad, "阈值边界")
 
 
 def main() -> int:
@@ -182,15 +218,16 @@ def main() -> int:
         table = Path(tmp) / "table.csv"
         generate_table(table)
         print(f"对照表：{EXPECTED_ROWS} 行（640 组输入 × 10 条规则）")
+        print(f"阈值边界：{EXPECTED_LAG_ROWS} 行（6 个阈值 × 3 个见证点）")
 
         if args.selftest:
             selftest(table)
-            print("selftest PASS：三种破坏都让门禁变红")
+            print("selftest PASS：四种破坏都让门禁变红")
             return 0
 
         expect_pass(table)
 
-    print(f"PASS 规格 ↔ 实现逐条一致：{EXPECTED_ROWS} 条结论")
+    print(f"PASS 规格 ↔ 实现逐条一致：{EXPECTED_ROWS} + {EXPECTED_LAG_ROWS} 条结论")
     return 0
 
 

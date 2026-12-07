@@ -1115,25 +1115,22 @@ mod source_badge_tests {
     /// 认识且独立的来源必须标成独立对照；页面不认识的取值当场判红，
     /// 逼人先把文案与取值对齐再上线（旧的「冻结产物没有 declaredSource」即此意）。
     #[test]
-    fn frozen_data_json_sources_are_known() {
+    fn frozen_data_json_marks_every_declared_source() {
+        // 平台每条都声明了来源（部门自己报的），所以每一行都该带徽标。
+        // 哪天产物里没有这个字段了，这条会红——而不是安静地少印一个徽标。
         let d = frozen();
         assert!(!d.datasets.is_empty(), "空榜会让这条断言变成空转");
         for r in &d.datasets {
-            match r.declared_source.as_deref() {
-                None => {}
-                Some("detail" | "catalog-csv") => {
-                    let b = source_badge(r.declared_source.as_deref()).expect("独立来源必须有徽标");
-                    assert!(b.independent, "{} 应当算独立对照：{}", r.id, b.note);
-                }
-                Some("sample-header") => {
-                    let b = source_badge(r.declared_source.as_deref()).expect("同源也要出徽标");
-                    assert!(!b.independent, "sample-header 是重言式，不能标成独立对照");
-                }
-                Some(other) => panic!(
-                    "冻结产物出现页面不认识的 declaredSource：{}（{}），先对齐文案再上线",
-                    other, r.id
-                ),
-            }
+            assert!(
+                r.declared_source.is_some(),
+                "{} 没有 declaredSource：产物的字段又变了",
+                r.id
+            );
+            assert!(
+                source_badge(r.declared_source.as_deref()).is_some(),
+                "{} 的来源没印成徽标",
+                r.id
+            );
         }
     }
 

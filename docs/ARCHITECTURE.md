@@ -211,9 +211,18 @@ theorem empty_0_3 : countEmpty rows_0 3 = 2 := by decide
 `crates/core/tests/rule_parity.rs` 用 `checks::fires_core` 逐条重算，不一致就打印反例。
 
 `just check-rule-parity` 串起三段（`lake build` → 生成对照表 → 对账），
-`--selftest` 用「改一条结论 / 抽一条规则 / 空表」三种破坏证明门禁会红；
+`--selftest` 用「改一条结论 / 抽一条规则 / 空表 / 翻一条阈值边界」四种破坏证明门禁会红；
 CI 是独立的 `rule-parity` job。对照表不入库：它唯一合法的来源是规格的现算结果。
 规格侧刻意复制 `DESC_MIN = 10`——规格若引用实现的常量，就退化成「实现和自己相等」。
+
+另有一张**阈值边界表**（`Parity.lean` 输出的 `-- lag --` 段）：主表的 `overdue` /
+`empty_rate_high` 是薄壳算好的 Bool，阈值本身不在域内——`fires_core` 把 `>` 写成 `>=`
+时，如果薄壳正好也写错，6,400 条会一起对得上。逾期判定（7 / 10 / 45 / 400，来自
+`kind_threshold`）与滞后分桶（90 / 365，`LAG_WARN_DAYS` / `LAG_LONG_DAYS`）共用一个
+比较点 `checks::exceeds_days`，规格侧 `lagExceeds` 在 6 个阈值 × 3 个见证点
+（`limit-1 / limit / limit+1`）上逐条对账（18 条）；`>` 写成 `>=` 会有 6 条当场翻面。
+`empty_rate` 的 `0.3` 不进这张表：f64 比较在 Lean 侧没有可判定的离散语义，
+那份边界由 `checks.rs` 的单测（`0.0 / 0.3 / 0.30001 / 1.0`）钉住。
 
 ### 3.5 `evidence.rs`
 

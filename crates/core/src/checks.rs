@@ -198,6 +198,18 @@ pub fn is_stopped_cycle(raw: &str) -> bool {
 pub const LAG_WARN_DAYS: i64 = 90;
 pub const LAG_LONG_DAYS: i64 = 365;
 
+/// 「天数是否超过阈值」的唯一比较点：严格大于，恰好等于不算。
+///
+/// 两个阈值族都走这里——逾期判定（`overdue_verdict`，阈值 7 / 10 / 45 / 400
+/// 来自 `kind_threshold`）与滞后统计（`aggregate` 的 90 / 365 分桶）。
+/// 把 `>` 写成 `>=` 时不会有任何编译错误，页面只是多报一批「逾期」；
+/// 边界由 `lean/FiresSpec.lean` 的 `lagExceeds` 与对账表（`-- lag --` 段，
+/// 6 个阈值 × 3 个见证点 = 18 条结论）逐组合钉住。
+#[must_use]
+pub const fn exceeds_days(days: i64, limit: i64) -> bool {
+    days > limit
+}
+
 /// 字段说明少于这么多字算「说明过短」。
 pub const DESC_MIN: usize = 10;
 
@@ -460,7 +472,7 @@ impl<'a> Facts<'a> {
             };
             return OverdueVerdict::Undecided(reason);
         };
-        if lag > limit {
+        if exceeds_days(lag, limit) {
             OverdueVerdict::Overdue
         } else {
             OverdueVerdict::WithinCycle
@@ -1147,6 +1159,49 @@ mod tests {
         assert_eq!(LAG_LONG_DAYS, 365);
         let w: f64 = ALL.iter().map(|c| c.weight).sum();
         assert_eq!(w, 3.0 + 3.0 + 1.0 + 2.0 + 1.0 + 1.0 + 1.0);
+    }
+
+    /// 「超过」是严格大于：六个真实阈值的三个见证点，与 Lean 阈值边界表
+    /// （`Parity.lean` 的 `-- lag --` 段）同一集合。`>` 写成 `>=` 时六个
+    /// 「恰好等于」当场翻面。
+    #[test]
+    fn exceeds_days_is_strictly_greater() {
+        for limit in [7, 10, 45, 90, 365, 400] {
+            assert!(!exceeds_days(limit - 1, limit), "{limit} - 1 天不该算超过");
+            assert!(!exceeds_days(limit, limit), "恰好 {limit} 天不该算超过");
+            assert!(exceeds_days(limit + 1, limit), "{limit} + 1 天该算超过");
+        }
+    }
+
+    /// 对账表必须覆盖全部真实阈值：新增一类周期却忘了进 `lean/Parity.lean`
+    /// 的 `lagLimits`，这张表就会漏掉它的边界，而门禁仍然全绿。
+    #[test]
+    fn lag_boundary_table_covers_every_real_threshold() {
+        let table = [7_i64, 10, 45, 90, 365, 400];
+        let kinds = [
+            CycleKind::Daily,
+            CycleKind::Weekly,
+            CycleKind::Monthly,
+            CycleKind::Yearly,
+            CycleKind::Realtime,
+            CycleKind::Quarterly,
+            CycleKind::Semiannual,
+            CycleKind::Irregular,
+            CycleKind::Stopped,
+            CycleKind::Unknown,
+        ];
+        for kind in kinds {
+            if let Some(t) = kind_threshold(kind) {
+                assert!(
+                    table.contains(&t),
+                    "{kind:?} 的阈值 {t} 不在对账表里：先加进 lean/Parity.lean 的 lagLimits"
+                );
+            }
+        }
+        assert!(
+            table.contains(&LAG_WARN_DAYS) && table.contains(&LAG_LONG_DAYS),
+            "滞后常量 {LAG_WARN_DAYS} / {LAG_LONG_DAYS} 必须在对账表里"
+        );
     }
 
     fn by_id(id: &str) -> &'static Check {

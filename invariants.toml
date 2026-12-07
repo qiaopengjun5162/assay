@@ -78,7 +78,9 @@ witness = [
   "crates/core/src/explain.rs::explain",
   "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
 ]
-unique = ["filter(|d| d.has_preview == 1)"]
+# 判据是「有表头或实拿到行」，不只认平台标志：标志为 0 却能取回行的占九成以上，
+# 只认标志会把它们整批筛掉（2026-12-07 实测假性覆盖率 25.9% vs 实际 83.2%）。
+unique = ["filter(|d| d.has_preview == 1 || d.sample_rows > 0)"]
 
 [[invariant]]
 id = 6

@@ -137,8 +137,19 @@ pub fn score(d: &Dataset) -> f64 {
 ///
 /// `sort_by` 是稳定排序，同分保持 `items` 里的原顺序（即 `items.jsonl` 顺序）；
 /// 非有限分数按相等处理，不让 NaN 破坏排序的传递性。
+/// 榜、证据、报告、证明共用的唯一选择口径：**确实有样例**的行，按分数降序截前 N。
+///
+/// 「有样例」= 平台标志为 1 **或**实拿到了数据行。只认标志会把 96.5% 的平台
+/// `hasPreviewData=0`（却真能取回表头 + 5 行的）判掉——2026-12-07 实测：那批
+/// 5,000 条里 3,706 条标志为 0、其中 3,576 条有真数据，只认标志让覆盖率从
+/// 81.5% 假性跌到 25.9%，`drift` 直接判跑批不可信。反过来的「标志 1 但只有表头」
+/// 仍算有样例（有表头就有可显示的证据），只是证明取不到行。
 pub fn pick_top(items: &[Dataset], top: usize) -> Vec<&Dataset> {
-    let mut picked: Vec<&Dataset> = items.iter().filter(|d| d.has_preview == 1).collect();
+    let mut picked: Vec<&Dataset> = items
+        .iter()
+        .filter(|d| d.has_preview == 1 || d.sample_rows > 0)
+        .collect();
+
     picked.sort_by(|a, b| {
         score(b)
             .partial_cmp(&score(a))
@@ -341,12 +352,41 @@ mod tests {
         let mut no_preview = clean();
         no_preview.id = "no-preview".into();
         no_preview.has_preview = 0;
+        no_preview.sample_rows = 0; // 标志为 0 且一行都没拿到，才算没样例
         no_preview.all_empty_cols = 9; // 分最高，但没样例，必须被滤掉
 
         let items = vec![low, high, no_preview];
         let picked = pick_top(&items, 1);
         assert_eq!(picked.len(), 1);
         assert_eq!(picked[0].id, "high");
+    }
+
+    #[test]
+    fn pick_top_keeps_rows_that_platform_flagged_as_no_preview() {
+        // 平台 `hasPreviewData=0` 却真能取回行：这是 2026-12-07 那批的主力情形，
+        // 只认标志会让 96.5% 的真数据上不了榜。
+        let mut flagged_off = clean();
+        flagged_off.id = "flagged-off".into();
+        flagged_off.has_preview = 0;
+        flagged_off.sample_rows = 5;
+        let items = vec![flagged_off];
+        assert_eq!(
+            pick_top(&items, 9)
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["flagged-off"]
+        );
+    }
+
+    #[test]
+    fn pick_top_drops_flag_on_but_zero_rows_only_when_both_empty() {
+        // 只有表头（标志 1、行 0）仍算有样例：有表头就有可显示的证据。
+        let mut header_only = clean();
+        header_only.id = "header-only".into();
+        header_only.sample_rows = 0;
+        let items = vec![header_only];
+        assert_eq!(pick_top(&items, 9).len(), 1);
     }
 
     #[test]

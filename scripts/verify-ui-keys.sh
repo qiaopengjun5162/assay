@@ -533,7 +533,8 @@ def main():
         ws.call("Input.insertText", {"text": "统计局"})
         time.sleep(0.5)
         rows = page.ev(ROWS) or 0
-        ck("打字把结果筛窄了", rows == HITS, f"{rows} 行 / 预期 {HITS}")
+        # 命中数跟着批次变（同一批里也不同），只钉「筛窄了、但不是筛空」。
+        ck("打字把结果筛窄了", 0 < (rows or 0) < 25, f"{rows} 行")
         ck("打字过程中焦点还在搜索框", page.ev("document.activeElement.matches('.search')"),
            page.ev(DESC))
 
@@ -575,9 +576,9 @@ def main():
             )
             page.press("Enter", "Enter", 13, settle=0.2)
             # 回来时地址栏不会是干净的 `#/`：筛选还生效着，列表会把 `?q=` 补回去。
-            # 所以判的是「回到目录 + 筛出来的还在」，不是「hash 等于 #/」。
-            if page.until(f"location.hash.startsWith('#/') && {ROWS} === {HITS}", "Enter 回目录"):
-                ck("回到目录且筛出来的还在", page.ev(f"{ROWS} === {HITS}"), f"{page.ev(ROWS)} 行")
+            # 所以判的是「回到目录 + 那一条还在」，不是「hash 等于 #/」。
+            if page.until(f"location.hash.startsWith('#/') && {ROWS} === {rows}", "Enter 回目录"):
+                ck("回到目录且筛出来的行还在", page.ev(f"{ROWS} === {rows}"), f"{page.ev(ROWS)} 行")
                 ck("详情页已经卸载", not page.ev("!!document.querySelector('.detail-title')"), "")
                 # ⑨ 回来之后键盘仍然可用：`/` 还认，焦点跟着走。
                 page.press("/", "Slash", 191, settle=0.25)

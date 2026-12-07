@@ -494,8 +494,16 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         "schemaNoBasis": no_basis,
         "stoppedUpdate": stopped.len(),
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
-        "lagOver90Days": lags.iter().filter(|d| **d > crate::checks::LAG_WARN_DAYS).count(),
-        "lagOver365Days": lags.iter().filter(|d| **d > crate::checks::LAG_LONG_DAYS).count(),
+        // 「超过」的语义与逾期判定共用 `checks::exceeds_days`：同一个「>」
+        // 只写一次，边界（恰好 90 / 365 天不算超过）由规则对账表钉住。
+        "lagOver90Days": lags
+            .iter()
+            .filter(|d| crate::checks::exceeds_days(**d, crate::checks::LAG_WARN_DAYS))
+            .count(),
+        "lagOver365Days": lags
+            .iter()
+            .filter(|d| crate::checks::exceeds_days(**d, crate::checks::LAG_LONG_DAYS))
+            .count(),
         "claimedCycleOverdue": timeliness.overdue,
         // 「逾期」只有分子没有分母时，读者会默认分母是全部条目。这份账把
         // 可判 / 判不了 / 为什么判不了一起印出来，让 `claimedCycleOverdue`

@@ -631,7 +631,7 @@ PY
 VIEWS_ALL='list:/#/:.board .row a.rowlink
 detail:/#/detail/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D:.detail-title
 proof:/#/proof/HuZoVx_QGmxtyEgbHu_Ulw%3D%3D:.pass-card
-dept:/#/dept/%E9%87%91%E5%8D%8E%E5%B8%82%E7%94%9F%E6%80%81%E7%8E%AF%E5%A2%83%E5%B1%80:.board .row a.rowlink
+dept:/#/dept/%E7%9C%81%E4%BA%A4%E9%80%9A%E8%BF%90%E8%BE%93%E5%8E%85:.board .row a.rowlink
 depts:/#/depts:.deptcard
 proofs:/#/proofs:.board .row a.rowlink
 checks:/#/checks:.checktable tbody tr

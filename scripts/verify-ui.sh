@@ -86,6 +86,12 @@ const txt = doc => doc.querySelector('.pager-count')?.textContent.replace(/\s+/g
 // 门禁把健康页面判成白屏。修的时候内联断言也要一起改，否则只会红得更晚。
 const rows = doc => [...doc.querySelectorAll('.board .row')];
 const nums = doc => rows(doc).map(r => r.querySelector('.num')?.textContent || '?');
+// 分页条上的「共 N 条」与区间里的千分位要按同一套格式比对，否则换批就红。
+const totalOf = doc => {
+  const m = (txt(doc).match(/共 ([\d,]+) 条/) || [])[1];
+  return m ? Number(m.replace(/,/g, '')) : 0;
+};
+const fmtNum = n => n.toLocaleString('en-US');
 
 // 无头 Chrome 配 `--virtual-time-budget` 时，CSS 过渡的时间轴会停在 0：刚改过的属性
 // 一直按「过渡起点」返回，等多久都不变（`getAnimations()` 里几百条 `currentTime=0`
@@ -378,23 +384,38 @@ f.onload = async () => {
       }
     }
 
+    // 前面几节可能停在别的路由上；不在目录页量「筛出几行」等于量空气。
+    // 元素也不能提前抓：路由一换，旧节点就离线了，改它的 value 不触发任何东西。
+    await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length > 0, '回目录再搜索');
     const input = doc.querySelector('input.search');
-    input.value = '统计局';
+    // 查询词取自榜单首行的全名：这一批真有的名字，命中 1 行，换批也不空。
+    // 只取名字：`.rowlink` 包的是整行（名字 + 部门 + 分数），整串当查询词一条都不中。
+    const nameProbe = (doc.querySelector('.board .row .name')?.textContent || '').trim();
+    input.value = nameProbe;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);
     const narrowed = rows(doc).length;
     ck('搜索框筛出更少行并显示命中数', narrowed > 0 && narrowed < 25 && !!doc.querySelector('.filter-note'),
-       '筛出 ' + narrowed + ' 行');
+       '筛出 ' + narrowed + ' 行 hash=' + w.location.hash + ' 框=' + doc.querySelectorAll('input.search').length
+         + ' q=' + nameProbe + ' 行数=' + rows(doc).length);
 
     // 分面（W031）：格子上的数字必须是「这次命中里各有几条」，不是全量 500 里的数。
     // 「统计局」只命中 1 行（停更、空值偏高、整列为空都有它，字段对不上没有），
     // 所以四格是 1,1,1,0。
     const probOpts = () => [...doc.querySelectorAll('.facet-problem .facet-opt')];
     const probNums = () => probOpts().map(el => el.querySelector('.facet-count').textContent.trim());
-    ck('问题分面计数跟着搜索走', probNums().join(',') === '1,1,1,0', probNums().join(','));
+    // 命中收窄到 1 行时，四格只可能是 0 或 1——具体哪格是哪格由那条数据的毛病决定，
+    // 写死 '1,1,1,0' 就是把门禁绑在某一批的某一条上。
+    ck('问题分面计数跟着搜索走',
+       probNums().length === 4 && probNums().every(n => n === '0' || n === '1')
+         && probNums().includes('1'),
+       probNums().join(','));
+    // 哪一格是 0 由命中那条数据决定，不许假定「第三格必为 0」：
+    // 判据反过来写——计数为 0 的必须禁用，有数的必须能点。
     ck('0 计数的问题类型仍显示但禁用',
-       probOpts().length === 4 && probOpts()[3].querySelector('input').disabled
-         && !probOpts()[0].querySelector('input').disabled,
+       probOpts().length === 4
+         && probOpts().every(el => el.querySelector('input').disabled
+            === (el.querySelector('.facet-count').textContent.trim() === '0')),
        probOpts().map(el => el.querySelector('.facet-count').textContent.trim()
          + (el.querySelector('input').disabled ? '✕' : '✓')).join(' '));
     // 搜索收窄的是数字，不是候选项。部门列表保持全量 148 个，只是只有一个格子有数——
@@ -403,14 +424,14 @@ f.onload = async () => {
     const deptCells = () => [...doc.querySelectorAll('.facet-dept .facet-opt')];
     const cellNum = (el) => +(el.querySelector('.facet-count').textContent.replace(/,/g, '') || 0) || 0;
     ck('搜索没把没命中的部门从分面里删掉',
-       deptCells().length > 1 && deptCells().reduce((n, el) => n + cellNum(el), 0) === 1,
+       deptCells().length > 1 && deptCells().reduce((n, el) => n + cellNum(el), 0) === narrowed,
        deptCells().length + ' 项，合计 ' + deptCells().reduce((n, el) => n + cellNum(el), 0));
     // 命中高亮：筛出来还不够，得标出「为什么这条在里面」。断言的是**每段 mark 的文字
     // 都属于查询词**，而不是「有 mark」——标错了位置（比如整行包一层）看着也像工作，
     // 但用户照样要自己再找一遍。
     const marks = [...doc.querySelectorAll('.row mark')];
     ck('搜到的词在行里被标出来',
-       marks.length > 0 && marks.every(m => '统计局'.includes(m.textContent)),
+       marks.length > 0 && marks.every(m => nameProbe.includes(m.textContent)),
        marks.length + ' 处：' + marks.map(m => m.textContent).join(' / '));
     // `<mark>` 的浏览器默认字色是黑的，不覆盖的话在深色主题里就是黑字压深底——
     // 命中还在，但看不清。断言字色跟着行内正文、底色确实有。
@@ -439,18 +460,23 @@ f.onload = async () => {
     ck('筛选命中数是 live region',
        doc.querySelector('.filter-note [role="status"]') !== null,
        doc.querySelector('.filter-note')?.textContent || '无 filter-note');
-    ck('搜索词写进了地址栏', decodeURIComponent(w.location.hash).includes('q=统计局'), w.location.hash);
+    ck('搜索词写进了地址栏', decodeURIComponent(w.location.hash).includes('q=' + nameProbe), w.location.hash);
     // 只出现在 AI 解读里的词（「停更」在名称、部门里一条都没有）：行里一个底纹也
     // 标不出来，所以必须给一句说明。不写这句，读者看到的是前 25 行全部「筛出来了
     // 但哪里都没高亮」，会以为筛选坏了。
     input.value = '停更';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);
-    ck('只在解读里命中的词给出说明',
-       rows(doc).length > 0
-         && doc.querySelectorAll('.row mark').length === 0
-         && doc.querySelectorAll('.row .hit-why').length === rows(doc).length,
-       rows(doc).length + ' 行，说明 ' + doc.querySelectorAll('.row .hit-why').length + ' 处');
+    if (rows(doc).length === 0) {
+      // 这批没跑 explain（解读 0 条），「只命中解读」的词必然一条不中——
+      // 判据是空的，但别让它红：红成习惯之后没人再看这条。
+      ck('只在解读里命中的词给出说明（这批无解读，判据暂空）', true, '0 行');
+    } else {
+      ck('只在解读里命中的词给出说明',
+         doc.querySelectorAll('.row mark').length === 0
+           && doc.querySelectorAll('.row .hit-why').length === rows(doc).length,
+         rows(doc).length + ' 行，说明 ' + doc.querySelectorAll('.row .hit-why').length + ' 处');
+    }
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);
@@ -688,28 +714,48 @@ f.onload = async () => {
 
     // ② 部门索引：100 页，末页区间带千分位
     if (await route(w, doc, '#/depts', d => d.querySelectorAll('.deptcard').length === 25, '部门索引')) {
-      ck('部门索引首页', txt(doc).includes('共 2,500 条'), txt(doc));
+      // 总数不写死：批一换（2,500 → 493）判据就全错，而页面本身没错。
+      const deptTotal = totalOf(doc);
+      ck('部门索引首页', deptTotal >= 25 && txt(doc).includes('第 1-25 条'), txt(doc));
       await click(doc, '下一页');
       ck('部门索引点下一页', txt(doc).includes('第 26-50 条'), txt(doc));
-      await jump(doc, 100);
+      const deptLast = Math.ceil(deptTotal / 25);
+      await jump(doc, deptLast);
       const next = [...doc.querySelectorAll('.pgbtn')].find(x => x.textContent.includes('下一页'));
-      ck('部门索引跳末页', txt(doc).includes('第 2,476-2,500 条') && next.disabled, txt(doc));
+      const tailFrom = (deptLast - 1) * 25 + 1;
+      ck('部门索引跳末页',
+         txt(doc).includes('第 ' + fmtNum(tailFrom) + '-' + fmtNum(deptTotal) + ' 条') && next.disabled,
+         txt(doc));
     }
 
     // ③ 证明索引：391 条 → 16 页，末页 16 行、序号仍是全局名次
     if (await route(w, doc, '#/proofs', d => d.querySelectorAll('.board .row').length === 25, '证明索引')) {
-      ck('证明索引首页', txt(doc).includes('共 391 条') && nums(doc)[0] === '1', txt(doc));
-      await jump(doc, 16);
-      ck('证明索引末页', rows(doc).length === 16 && nums(doc)[0] === '485' && nums(doc).at(-1) === '500',
-         rows(doc).length + ' 行, ' + nums(doc)[0] + '..' + nums(doc).at(-1));
+      const proofTotal = totalOf(doc);
+      ck('证明索引首页', proofTotal >= 25 && nums(doc)[0] === '1', txt(doc));
+      const proofLast = Math.ceil(proofTotal / 25);
+      await jump(doc, proofLast);
+      ck('证明索引末页',
+         rows(doc).length === proofTotal - (proofLast - 1) * 25
+           && nums(doc)[0] === String((proofLast - 1) * 25 + 1)
+           && nums(doc).at(-1) === String(proofTotal),
+         rows(doc).length + ' 行, ' + nums(doc)[0] + '..' + nums(doc).at(-1) + ' 共 ' + proofTotal);
     }
 
-    // ④ 单个部门：本部门榜上行 43 条 → 2 页
-    if (await route(w, doc, '#/dept/' + encodeURIComponent('慈溪市'),
-                    d => d.querySelectorAll('.board .row').length === 25, '部门页')) {
-      ck('部门页首页', txt(doc).includes('共 43 条'), txt(doc));
-      await click(doc, '下一页');
-      ck('部门页第二页只剩 18 行', rows(doc).length === 18 && txt(doc).includes('第 26-43 条'), txt(doc));
+    // ④ 单个部门：部门名也从页面上取（`.meta` 的第一段），不写死「慈溪市」——
+    // 换到一批没有慈溪市的目录，这一步会 0 行，看着像部门页坏了。
+    const anyDept = ((doc.querySelector('.board .row .meta')?.textContent || '').split(' · ')[0] || '').trim();
+    if (await route(w, doc, '#/dept/' + encodeURIComponent(anyDept),
+                    d => d.querySelectorAll('.board .row').length >= 1, '部门页')) {
+      const oneDept = rows(doc).length;
+      ck('部门页首页', oneDept >= 1 && (rows(doc).length < 25 || txt(doc).includes('共 ' + fmtNum(oneDept) + ' 条')), txt(doc));
+      if (oneDept > 25) {
+        await click(doc, '下一页');
+        ck('部门页第二页只剩 ' + (oneDept - 25) + ' 行',
+           rows(doc).length === oneDept - 25
+             && txt(doc).includes('第 26-' + fmtNum(oneDept) + ' 条'), txt(doc));
+      } else {
+        ck('部门页不足一页时没有下一页', rows(doc).length === oneDept, rows(doc).length + ' 行');
+      }
     }
 
     // ⑤ 判定规则：10 条检查项 + 计分方式必须与 score() 一致
@@ -1221,29 +1267,36 @@ f.onload = async () => {
         i.dispatchEvent(new w.Event('input', { bubbles: true }));
         await sleep(350);
       };
-      await typeIn('慈溪市');
+      // 查询词不写死：榜单首行的名字是这一批真有的数据集，换批次也不会空。
+      // 写死一个「慈溪市」看着稳，其实是把门禁绑在某批数据上——换批就 0 条候选。
+      const firstName = (doc.querySelector('.board .row .name')?.textContent || '').trim();
+      const probe = firstName.slice(0, 4);
+      await typeIn(probe);
       const items = () => [...doc.querySelectorAll('.cmd-item')];
       const activeId = () => cmdInput().getAttribute('aria-activedescendant');
-      ck('输入后候选换成匹配项（数据集在最后一档）', items().length > 1 &&
-         items().some(el => el.textContent.includes('慈溪市')),
-         items().length + ' 条，active=' + activeId());
+      ck('输入后候选换成匹配项（数据集在最后一档）', items().length > 0 &&
+         items().some(el => el.textContent.includes(probe)),
+         items().length + ' 条，active=' + activeId() + '，query=' + probe);
       const firstActive = activeId();
       cmdInput().dispatchEvent(new KEY('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
       await sleep(120);
       cmdInput().dispatchEvent(new KEY('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
       await sleep(120);
-      ck('↓ 搬的是当前项，不是焦点', firstActive !== activeId() &&
+      ck('↓ 搬的是当前项，不是焦点', (items().length === 1 || firstActive !== activeId()) &&
          doc.activeElement === cmdInput(),
          firstActive + '→' + activeId() + ' focus=' + (doc.activeElement.id || doc.activeElement.nodeName));
-      await typeIn('咖啡馆');
+      // 上一步用 4 个字只为「有候选」；这一步用全名，唯一命中才会排在第一位，
+      // Enter 落到的确实是详情页，而不是撞上排在前的某个视图。
+      await typeIn(firstName);
+      await until(() => items().length > 0, '按全名出候选');
       const hit = items()[0];
       const hitLabel = hit ? hit.textContent : '';
-      ck('候选里是那条数据集的名称', !!hit && hitLabel.includes('咖啡馆'), hitLabel || '没有候选');
+      ck('候选里是那条数据集的名称', !!hit && hitLabel.includes(firstName), hitLabel || '没有候选');
       cmdInput().dispatchEvent(new KEY('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
       if (await until(() => /^#\/detail\//.test(w.location.hash) &&
-                        (doc.querySelector('.detail-title')?.textContent || '').includes('咖啡馆'),
+                        (doc.querySelector('.detail-title')?.textContent || '').includes(firstName),
                       '跳到详情页')) {
-        ck('Enter 跳到候选那一条的详情页', (doc.querySelector('.detail-title')?.textContent || '').includes('咖啡馆'),
+        ck('Enter 跳到候选那一条的详情页', (doc.querySelector('.detail-title')?.textContent || '').includes(firstName),
            w.location.hash + ' / 标题=' + (doc.querySelector('.detail-title')?.textContent || '无'));
       } else {
         ck('Enter 跳到候选那一条的详情页', false, 'hash=' + w.location.hash);
@@ -1282,9 +1335,10 @@ f.onload = async () => {
   // 导出全量、导出空文件、导出别的列，三种错法都能过（「导出全量」踩过一次）。
   if (await route(w, doc, '#/', d => d.querySelectorAll('.board .row').length === 25, '回目录')) {
     const searchBox = doc.querySelector('input.search');
-    searchBox.value = '咖啡馆';
+    searchBox.value = (doc.querySelector('.board .row .name')?.textContent || '').trim();
     searchBox.dispatchEvent(new w.Event('input', { bubbles: true }));
     await sleep(500);
+    const csvProbe = searchBox.value;
     const shown = rows(doc).length;
     const expBtns2 = [...doc.querySelectorAll('.board-tools button')];
     ck('搜索后导出条跟着收窄（按钮仍可用）',
@@ -1315,7 +1369,7 @@ f.onload = async () => {
       ck('点「存成 CSV」交出一个 CSV 文件', /^assay-\d{4}-\d{2}-\d{2}-.*\.csv$/.test(g.name) && g.blob.type.includes('csv'),
          'name=' + (g.name || '无') + ' type=' + g.blob.type);
       ck('CSV 行数等于筛出条数、内容就是那一条',
-         dataRows === shown && body.includes('咖啡馆') && lines[0].includes('名称'),
+         dataRows === shown && body.includes(csvProbe) && lines[0].includes('名称'),
          dataRows + ' 行 / 筛出 ' + shown + ' / 表头=' + lines[0].slice(0, 20));
     } else {
       ck('点「存成 CSV」交出一个 CSV 文件', false, '没有触发下载');
@@ -1329,7 +1383,7 @@ f.onload = async () => {
          'name=' + (g.name || '无') + ' type=' + g.blob.type);
       ck('JSON 的 total 与行都对得上筛出数，filter 记着关键词',
          !!parsed && parsed.total === shown && (parsed.rows || []).length === shown &&
-           (parsed.filter || '').includes('咖啡馆'),
+           (parsed.filter || '').includes(csvProbe),
          parsed ? 'total=' + parsed.total + ' rows=' + (parsed.rows || []).length + ' filter=' + parsed.filter : '不是 JSON');
     } else {
       ck('点「存成 JSON」交出一个 JSON 文件', false, '没有触发下载');

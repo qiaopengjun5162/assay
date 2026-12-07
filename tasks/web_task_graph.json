@@ -639,7 +639,7 @@
       "area": "board",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "行密度三档",
       "why": "500 行数据有人要一屏看 40 条，有人要看得清。密度做成可记忆的偏好，比替用户决定更诚实。",
       "files": [

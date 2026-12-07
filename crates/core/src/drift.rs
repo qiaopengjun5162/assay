@@ -346,12 +346,12 @@ impl DriftReport {
             s.push_str(&format!("- 本次采集日：{at}\n"));
         }
         if let Some(h) = &self.coverage {
-            // 0 变化时 `-0.0` 会打印成 "-0.00pp"，这里显式归零
-            let change_pp = if h.drop_pp.abs() < 0.005 {
-                0.0
-            } else {
-                -h.drop_pp
-            };
+            // 0 变化时 `-0.0` 会打印成 "-0.00pp"，这里显式归零。
+            // 用精确的 `== 0.0` 而不是 `< 0.005`：`drop_pp` 出自 `round2`
+            // （两位小数），值域是 0.01 的倍数，0.005 从生成路径上不可达。
+            // 写一个到不了的半格阈值只会让人以为存在中间值；前提由
+            // `coverage_drop_pp_is_always_two_decimals` 钉住。
+            let change_pp = if h.drop_pp == 0.0 { 0.0 } else { -h.drop_pp };
             s.push_str(&format!(
                 "- 样例覆盖率：{:.2}% → {:.2}%（{change_pp:+.2}pp）\n",
                 h.baseline_pct, h.current_pct
@@ -892,6 +892,47 @@ mod tests {
         assert_eq!(round2(-0.001), 0.0);
         // `-0.0 == 0.0` 为真，所以上面那句用位模式确认符号也归零了。
         assert!(round2(-0.001).is_sign_positive());
+    }
+
+    /// `to_markdown` 用 `drop_pp == 0.0` 判断「零变化」，前提是 `drop_pp`
+    /// 只可能是两位小数（`compare` 里经 `round2` 生成，值域 0.01 的倍数，
+    /// 0.005 不可达）。这条把前提钉住：精度若改成三位，0.005 变成可达，
+    /// 这里先红，提醒回去重判那处比较与白名单里的同名条目。
+    #[test]
+    fn coverage_drop_pp_is_always_two_decimals() {
+        let thresholds = Thresholds::default();
+        for audited in [1_u64, 3, 7, 999, 24_322] {
+            for preview in [
+                0_u64,
+                1,
+                2,
+                5,
+                audited / 3,
+                audited / 2,
+                audited - 1,
+                audited,
+            ] {
+                if preview > audited {
+                    continue;
+                }
+                let summary = |preview: u64| Summary {
+                    audited: Some(audited),
+                    with_preview: Some(preview),
+                    ..Default::default()
+                };
+                let r = compare(
+                    &summary(preview),
+                    &summary(preview.saturating_sub(1)),
+                    &thresholds,
+                );
+                let pp = r.coverage.expect("两侧都有 audited / with_preview").drop_pp;
+                let cents = pp * 100.0;
+                assert!(
+                    (cents - cents.round()).abs() < 1e-6,
+                    "drop_pp = {pp} 不是两位小数（audited={audited}, preview={preview}）"
+                );
+            }
+        }
     }
 
     /// 断言的是「表里的数字」，不是「判定」。只断言 `Drift` / `Healthy` 时，

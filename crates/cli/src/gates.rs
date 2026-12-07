@@ -94,6 +94,25 @@ pub(crate) fn doctor(out: &str) -> i32 {
         {
             notes.push("run.json 没有 capturedAt：产物日期无从查证".to_string());
         }
+
+        // ---- 工具链（D108）----
+        // 「这些字节是哪版编译器编的」以前没有任何地方能回答。老产物没这一栏
+        // 不算错，但要说出来：缺它就等于复核时少了一环。
+        match run
+            .as_ref()
+            .and_then(|v| v.get("engine"))
+            .and_then(|e| e.get("toolchain"))
+        {
+            Some(t) => {
+                let (t_oks, mut t_notes) = toolchain_lines(t);
+                oks.extend(t_oks);
+                notes.append(&mut t_notes);
+            }
+            None => notes.push(
+                "run.json 没有 engine.toolchain：老产物，这份字节由哪版编译器编出来无从查证"
+                    .to_string(),
+            ),
+        }
     }
 
     // ---- 可选件：缺了不算错，但要说清结论会弱在哪 ----
@@ -909,13 +928,56 @@ pub(crate) fn tamper(path: &str) -> assay_core::Result<()> {
     Ok(())
 }
 
+fn short_sha(s: &str) -> String {
+    let cut: String = s.chars().take(12).collect();
+    if cut.chars().count() < s.chars().count() {
+        format!("{cut}…")
+    } else {
+        s.to_string()
+    }
+}
+
+/// 把 `run.json` 的 `engine.toolchain` 翻成给人看的结论行。
+///
+/// 单独抽出来是为了能单测：doctor 只打印，这些行不影响退出码，但「提醒说没
+/// 说到位」恰恰是复核时会误导人的地方。
+fn toolchain_lines(t: &serde_json::Value) -> (Vec<String>, Vec<String>) {
+    let mut oks = Vec::new();
+    let mut notes = Vec::new();
+    let rustc = t["rustc"].as_str().unwrap_or("unknown");
+    let target = t["target"].as_str().unwrap_or("unknown");
+    let lean = t["lean"].as_str().unwrap_or("unknown");
+    oks.push(format!(
+        "工具链 {rustc}（{target}），依赖集 {}",
+        short_sha(t["lockSha256"].as_str().unwrap_or("unknown"))
+    ));
+    // 跨机器复核的已知雷：`-C target-cpu=native` 编出的产物在异代 CPU 上会 SIGILL，
+    // 而产物外表看不出任何区别。
+    if t["rustflags"]
+        .as_str()
+        .is_some_and(|f| f.contains("target-cpu=native"))
+    {
+        notes.push(
+            "工具链带 -C target-cpu=native：产物只在本代 CPU 上跑，换机器复核请按 run.json 重编"
+                .to_string(),
+        );
+    }
+    if lean != assay_core::lean::locked_toolchain() {
+        notes.push(format!(
+            "证明用的 Lean 是 {lean}，当前程序锁定的是 {}：核证明要装记录的那个版本",
+            assay_core::lean::locked_toolchain()
+        ));
+    }
+    (oks, notes)
+}
+
 #[cfg(test)]
 mod gate_tests {
     // 这个模块原来只管 tamper，现在也管 doctor——两者都是「拿到产物的人
     // 第一步会跑的检查」，放在一起比拆两个模块更好找。
     use super::{
         doctor, evidence_json, forbidden_proof_word, numeric_theorem_value, plan_shards,
-        tamper_rewrite,
+        tamper_rewrite, toolchain_lines,
     };
 
     /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
@@ -1048,6 +1110,71 @@ mod gate_tests {
     #[test]
     fn doctor_rejects_a_path_that_is_not_a_directory() {
         assert_eq!(doctor("/nonexistent/assay-doctor-probe"), 1);
+    }
+
+    // ---- 工具链存证（D108） ----
+
+    /// 指纹进屏幕只留前缀：64 位十六进制打全了没人会读，但前 12 位足够对。
+    #[test]
+    fn toolchain_line_shortens_the_lock_hash() {
+        let (oks, notes) = toolchain_lines(&serde_json::json!({
+            "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+            "target": "aarch64-apple-darwin",
+            "rustflags": "",
+            "lockSha256": "34184f670e365791237cf23bd724ea9bb03b064cb2591fedc76e1f5311d30647",
+            "lean": assay_core::lean::locked_toolchain(),
+        }));
+        assert_eq!(oks.len(), 1);
+        assert!(oks[0].contains("rustc 1.100.0"), "{}", oks[0]);
+        assert!(
+            oks[0].contains("34184f670e36…"),
+            "指纹要截断成可读前缀：{}",
+            oks[0]
+        );
+        assert!(
+            notes.is_empty(),
+            "本机与 CI 都能跑的档位不靠提醒：{notes:?}"
+        );
+    }
+
+    /// 两个已知雷要在产物自检里说出来：native 产物跨机器会 SIGILL，
+    /// Lean 版本漂了则核证明时对不上。
+    #[test]
+    fn toolchain_warns_on_native_and_lean_drift() {
+        let (_, notes) = toolchain_lines(&serde_json::json!({
+            "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+            "target": "aarch64-apple-darwin",
+            "rustflags": "-C target-cpu=native",
+            "lockSha256": "unknown",
+            "lean": "leanprover/lean4:v4.20.0",
+        }));
+        assert!(
+            notes.iter().any(|n| n.contains("target-cpu=native")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("v4.20.0")),
+            "Lean 版本漂了必须点名：{notes:?}"
+        );
+    }
+
+    /// 字段缺了写 `unknown`，不 panic也不编一个值。
+    #[test]
+    fn toolchain_lines_survive_missing_fields() {
+        let (oks, _) = toolchain_lines(&serde_json::json!({}));
+        assert!(
+            oks[0].contains("unknown"),
+            "缺字段要显式写 unknown：{}",
+            oks[0]
+        );
+    }
+
+    /// 老产物没有 engine.toolchain：提醒，但不判死——缺的是记录，不是结论。
+    #[test]
+    fn doctor_tolerates_a_batch_without_toolchain() {
+        let d = batch("no-toolchain", 1, 1);
+        assert_eq!(doctor(d.to_str().unwrap()), 0, "老批产物要仍能通过自检");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     // ---- verify-evidence --json（T026） ----

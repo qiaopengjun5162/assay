@@ -37,6 +37,10 @@
 - 规则规格对齐：`lean/FiresSpec.lean` 与 `checks::fires_core` 在 640 组输入 × 10 条规则上
   逐条一致（6,400 条结论），门禁 `just check-rule-parity`；它自带「改结论 / 抽规则 / 空表」
   三种破坏的自测——证明不了「规则对」的话，前面那条「数据满足阈值」就只是半个结论。
+- 工具链存证（D108）：`run.json` 的 `engine.toolchain` 记 `rustc -Vv` 首行（含 commit）、
+  target、profile、实际生效的 rustflags、`Cargo.lock` 的 sha256 与锁定的 Lean 版本，
+  全部构建期注入；`assay doctor` 将其读出，并提示 `-C target-cpu=native` 产物跨机器
+  要重编。单测钉住「同一份二进制读到的身份逐字节一致」与「依赖集指纹不是 unknown」。
 - 门禁自身的可信度（2026-12-06）：把 `git archive HEAD` 解到空目录再跑，同样 40 项全绿。
   之前素材里 15 个数字指向 `.gitignore` 的 `out-*/`，干净检出上必红，而 CI 不跑 `just check`，
   没人看得见；现在引用只落在入库产物上，「缺产物」与「数字写错」分退出码 2 / 1，

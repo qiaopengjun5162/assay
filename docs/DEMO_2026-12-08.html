@@ -672,6 +672,236 @@
         </p>
       </section>
 
+      <!-- ============ 结构性追问 S1 ============ -->
+      <section class="page">
+        <div class="pg-head">
+          <span class="pg-no">S1</span>
+          <h2 class="pg-title">
+            结构性追问（一）：给谁用 · 为什么做 · 觉得没用
+          </h2>
+        </div>
+        <p class="stage">
+          <b>这三页不在五分钟台本里。</b>被问「这东西到底给谁用 / 为什么要做 /
+          我感觉没啥用」时翻过来，照着说，不要临场组织。
+        </p>
+        <div class="two">
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #8fe3b0"><b>① 给谁用</b></p>
+            <ul style="margin: 0">
+              <li>
+                <b>数据交易所的上架审核</b>——上架前要交代「这份数据成色如何」
+              </li>
+              <li><b>数据提供方自证</b>——要把报告交给买方，而对方不一定信他</li>
+              <li><b>内部数据团队</b>——接进现有流水线，当一道自动门禁</li>
+            </ul>
+            <p class="tip" style="margin: 10px 0 0">
+              看结果的公众是真实存在的第四类读者，但目前网站主要服务他们。<b>别把「谁都能看」说成「谁都需要」</b>。
+            </p>
+          </div>
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #ffd48a"><b>② 为什么做</b></p>
+            <p style="margin: 0; color: #cfd6e2">
+              平台把「质量」写成一句形容词——高质量、已治理、已脱敏，但<b>没有一条能复核的证据</b>。
+            </p>
+            <p style="margin: 10px 0 0; color: #cfd6e2">
+              我们能查的不是真假，是「声明和实际对不对得上」：24,322 条里有
+              <b>1,284 条</b>声明列数 ≠ 实际列数。
+            </p>
+            <p class="tip" style="margin: 10px 0 0">
+              问题不是没人说过，是<b>说了但证不了</b>。
+            </p>
+          </div>
+        </div>
+        <div class="panel" style="border-color: #6b322a">
+          <p style="margin: 0 0 8px; font-size: clamp(16px, 1.6vw, 20px)">
+            <b style="color: #ff9e8f">③ 「我感觉这个项目没啥用」</b>
+          </p>
+          <blockquote
+            class="say"
+            style="font-size: clamp(17px, 1.8vw, 26px); margin: 0"
+          >
+            您只是自己看一眼，确实不需要我们——自己看一眼就够了。<br />
+            我们是给<em>需要向别人交代</em>的人用的：交易所审核、要把报告交给买方的数据提供方、要把结论转发出去的团队。
+          </blockquote>
+          <p class="tip" style="margin: 10px 0 0">
+            把问题还给对方：<b
+              >您上一次把一份数据结论交给别人时，对方有没有问过「这数你怎么算的」？</b
+            >
+            那一问，就是我们的用户场景。
+          </p>
+        </div>
+        <div class="two" style="gap: 8px 28px">
+          <p class="tip" style="margin: 0">
+            <b>补丁一 · 真 ≠ 对得上</b>：数据可以是真的，但页面声明 7 列、实际给
+            92 列，这就是货不对板。我们不查真假，查对得上对不上。
+          </p>
+          <p class="tip" style="margin: 0">
+            <b>补丁二 · 您不用验</b
+            >：报告全是现成结论。「能验」像发票、像公开后厨——不是让您干活，是让这份结论能拿去给别人看。
+          </p>
+        </div>
+      </section>
+
+      <!-- ============ 结构性追问 S2 ============ -->
+      <section class="page">
+        <div class="pg-head">
+          <span class="pg-no">S2</span>
+          <h2 class="pg-title">结构性追问（二）：再来一批数据 / 换个平台</h2>
+        </div>
+        <p class="stage">
+          <b>先给结论：</b
+          >换一批数据是同一条命令；换一个平台是写一个适配器，内核一行不改。
+        </p>
+        <div class="two">
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #8fe3b0">
+              <b>再来一批：一条命令 + 一条比对</b>
+            </p>
+            <ul style="margin: 0">
+              <li>
+                <code>just check</code>
+                一条命令跑完整条链路：体检 → 导出 → 证据 → 报告 → 证明 → 门禁
+              </li>
+              <li>
+                中断了用
+                <code>audit --resume</code
+                >；<b>默认拒绝在已有结果的目录上重跑</b>，免得覆盖已落盘的证据包
+              </li>
+              <li>
+                <code>assay drift --current out/summary.json</code>
+                跟上一批比：<b>退出码 0 正常 / 1 漂移该开 PR / 2 跑批不可信</b>
+              </li>
+              <li>
+                <b>退出码 2 绝不写基线</b>——脏数据进了对照系，之后所有对比全废
+              </li>
+              <li>
+                <code>NOW_YMD</code>
+                是常量：今天跑和明天跑，同样的数据给同样的结论
+              </li>
+            </ul>
+          </div>
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #ffd48a">
+              <b>换个平台：一个接口，内核零改动</b>
+            </p>
+            <ul style="margin: 0">
+              <li>
+                数据源只有一个接缝：<code>CatalogSource</code>，<code
+                  >audit</code
+                >
+                一行没改
+              </li>
+              <li>
+                已实测两个源：浙江省公共数据开放平台（24,322
+                条）、杭州数据交易所（23,897 条目录 / 239 页 + 30 条深检）
+              </li>
+              <li>
+                现场可演 <code>just reuse-demo</code>：把
+                <code>fixtures/daily-news.json</code>
+                当数据源，全链路跑通，不碰冻结产物
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="panel" style="border-color: #6b322a">
+          <p style="margin: 0 0 8px; font-size: clamp(16px, 1.6vw, 20px)">
+            <b style="color: #ff9e8f">这一页的防御：别把「换平台」说过头</b>
+          </p>
+          <p style="margin: 0; color: #cfd6e2">
+            换源换的是<b>「声明从哪来」</b>。赛事接口没有字段清单，声明只能取样例表头，schema
+            三条因此退化成重言式，实测 <b>0/30</b>；接上
+            <code>--field-baseline</code> 取真实声明后变成 <b>28/30</b>。<br />
+            变的只有事实来源，<code>fires_core</code> / 阈值 /
+            检查项表<b>一行没动</b>。
+          </p>
+          <p class="tip" style="margin: 10px 0 0">
+            所以正确说法是「<b>内核零改动，声明来源要接一次</b>」，不是「换平台零成本」。被追问「那你怎么保证没把阈值改松」——产物里
+            <code>sample-header</code> 计数 &gt; 0 会自曝「这批对照是重言式」。
+          </p>
+        </div>
+      </section>
+
+      <!-- ============ 结构性追问 S3 ============ -->
+      <section class="page">
+        <div class="pg-head">
+          <span class="pg-no">S3</span>
+          <h2 class="pg-title">
+            结构性追问（三）：加规则 / 数据脏 / 会不会烂尾 / 商业
+          </h2>
+        </div>
+        <div class="two">
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #8fe3b0">
+              <b>要加一条检查项呢</b>
+            </p>
+            <p style="margin: 0; color: #cfd6e2">
+              阈值和判定只在 <code>checks.rs</code>
+              的一张登记表里：加一条 = 表里加一行 + 补一个测试。
+            </p>
+            <p style="margin: 10px 0 0; color: #cfd6e2">
+              规则「应该是什么」另写一份独立规格
+              <code>lean/FiresSpec.lean</code>，<code
+                >just check-rule-parity</code
+              >
+              拿它在 <b>640 组输入 × 10 条规则</b>上与实现逐条对账（6,400
+              条结论）。规格里的阈值<b>刻意复制</b>字面量——规格若引用实现常量，就退化成「实现和自己相等」。
+            </p>
+          </div>
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #ffd48a">
+              <b>数据本身脏怎么办</b>
+            </p>
+            <ul style="margin: 0">
+              <li>
+                平台真实存在 <code>2025-07-30 09:70:21</code>
+                这类非法时间戳——校验时分秒后<b>跳过</b>，不猜
+              </li>
+              <li>
+                <code>assay doctor</code> 只读体检：缺必需件退出码
+                1；只是「提醒」退出码 0——提醒是<b>结论变弱</b>，不是产物坏了
+              </li>
+              <li>
+                三道门禁分开查：<code>verify-evidence</code>（引用→文件）、<code>verify-reports</code>（报告里印的哈希）、<code>verify-bundle</code>（清单↔磁盘：缺失
+                / 孤儿 / 被改 / 手改）
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="two">
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #8fe3b0">
+              <b>会不会烂尾 / 以后谁维护</b>
+            </p>
+            <ul style="margin: 0">
+              <li>
+                <b>54 道门禁</b>、<b>1,440 个测试</b
+                >、变异测试（往源码里塞错，考测试集抓不抓得住）
+              </li>
+              <li>
+                代码里找不到一处 <code>unsafe</code>；core 只有 7 个直接依赖
+              </li>
+              <li>
+                线上是<b>静态站</b>：我们的服务挂了，产物和命令还在您本地，照样能验——这条链不依赖我们活着
+              </li>
+            </ul>
+          </div>
+          <div class="panel">
+            <p style="margin: 0 0 8px; color: #ffd48a"><b>商业上怎么活</b></p>
+            <p style="margin: 0; color: #cfd6e2">
+              不假设，先验证：<b>谁愿意为「能交给别人的报告」付钱</b>才是这批用户，不是所有人。
+            </p>
+            <p style="margin: 10px 0 0; color: #cfd6e2">
+              成本侧清楚：全量 24,322 条、8 线程、11.7
+              分钟，边际成本接近零。慢的从来不是算力，是<b>拿到授权的数据</b>。
+            </p>
+          </div>
+        </div>
+        <p class="tip">
+          <b>这四问的共同句式：</b
+          >先承认对方说得对（「您自己看确实不需要」），再说清我们服务的是哪种场景，最后给一条可当场验证的证据。不辩论需求，直接给事实。
+        </p>
+      </section>
+
       <!-- ============ 问答 1 ============ -->
       <section class="page">
         <div class="pg-head">

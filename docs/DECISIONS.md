@@ -3150,6 +3150,7 @@ serde 的字节偏移。
 **边界**：只管行契约（前端读什么字段），不管产物清单与证据链——那两者各有自己的
 校验（`verify-bundle` / `verify-evidence`）。只加可选字段不递增版本：旧前端忽略多余
 的键，结论仍然正确；删字段或改语义（同一个键换了单位或口径）才 +1。
+
 ## D109 编译器属于证明链：run.json 记工具链身份，不回问复核环境
 
 **背景**：`run.json` 的 `engine` 段原来只说三件事——程序版本、commit、规则表指纹。
@@ -3182,4 +3183,3 @@ RustChinaConf 2026 那场《Why Compiler Certification Matters》讲的正是这
 **边界**：记身份不等于可复现。逐字节复现还要同一台机器、同一条 `rust-toolchain.toml`
 与同一个 profile；这一栏只保证「差的时候看得出来」，不保证「一定不差」。另：
 `channel = "stable"` 没有钉到具体版本，钉版本牵动 CI 与 MSRV job，是独立的一条。
-

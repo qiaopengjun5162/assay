@@ -1433,7 +1433,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "title": "打印样式重构",
       "why": "评审会把详情页打完带进会场。现在的打印结果把导航和按钮一起印上去了。",
       "files": [

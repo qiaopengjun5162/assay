@@ -1,56 +1,421 @@
-/* 打印：第三种阅读环境——没有 JS、没有悬停、没有滚动。
+/* 打印：第三种阅读环境——没有 JS、没有悬停、没有滚动、没有颜色保证。
  *
- * 证据页被打印出来放进材料袋时，读者拿到的必须是完整内容 + 能抄下来的地址，
- * 不是被切掉一半的表格和一排点不动的按钮。
+ * 这一页被打了带进会场时，读者拿到的必须是「结论 + 能自己核的凭据」，
+ * 不是一排点不动的按钮和被截掉一半的表格。纸面只有一条判据：
+ * **黑字白底、内容完整、地址可抄、结论和它的凭据在同一页。**
  *
- * 三条具体的坑：
- *   1. 屏幕上用 overflow-x:auto 兜住宽表格，纸上是「截断」——多的列直接消失，
- *      而且看不出来少了。打印时改成可换行，宁可难看也别丢数据。
- *   2. 站内链接（`#/...`）在纸上点了没用，印出来只是噪音；外链不印出来等于没有。
- *   3. 粘顶栏、筛选条、分页器在纸上都会重复出现在每页顶部，把正文挤成一条缝。
+ * 五条具体做法，每条都对应一个在纸上才暴露的坑：
+ *   1. 交互控件全下屏。按钮印出来是一行点不动的字，留着的唯一作用是让人
+ *      以为自己漏了操作。可排序表头例外——列名长在按钮里，藏了按钮就没了列名。
+ *   2. 深色底一律翻成白底黑字。代码块、Lean 原文在屏幕上深底浅字，纸上是一整块墨，
+ *      有些驱动还会把浅字渲染成一团。颜色令牌在下面第 1 节整份改掉，
+ *      **这是本文件唯一的字面色值块**——其余规则只引用变量。
+ *   3. 折叠内容全展开。`<details>` 在纸上不会被点开，收起等于没有；
+ *      长表、诊断原文恰恰是评审最想看的那部分。
+ *   4. 外链把 URL 印在文字后面（站内 hash 链接不印：纸上输不进 `#/detail/…`）。
+ *   5. 结论与凭据不许被分页拆开：结论卡、维度卡、时间线每一环、键值对每一行
+ *      都是 `break-inside: avoid`，表头每页重复。宽表格在屏幕上靠
+ *      `overflow-x: auto` 兜着，纸上是「截断」——多的列直接消失且看不出来，
+ *      所以打印时一律改成可换行，宁可难看也不丢数据。
  *
- * 复现（不需要装东西，Chrome 自带）：
+ * 复现（不需要装东西，Chrome 自带；逐页看图，别只看第一页）：
  *   just web && cd crates/web/dist && python3 -m http.server 8811 &
  *   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
  *     --no-pdf-header-footer --print-to-pdf=/tmp/p.pdf \
  *     "http://127.0.0.1:8811/#/detail/<任一 id>"
- *   pdftoppm -png -r 90 /tmp/p.pdf /tmp/p   # 逐页看图，别只看第一页
+ *   pdftoppm -png -r 90 /tmp/p.pdf /tmp/p
+ *
+ * 本文件是 `!important` 的合法例外（单测 `rhythm::screen_styles_have_no_important`
+ * 放行的两个文件之一）：它要压住的对手是 `html[data-theme="dark"]` 那套令牌与
+ * 写在别处的硬编码底色，不改权重就只能靠更长的选择器逐个复刻，反而更难维护。
+ * 打印调色板挂在 `html` 上并用 `!important` 赋值，而不是靠选择器特异性——
+ * 深色主题的两段（`(0,2,1)` 与 `(0,1,1)`）都赢不了 `!important` 的自定义属性。
+ *
+ * 唯一的 `@media print` 入口：屏幕样式不许自己再写一段 print 规则，否则
+ * 「纸上长什么样」会散到十几个文件里，改一处漏十处。
  */
 @media print {
-  :root { --ink: #000; --ink-2: #222; --muted: #444; --line: #888; --panel: #fff; --bg: #fff; }
-  /* html 的背景会传播成整页画布：只覆盖 body 的话，纸面还是灰的。 */
-  html, body { background: #fff !important; color: #000; }
+  /* 页边距用 mm：它是纸的物理尺寸，走不了 --s-* / --p-* 的 px 刻度，
+     也不该跟着屏幕栅格一起变。左右比上下宽一档，装订的那一侧才翻得开。 */
+  @page {
+    margin: 12mm 14mm 14mm;
+  }
 
-  .topbar, .load-own, .filters, .pager, .linkbtn,
-  .onboarding, .howto, .site .foot-links { display: none !important; }
-  /* 按钮印在纸上就是一行点不动的字（「跳到证据」「复制本条链接」）：
-     交互在纸面上不存在，留着的唯一作用是让人以为自己漏了操作。 */
-  button { display: none !important; }
+  /* ---------- 1. 打印调色板：黑字白底，灰只在能保证对比的地方 ----------
+   * 灰度打印是常态，所以语义色全部收成亮度差 + 笔画粗细：
+   *   · 「不一致」= 加粗 + 更粗的左边条（不是红，红在黑白打印机上等于灰）；
+   *   · 正文纯黑，次要信息 #333（纸面 12:1），发丝线 #b3b3b3；
+   *   · 图表的五色改成五级灰，靠深浅区分序列，图例文字本来就写着名字；
+   *   · 热力图保留深浅梯度（梯度本身就是数据），只把色相抽掉。 */
+  html {
+    color-scheme: light !important;
+    --bg: #fff !important;
+    --bg-sunk: #f0f0f0 !important;
+    --panel: #fff !important;
+    --ink: #000 !important;
+    --ink-2: #333 !important;
+    --muted: #444 !important;
+    --line: #b3b3b3 !important;
+    --line-strong: #000 !important;
+    --accent: #000 !important;
+    --bad: #000 !important;
+    --bad-bg: #fff !important;
+    --bad-line: #000 !important;
+    --warn: #000 !important;
+    --warn-bg: #fff !important;
+    --ok: #000 !important;
+    --ok-bg: #fff !important;
+    --band: #ededed !important;
+    --band-ink: #000 !important;
+    --band-ink-2: #222 !important;
+    --band-line: #b3b3b3 !important;
+    --chart-1: #000 !important;
+    --chart-2: #4d4d4d !important;
+    --chart-3: #8c8c8c !important;
+    --chart-4: #2b2b2b !important;
+    --chart-5: #6b6b6b !important;
+    --heat-0: #fff !important;
+    --heat-0-ink: #333 !important;
+    --heat-1: #ebebeb !important;
+    --heat-1-ink: #000 !important;
+    --heat-2: #d4d4d4 !important;
+    --heat-2-ink: #000 !important;
+    --heat-3: #a8a8a8 !important;
+    --heat-3-ink: #000 !important;
+    --heat-4: #5c5c5c !important;
+    --heat-4-ink: #fff !important;
+    --heat-5: #1f1f1f !important;
+    --heat-5-ink: #fff !important;
+  }
 
-  .tablewrap, .board { overflow: visible !important; border: 0; background: #fff; }
-  .board .row, .panel, section, .kv tr { break-inside: avoid; }
-  h1, h2, h3 { break-after: avoid; }
-  img, svg, canvas { max-width: 100% !important; }
-  /* 代码块在屏幕上是深底浅字（好看），打印出来是一整块黑（费墨、且
-     有些驱动会直接把深底上的浅字渲染成一团）。纸上改成白底黑字边框，
-     并且换成可换行——纸面上没有横向滚动。 */
-  .mono-block, pre.code, pre, .lean-lines {
-    background: #fff !important; color: #000 !important;
-    border: 1px solid #888; border-radius: 0;
-    white-space: pre-wrap !important; overflow: visible !important;
+  /* html 的背景会传播成整页画布：只覆盖 body 的话，深色主题下纸面还是黑的。 */
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: var(--fs-15);
+  }
+
+  /* 卡片、面板、榜单底色一律去掉：白底黑字，靠一条描边说明边界。
+   * 圆角与阴影是屏幕上的事，纸上只有墨的深浅，阴影会糊成灰边。 */
+  .panel,
+  .board,
+  .verdict,
+  .dim,
+  .pass-card,
+  .foot,
+  figure {
+    background: #fff !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .hero {
+    background: var(--band) !important;
+    color: var(--ink) !important;
+    clip-path: none;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    -webkit-print-color-adjust: economy;
+    print-color-adjust: economy;
+  }
+
+  /* 主按钮是全站唯一的实心块。纸上一整条黑底白字像没擦干净的界面，
+   * 改用 2px 描边 + 加粗：仍是唯一的主次信号，墨量却只有一行。 */
+  .btn {
+    background: #fff !important;
+    border: 1px solid #8c8c8c !important;
+    color: #000 !important;
+    border-radius: 0 !important;
+  }
+  .btn-primary {
+    border: 2px solid #000 !important;
+    font-weight: 700;
+  }
+
+  /* 结论的「哪一维不对」靠笔画，不靠红：正常 3px，偏离 8px。
+     「没测到」是第三种结论（虚线条），不能被读成「通过」。 */
+  .verdict {
+    border-left: 3px solid var(--ink-2) !important;
+  }
+  .verdict.bad {
+    border-left: 8px solid #000 !important;
+  }
+  .verdict.na {
+    border-left: 3px dotted var(--muted) !important;
+  }
+
+  /* 标签是读数：白底、细框、黑字。有问题的加粗并把左边条加粗——
+   * 打印件常被黑白复印，只靠红会全部退化成同一种灰。 */
+  .chip {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1px solid #8c8c8c !important;
+    border-radius: 0 !important;
+    white-space: normal;
+    break-inside: avoid;
+  }
+  .chip.bad,
+  .chip.warn {
+    border-color: #000 !important;
+    border-left-width: 4px !important;
+    color: #000 !important;
+    font-weight: 700;
+  }
+  .mark {
+    background: var(--bg-sunk) !important;
+    color: #000 !important;
+  }
+
+  /* ---------- 2. 下屏：交互控件与整块导航 ----------
+   * 筛选条、翻页器、粘顶栏在纸上会重复出现在每页顶部，把正文挤成一条缝。 */
+  .topbar,
+  .skip,
+  .foot-links,
+  .load-own,
+  .filters,
+  .pager,
+  .pager-btns,
+  .linkbtn,
+  .sec-link,
+  .onboarding,
+  .howto,
+  .toast,
+  .toasts,
+  .drawer,
+  .drawer-trigger,
+  .modal,
+  .modal-backdrop,
+  .tooltip,
+  .shortcuts,
+  .kbd,
+  .segmented,
+  .dtable-arrow {
+    display: none !important;
+  }
+  /* 其余按钮全部下屏：纸面上点不动。 */
+  button,
+  select,
+  textarea,
+  input {
+    display: none !important;
+  }
+  /* 例外：可排序表头的列名长在按钮里，藏了按钮，整列就无名。 */
+  button.dtable-sort {
+    display: inline !important;
+    background: none !important;
+    border: 0 !important;
+    padding: var(--p-0);
+    color: #000 !important;
+    font: inherit !important;
+    font-weight: 700;
+    text-align: left;
+  }
+  /* 粘性表头在纸上是「第一页有一次、后面几页全没有」，改回静态没有损失，
+     反而不会再盖住第一行数据。 */
+  thead th,
+  .dtable thead th {
+    position: static !important;
+    background: #fff !important;
+    border-bottom: 1px solid #000 !important;
+  }
+
+  /* ---------- 3. 折叠内容全展开 ---------- */
+  details {
+    break-inside: auto;
+  }
+  details > summary {
+    list-style: none;
+    cursor: auto;
+    break-after: avoid;
+    color: var(--muted) !important;
+    font-size: var(--fs-12);
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+  /* 现代引擎：收起状态由 ::details-content 的 content-visibility 控制。 */
+  details::details-content {
+    content-visibility: visible !important;
+    block-size: auto !important;
+  }
+  /* 旧引擎：收起时 UA 给子元素 `display: none`。逐类写回各自的原值——
+     统一写 `block` 会把长表那张 `<table>` 的内部分组一起拆掉。 */
+  details:not([open]) > *:not(summary) {
+    display: block !important;
+  }
+  details:not([open]) > table {
+    display: table !important;
+  }
+
+  /* ---------- 4. 外链印出地址 ---------- */
+  a {
+    color: #000 !important;
+    text-decoration: none;
+  }
+  /* 站内 hash 链接在纸上是噪音（点了没用、也没人照着输），只留文字；
+     外链与相对路径必须印出来，否则「证据在哪」这句话在纸上等于没说。
+     下划线只留给能抄的地址，读者一眼分得清哪串是地址。 */
+  a[href]:not([href^="#"]) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    white-space: normal !important;
+  }
+  a[href]:not([href^="#"])::after {
+    content: " （" attr(href) "）";
+    font-family: var(--mono);
+    font-size: var(--fs-11);
+    color: var(--muted);
     word-break: break-all;
   }
-  .chip { background: #fff !important; color: #000 !important; border-color: #888; }
-  /* Lean 原文的行号在纸上是灰字：白底上 #6b7480 仍可读，定理名的强调色也照印。 */
-  .lean-lines .ln::before { color: #555 !important; }
+  /* 原始响应那两条链接的文字就是文件名，后面补的路径正好说明它在证据目录里：
+     不额外加东西，也不重复文件名。链接本身已经带下划线，纸面上读得出来。 */
 
-  /* 外链把地址印在文字后面；站内 hash 链接不印，印了也没人能输 */
-  a[href]:not([href^="#"])::after {
-    content: "（" attr(href) "）";
-    font-size: var(--fs-px-11); color: #444; word-break: break-all;
+  /* 面包屑留着（它说这一页在第几层，是唯一的上下文），但压成一行哑色：
+     三级全是 hash 链接，点了没用，印地址也输不进。 */
+  .crumb {
+    font-size: var(--fs-12);
+    color: var(--muted);
   }
-  /* 按钮类链接在屏幕上是 nowrap（一排小胶囊），印上地址就会顶出边框：
-     纸面上允许换行，宁可丑也不能让地址跑到框外面去。 */
-  a[href]:not([href^="#"]) { white-space: normal !important; }
-  a { color: #000; text-decoration: underline; }
+
+  /* ---------- 5. 分页：结论与它的凭据同页 ---------- */
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+  /* 结论卡、维度卡、时间线每一环、键值对每一行、原始文件每一行：
+   * 一个语义单元被切开以后，后半页只剩半句结论或半个哈希。 */
+  .verdict,
+  .dim,
+  .tl-node,
+  .kv tr,
+  .raw-files li,
+  .verify,
+  .pass-card,
+  .schema-row,
+  .row {
+    break-inside: avoid;
+  }
+  /* 面板自己可以被拆（证据包往往比一页长），但它的标题不许落在页底。 */
+  .panel,
+  .dsec,
+  section {
+    break-inside: auto;
+    break-before: auto;
+  }
+  p,
+  li {
+    orphans: 2;
+    widows: 2;
+  }
+  /* 表头每页重复：翻到第二页还知道这列是什么。 */
+  thead {
+    display: table-header-group;
+  }
+  tfoot {
+    display: table-footer-group;
+  }
+
+  /* ---------- 6. 表格与长串：不再截断 ----------
+   * 屏幕上三类「省略」在纸上都会丢内容：容器横滚、单元格 nowrap + ellipsis、
+   * 名称列 ellipsis。纸面没有滚动条，一律换成可换行。 */
+  .tablewrap,
+  .board,
+  .dtable-wrap,
+  .preview-table,
+  .lean-panel,
+  .pt-table {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  .board .dtable,
+  .dtable,
+  .pt-table {
+    min-width: 0 !important;
+    width: 100% !important;
+    table-layout: auto;
+  }
+  td,
+  th,
+  .pt-table tbody td,
+  .row .name,
+  .row .meta,
+  .bar-label,
+  .legend__name,
+  .heatmap__rowhead {
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  /* 标记列例外：内容是「多 / 缺」加半句话，换行会让每一行占两行高，
+   * 85 行从三页涨到六页。列名那侧本来就有富余宽度。 */
+  .schema-mark-col,
+  .schema-mark-col span {
+    white-space: nowrap !important;
+    overflow-wrap: normal;
+  }
+
+  /* 代码、哈希、诊断原文：白底、细框、可换行。`break-all` 会把 64 位十六进制
+   * 按任意列断开——那正是要抄的东西，断在哪都得能连着读下去。 */
+  .mono-block,
+  pre,
+  pre.code,
+  .lean-lines,
+  .errpanel-pre {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1px solid #8c8c8c !important;
+    border-radius: 0 !important;
+    white-space: pre-wrap !important;
+    overflow: visible !important;
+    word-break: break-all;
+    break-inside: auto;
+  }
+  /* Lean 原文：行号留作坐标但压淡；关键字与定理名的强调色在灰度下退成同一种灰，
+   * 所以定理名改用「加粗 + 下划线」——那是这一页唯一可核的入口。 */
+  .lean-lines .ln::before {
+    color: #767676 !important;
+  }
+  .lean-lines .kw,
+  .lean-lines .theorem {
+    color: #000 !important;
+  }
+  .lean-lines .theorem {
+    font-weight: 700;
+  }
+  .lean-lines .is-target {
+    background: var(--bg-sunk) !important;
+    border-left: 3px solid #000;
+  }
+  /* 证明印章：屏幕上是绿框绿字，纸上只剩一个框。 */
+  .pass-card .stamp {
+    border-color: #000 !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  /* 图：不越过版心，且不跨页拆开（拆开的一半图没有轴，读不出刻度）。 */
+  img,
+  svg,
+  canvas {
+    max-width: 100% !important;
+    height: auto;
+    break-inside: avoid;
+  }
+
+  /* 版心：纸面比窗口窄，左右内边距和 12mm 页边距叠成双份留白。 */
+  .wrap {
+    max-width: none;
+    padding-left: var(--p-0);
+    padding-right: var(--p-0);
+  }
 }

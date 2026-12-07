@@ -3396,7 +3396,8 @@ D114 只把「无样例」的判定掰回事实（标志 0 **且**实拿 0 行�
 
 `assay check-proofs` 有两种模式：传文件只查那一份；传目录按 `proofs/index.json` 逐片跑内核，
 再比 `TopProofs.lean` 的定理集合。读清单那一半（`plan_shards`：认版本、点缺片、点孤儿）有
-12 条单测；**跑内核那一半（`check_proof_dir`）一条测试都没有，也从没被任何门禁走过**——
+单测——那几条只调 `plan_shards`，因此不需要 lean；**跑内核那一半（`check_proof_dir`）一条测试
+都没有，也从没被任何门禁走过**——
 `just proofs`、CI 的 lean job、`gate-negative.sh` 三处传的都是 `fixtures/expected.lean`
 这一个文件。理由是它要起 `lean` 子进程，本地没装。于是「一片红算不算整体红」「缺片时会不会
 照样打印合并入口一致」这两句话，正确性只取决于「有没有人在装了 elan 的机器上手工跑一次目录

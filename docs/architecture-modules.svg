@@ -1,4 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010" viewBox="0 0 1600 1010" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <!--
+    数验 Assay 模块架构图（文字版见 docs/ARCHITECTURE.md 第 1 节）
+
+    分层不凭印象：四条层与「纯判定 6 个模块」直接对应 scripts/check-architecture.py 的
+    PURE_MODULES 与 ALLOWED_EDGES；改那两处常量时，这张图必须同步。
+
+    图里的数字是实测值，不是文案估算。改动产物或代码规模后要重取：
+      core/cli/api/web 行数  → wc -l crates/<crate>/src/*.rs
+      模块数                 → grep -c '^pub mod ' crates/core/src/lib.rs
+      定理数                 → grep -c '^theorem' web/TopProofs.lean
+      证据包                 → ls web/evidence | wc -l
+      数据集数               → web/data.json 的 total
+    重新出图（PNG 与 PDF 要一起换，否则图和交付物会对不上）：
+      用 Chrome 的无头模式，设 2 倍缩放、窗口 1600x1010，对本文件 URL 截图。
+      注意：XML 注释里不能出现连续两个减号，所以这里不写完整命令行。
+  -->
   <rect width="1600" height="1010" fill="#f5f4f1"/>
 
   <text x="48" y="52" font-size="27" font-weight="800" fill="#14161a">数验 Assay · 模块架构</text>
@@ -40,7 +56,7 @@
 
   <!-- ============ core 大框 ============ -->
   <rect x="48" y="272" width="1104" height="482" rx="10" fill="#fbfaf8" stroke="#8f96a3" stroke-width="1.4"/>
-  <text x="68" y="298" font-size="14" font-weight="800" fill="#14161a">crates/core · 21,601 行 · 34 个模块 · 零内部依赖</text>
+  <text x="68" y="298" font-size="14" font-weight="800" fill="#14161a">crates/core · 24,049 行 · 34 个模块 · 零内部依赖</text>
   <text x="470" y="298" font-size="10.5" fill="#5a6270">谁能依赖谁：core 不依赖任何内部 crate；cli / api 只依赖 core；web 一个都不依赖</text>
 
   <!-- 层1 纯判定 -->
@@ -196,7 +212,7 @@
   <text x="438" y="884" font-size="10.5" fill="#4d5462">run 列表 / 数据集页 / 单条历史</text>
 
   <rect x="792" y="796" width="358" height="118" rx="8" fill="#fff" stroke="#b9c0cb"/>
-  <text x="810" y="822" font-size="12.5" font-weight="700" fill="#14161a">crates/web · 2,825 行</text>
+  <text x="810" y="822" font-size="12.5" font-weight="700" fill="#14161a">crates/web · 40,929 行</text>
   <text x="810" y="844" font-size="10.5" fill="#4d5462">Leptos + WASM 静态站，无后端</text>
   <text x="810" y="864" font-size="10.5" fill="#4d5462">零内部依赖，阈值靠副本 + 测试守一致</text>
   <text x="810" y="884" font-size="10.5" fill="#2f7a55">只 GET 静态文件，断网可演示</text>

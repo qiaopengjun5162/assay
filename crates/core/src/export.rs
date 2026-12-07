@@ -30,6 +30,12 @@ pub struct ExportOptions<'a> {
     pub catalog_path: Option<&'a str>,
     pub evidence_path: Option<&'a str>,
     pub explanations_path: Option<&'a str>,
+    /// 批次的确权卡与合规自查表（`<out>/provenance.json`）。给了就嵌进 `data.json`
+    /// 的 `provenance`，前端在检查项页底部原样印出来。
+    ///
+    /// 这是**批次级**产物，不是行级：它说的是「这一批机器查到了什么」，所以
+    /// 不进索引行白名单、也不进 `light_row`——那两处装的是逐条数据集的字段。
+    pub provenance_path: Option<&'a str>,
     /// 报告目录：命中 `<dir>/<safe_id>.md` 的行会在前端得到下载链接
     pub reports_dir: Option<&'a str>,
     pub out_path: &'a str,
@@ -104,6 +110,10 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         .ok_or_else(|| Error::Other(format!("缺少 {}", opts.summary_path)))?;
 
     let tables = SideTables::load(opts.proofs_path, opts.evidence_path, opts.explanations_path);
+    let provenance = match opts.provenance_path {
+        Some(p) => read_provenance(p)?,
+        None => None,
+    };
     let catalog = load_update_times(opts.catalog_path)?;
 
     let total = items.len();
@@ -198,6 +208,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         "api": origin.1,
         "summary": summary,
         "checks": checks_json,
+        "provenance": provenance,
         "history": history_json,
         "datasets": rows.iter().take(opts.limit).collect::<Vec<_>>(),
         "total": total,
@@ -609,6 +620,22 @@ fn read_json(path: &str) -> Result<Option<Value>> {
     Ok(Some(serde_json::from_slice(&fs::read(path)?)?))
 }
 
+/// 读批次的确权卡与合规自查表。
+///
+/// 三态，与旁路表的宽容口径一致：路径没给 → `None`（老调用方）；文件不在 →
+/// `None`（`check` 没跑到那一步是正常顺序）；文件在但读不动 → 报错。
+/// 最后一档刻意不吞：清单坏了在页面上表现成「这批没有清单」，读者会以为
+/// 是这批数据缺，而不是产物坏了。
+fn read_provenance(path: &str) -> Result<Option<crate::provenance::Provenance>> {
+    if !Path::new(path).exists() {
+        return Ok(None);
+    }
+    let bytes = fs::read(path)?;
+    Ok(Some(serde_json::from_slice(&bytes).map_err(|e| {
+        Error::Other(format!("{path} 不是可用的 provenance.json：{e}"))
+    })?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,6 +655,98 @@ mod tests {
     fn ids(n: usize) -> Vec<String> {
         // 前缀高度相似，模拟平台 base64 id 的形状
         (0..n).map(|i| format!("Y2F0YWxvZ0lk{i:08}==")).collect()
+    }
+
+    /// 确权卡与合规表是**批次级**产物：`check` 写了就整份嵌进 `data.json`，
+    /// 没有就写 `null`——导出常跑在 `check` 之前，缺这一档不该让导出失败。
+    /// 内容原样透传：前端一个字不重写，措辞只在 `provenance.rs` 一处。
+    #[test]
+    fn provenance_is_embedded_as_is_and_null_when_absent() {
+        let dir = crate::testtmp::TmpDir::new("provenance");
+        let items_path = dir.join("items.jsonl");
+        let d = Dataset {
+            id: "id/a".to_string(),
+            name: "甲".to_string(),
+            has_preview: 1,
+            ..Default::default()
+        };
+        fs::write(
+            &items_path,
+            format!("{}\n", serde_json::to_string(&d).unwrap()),
+        )
+        .unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
+        write_base_date(&dir);
+
+        let prov_path = dir.join("provenance.json");
+        fs::write(
+            &prov_path,
+            r#"{"rights":{"id":"rights-precheck","title":"确权预检卡","disclaimer":"不构成结论",
+                "items":[{"id":"r1","title":"是否标注来源","fact":"机器查到：有","hint":"提示",
+                "state":"checked","basis":"无（纯事实项）"}]},
+               "compliance":{"id":"compliance-selfcheck","title":"合规自查表","disclaimer":"不构成结论",
+                "items":[{"id":"c1","title":"是否有防篡改封条","fact":"机器查到：有","hint":"提示",
+                "state":"manual","basis":"A"}]}}"#,
+        )
+        .unwrap();
+
+        let out_path = dir.join("data.json");
+        export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            provenance_path: Some(prov_path.to_str().unwrap()),
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: None,
+            history_path: None,
+            shards: None,
+        })
+        .unwrap();
+
+        let data: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+        assert_eq!(
+            data["provenance"]["rights"]["items"][0]["title"],
+            "是否标注来源"
+        );
+        assert_eq!(
+            data["provenance"]["compliance"]["items"][0]["state"], "manual",
+            "状态要逐字透传：前端按它画三种标"
+        );
+        assert_eq!(
+            data["provenance"]["rights"]["disclaimer"], "不构成结论",
+            "免责声明是清单第一行，不许前端改写"
+        );
+
+        // 缺这一档（老批次，或 `check` 还没跑到）：null，既不报错也不给空对象。
+        fs::remove_file(&prov_path).unwrap();
+        export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            provenance_path: Some(prov_path.to_str().unwrap()),
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: None,
+            history_path: None,
+            shards: None,
+        })
+        .unwrap();
+        let data: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+        assert!(
+            data["provenance"].is_null(),
+            "缺清单要写 null，不能省键、也不能给空对象：{}",
+            data["provenance"]
+        );
     }
 
     /// 「声明从哪来」必须跟着行走到页面上：详情页据此判断这次对照是不是重言式。
@@ -759,6 +878,7 @@ mod tests {
             catalog_path: None,
             evidence_path: None,
             explanations_path: None,
+            provenance_path: None,
             reports_dir: None,
             out_path: out_path.to_str().unwrap(),
             // limit 故意小于总数：索引与分片必须是全量，不受它影响
@@ -871,6 +991,7 @@ mod tests {
                 catalog_path: None,
                 evidence_path: None,
                 explanations_path: None,
+                provenance_path: None,
                 reports_dir: None,
                 out_path: out.to_str().unwrap(),
                 limit: 5,
@@ -910,6 +1031,7 @@ mod tests {
             catalog_path: None,
             evidence_path: None,
             explanations_path: None,
+            provenance_path: None,
             reports_dir: None,
             out_path: out_path.to_str().unwrap(),
             limit: 5,
@@ -1026,6 +1148,7 @@ mod tests {
                 catalog_path: None,
                 evidence_path: None,
                 explanations_path: None,
+                provenance_path: None,
                 reports_dir: None,
                 out_path: out_path.to_str().unwrap(),
                 limit: 5,
@@ -1173,6 +1296,7 @@ mod tests {
             catalog_path: None,
             evidence_path: None,
             explanations_path: None,
+            provenance_path: None,
             reports_dir: None,
             out_path: out_path.to_str().unwrap(),
             limit: 5,
@@ -1267,6 +1391,7 @@ mod tests {
             catalog_path: Some(catalog_path.to_str().unwrap()),
             evidence_path: None,
             explanations_path: None,
+            provenance_path: None,
             reports_dir: None,
             out_path: out_path.to_str().unwrap(),
             limit: 10,
@@ -1376,6 +1501,7 @@ mod tests {
             catalog_path: None,
             evidence_path: None,
             explanations_path: None,
+            provenance_path: None,
             reports_dir: None,
             out_path: dir.join("data.json").to_str().unwrap(),
             limit: 5,
@@ -1447,6 +1573,7 @@ mod tests {
             catalog_path: None,
             evidence_path: Some(evidence_path.to_str().unwrap()),
             explanations_path: Some(explanations_path.to_str().unwrap()),
+            provenance_path: None,
             reports_dir: None,
             out_path: out_path.to_str().unwrap(),
             limit: 5,
@@ -1563,6 +1690,7 @@ mod tests {
             catalog_path: None,
             evidence_path: None,
             explanations_path: None,
+            provenance_path: None,
             reports_dir: None,
             out_path: out_path.to_str().unwrap(),
             limit: 5,

@@ -651,9 +651,12 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             shards,
             snapshot_date,
             history,
+            provenance,
         } => {
             // 历史日志跟着产物目录走：默认 `<out>/history/summary.json`。
             let history_path = history.unwrap_or_else(|| format!("{out}/history/summary.json"));
+            // 确权卡同理：默认跟着这一批的产物目录，不从 CWD 借。
+            let provenance_path = provenance.unwrap_or_else(|| format!("{out}/provenance.json"));
             let reports_dir = Path::new(&dest).parent().map(|p| p.join("reports"));
             let reports_dir = reports_dir
                 .as_ref()
@@ -671,6 +674,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 explanations_path: Some(
                     &Path::new(&out).join("explanations.json").to_string_lossy(),
                 ),
+                provenance_path: Some(&provenance_path),
                 reports_dir: reports_dir.as_deref(),
                 out_path: &dest,
                 limit,

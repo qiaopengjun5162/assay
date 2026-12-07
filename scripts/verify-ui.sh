@@ -725,6 +725,26 @@ f.onload = async () => {
       };
       ck('空值率按斜率计分，不是只标注', ruleCell('empty-rate-high') === '按斜率', ruleCell('empty-rate-high'));
       ck('逾期项确实只标注', ruleCell('overdue-claim') === '只标注', ruleCell('overdue-claim'));
+
+      // 确权卡 / 合规表：批次级产物，`export` 读到就嵌进 data.json。
+      // 冻结产物里没有这一档时，页面必须**明说**「这批没生成清单」——
+      // 整块消失会被读成「这批没有确权问题」，而真实原因只是这一段还没跑。
+      const provHead = [...doc.querySelectorAll('h2')]
+        .find(x => x.textContent.includes('确权预检卡'));
+      ck('检查项页底部有确权与合规清单区', !!provHead);
+      if (provHead) {
+        const sec = provHead.closest('section');
+        const hasList = !!sec.querySelector('.boundary-item');
+        const says = (sec.textContent || '').includes('这批没生成清单');
+        ck('有清单就印项，没清单就说清为什么',
+           hasList || says,
+           hasList ? sec.querySelectorAll('.boundary-item').length + ' 项'
+                   : (says ? '空态有解释' : '既没项也没解释'));
+        if (hasList) {
+          ck('免责声明逐字在表里（不构成结论）',
+             (sec.textContent || '').includes('不构成确权、合规或法律结论'));
+        }
+      }
     }
 
     // ⑥ 机器证明详情：PASS 印章 + 原文里的真定理

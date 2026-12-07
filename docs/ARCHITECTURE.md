@@ -2,8 +2,15 @@
 
 > 读这份文档的顺序：先看第 1 节的分层，再看第 3 节的模块契约，
 > 最后看第 5 节的不变量——那几条是改动时最容易踩坏的。
+>
+> 图形版：[`architecture-modules.svg`](architecture-modules.svg)（模块分层 + 机器核对的边界 + 扩展点，
+> 1600×1010，可直接插入 PPT；位图与 PDF 见 `out-submission/05-architecture.png` 与 `.pdf`）。
+> 首页用的流程概念图是 [`architecture.svg`](architecture.svg)，两张图分工不同，不要互相替代。
 
 ## 1. 分层与依赖方向
+
+下图是文字版；模块粒度与四条纯度边界见 `architecture-modules.svg`，
+图里的每一层都能被 `just check-arch` 核对，不是示意。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐

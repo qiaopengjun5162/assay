@@ -1,6 +1,9 @@
 # 数验 Assay · 赛前作战卡（打印这一页）
 
-> 现场速查入口。逐字稿见 [`PITCH.md`](PITCH.md)，答辩依据见 [`QA_POSITIONING_ZH.md`](QA_POSITIONING_ZH.md)。
+> 现场速查入口。**明天只打开一个文件：[`DEMO_2026-12-08.html`](DEMO_2026-12-08.html)**
+> （双击即开、←/→ 翻页、T 计时、P 打印，离线可用，架构图已内嵌）。
+> 本页是它的文字底稿；要改内容两边一起改。逐字稿见 [`PITCH_5MIN_ZH.md`](PITCH_5MIN_ZH.md)，
+> 6 分钟版与必答问题见 [`PITCH.md`](PITCH.md)，答辩依据见 [`QA_POSITIONING_ZH.md`](QA_POSITIONING_ZH.md)。
 > 演示日 **2026-12-08**（第五元素 AI × 数据创新赛，杭州 12-04～08，赛道「AI 基础设施与可信数据」）。
 > 本卡只放上台前要扫的、被问到要秒回的；展开讲的地方都标了出处，别在台上现编。
 

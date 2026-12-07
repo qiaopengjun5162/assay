@@ -32,7 +32,7 @@ ALLOW=(
   check-readme-selftest check-readme
   check-cli-json-selftest check-cli-json check-terms-selftest check-terms
   check-claims-selftest check-claims
-  merge-guard-selftest check-pr-target
+  merge-guard-selftest check-main-selftest check-pr-target
 )
 
 # 不进的，以及为什么。理由必须能当场验证，不写「以后再说」。

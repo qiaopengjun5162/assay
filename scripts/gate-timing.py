@@ -72,6 +72,8 @@ BUDGET_S: dict[str, int] = {
     "check-web-layers": 10,
     "check-pr-target": 10,
     "merge-guard-selftest": 10,
+    # 纯判断 + 造 12 份内存快照，不起 gh、不起子进程
+    "check-main-selftest": 10,
     "og-check": 15,
     # 1–10s 实测（× 3）
     "check-doc-facts": 15,
@@ -164,7 +166,10 @@ def render_row(
 
 
 def summary_markdown(
-    rows: list[tuple[str, float, int, int]], elapsed: float, budget: int, failed: str | None
+    rows: list[tuple[str, float, int, int]],
+    elapsed: float,
+    budget: int,
+    failed: str | None,
 ) -> str:
     """CI 摘要（GitHub Actions 会把它渲染到 job 页面）。"""
     over = [(t, s, b) for t, s, b, rc in rows if rc == 0 and s > b]
@@ -180,7 +185,10 @@ def summary_markdown(
     for i, (t, s, b, rc) in enumerate(rows, 1):
         lines.append(f"| {i} | `{t}` | {s:.1f}s | {b}s | {verdict(s, b, rc)} |")
     if over:
-        lines += ["", "**超预算项：**" + "、".join(f"`{t}` {s:.1f}s/{b}s" for t, s, b in over)]
+        lines += [
+            "",
+            "**超预算项：**" + "、".join(f"`{t}` {s:.1f}s/{b}s" for t, s, b in over),
+        ]
     if failed:
         lines += ["", f"**停在 `{failed}`**，后续门禁未跑。"]
     return "\n".join(lines) + "\n"
@@ -200,7 +208,10 @@ def write_step_summary(text: str) -> None:
 
 def run(gates: list[str]) -> int:
     if not gates:
-        print("没有门禁可跑：check 清单为空。空清单上的「全部通过」是假绿。", file=sys.stderr)
+        print(
+            "没有门禁可跑：check 清单为空。空清单上的「全部通过」是假绿。",
+            file=sys.stderr,
+        )
         return 2
     total_budget = sum(budget_of(g) for g in gates)
     print(f"门禁计时：{len(gates)} 项，预算合计 {total_budget}s")
@@ -216,16 +227,24 @@ def run(gates: list[str]) -> int:
         rows.append((gate, spent, b, rc))
         print(render_row(i, len(gates), gate, spent, b, rc))
         if spent > b:
-            print(f"  ⚠ {gate} 用了 {spent:.1f}s，超过预算 {b}s：要么这次机器慢，要么它真的变重了", file=sys.stderr)
+            print(
+                f"  ⚠ {gate} 用了 {spent:.1f}s，超过预算 {b}s：要么这次机器慢，要么它真的变重了",
+                file=sys.stderr,
+            )
         if rc != 0:
             failed, code = gate, rc
             break
     elapsed = time.monotonic() - started
     over = [t for t, s, b, rc in rows if rc == 0 and s > b]
     tail = f"停在 {failed}，后续未跑" if failed else "全部通过"
-    print(f"总时长 {elapsed:.1f}s / 预算 {total_budget}s；{len(rows)}/{len(gates)} 项；{tail}")
+    print(
+        f"总时长 {elapsed:.1f}s / 预算 {total_budget}s；{len(rows)}/{len(gates)} 项；{tail}"
+    )
     if over:
-        print(f"超预算：{'、'.join(over)}（慢不判红，但要在 CI 摘要里看得见）", file=sys.stderr)
+        print(
+            f"超预算：{'、'.join(over)}（慢不判红，但要在 CI 摘要里看得见）",
+            file=sys.stderr,
+        )
     write_step_summary(summary_markdown(rows, elapsed, total_budget, failed))
     return code
 
@@ -286,7 +305,9 @@ def plan(gates: list[str]) -> int:
     for g in gates:
         b = budget_of(g)
         total += b
-        print(f"  {g:28s} 预算 {b:4d}s{'（未登记，用默认值）' if g not in BUDGET_S else ''}")
+        print(
+            f"  {g:28s} 预算 {b:4d}s{'（未登记，用默认值）' if g not in BUDGET_S else ''}"
+        )
     print(f"  合计 {total}s，共 {len(gates)} 项")
     return 0
 

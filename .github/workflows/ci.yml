@@ -326,6 +326,7 @@ jobs:
           fi
           files=""
           base=""
+          base_rev=""
           if [ "${{ github.event_name }}" = "push" ]; then
             before="${{ github.event.before }}"
             if [ -n "$before" ] \
@@ -333,6 +334,7 @@ jobs:
                && git cat-file -e "${before}^{commit}" 2>/dev/null \
                && git merge-base --is-ancestor "$before" "$target" 2>/dev/null; then
               base="event.before ($before)"
+              base_rev="$before"
               files=$(git diff --name-only "$before" "$target")
             fi
           fi
@@ -346,12 +348,14 @@ jobs:
             pr_base="${{ github.event.pull_request.base.sha }}"
             if [ -n "$pr_base" ] && git cat-file -e "${pr_base}^{commit}" 2>/dev/null; then
               base="PR 基线 $pr_base ($(git rev-parse --short "$pr_base"))"
+              base_rev="$pr_base"
               files=$(git diff --name-only "$pr_base" "$target")
             fi
           fi
           if [ -z "$base" ]; then
             if git rev-parse --verify -q "${target}^1" >/dev/null; then
               base="${target}^1 ($(git rev-parse --short "${target}^1"))"
+              base_rev="${target}^1"
               files=$(git diff --name-only "${target}^1" "$target")
             else
               echo "判不出基线（判据提交没有父提交），按「要跑」处理。"
@@ -382,6 +386,27 @@ jobs:
             | grep -vE '^(docs/|tasks/|crates/web/|web/)' | grep -vE '\.md$' | grep -v '^$' || true)
           echo "判据提交：$(git rev-parse --short "$target") $(git log -1 --format=%s "$target")"
           echo "基线：$base；改动 $total 个文件"
+          # —— 纯版本 bump 放行（D112）——
+          # release-please 的版本 PR 只改版本记账文件：根 Cargo.toml 的 version 行、
+          # Cargo.lock 里 assay* 各包的 version 行、.release-please-*。版本号是常量，
+          # 不参与任何判定逻辑，这类改动不可能改变 core 变异体的捕获结论；而每轮白跑
+          # 8 片 × ~20 分钟，占的是全仓库共享的 runner 配额（实测把并行 PR 挤到
+          # 40 分钟以上）。判据是**内容级**不是路径级：Cargo.lock 里任何非 assay 包的
+          # version / name / checksum 变化（依赖升级、新增依赖）一律照跑——换依赖等于
+          # 换代码形态，那正是最该跑变异的情形。实现与 8 例自测：scripts/version-only-diff.py。
+          if [ -n "$non_doc" ] && [ -n "$base_rev" ]; then
+            version_files=$(printf '%s\n' "$non_doc" \
+              | grep -cE '^(Cargo\.toml|Cargo\.lock|\.release-please-manifest\.json|\.release-please-version)$' || true)
+            non_doc_count=$(printf '%s\n' "$non_doc" | grep -vc '^$' || true)
+            if [ "$version_files" -eq "$non_doc_count" ] \
+               && python3 scripts/version-only-diff.py --base "$base_rev" --head "$target"; then
+              echo "mutants=false" >> "$GITHUB_OUTPUT"
+              echo "这次是纯版本 bump（版本号不参与任何判定），变异门禁**跳过**。跳过不等于通过。" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::notice::变异门禁跳过（纯版本 bump），跳过不等于通过"
+              exit 0
+            fi
+            echo "版本记账文件里存在非版本号变化（依赖 / 锁内容），变异门禁照跑。"
+          fi
           if [ -n "$non_doc" ]; then
             echo "mutants=true" >> "$GITHUB_OUTPUT"
             echo "非文档改动 $(printf '%s\n' "$non_doc" | wc -l | tr -d ' ') 个，变异门禁照跑：" | tee -a "$GITHUB_STEP_SUMMARY"

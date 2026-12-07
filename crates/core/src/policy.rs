@@ -467,6 +467,28 @@ mod tests {
     }
 
     #[test]
+    fn validate_ids_rejects_missing_and_unknown_rules() {
+        let mut missing = Policy::current();
+        missing.checks.pop();
+        assert!(missing.validate_ids().is_err(), "少一条规则必须报错");
+
+        // 条数对得上但 id 不在登记表里，同样算错：比的是集合，不是条数。
+        let mut swapped = Policy::current();
+        swapped.checks.pop();
+        swapped.checks.push(PolicyCheck {
+            id: "not-in-registry".into(),
+            dim: "完整性".into(),
+            title: "编出来的规则".into(),
+            weight: 1.0,
+            note: String::new(),
+        });
+        assert!(
+            swapped.validate_ids().is_err(),
+            "条数相同但 id 不在登记表里也红"
+        );
+    }
+
+    #[test]
     fn validate_rejects_a_digest_that_does_not_match_content() {
         let mut p = Policy::current();
         p.thresholds.desc_min += 5;
@@ -525,5 +547,91 @@ mod tests {
         d.checks[0].weight += 0.5;
         d.seal();
         assert_ne!(a.digest, d.digest, "权重进指纹");
+    }
+
+    #[test]
+    fn validate_catches_a_hand_edited_threshold_without_reseal() {
+        let mut p = Policy::current();
+        p.thresholds.desc_min += 1; // 手改数值，不重签
+        let err = p.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("指纹"),
+            "手改阈值却留着旧指纹，必须判不符：{err}"
+        );
+    }
+
+    #[test]
+    fn empty_rate_equal_to_threshold_is_not_high() {
+        // 阈值是「超过」不是「达到」：正好等于 0.3 不算空值率高。
+        let p = row(20, checks::EMPTY_RATE_HIGH).pure(&Policy::current());
+        assert!(!p.empty_rate_high);
+    }
+
+    #[test]
+    fn flip_only_counts_real_changes_and_names_the_direction() {
+        let flip = |was_fired, now_fires| Flip {
+            id: "desc-too-short".into(),
+            was_fired,
+            now_fires,
+        };
+        let unchanged = flip(true, true);
+        assert!(!unchanged.flipped(), "两次都命中不是翻面");
+        assert!(!unchanged.tightened(), "没有变化就谈不上收紧");
+        let both_off = flip(false, false);
+        assert!(!both_off.flipped());
+        assert!(!both_off.tightened(), "两次都没命中也不是收紧");
+        let loosened = flip(true, false);
+        assert!(loosened.flipped());
+        assert!(!loosened.tightened(), "过→不过 是放宽");
+        let tightened = flip(false, true);
+        assert!(tightened.flipped());
+        assert!(tightened.tightened(), "不过→过 才是收紧");
+    }
+
+    #[test]
+    fn render_prints_only_the_rules_that_moved() {
+        // 11 字描述卡在两条阈值中间：收紧时不动，放宽时才从不命中变命中。
+        let rows = vec![row(9, 0.1), row(9, 0.1), row(11, 0.1), row(20, 0.1)];
+
+        let mut tight = Policy::current();
+        tight.thresholds.desc_min = 9;
+        tight.seal();
+        let out = render(&replay(&rows, &tight, 1), rows.len(), &tight.digest);
+        assert!(
+            out.contains("desc-too-short：2 → 0，差 2，过→不过（收紧）"),
+            "{out}"
+        );
+        assert!(!out.contains("（放宽）"), "这一批只收紧：{out}");
+        assert!(
+            !out.contains("empty-rate-high"),
+            "没翻面的规则不打印：{out}"
+        );
+
+        let mut wide = Policy::current();
+        wide.thresholds.desc_min = 12;
+        wide.seal();
+        let out = render(&replay(&rows, &wide, 0), rows.len(), &wide.digest);
+        assert!(out.contains("差 1，不过→过（放宽）"), "{out}");
+        assert!(!out.contains("（收紧）"), "{out}");
+    }
+
+    #[test]
+    fn replay_keeps_at_most_sample_lines_per_rule() {
+        let rows = vec![row(9, 0.1), row(8, 0.1), row(7, 0.1)];
+        let mut cand = Policy::current();
+        cand.thresholds.desc_min = 5; // 三条全部从命中变不命中
+        cand.seal();
+        let impacts = replay(&rows, &cand, 1);
+        let desc = impacts
+            .iter()
+            .find(|i| i.rule_id == "desc-too-short")
+            .unwrap();
+        assert_eq!((desc.before, desc.after), (3, 0));
+        assert_eq!(desc.samples.len(), 1, "sample=1 时只留一条样例");
+        let empty = impacts
+            .iter()
+            .find(|i| i.rule_id == "empty-rate-high")
+            .unwrap();
+        assert!(empty.samples.is_empty(), "没翻面的规则不带样例");
     }
 }

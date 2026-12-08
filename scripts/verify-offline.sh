@@ -307,7 +307,9 @@ def main():
         ck("壳与样式已预缓存",
            any(k.endswith("/index.html") for k in keys) and any(k.endswith("/style/main.css") for k in keys),
            f"{len(keys)} 条缓存")
-        ck("样式子表也预缓存（@import 跟到了）", any(k.endswith("/style/tokens/type.css") for k in keys))
+        # CSS 已在构建时拼接为单份 main.css，不再有 @import 子文件。
+        ck("样式只有拼接后的 main.css（无子文件残留）",
+           not any("/style/" in k and not k.endswith("/style/main.css") and k.endswith(".css") for k in keys))
         ck("数据已预缓存", any(k.endswith("/data.json") for k in keys))
 
         href = page.evaluate("document.querySelector('.board .rowlink')?.getAttribute('href') || ''")

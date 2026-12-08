@@ -1,6 +1,6 @@
 {
-  "allEmptyColumnDatasets": 4818,
-  "audited": 24395,
+  "allEmptyColumnDatasets": 4835,
+  "audited": 24397,
   "byDept": {
     " 杭州市商务局（中国（浙江）自由贸易试验区杭州片区管理委员会、杭州市粮食和物资储备局）": {
       "all_empty": 0,
@@ -1170,13 +1170,13 @@
     },
     "临安区农业农村局": {
       "all_empty": 4,
-      "emptyAvg": 0.0283,
-      "empty_n": 28,
+      "emptyAvg": 0.0273,
+      "empty_n": 29,
       "empty_sum": 0.792,
       "mismatch": 0,
-      "n": 28,
+      "n": 29,
       "no_desc": 0,
-      "preview": 28,
+      "preview": 29,
       "stopped": 21
     },
     "临安区卫健局": {
@@ -1401,13 +1401,13 @@
     },
     "临平区东湖街道": {
       "all_empty": 3,
-      "emptyAvg": 0.0203,
-      "empty_n": 27,
+      "emptyAvg": 0.0211,
+      "empty_n": 26,
       "empty_sum": 0.5491,
       "mismatch": 0,
-      "n": 27,
+      "n": 26,
       "no_desc": 0,
-      "preview": 27,
+      "preview": 26,
       "stopped": 10
     },
     "临平区人力社保局": {
@@ -1457,12 +1457,12 @@
     "临平区南苑街道": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 4,
+      "empty_n": 5,
       "empty_sum": 0.0,
       "mismatch": 0,
-      "n": 4,
+      "n": 5,
       "no_desc": 0,
-      "preview": 4,
+      "preview": 5,
       "stopped": 2
     },
     "临平区发改局": {
@@ -1490,12 +1490,12 @@
     "临平区委办公室": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 2,
+      "empty_n": 1,
       "empty_sum": 0.0,
       "mismatch": 0,
-      "n": 2,
+      "n": 1,
       "no_desc": 0,
-      "preview": 2,
+      "preview": 1,
       "stopped": 1
     },
     "临平区委宣传部": {
@@ -1665,13 +1665,13 @@
     },
     "临平区综合行政执法局": {
       "all_empty": 1,
-      "emptyAvg": 0.0146,
-      "empty_n": 12,
-      "empty_sum": 0.1749,
+      "emptyAvg": 0.0168,
+      "empty_n": 14,
+      "empty_sum": 0.2346,
       "mismatch": 0,
-      "n": 12,
+      "n": 14,
       "no_desc": 0,
-      "preview": 12,
+      "preview": 14,
       "stopped": 2
     },
     "临平区运河街道": {
@@ -3997,14 +3997,14 @@
     },
     "余杭区林业水利局": {
       "all_empty": 1,
-      "emptyAvg": 0.0096,
+      "emptyAvg": 0.0059,
       "empty_n": 17,
-      "empty_sum": 0.1625,
+      "empty_sum": 0.1,
       "mismatch": 0,
       "n": 17,
       "no_desc": 0,
       "preview": 17,
-      "stopped": 11
+      "stopped": 13
     },
     "余杭区民政局": {
       "all_empty": 0,
@@ -4878,12 +4878,12 @@
     "南浔区社会治理中心（社会治安综合治理中心）": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 6,
+      "empty_n": 5,
       "empty_sum": 0.0,
-      "mismatch": 6,
+      "mismatch": 5,
       "n": 6,
       "no_desc": 5,
-      "preview": 6,
+      "preview": 5,
       "stopped": 6
     },
     "南浔区科技局（区科协）": {
@@ -6097,25 +6097,25 @@
       "stopped": 0
     },
     "吴兴区民政局": {
-      "all_empty": 6,
-      "emptyAvg": 0.038,
-      "empty_n": 16,
-      "empty_sum": 0.6086,
+      "all_empty": 5,
+      "emptyAvg": 0.0367,
+      "empty_n": 15,
+      "empty_sum": 0.5498,
       "mismatch": 0,
       "n": 20,
       "no_desc": 0,
-      "preview": 16,
+      "preview": 15,
       "stopped": 0
     },
     "吴兴区生态环境分局": {
-      "all_empty": 2,
-      "emptyAvg": 0.1259,
-      "empty_n": 8,
-      "empty_sum": 1.007,
+      "all_empty": 3,
+      "emptyAvg": 0.1002,
+      "empty_n": 13,
+      "empty_sum": 1.3032,
       "mismatch": 0,
       "n": 13,
       "no_desc": 0,
-      "preview": 8,
+      "preview": 13,
       "stopped": 13
     },
     "吴兴区综合行政执法局": {
@@ -6130,14 +6130,14 @@
       "stopped": 0
     },
     "吴兴区退役军人事务局": {
-      "all_empty": 9,
-      "emptyAvg": 0.138,
-      "empty_n": 13,
-      "empty_sum": 1.7934999999999999,
+      "all_empty": 10,
+      "emptyAvg": 0.1317,
+      "empty_n": 16,
+      "empty_sum": 2.1065,
       "mismatch": 0,
       "n": 16,
       "no_desc": 0,
-      "preview": 13,
+      "preview": 16,
       "stopped": 4
     },
     "嘉兴市交通运输局": {
@@ -7022,9 +7022,9 @@
     },
     "国家统计局绍兴调查队": {
       "all_empty": 1,
-      "emptyAvg": 0.0882,
+      "emptyAvg": 0.07,
       "empty_n": 6,
-      "empty_sum": 0.5291,
+      "empty_sum": 0.42,
       "mismatch": 0,
       "n": 6,
       "no_desc": 0,
@@ -8122,35 +8122,35 @@
     },
     "安吉县人社局（医保局）": {
       "all_empty": 0,
-      "emptyAvg": null,
-      "empty_n": 0,
+      "emptyAvg": 0.0,
+      "empty_n": 3,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 3,
       "no_desc": 0,
-      "preview": 0,
+      "preview": 3,
       "stopped": 3
     },
     "安吉县农业农村局": {
-      "all_empty": 4,
-      "emptyAvg": 0.02,
-      "empty_n": 21,
-      "empty_sum": 0.4207,
+      "all_empty": 7,
+      "emptyAvg": 0.0157,
+      "empty_n": 44,
+      "empty_sum": 0.6893,
       "mismatch": 0,
       "n": 44,
       "no_desc": 0,
-      "preview": 21,
+      "preview": 44,
       "stopped": 44
     },
     "安吉县卫健局": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 2,
+      "empty_n": 1,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 3,
       "no_desc": 0,
-      "preview": 2,
+      "preview": 1,
       "stopped": 1
     },
     "安吉县发改局": {
@@ -8210,13 +8210,13 @@
     },
     "安吉县山川乡": {
       "all_empty": 1,
-      "emptyAvg": 0.0139,
-      "empty_n": 6,
+      "emptyAvg": 0.0093,
+      "empty_n": 9,
       "empty_sum": 0.0833,
       "mismatch": 0,
       "n": 9,
       "no_desc": 0,
-      "preview": 6,
+      "preview": 9,
       "stopped": 9
     },
     "安吉县应急局": {
@@ -8264,25 +8264,25 @@
       "stopped": 1
     },
     "安吉县政协机关": {
-      "all_empty": 0,
-      "emptyAvg": null,
-      "empty_n": 0,
-      "empty_sum": 0.0,
+      "all_empty": 2,
+      "emptyAvg": 0.1265,
+      "empty_n": 7,
+      "empty_sum": 0.8856,
       "mismatch": 0,
       "n": 7,
       "no_desc": 0,
-      "preview": 0,
+      "preview": 7,
       "stopped": 7
     },
     "安吉县教育局": {
       "all_empty": 0,
-      "emptyAvg": null,
-      "empty_n": 0,
+      "emptyAvg": 0.0,
+      "empty_n": 1,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 1,
       "no_desc": 0,
-      "preview": 0,
+      "preview": 1,
       "stopped": 1
     },
     "安吉县文体旅游局": {
@@ -8319,14 +8319,14 @@
       "stopped": 0
     },
     "安吉县民政局": {
-      "all_empty": 1,
-      "emptyAvg": 0.1333,
-      "empty_n": 2,
-      "empty_sum": 0.2667,
+      "all_empty": 4,
+      "emptyAvg": 0.0936,
+      "empty_n": 5,
+      "empty_sum": 0.4678,
       "mismatch": 0,
       "n": 6,
       "no_desc": 0,
-      "preview": 2,
+      "preview": 5,
       "stopped": 3
     },
     "安吉县水利局": {
@@ -8342,24 +8342,24 @@
     },
     "安吉县灵峰街道": {
       "all_empty": 5,
-      "emptyAvg": 0.057,
-      "empty_n": 15,
+      "emptyAvg": 0.0389,
+      "empty_n": 22,
       "empty_sum": 0.8554,
       "mismatch": 2,
       "n": 22,
       "no_desc": 2,
-      "preview": 15,
+      "preview": 22,
       "stopped": 21
     },
     "安吉县生态环境局": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 21,
+      "empty_n": 18,
       "empty_sum": 0.0,
-      "mismatch": 9,
+      "mismatch": 6,
       "n": 21,
       "no_desc": 9,
-      "preview": 21,
+      "preview": 18,
       "stopped": 1
     },
     "安吉县经信局": {
@@ -8374,14 +8374,14 @@
       "stopped": 1
     },
     "安吉县综合行政执法局": {
-      "all_empty": 4,
-      "emptyAvg": 0.0329,
-      "empty_n": 24,
-      "empty_sum": 0.7903,
+      "all_empty": 10,
+      "emptyAvg": 0.0261,
+      "empty_n": 61,
+      "empty_sum": 1.5946,
       "mismatch": 1,
       "n": 63,
       "no_desc": 1,
-      "preview": 24,
+      "preview": 61,
       "stopped": 60
     },
     "安吉县融媒体中心": {
@@ -9596,13 +9596,13 @@
     },
     "市生态环境局德清分局": {
       "all_empty": 5,
-      "emptyAvg": 0.0041,
-      "empty_n": 48,
+      "emptyAvg": 0.0043,
+      "empty_n": 46,
       "empty_sum": 0.1979,
-      "mismatch": 38,
+      "mismatch": 36,
       "n": 48,
       "no_desc": 38,
-      "preview": 48,
+      "preview": 46,
       "stopped": 1
     },
     "市生态环境局淳安分局": {
@@ -10982,13 +10982,13 @@
     },
     "德清县应急管理局": {
       "all_empty": 19,
-      "emptyAvg": 0.0479,
-      "empty_n": 81,
+      "emptyAvg": 0.0497,
+      "empty_n": 78,
       "empty_sum": 3.8787999999999996,
       "mismatch": 0,
       "n": 81,
       "no_desc": 0,
-      "preview": 81,
+      "preview": 78,
       "stopped": 34
     },
     "德清县建设局": {
@@ -11058,14 +11058,14 @@
       "stopped": 5
     },
     "德清县水利局": {
-      "all_empty": 3,
-      "emptyAvg": 0.0679,
-      "empty_n": 8,
-      "empty_sum": 0.5436,
-      "mismatch": 5,
+      "all_empty": 2,
+      "emptyAvg": 0.0491,
+      "empty_n": 7,
+      "empty_sum": 0.3436,
+      "mismatch": 4,
       "n": 10,
       "no_desc": 5,
-      "preview": 8,
+      "preview": 7,
       "stopped": 9
     },
     "德清县综合执法局": {
@@ -11082,12 +11082,12 @@
     "德清县自然资源和规划局": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 4,
+      "empty_n": 3,
       "empty_sum": 0.0,
-      "mismatch": 4,
+      "mismatch": 3,
       "n": 4,
       "no_desc": 4,
-      "preview": 4,
+      "preview": 3,
       "stopped": 3
     },
     "德清县融媒体中心": {
@@ -11466,9 +11466,9 @@
     },
     "新昌县政务服务办": {
       "all_empty": 10,
-      "emptyAvg": 0.0926,
+      "emptyAvg": 0.0932,
       "empty_n": 23,
-      "empty_sum": 2.1292,
+      "empty_sum": 2.1446,
       "mismatch": 0,
       "n": 23,
       "no_desc": 0,
@@ -13446,9 +13446,9 @@
     },
     "柯桥区生态环境分局": {
       "all_empty": 5,
-      "emptyAvg": 0.159,
+      "emptyAvg": 0.1601,
       "empty_n": 10,
-      "empty_sum": 1.5903,
+      "empty_sum": 1.6014,
       "mismatch": 0,
       "n": 10,
       "no_desc": 0,
@@ -18144,12 +18144,12 @@
     "湖州市人力社保局": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 5,
+      "empty_n": 4,
       "empty_sum": 0.0,
-      "mismatch": 1,
+      "mismatch": 0,
       "n": 5,
       "no_desc": 1,
-      "preview": 5,
+      "preview": 4,
       "stopped": 4
     },
     "湖州市人大常委会": {
@@ -18175,10 +18175,10 @@
       "stopped": 7
     },
     "湖州市住房和城乡建设局": {
-      "all_empty": 1,
-      "emptyAvg": 0.0435,
+      "all_empty": 0,
+      "emptyAvg": 0.0174,
       "empty_n": 2,
-      "empty_sum": 0.087,
+      "empty_sum": 0.0348,
       "mismatch": 1,
       "n": 2,
       "no_desc": 1,
@@ -18396,9 +18396,9 @@
     },
     "湖州市数据局": {
       "all_empty": 7,
-      "emptyAvg": 0.0658,
+      "emptyAvg": 0.0547,
       "empty_n": 18,
-      "empty_sum": 1.1843,
+      "empty_sum": 0.9843000000000001,
       "mismatch": 1,
       "n": 18,
       "no_desc": 2,
@@ -18418,24 +18418,24 @@
     },
     "湖州市档案馆": {
       "all_empty": 0,
-      "emptyAvg": 0.0,
-      "empty_n": 3,
+      "emptyAvg": null,
+      "empty_n": 0,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 4,
       "no_desc": 0,
-      "preview": 3,
+      "preview": 0,
       "stopped": 4
     },
     "湖州市残联": {
       "all_empty": 0,
-      "emptyAvg": 0.0333,
-      "empty_n": 6,
-      "empty_sum": 0.2,
+      "emptyAvg": 0.0,
+      "empty_n": 4,
+      "empty_sum": 0.0,
       "mismatch": 0,
       "n": 6,
       "no_desc": 0,
-      "preview": 6,
+      "preview": 4,
       "stopped": 6
     },
     "湖州市民政局": {
@@ -18529,12 +18529,12 @@
     "湖州市财政局": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 5,
+      "empty_n": 6,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 6,
       "no_desc": 0,
-      "preview": 5,
+      "preview": 6,
       "stopped": 4
     },
     "湖州市邮政管理局": {
@@ -18568,7 +18568,7 @@
       "n": 17,
       "no_desc": 0,
       "preview": 17,
-      "stopped": 11
+      "stopped": 15
     },
     "玉环市医疗保障局": {
       "all_empty": 0,
@@ -19330,10 +19330,10 @@
       "stopped": 132
     },
     "省人力社保厅": {
-      "all_empty": 51,
-      "emptyAvg": 0.0926,
+      "all_empty": 52,
+      "emptyAvg": 0.0946,
       "empty_n": 111,
-      "empty_sum": 10.2809,
+      "empty_sum": 10.4952,
       "mismatch": 10,
       "n": 111,
       "no_desc": 0,
@@ -19639,9 +19639,9 @@
     },
     "省市场监管局": {
       "all_empty": 97,
-      "emptyAvg": 0.0948,
+      "emptyAvg": 0.0949,
       "empty_n": 219,
-      "empty_sum": 20.756499999999996,
+      "empty_sum": 20.786499999999997,
       "mismatch": 4,
       "n": 219,
       "no_desc": 0,
@@ -19715,10 +19715,10 @@
       "stopped": 102
     },
     "省教育厅": {
-      "all_empty": 123,
-      "emptyAvg": 0.1408,
+      "all_empty": 124,
+      "emptyAvg": 0.1412,
       "empty_n": 157,
-      "empty_sum": 22.098399999999998,
+      "empty_sum": 22.175299999999996,
       "mismatch": 9,
       "n": 157,
       "no_desc": 0,
@@ -20639,10 +20639,10 @@
       "stopped": 2
     },
     "绍兴市卫生健康委": {
-      "all_empty": 5,
-      "emptyAvg": 0.0433,
+      "all_empty": 6,
+      "emptyAvg": 0.0608,
       "empty_n": 19,
-      "empty_sum": 0.8221999999999999,
+      "empty_sum": 1.1555,
       "mismatch": 0,
       "n": 19,
       "no_desc": 0,
@@ -20761,9 +20761,9 @@
     },
     "绍兴市委社会工作部": {
       "all_empty": 1,
-      "emptyAvg": 0.0312,
+      "emptyAvg": 0.0413,
       "empty_n": 2,
-      "empty_sum": 0.0625,
+      "empty_sum": 0.0825,
       "mismatch": 0,
       "n": 2,
       "no_desc": 0,
@@ -20805,9 +20805,9 @@
     },
     "绍兴市市场监管局 （市知识产权局）": {
       "all_empty": 22,
-      "emptyAvg": 0.0894,
+      "emptyAvg": 0.09,
       "empty_n": 51,
-      "empty_sum": 4.557800000000001,
+      "empty_sum": 4.587800000000001,
       "mismatch": 0,
       "n": 51,
       "no_desc": 0,
@@ -20826,10 +20826,10 @@
       "stopped": 3
     },
     "绍兴市建设局": {
-      "all_empty": 3,
-      "emptyAvg": 0.0696,
+      "all_empty": 4,
+      "emptyAvg": 0.0678,
       "empty_n": 12,
-      "empty_sum": 0.8349,
+      "empty_sum": 0.8141,
       "mismatch": 0,
       "n": 12,
       "no_desc": 0,
@@ -20870,10 +20870,10 @@
       "stopped": 3
     },
     "绍兴市数据局": {
-      "all_empty": 6,
-      "emptyAvg": 0.0748,
+      "all_empty": 7,
+      "emptyAvg": 0.0783,
       "empty_n": 17,
-      "empty_sum": 1.2722,
+      "empty_sum": 1.3315,
       "mismatch": 0,
       "n": 17,
       "no_desc": 0,
@@ -20882,9 +20882,9 @@
     },
     "绍兴市文化广电旅游局（绍兴市文物局）": {
       "all_empty": 5,
-      "emptyAvg": 0.0441,
+      "emptyAvg": 0.0421,
       "empty_n": 23,
-      "empty_sum": 1.0154,
+      "empty_sum": 0.9685,
       "mismatch": 0,
       "n": 23,
       "no_desc": 0,
@@ -20936,10 +20936,10 @@
       "stopped": 0
     },
     "绍兴市民政局": {
-      "all_empty": 7,
-      "emptyAvg": 0.089,
+      "all_empty": 6,
+      "emptyAvg": 0.0883,
       "empty_n": 24,
-      "empty_sum": 2.1368,
+      "empty_sum": 2.1202,
       "mismatch": 0,
       "n": 24,
       "no_desc": 0,
@@ -20981,9 +20981,9 @@
     },
     "绍兴市生态环境局": {
       "all_empty": 7,
-      "emptyAvg": 0.0709,
+      "emptyAvg": 0.0696,
       "empty_n": 33,
-      "empty_sum": 2.3402,
+      "empty_sum": 2.2971,
       "mismatch": 0,
       "n": 33,
       "no_desc": 0,
@@ -21036,9 +21036,9 @@
     },
     "绍兴市科技局": {
       "all_empty": 2,
-      "emptyAvg": 0.0357,
+      "emptyAvg": 0.038,
       "empty_n": 11,
-      "empty_sum": 0.3926,
+      "empty_sum": 0.41759999999999997,
       "mismatch": 0,
       "n": 11,
       "no_desc": 0,
@@ -21091,9 +21091,9 @@
     },
     "绍兴市统计局": {
       "all_empty": 78,
-      "emptyAvg": 0.1598,
+      "emptyAvg": 0.1596,
       "empty_n": 92,
-      "empty_sum": 14.702199999999982,
+      "empty_sum": 14.679999999999982,
       "mismatch": 0,
       "n": 92,
       "no_desc": 0,
@@ -21432,9 +21432,9 @@
     },
     "舟山市交通运输局": {
       "all_empty": 5,
-      "emptyAvg": 0.0496,
+      "emptyAvg": 0.0487,
       "empty_n": 24,
-      "empty_sum": 1.1911,
+      "empty_sum": 1.1689,
       "mismatch": 6,
       "n": 24,
       "no_desc": 0,
@@ -21740,10 +21740,10 @@
     },
     "舟山市文化和广电旅游体育局": {
       "all_empty": 14,
-      "emptyAvg": 0.0624,
+      "emptyAvg": 0.0622,
       "empty_n": 65,
-      "empty_sum": 4.0536,
-      "mismatch": 1,
+      "empty_sum": 4.0445,
+      "mismatch": 0,
       "n": 65,
       "no_desc": 0,
       "preview": 65,
@@ -21960,9 +21960,9 @@
     },
     "舟山市退役军人事务局": {
       "all_empty": 1,
-      "emptyAvg": 0.0379,
+      "emptyAvg": 0.047,
       "empty_n": 11,
-      "empty_sum": 0.4167,
+      "empty_sum": 0.5167,
       "mismatch": 0,
       "n": 11,
       "no_desc": 0,
@@ -25657,12 +25657,12 @@
     "长兴县卫生健康局": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 5,
+      "empty_n": 10,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 11,
       "no_desc": 0,
-      "preview": 5,
+      "preview": 10,
       "stopped": 11
     },
     "长兴县司法局": {
@@ -25723,12 +25723,12 @@
     "长兴县太湖图影管委会": {
       "all_empty": 0,
       "emptyAvg": 0.0,
-      "empty_n": 1,
+      "empty_n": 2,
       "empty_sum": 0.0,
       "mismatch": 0,
       "n": 2,
       "no_desc": 0,
-      "preview": 1,
+      "preview": 2,
       "stopped": 1
     },
     "长兴县太湖街道": {
@@ -27536,45 +27536,45 @@
       "stopped": 0
     }
   },
-  "claimedCycleOverdue": 2868,
+  "claimedCycleOverdue": 2867,
   "declaredSource": {
-    "detail": 24395
+    "detail": 24397
   },
-  "emptyRateMean": 0.0574,
+  "emptyRateMean": 0.0573,
   "emptyRateMedian": 0.0,
-  "emptyRateOver30": 892,
+  "emptyRateOver30": 895,
   "emptyRateP90": 0.2,
-  "lagMedianDays": 129,
+  "lagMedianDays": 130,
   "lagOver365Days": 6365,
-  "lagOver90Days": 13977,
+  "lagOver90Days": 13974,
   "mismatchKinds": {
-    "一致": 21656,
+    "一致": 21748,
     "仅命名不一致": 3,
-    "列数不一致": 679,
+    "列数不一致": 669,
     "字段集合不一致": 8,
-    "无样例": 2049
+    "无样例": 1969
   },
   "noColumnList": 129,
   "noDescription": 130,
-  "schemaMismatch": 690,
+  "schemaMismatch": 680,
   "schemaNoBasis": false,
   "schemaTautology": false,
-  "stoppedUpdate": 9036,
+  "stoppedUpdate": 9042,
   "timeliness": {
-    "decided": 12747,
-    "overdue": 2868,
-    "total": 24395,
-    "undecided": 11648,
+    "decided": 12735,
+    "overdue": 2867,
+    "total": 24397,
+    "undecided": 11662,
     "undecidedByReason": {
       "bad-date": 1,
       "no-cycle": 1,
-      "no-threshold": 9762,
-      "no-update-time": 2,
-      "unknown-cycle": 1882
+      "no-threshold": 9649,
+      "no-update-time": 134,
+      "unknown-cycle": 1877
     },
     "undecidedByWriting": {
       "(未声明)": 1,
-      "-1": 4231,
+      "-1": 4233,
       "0": 13,
       "01": 47,
       "10": 32,
@@ -27582,6 +27582,7 @@
       "180": 273,
       "2": 10,
       "3": 39,
+      "365": 8,
       "4": 9,
       "5": 8,
       "6": 629,
@@ -27589,24 +27590,24 @@
       "90": 598,
       "999": 3836,
       "不定期": 532,
-      "不更新": 969,
+      "不更新": 973,
       "分钟级": 6,
       "小时级": 7,
       "每半年": 52,
       "每季度": 144,
       "每年，年底": 1
     },
-    "withinCycle": 9879
+    "withinCycle": 9868
   },
   "updateCycle": {
-    "-1": 4231,
+    "-1": 4233,
     "1": 1883,
     "30": 1766,
     "365": 7279,
     "6": 629,
     "999": 3836,
-    "不更新": 969,
-    "每年": 1282
+    "不更新": 973,
+    "每年": 1278
   },
-  "withPreview": 20255
+  "withPreview": 20337
 }

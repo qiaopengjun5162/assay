@@ -57,7 +57,7 @@ GATES=(
   "check-web-layers|selftest|门禁自带 --selftest：views / ui / state 各新增一处 web_sys、纯函数层引 Leptos、ui 反向依赖，十一组样本都要红"
   "check-web-platform|selftest|门禁自带 --selftest：views / ui / state 各塞一处 web_sys 或裸 window/document/localStorage 都得红、命中数与建议要对，注释 / 字符串 / 已走 platform 的写法不误杀"
   "web-coverage|selftest|门禁自带 --selftest：跌破地板 / 整目录消失 / 零可计行 / 空表 / 单条地板抬到 100 都要红，边界与真实测量不误杀"
-  "web-budget|selftest|门禁自带 --selftest：恰好等于预算放过、超 1 字节 / wasm / css / data.json 超限各判红，零字节不除零，超限样本必须打出 FAIL 标记"
+  "web-budget|selftest|门禁自带 --selftest：恰好等于预算放过、超 1 字节 / wasm / css / data.json 超限各判红，零字节不除零，超限样本必须打出 FAIL 标记；CSS 产物不是 1 份也要红（拼接静默跳过的唯一可见信号）"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
   "check-pr-target|selftest|门禁自带 --selftest：7 组输入里 4 组非法必须红（本地无 base 时实跑跳过）"
   "test|tool|nextest：一条测试失败即红"

@@ -12,7 +12,7 @@
 
 ![数验 Assay 模块架构：输入层三个适配器 → crates/core 四层模块 → cli/api/web 单向依赖，四条纯度边界由 just check-arch 机核](architecture-modules.svg)
 
-同一套事实的另一种切法：首页那张流程概念图，讲的是取数 → 判定 → 存证 → 证明 → 发布 这条链，
+同一套事实的另一种切法：首页那张流程概念图，讲的是取数 → 判定 → 存证 → 证明 → 发布这条链，
 不讲模块边界，两者不可替换。
 
 ![数验 Assay 流水线概念图：Rust 采集 → 确定性规则判定 → 证据包与 Lean 定理 → 静态前端](architecture.svg)

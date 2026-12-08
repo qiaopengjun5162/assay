@@ -210,6 +210,14 @@ jobs:
   # 只表示「我声明」，不表示「CI 在测」——声明不测等于没声明。
   # `--locked` 是关键：查的是我们真正发布的那套依赖，而不是让老工具链
   # 自己解析出另一套更旧的。
+  #
+  # ⚠️ 2026-12-08 实测：光 `dtolnay/rust-toolchain` 装 1.88.0 还不够。
+  # 仓库根的 `rust-toolchain.toml`（channel = stable）是更高优先级的
+  # active-toolchain override，会把 `rustup default 1.88.0` 覆盖掉——
+  # rustup 日志原话：stable "currently in use (overridden by .../rust-toolchain.toml)"。
+  # 于是 `cargo check`（不带 +）其实在 stable 上跑，这个 job 名「真编一次」是假的。
+  # 修法：显式 `cargo +1.88.0`——+toolchain 是 override 链里最高优先级，
+  # 压过 rust-toolchain.toml。演讲依据：RustChinaConf 2026 BV11TkBzgEoR。
   msrv:
     name: msrv · 1.88 真编一次
     runs-on: ubuntu-latest
@@ -225,7 +233,7 @@ jobs:
           key: msrv
 
       - name: 最低支持版本检查
-        run: cargo check --locked -p assay-core -p assay -p assay-api --all-features
+        run: cargo +1.88.0 check --locked -p assay-core -p assay -p assay-api --all-features
 
   # 地板存在的意义：让「能自动验证的那部分」不会悄悄烂掉。
   # 一次测量出两个数、两个地板：逻辑主体（core+cli）76.88% → 74，

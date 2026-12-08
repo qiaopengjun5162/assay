@@ -14,7 +14,7 @@
 <!-- PROGRESS:END -->
 
 > 上面这行是**后端任务图**（T001–T100）的计数。前端另有 100 项任务图（W001–W100，
-> `tasks/web_task_graph.json`），当前 44 / 100，剩 56 项，进度与依赖用
+> `tasks/web_task_graph.json`），当前 100 / 100，剩 0 项，进度与依赖用
 > `python3 scripts/web-task-graph.py --status` 看、明细见
 > `docs/WEB_TASK_GRAPH_100.md`。两张图分开算，别拿一行当全项目的进度。
 

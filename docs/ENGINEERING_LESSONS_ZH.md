@@ -299,10 +299,17 @@ CI 九关、axe 五视图 `violations=0` 全绿（当时站点只有五个视图
 **防复发：** 新增 CI job 时确认它继承了 workflow 级 `env: RUSTFLAGS: ""`；跨机构建或分发二进制时
 不能用 `native`。
 
+**外部佐证（native 依赖不止 CPU 指令集）：** Rustup maintainer 李根在 RustChinaConf 2026 演讲
+（BV11TkBzgEoR）提到，Rustup 下载站长期使用 `libcurl + OpenSSL`，OpenSSL 上游更新曾导致线上 CI
+崩溃，后迁移到纯 Rust 的 `rustls + reqwest`——维护节奏更快，也少了一类平台相关的隐式依赖。
+这说明「native C 库依赖」的 CI 风险不只在 `-C target-cpu=native`，TLS 库同样常见；引入新的
+native 依赖时按同一类风险审视。（本库 `target-cpu=native` / 下述 MSRV 两条都是本项目实测，
+此处只作外部认知框架补充，不是本项目已复现的故障。）
+
 **证据：** `.github/workflows/ci.yml` 顶部 `env` 注释；同一个坑 2026-10-29 在 `moonpub` 上
 真崩过一次（rustc 直接死）。
 
-### 「声明 MSRV」不等于「测过 MSRV」
+### 「声明 MSRV」不等于「测过 MSRV」，「装了 MSRV」也不等于「用了 MSRV」
 
 **现象：** README 写「Rust 1.85+」，README/CI 都这么用了很久，从没人验证。
 
@@ -317,6 +324,18 @@ rustc 1.88），1.88.0 通过。据此把 `rust-version` 定为 1.88，并加 `m
 `--locked` 必须留着：否则老工具链会自己解析出另一套更旧的依赖，测的就不是我们发布的东西。
 
 **证据：** `cargo +1.86.0 check --locked` 的报错清单；`.github/workflows/ci.yml` 的 `msrv` job。
+
+**2026-12-08 追加：装了 MSRV 也不等于用了 MSRV。** 上面加的 `msrv` job 用
+`dtolnay/rust-toolchain@master` 装 1.88.0 并 `rustup default 1.88.0`，命令却是裸的
+`cargo check --locked`。实测（CI run 48,006,822,993 的 job 日志）rustup 自报：
+`toolchain 'stable-...' is currently in use (overridden by '.../rust-toolchain.toml')`。
+根因是 active toolchain 由多级 override 动态决定，仓库根 `rust-toolchain.toml`（`channel = "stable"`）
+优先级高于 `rustup default`——名字叫「1.88 真编一次」的 job 一直在 stable 上编。本机复现同构：
+设 `rustup default 1.88.0` 后，仓库根 `rustc --version` 仍是 stable，只有 `cd /tmp` 才是 1.88.0。
+**修复：** 命令改成 `cargo +1.88.0 check --locked`（`+toolchain` 是 override 链最高优先级，
+压过 `rust-toolchain.toml`），并在 job 上方留注释记录根因。**防复发：** 判断「job 真用了某版本」
+不能只看装了什么，要看 `rustup show active-toolchain` / `rustc --version` 的实际解析结果；
+知识来源见 RustChinaConf 2026 李根《揭秘 Rustup》讲的 active toolchain 五级 override。
 
 ### 改了项目路径后，llvm-cov 会把旧产物算进来
 

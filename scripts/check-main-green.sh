@@ -29,6 +29,7 @@
 #
 # 什么时候跑：同步 PR 合入之后、点火发版之前各一次（docs/RELEASE_CHECKLIST.md 第 3 节）。
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

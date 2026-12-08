@@ -13,6 +13,7 @@
 #   ./scripts/check-safe-id.sh --root DIR  # 指定仓库根（自测用）
 # 退出码：0 = 两端一致；1 = 规则漂移；2 = 解析不到规则（源码格式变了）。
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -169,6 +170,9 @@ def selftest() -> int:
             write_fixture(root, overrides)
             for rel in deleted:
                 (root / rel).unlink()
+            # 预期内的 FAIL 与真红在流式输出里长得一样，先说明这一段是自测场景。
+            if want_rc != 0:
+                print(f"── 自测 {i + 1}/{len(cases)}：{name}（下面这行 FAIL 是预期内的）", file=sys.stderr)
             rc = scan(root)
             ok = rc == want_rc
             print(f"  {'PASS' if ok else 'FAIL'}  {name}：期望 rc={want_rc}，实际 rc={rc}")

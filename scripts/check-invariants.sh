@@ -12,6 +12,7 @@
 #   bash scripts/check-invariants.sh --root DIR   # 指定仓库根（自测用）
 # 退出码：0 = 全部对齐；1 = 有不变量没被守住；2 = 输入缺失或格式变了。
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

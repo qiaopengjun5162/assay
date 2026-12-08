@@ -192,13 +192,13 @@
 | ② 证据 | 同页底部「证据包」——这个数对应的那份原始响应 | `web/evidence/<证据键>/detail.json` + `preview.json`，只此一份，不重抓 | 打开，那几行就在里面 |
 | ③ 字节 | 页上印的 SHA-256 + 「浏览器里重算」徽标 | 同上两份文件 | 点按钮，或 `shasum -a 256` 重算，与页上一致即同一份字节 |
 | ④ 规则 | 页底登记表：命中哪几条、阈值多少 | `crates/core/src/checks.rs` 一张表（全项目只出现一次） | `grep` 规则 id，看阈值与判定 |
-| ⑤ 证明 | PASS 徽标 → 该数据集那条定理 | `web/TopProofs.lean`（10,767 条） | `just proofs file=web/TopProofs.lean`，内核复核 |
+| ⑤ 证明 | PASS 徽标 → 该数据集那条定理 | `web/TopProofs.lean`（10,767 条） | `just proofs web/TopProofs.lean`，内核复核 |
 
 ```bash
 # 从页面上任一数据集的证据键出发，三行走到黑
 shasum -a 256 web/evidence/<证据键>/detail.json web/evidence/<证据键>/preview.json
 grep -n "empty_0_1" web/TopProofs.lean      # 定理钉的是同一份 rows_0
-just proofs file=web/TopProofs.lean         # 10,767 条全过一遍，内核复核
+just proofs web/TopProofs.lean            # 10,767 条全过一遍，内核复核
 ```
 
 > 一句话：**「追到底不是『再信我一次』，是同一个数被 Rust 规则线和 Lean 内核各算了一遍。」**

@@ -486,6 +486,14 @@ pub mod detail {
     pub const PROOF_SHA_PRE: &str = "快照 SHA-256 ";
     pub const PROOF_LINK: &str = "查看证明详情 →";
 
+    /// 没有定理的那几条：这一段仍然在，但换成人话讲清为什么，不摆 PASS。
+    /// 覆盖面由调用方给：它随跑批变，写死一个数就是下一条要分叉的口径。
+    pub fn no_proof_hint(done: usize) -> String {
+        format!(
+            "这条没进证明覆盖榜（本批能证的 {done} 条）：要么排在覆盖范围之外，要么平台只给了表头、没有数据行——没有可证的命题，不是漏做。"
+        )
+    }
+
     /// 页内复核按钮的四态。
     pub const VERIFY_IDLE: &str = "只读本页静态文件，不发任何写请求。";
     pub const VERIFY_RUNNING: &str = "取原始字节中…";

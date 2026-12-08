@@ -1,6 +1,6 @@
 {
-  "capturedAt": "2026-12-08T02:13:23+08:00",
-  "sourceCommit": "f093396",
+  "capturedAt": "2026-11-18",
+  "sourceCommit": "0cd5e57",
   "schemaVersion": 1,
   "fields": [
     "audited",
@@ -15,15 +15,15 @@
     "emptyRateP90",
     "lagMedianDays"
   ],
-  "audited": 24295,
-  "withPreview": 20212,
-  "schemaMismatch": 689,
-  "stoppedUpdate": 8998,
-  "claimedCycleOverdue": 288,
-  "allEmptyColumnDatasets": 4784,
+  "audited": 24322,
+  "withPreview": 19830,
+  "schemaMismatch": 1284,
+  "stoppedUpdate": 8843,
+  "claimedCycleOverdue": 2940,
+  "allEmptyColumnDatasets": 3976,
   "noColumnList": 129,
-  "emptyRateOver30": 888,
+  "emptyRateOver30": 1097,
   "emptyRateMedian": 0.0,
   "emptyRateP90": 0.2,
-  "lagMedianDays": 165
+  "lagMedianDays": 115
 }

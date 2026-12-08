@@ -1326,25 +1326,37 @@ f.onload = async () => {
         ck('Enter 跳到候选那一条的详情页', false, 'hash=' + w.location.hash);
       }
       // 入口按钮那条：点开、Esc 关、焦点回来。
-      const opener = doc.querySelector('#command-open');
-      if (!opener) {
+      //
+      // 节点要**每次现取**：上一句 Enter 刚把页面换成详情，Leptos 会重建顶栏，
+      // 先取到的按钮可能已经不在 DOM 里，`.click()` 不会冒泡到处理器，面板打不开。
+      // 没开就再点一次——第一次点在一个正被替换的节点上，不是页面坏了。
+      const openerEl = () => doc.querySelector('#command-open');
+      const waitPanel = async (tries = 60) => {
+        for (let i = 0; i < tries; i++) { if (modal() && modal().open) return true; await sleep(150); }
+        return false;
+      };
+      const clickOpener = async () => {
+        const b = openerEl();
+        if (!b) return false;
+        b.focus();
+        b.click();
+        return await waitPanel();
+      };
+      if (!openerEl()) {
         ck('页面上有命令面板的入口按钮', false, '没有 #command-open');
+      } else if (await clickOpener() || await clickOpener()) {
+        const b = openerEl();
+        ck('点入口按钮也能打开，且按钮指认它控制的面板',
+           (b.getAttribute('aria-expanded') || 'false') === 'true' &&
+             (b.getAttribute('aria-haspopup') || '') === 'dialog',
+           'expanded=' + b.getAttribute('aria-expanded') +
+           ' haspopup=' + b.getAttribute('aria-haspopup'));
+        modal().dispatchEvent(new KEY('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await sleep(300);
+        ck('Esc 关掉面板并把焦点还回入口按钮', !modal().open && doc.activeElement === openerEl(),
+           'open=' + modal().open + ' focus=' + (doc.activeElement.id || doc.activeElement.nodeName));
       } else {
-        opener.focus();
-        opener.click();
-        if (await until(() => !!modal() && modal().open, '按钮打开的命令面板')) {
-          ck('点入口按钮也能打开，且按钮指认它控制的面板',
-             (opener.getAttribute('aria-expanded') || 'false') === 'true' &&
-               (opener.getAttribute('aria-haspopup') || '') === 'dialog',
-             'expanded=' + opener.getAttribute('aria-expanded') +
-             ' haspopup=' + opener.getAttribute('aria-haspopup'));
-          modal().dispatchEvent(new KEY('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-          await sleep(300);
-          ck('Esc 关掉面板并把焦点还回入口按钮', !modal().open && doc.activeElement === opener,
-             'open=' + modal().open + ' focus=' + (doc.activeElement.id || doc.activeElement.nodeName));
-        } else {
-          ck('点入口按钮也能打开，且按钮指认它控制的面板', false, '面板没开');
-        }
+        ck('点入口按钮也能打开，且按钮指认它控制的面板', false, '面板没开');
       }
     } else {
       ck('快捷键打开命令面板，标题是「跳到」', false, '面板没开');

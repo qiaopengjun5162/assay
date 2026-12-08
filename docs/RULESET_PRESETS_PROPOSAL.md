@@ -113,4 +113,4 @@ assay checks --ruleset hard-facts --json --items out/items.jsonl                
 ```
 
 换规则集不影响评分与排名——它改变的是"这次检查看哪几项"，不是"同一批数据排出不同名次"。
-线上榜单始终用 `default`，与 4,970 条定理和 500 份证据同一口径。
+线上榜单始终用 `default`，与 10,767 条定理和 500 份证据同一口径。

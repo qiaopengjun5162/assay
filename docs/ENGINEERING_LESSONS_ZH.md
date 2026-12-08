@@ -1309,7 +1309,7 @@ QUIC 网关 593 段、Rustup 598 段，均 0 段低置信）后逐条对照。�
 **现象：** 一个门禁全绿的发布同步 PR 合并之后，**下一个**推到主干的 PR 在
 `commits · Conventional Commits` 上报红，而它自己那条 PR 上的同一检查是绿的；
 红的那条提交与它无关，是上一次合并留在 main 侧的历史。实测两次同名的检查
-同时出现：run 47,846,186,097（`pull_request` 事件）SUCCESS、run 47,846,171,558
+同时出现：`run 47846186097`（`pull_request` 事件）SUCCESS、`run 47846171558`
 （`push` 事件）FAILURE，日志里点名的是
 
 ```

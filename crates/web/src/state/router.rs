@@ -96,6 +96,14 @@ const ROUTES: &[Spec] = &[
     },
 ];
 
+/// 只读别名：地址能解析进来，但 `route_to_hash` 永远只拼规范地址。
+///
+/// `views/dashboard.rs` 渲染的是 `#/depts`——**文件名与路由名不同字**，读者按
+/// 文件名敲 `#/dashboard` 会落到 404。别名把这种「按文件名猜」的旧地址接住，
+/// 但**只进不出**：它不进 `ROUTES`（那张表的覆盖门禁要求一个视图一行），
+/// `place()` 不认它，所以「一个视图一个地址」不被破坏，也不多出第二个规范地址。
+const ALIASES: &[(&str, Route)] = &[("dashboard", Route::Depts)];
+
 impl Spec {
     /// 表里的段名，拼接时用它（而不是调用方手里另抄的一份）。
     fn seg(&self) -> &'static str {
@@ -136,6 +144,10 @@ impl Route {
 pub(crate) fn parse_route(hash: &str) -> Route {
     let h = hash.trim_start_matches('#').trim_start_matches('/');
     let path = h.split('?').next().unwrap_or("");
+    // 别名先查：它只是把「按文件名猜的旧地址」接住，最终仍落到表里那条规范视图。
+    if let Some((_, route)) = ALIASES.iter().find(|(from, _)| *from == path) {
+        return route.clone();
+    }
     for spec in ROUTES {
         let raw = match spec.shape {
             Shape::Exact(seg) if path == seg => Some(""),
@@ -356,6 +368,19 @@ mod tests {
         assert_eq!(route_to_hash(&Route::Proofs), "#/proofs");
         assert_eq!(route_to_hash(&Route::Checks), "#/checks");
         assert_eq!(route_to_hash(&Route::Compare), "#/compare");
+    }
+
+    /// 按文件名猜的旧地址（`#/dashboard`）接住到部门索引，但**只进不出**：
+    /// 拼回去仍是规范地址 `#/depts`，别名不产生第二个地址。
+    #[test]
+    fn file_name_guess_alias_parses_but_never_renders() {
+        assert_eq!(parse_route("#/dashboard"), Route::Depts);
+        assert_eq!(parse_route("#/dashboard?dp=2"), Route::Depts);
+        // 只进不出：规范地址只有一条。
+        assert_eq!(route_to_hash(&Route::Depts), "#/depts");
+        // 别名是精确整段，不连带吃掉别的形状。
+        assert_eq!(parse_route("#/dashboards"), Route::NotFound);
+        assert_eq!(parse_route("#/dashboard/"), Route::NotFound);
     }
 
     /// 404 没有自己的地址，退回首页——总得能打开点什么。

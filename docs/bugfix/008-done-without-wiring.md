@@ -51,6 +51,8 @@
   没渲染的东西不在扫描域里，永远绿。
 - 未发出去的坏东西：无。这些模块本来就没上线，用户看到的一直是旧行为。
 - 但有一个真实代价被低估了：**首屏 CSS 里有 14,442 B（gzip）在为渲染不出来的东西买单**。
+  （它的性质不是「该清的垃圾」，而是「已写完两层、缺中间一层的设计投入」，见下文
+  「判错的第三处」；这句只讲当下体积，不构成删它的理由。）
   产物 `crates/web/dist/style/` 实测，这些样式表的类名在 wasm 里一个都不存在：
 
   | 样式表 | 原始 | gzip | 归属 |
@@ -101,8 +103,10 @@
 `tasks/web_task_graph.json` 里九项 `status: done → doing`，分两步：提交 `512a6ecb` 先改
 W034 / W042 / W050 / W060 / W061 五项，本次用产物判据补 W057 / W058 / W059 / W070 四项。
 `scripts/web-task-graph.py --sync` 重写 `docs/WEB_TASK_GRAPH_100.md` 的生成块
-（已完成 100 → 91，待办 0 → 9）。不改验收条款、不删代码、不动 `const _` 引用块、
-也不从 `main.css` 里摘掉那八张死样式表——那几件事是后续的功能决策，不是这次的止血。
+（已完成 100 → 91，待办 0 → 9）。不改验收条款、不删代码、不动 `const _` 引用块，
+也不从 `main.css` 里摘掉那八张样式表。摘 CSS 看着能立刻省 14.4 KB，但它是渲染层的
+设计规格（见「判错的第三处」）——摘掉后接回来要连类名契约一起重写，省下的字节是
+拿返工换的。这几件事都是后续的功能决策，不是这次的止血。
 
 ### 核对过程中自己判错的一项
 
@@ -121,7 +125,61 @@ crates/web/src/views/detail.rs:355  <SchemaCompare row=r.clone() />
 这一步直接跳过了它。
 
 那一轮净结果是五项 doing，但成员换掉一个。判据从「读注释」换成「实测符号」才对得上；
-本轮再往前一步，从「实测符号」换成「实测产物」，才把 charts 那几项分开。
+本轮再往前一步，从「实测符号」换成「实测产物」，才把「页面上有没有这个图」分开。
+但产物判据到不了「该补的是哪一层」——那要靠第三层，见下。
+
+### 判错的第三处：把「缺渲染层」读成「缺接线」
+
+九项定性完之后我给出一条建议：「那三项的组件已经写好了，缺的只是一根线」。
+**这句是错的**，而且错得会误导排期。逐个模块数三个渲染层信号
+（`#[component]` / `impl IntoView` / `view!`）后，九项分成两类：
+
+| 类 | 任务 | 模块 | 三个计数 |
+|---|---|---|---|
+| **A 有渲染层，只差调用** | W034 | `ui/virtual_list.rs` | 2 / 2 / 4 |
+| | W042 | `ui/preview_table.rs` | 1 / 2 / 11 |
+| | W050 | `views/checks.rs` | 1 / 1 / 8 |
+| | W061 | `ui/tooltip.rs` | 2 / 4 / 14 |
+| **B 根本没有渲染层** | W057 | `charts/heatmap.rs` | **0 / 0 / 0** |
+| | W058 | `charts/waterfall.rs` | 0 / 0 / 0 |
+| | W059 | `charts/scatter.rs` | 0 / 0 / 0 |
+| | W060 | `charts/a11y.rs` | 0 / 0 / 0 |
+| | W070 | `ui/scrollspy.rs` | 0 / 0 / 0 |
+
+B 类只有按 CSS 规格写好的数据与几何函数：`heatmap.rs` 是 `tone()` → `Tone` →
+`Tone::class()`，`scatter.rs` 是 `density_class()`，`waterfall.rs` 是 `build()` /
+`layout()`，`scrollspy.rs` 是 `should_show()` / `active_index()` / `href()`。
+它们与样式表是一对一的设计契约，实测逐字对得上：
+
+```rust
+// charts/heatmap.rs:121  Tone::class()
+Self::Missing => "heatmap__cell--missing",
+Self::L1      => "heatmap__cell--l1",      // heatmap.css 里 .heatmap__cell--l1 … --l5 全在
+
+// charts/scatter.rs:211  density_class()
+0 | 1  => "chart-scatter__pt--d1",
+4..=7  => "chart-scatter__pt--d3",         // scatter.css 25 个类名，含 __pt--no-lag / __swatch / __rail / __slot
+```
+
+所以那八张「死样式表」不是遗留垃圾，**是渲染层的规格说明书**：数据层与样式层已按
+同一份规格各写完一半，缺的是中间的 `view!`。摘掉 CSS 等于把已投入的一半设计扔掉，
+接回来时不但要写渲染，还要重新设计一遍类名契约。
+
+这条也顺带推翻了我同期另一句建议——「按『被否掉的实验不留树』撤掉 `scatter.rs` /
+`heatmap.rs` / `waterfall.rs` 那批」：这三个模块正是本轮刚判为「必须接上」的
+W059 / W057 / W058 的实现本体，撤掉等于把刚转 doing 的三项变成从零重写。
+真正可以按「不留树」处置的，只有功能已经由手写实现上线、且 accept 已满足的那批
+（W054 `Donut`、W055 `BarRow`、W056 `Bin`、W053 `line.rs`）——而且它们同样没有
+`view!`，废弃的是数据模型 struct 而非渲染层，撤之前得先确认 `charts/mod.rs` 的
+几何函数没在引用它们。
+
+**这一列不能自己完成判断。**实测第二轨 18 个模块全是 `0/0/0`，而其中大部分本来
+就不该有渲染层：CSS 守卫（`tokens` / `typography` / `layout` / `motion` /
+`elevation` / `palette` / `fonts` 靠 `@font-face` 与 CSS 变量生效）、工具层
+（`select::highlight` / `state::router`），以及图在页上但视图改用手写的真 done
+（`charts/donut` / `bars` / `axis` / `scale`）。分开「设计如此」与「缺活」靠的还是
+accept 要不要页面可见，不是计数。这一列的价值只有一处：把「要先写一整层 `view!`」
+从「接一根线」里拆出来，别让排期按错的量级拍。
 
 ## 防复发
 

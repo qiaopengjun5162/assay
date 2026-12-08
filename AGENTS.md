@@ -125,6 +125,11 @@
     这套 Hinnant 算法曾在两处逐字复刻，改一处不会编译报错，产物门禁也只看结果集合。
     `check-invariants` 的 `unique` 禁止第二份，闰年 / 世纪边界有往返测试，
     `days_between` 有迁移前 golden 值钉住行为。见 D60。
+15. **CSV 解析与快照编解码各只有一处实现**：业务侧 CSV 直连（`csv_source`）的
+    `parse_csv` 与存证快照的 `raw_table::encode` 各只有 `raw_table.rs` / `csv_source.rs`
+    一份；`fixture` / `news` / `csv` 三个本地源都复用同一份 `raw_table` 契约，
+    `rows_from_raw(preview_raw())` 必须与 `rows()` 逐字节相同（`source_contract` 守）。
+    再来一份 CSV 解析器或快照编码会让「证明的对象」与「存证的对象」悄悄分叉。
 
 ## 分层边界
 

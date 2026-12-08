@@ -490,6 +490,13 @@ pub(crate) fn list_view(
             <h2>{text::ONBOARD_TITLE}</h2>
             <p>{onboarding_copy().0}</p>
             <p>{onboarding_copy().1}</p>
+            // 把「本地跑」落到阶段一新接的 `--csv` 上：一行可直接照抄的命令 + 一句
+            // 衔接（export 导出、顶栏载入）。不另开上传口，只把 HOW 那句话变得可执行。
+            <p>
+                {text::ONBOARD_CSV_LEAD}
+                <code>{text::ONBOARD_CSV_CMD}</code>
+            </p>
+            <p>{text::ONBOARD_CSV_TAIL}</p>
             <p class="onboarding-links">
                 <a href="https://github.com/qiaopengjun5162/assay/blob/main/docs/USER_GUIDE_ZH.md"
                    target="_blank" rel="noopener">{text::ONBOARD_GUIDE}</a>
@@ -1063,6 +1070,17 @@ mod tests {
         assert!(
             !what.contains("不能输") && !what.contains("没有输入"),
             "不能再说网页没有输入口——顶栏明明有载入按钮"
+        );
+        // 新增的 CSV 一行：命令得跟 CLI 真实开关逐字一致（改一边忘另一边，
+        // 页面就会印出一条跑不通的命令），且同样不许说「上传」。
+        assert_eq!(
+            text::ONBOARD_CSV_CMD,
+            "assay check --csv your.csv",
+            "命令字面必须对得上阶段一接的 --csv 开关"
+        );
+        assert!(
+            !text::ONBOARD_CSV_LEAD.contains("上传") && !text::ONBOARD_CSV_TAIL.contains("上传"),
+            "引导新文案也不能出现「上传」"
         );
     }
 

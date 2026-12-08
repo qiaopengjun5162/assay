@@ -8,9 +8,10 @@ use crate::gates::{
 };
 use crate::make_source;
 use crate::make_source_with_baseline;
+use crate::resolve_csv;
 use crate::serve::serve;
 use crate::term::print_checks;
-use crate::{Cli, Command};
+use crate::{Cli, Command, CsvOptions};
 use assay_core::model::EvidenceEntry;
 use assay_core::{
     aggregate, audit, diff, drift, eval, evidence, explain, export, field_baseline, history, pack,
@@ -231,7 +232,19 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             limit,
             resume,
             allow_thin_catalog,
-        } => cmd_audit(source, out, threads, limit, resume, allow_thin_catalog)?,
+            csv,
+        } => {
+            let (source, csv_opts) = resolve_csv(source, csv)?;
+            cmd_audit(
+                source,
+                out,
+                threads,
+                limit,
+                resume,
+                allow_thin_catalog,
+                csv_opts,
+            )?
+        }
         cmd @ Command::Check { .. } => cmd_check(source, out, cmd)?,
         Command::Report => {
             let summary = aggregate::aggregate(
@@ -249,7 +262,8 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             top,
             threads,
             probe,
-        } => cmd_explain(source, out, top, threads, probe)?,
+            provider,
+        } => cmd_explain(source, out, top, threads, probe, provider)?,
         Command::Evidence { top, threads } => cmd_evidence(source, out, top, threads)?,
         Command::Prove { top } => cmd_prove(source, out, top)?,
         cmd @ Command::Export { .. } => cmd_export(source, out, cmd)?,
@@ -398,8 +412,9 @@ fn cmd_audit(
     limit: usize,
     resume: bool,
     allow_thin_catalog: bool,
+    csv: CsvOptions,
 ) -> assay_core::Result<()> {
-    let client = make_source(source.as_deref())?;
+    let client = make_source_with_baseline(source.as_deref(), None, csv)?;
     let o = audit::audit(
         &audit::AuditOptions {
             ids: None,
@@ -431,10 +446,14 @@ fn cmd_check(source: Option<String>, out: String, command: Command) -> assay_cor
         id_file,
         prove,
         resume,
+        csv,
     } = command
     else {
         unreachable!("run 的 match 保证变体匹配")
     };
+
+    // `--csv` 简写在这一步展开成 `csv:` source 规格 + 结构化选项，与 `--source` 互斥。
+    let (source, csv_opts) = resolve_csv(source, csv)?;
 
     // `--id` 与 `--id-file` 叠加：两边都按顺序收集，重复的只留一份
     // （重复不影响判定，但会让人以为「传了两遍就会查两遍」）。
@@ -486,7 +505,8 @@ fn cmd_check(source: Option<String>, out: String, command: Command) -> assay_cor
                 "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
             ))
         })?;
-        let client = make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
+        let client =
+            make_source_with_baseline(source.as_deref(), field_baseline.as_deref(), csv_opts)?;
         let o = audit::audit(
             &audit::AuditOptions {
                 ids: (!ids.is_empty()).then(|| ids.clone()),
@@ -747,9 +767,26 @@ fn cmd_explain(
     top: usize,
     threads: usize,
     probe: bool,
+    provider: Option<String>,
 ) -> assay_core::Result<()> {
+    // `--provider` 只在解释层生效（主管道不调 AI）；非法值当场报错并列可选，
+    // 不默默退回启发式——否则用户以为选了 DeepSeek，实际走的另一族协议。
+    let provider = match provider.as_deref() {
+        Some(s) => Some(assay_core::config::Provider::parse(s).ok_or_else(|| {
+            assay_core::Error::Other(format!(
+                "未知 --provider '{s}'，可选：{}",
+                assay_core::config::Provider::ALL
+                    .iter()
+                    .map(|p| p.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            ))
+        })?),
+        None => None,
+    };
     if probe {
-        let r = explain::probe()?;
+        let r = explain::probe(provider)?;
+        println!("提供商 {}", r.provider);
         println!("端点   {}", r.endpoint);
         println!("模型   {}", r.model);
         println!("协议   {}", r.protocol);
@@ -766,6 +803,7 @@ fn cmd_explain(
         out_dir: &out,
         top,
         threads,
+        provider,
     })?;
     println!(
         "解释层: {}/{} 条通过护栏，{:.1}s（模型 {}）",

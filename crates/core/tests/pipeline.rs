@@ -5,9 +5,17 @@
 
 use assay_core::api::{CatalogSource, DatasetMeta};
 use assay_core::audit::{audit, AuditOptions};
+use assay_core::csv_source::{CsvMapping, CsvMode, CsvSource};
 use assay_core::{aggregate, model::CatalogRecord};
 use std::collections::HashMap;
 use std::path::PathBuf;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("仓库根目录")
+}
 
 /// 假平台：直接返回**归一化**数据，不模拟任何一家平台的 JSON。
 ///
@@ -347,4 +355,84 @@ fn rerun_into_a_finished_dir_requires_explicit_resume() {
     )
     .unwrap();
     assert_eq!(resumed.audited, 0, "3 条都已完成，续跑不该重复写");
+}
+
+/// 业务侧 CSV 直连的端到端：真实 `CsvSource` 插进内核，audit → aggregate → report
+/// 一行不改下游就能跑通。这是「换平台只加一个源文件」结论的又一次实证（不变量 #5）。
+#[test]
+fn csv_source_flows_through_the_kernel() {
+    let root = repo_root();
+    let src = CsvSource::open(
+        &root.join("fixtures/csv-catalog-demo.csv"),
+        CsvMode::Catalog,
+        Some("我的目录"),
+        CsvMapping {
+            id: Some("code".into()),
+            name: Some("title".into()),
+            dept: Some("dept".into()),
+            time: Some("updated".into()),
+            cycle: Some("cycle".into()),
+            desc: Some("summary".into()),
+        },
+    )
+    .unwrap();
+
+    let dir: PathBuf = std::env::temp_dir().join(format!("assay-csv-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.to_string_lossy().to_string();
+
+    let outcome = audit(
+        &AuditOptions {
+            ids: None,
+            resume: false,
+            allow_thin_catalog: false,
+            threads: 1,
+            limit: 0,
+            out_dir: out.clone(),
+        },
+        &src,
+    )
+    .unwrap();
+    assert_eq!(outcome.audited, 3);
+    assert_eq!(outcome.failed, 0);
+
+    let items = assay_core::audit::read_items(&format!("{out}/items.jsonl")).unwrap();
+    assert_eq!(items.len(), 3);
+    // catalog 模式：声明 = 全量表头(6)，实际 = 该行非空列 → 空部门/空周期的缺列可被检出。
+    let a2 = items.iter().find(|d| d.id == "A2").unwrap();
+    assert_eq!(a2.declared_cols, 6);
+    assert!(
+        a2.missing_fields.iter().any(|f| f == "dept"),
+        "空部门应进 missing_fields: {:?}",
+        a2.missing_fields
+    );
+    let a3 = items.iter().find(|d| d.id == "A3").unwrap();
+    assert!(
+        a3.missing_fields.iter().any(|f| f == "cycle"),
+        "空周期应进 missing_fields: {:?}",
+        a3.missing_fields
+    );
+    // desc 映射命中 summary 列，说明长度取自该列。
+    let a1 = items.iter().find(|d| d.id == "A1").unwrap();
+    assert_eq!(
+        a1.desc_len,
+        "这是一段足够长的说明文字用于体检".chars().count()
+    );
+
+    let summary = aggregate::aggregate(
+        &format!("{out}/items.jsonl"),
+        &format!("{out}/catalog_snapshot.json"),
+        &out,
+    )
+    .unwrap();
+    // 同口径：audited == items 条数 == summary 里的 audited。
+    assert_eq!(summary["audited"], 3);
+
+    let dest = format!("{out}/reports");
+    let rendered =
+        assay_core::single::render_top(&items, 10, &out, &dest, &HashMap::new()).unwrap();
+    assert_eq!(rendered.written, 3, "报告份数必须等于体检条数");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

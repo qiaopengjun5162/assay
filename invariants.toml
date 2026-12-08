@@ -180,3 +180,18 @@ witness = [
 ]
 # Hinnant 算法的特征行，全仓只允许出现一次。
 unique = ["let doy = (153 * mp + 2) / 5 + d - 1;"]
+
+[[invariant]]
+id = 15
+title = "CSV 解析与快照编解码各只有一处实现"
+kind = "auto"
+# 业务侧 CSV 直连与 fixture/news 共用同一份 raw_table 快照契约；再来一份
+# CSV 解析器或快照编码，会让「证明的对象」与「存证的对象」逐字节分叉而不报错。
+# source_contract 逐源核 rows 与 rows_from_raw(preview_raw) 是否同源。
+gates = ["test"]
+witness = [
+  "crates/core/src/raw_table.rs::encode",
+  "crates/core/src/csv_source.rs::parse_csv",
+  "crates/core/tests/source_contract.rs::csv_table_case",
+]
+unique = ["fn parse_csv(", "pub fn encode(table:"]

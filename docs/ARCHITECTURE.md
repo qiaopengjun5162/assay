@@ -734,6 +734,14 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   （`DeclaredOrigin::SampleHeader`），schema 三项因此是重言式——报告按「样例级」口径写，
   不把它当成「字段全对」的发现（T003）。接法是 `--source hzdata:`（与其他源一样的前缀
   路由，`make_source` 是唯一认源名单的地方）。
+- **喂自己的表**：`csv_source.rs` 的 `CsvSource` 是文件型源的新成员（继 `fixture_source.rs` 之后），
+  同样只实现那七个方法、跨边界只出归一化数据 + 原始字节。CSV 解析只有一个私有 `parse_csv`，
+  存证快照走 `raw_table` 的 `encode`/`parse`，与 `fixture`/`news` 同一份格式契约，
+  `rows_from_raw(preview_raw())` 与 `rows()` 逐字节同源（不变量 15）。两种语义：`table`
+  （整份 CSV = 一个数据集，表头行即 `DeclaredOrigin::SampleHeader` 的声明，schema 三条按重言式
+  如实标注）与 `catalog`（每行 = 一个数据集，靠 `--csv-*` 列映射喂超期 / 停更 / 说明太短）。
+  接法是 `--source csv:<path>` 及其简写 `--csv <path>`（与 `news:`/`hzdata:` 同层的前缀路由，
+  `make_source` 仍是唯一认源名单的地方，不做后缀嗅探）；纯 CLI/core，不碰 `crates/web`（见 D120）。
 - **加指标**：在 `Dataset` 增加字段 → `audit` 计算 → `aggregate` 统计 → `export` 透出 → 前端展示。
 - **扩证明**：`prove --top N`。实测（2026-11-18，M2 Pro，D23）：
   500 条 → 4,970 定理 / 19.7 s / 421K，其中 **391 个数据集可证**——另 109 个平台只返回表头、

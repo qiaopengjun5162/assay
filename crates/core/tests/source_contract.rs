@@ -30,6 +30,7 @@
 //! 那部分由 `hzdata_source` / `api` 的模块内单测覆盖。
 
 use assay_core::api::{CatalogSource, Client, DatasetMeta, DeclaredOrigin};
+use assay_core::csv_source::{CsvMapping, CsvMode, CsvSource};
 use assay_core::fixture_source::FixtureSource;
 use assay_core::hzdata_source::HzdataSource;
 use assay_core::model::{CatalogRecord, EvidenceRequest};
@@ -63,9 +64,52 @@ fn sources() -> Vec<SourceCase> {
     vec![
         fixture_case(&root),
         news_case(&root),
+        csv_table_case(&root),
+        csv_catalog_case(&root),
         zj_case(),
         hzdata_case(),
     ]
+}
+
+/// `CsvSource` Table 模式：整份 CSV = 一个数据集（本地文件源，非网络）。
+fn csv_table_case(root: &Path) -> SourceCase {
+    let src = CsvSource::open(
+        &root.join("fixtures/csv-table-demo.csv"),
+        CsvMode::Table,
+        None,
+        CsvMapping::default(),
+    )
+    .expect("CSV table 源必须能打开");
+    let known_ids = ids_owned(&src.catalog_all(1).expect("CSV table 目录"));
+    SourceCase {
+        name: "csv(table)",
+        src: Box::new(src),
+        known_ids,
+    }
+}
+
+/// `CsvSource` Catalog 模式：每行 = 一个数据集，列名映射进 CatalogRecord。
+fn csv_catalog_case(root: &Path) -> SourceCase {
+    let src = CsvSource::open(
+        &root.join("fixtures/csv-catalog-demo.csv"),
+        CsvMode::Catalog,
+        Some("CSV 目录源"),
+        CsvMapping {
+            id: Some("code".into()),
+            name: Some("title".into()),
+            dept: Some("dept".into()),
+            time: Some("updated".into()),
+            cycle: Some("cycle".into()),
+            desc: Some("summary".into()),
+        },
+    )
+    .expect("CSV catalog 源必须能打开");
+    let known_ids = ids_owned(&src.catalog_all(1).expect("CSV catalog 目录"));
+    SourceCase {
+        name: "csv(catalog)",
+        src: Box::new(src),
+        known_ids,
+    }
 }
 
 fn fixture_case(root: &Path) -> SourceCase {
@@ -502,7 +546,7 @@ fn assert_source_contract(src: &dyn CatalogSource, known_ids: &[&str]) {
                 at("provenance"),
                 req.method
             );
-            let absolute = ["http://", "https://", "fixture://"]
+            let absolute = ["http://", "https://", "fixture://", "csv://"]
                 .iter()
                 .any(|p| req.url.starts_with(p));
             assert!(

@@ -145,13 +145,12 @@ r = next((x for x in rows if x["name"] == "票务线上交易明细信息"), Non
 print("|".join(str(r[k]) for k in ("declaredCols", "sampleCols", "lagDays", "score")) if r else "MISSING")
 PY
 )"
-WANT_MISMATCH="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["summary"]["schemaMismatch"])' "$BOARD")"
-# 计数要从 `items.jsonl` 数（榜只有前 500 条，接口的 total 是全量）。
-# `empty_rate` 在库里是 f32；SQL 判据是 `o.empty_rate > $6`（严格大于）。
-# 两边一样才算同口径：先按 f32 舍入、再用 `>` 比，入池条件沿用 pick_top 那条。
-WANT_MINEMPTY="$(python3 - "$OUT/items.jsonl" <<'PY'
-import json, struct, sys
-f32 = lambda v: struct.unpack("f", struct.pack("f", v))[0]
+# mismatch 的行当前全部入池（要判列数/字段差必须先有表头），所以拿 summary 的全量数
+# 碰巧对得上——但那是本批的数据特性、不是结构保证：有表头不等于 `hasPreview == 1`。
+# 跟 minEmpty 一样按入池口径数，换批后出现「有表头但没实拿到行」时 summary 会多算。
+# SQL 侧是 `o.schema_kind like '%不一致%'`：NoSample 与 Consistent 都不含这三个字。
+WANT_MISMATCH="$(python3 - "$OUT/items.jsonl" <<'PY'
+import json, sys
 n = 0
 for line in open(sys.argv[1], encoding="utf-8"):
     line = line.strip()
@@ -160,7 +159,35 @@ for line in open(sys.argv[1], encoding="utf-8"):
     r = json.loads(line)
     if not (r.get("hasPreview") == 1 or (r.get("sampleRows") or 0) > 0):
         continue
-    if f32(r.get("emptyRate") or 0.0) > 0.8:
+    dc, sc = r.get("declaredCols") or 0, r.get("sampleCols") or 0
+    if sc == 0:
+        continue
+    if dc == sc and not (r.get("missingFields") or []) and not (r.get("extraFields") or []):
+        continue
+    n += 1
+print(n)
+PY
+)"
+# 计数要从 `items.jsonl` 数（榜只有前 500 条，接口的 total 是全量）。
+# `empty_rate` 在库里是 f32；SQL 的判据是 `o.empty_rate > $6`（严格大于）。
+# 同口径要照抄**两侧的类型**：行值按 f32 舍入，阈值保持 f64 字面量——
+# `$6` 由驱动按 double 绑上去，Postgres 比较 real 与 double 时把行值提到 double，
+# 于是恰好 0.8 的那一行（f32 = 0.800000011920929 > 0.80000000000000004）**算进**。
+# 把阈值也 f32 化（`f32(0.8) > f32(0.8)`）就会漏掉它，本批实测差 1 行
+# （丽水经开区地下管网智慧监测系统-生产月统计信息）。
+WANT_MINEMPTY="$(python3 - "$OUT/items.jsonl" <<'PY'
+import json, struct, sys
+f32 = lambda v: struct.unpack("f", struct.pack("f", v))[0]
+THR = 0.8
+n = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if not line:
+        continue
+    r = json.loads(line)
+    if not (r.get("hasPreview") == 1 or (r.get("sampleRows") or 0) > 0):
+        continue
+    if f32(r.get("emptyRate") or 0.0) > THR:
         n += 1
 print(n)
 PY

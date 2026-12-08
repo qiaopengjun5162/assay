@@ -115,6 +115,35 @@ pub(crate) fn label_text(label: &str, missing: bool, hint: Option<&str>) -> Stri
     }
 }
 
+/// 滞后指标那条的标签：有分母就把它写进去。
+///
+/// 中位滞后与「超 90 天」只收「平台给了 `updateTime`」的条目。降级目录会把它算在
+/// 被削薄的样本上而数字照样漂亮（2026-12-08 那批 82% 没有时间戳，中位滞后看着
+/// 从 115 天涨到 165 天，其实只是换了分母）。分母进标签，读者就能自己判。
+///
+/// 老产物没有这两个字段时返回原标签，不拿别的数字凑——「不知道分母」和「分母是全部」
+/// 是两回事。
+pub(crate) fn lag_label(label: &str, sample: Option<u64>, pct: Option<f64>) -> String {
+    match (sample, pct) {
+        (Some(n), Some(p)) => format!(
+            "{label} · 样本 {} 条（{}）",
+            num::fmt_num(n),
+            num::pct_or_dash(Some(p))
+        ),
+        _ => label.to_string(),
+    }
+}
+
+/// 覆盖率低于判定线时把中性压成琥珀：分母本身就是这格的结论。
+///
+/// 没有判定线（老产物）就不标，宁可少说一句也不编一条线。
+pub(crate) fn lag_tier(base: Tier, pct: Option<f64>, floor: Option<f64>) -> Tier {
+    match (pct, floor) {
+        (Some(p), Some(f)) if p < f => Tier::Warn,
+        _ => base,
+    }
+}
+
 /// 比例 → 文案。分母为 0 与 NaN 印 `—`，绝不印 `0.0%`。转给 [`num::pct_or_dash`]。
 pub(crate) fn pct_text(v: Option<f64>) -> String {
     num::pct_or_dash(v)
@@ -208,6 +237,39 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 分母进标签：这一格最容易被「数字好看」骗过去。
+    ///
+    /// 130 天印在屏幕上，读者读作「这批普遍很旧」；实际是九千条里只有几十条带时间戳。
+    /// 分母一写，同一句话立刻变成「拿这点样本说的」。
+    #[test]
+    fn lag_label_carries_the_denominator() {
+        let out = lag_label("更新滞后中位数（天）", Some(8_324), Some(0.994));
+        assert_eq!(out, "更新滞后中位数（天） · 样本 8,324 条（99.4%）");
+    }
+
+    /// 老产物没有分母字段：标签原样，不许拿别的数字凑一个——
+    /// 「不知道分母」被写成「分母是全部」是另一种骗。
+    #[test]
+    fn lag_label_stays_plain_without_denominator() {
+        let label = "更新滞后中位数（天）";
+        assert_eq!(lag_label(label, None, None), label);
+        assert_eq!(lag_label(label, Some(10), None), label);
+    }
+
+    /// 分母塌了要把这格压成琥珀：数字看着正常，可用性已经变了。
+    #[test]
+    fn thin_sample_turns_the_tile_warn() {
+        assert_eq!(lag_tier(Tier::Quiet, Some(0.18), Some(0.9)), Tier::Warn);
+        assert_eq!(lag_tier(Tier::Quiet, Some(0.994), Some(0.9)), Tier::Quiet);
+    }
+
+    /// 没有判定线（老产物）就不标：宁可少说一句，也不在前端编一条线。
+    #[test]
+    fn no_floor_means_no_warn() {
+        assert_eq!(lag_tier(Tier::Quiet, Some(0.05), None), Tier::Quiet);
+        assert_eq!(lag_tier(Tier::Quiet, None, Some(0.9)), Tier::Quiet);
+    }
 
     /// `to_html` 走字符串渲染，不起浏览器；executor 接住就丢，免得一创建就 panic。
     struct DropExecutor;

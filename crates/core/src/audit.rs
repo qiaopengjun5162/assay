@@ -79,6 +79,11 @@ pub struct AuditOptions {
     /// 这就是 12-05 实际踩到的假绿（`audited=0` 但后面 30 条、671 条定理照旧）。
     /// 想重跑就换 `--out`，想续就跑加 `--resume`，不许默默替人决定。
     pub resume: bool,
+    /// 目录里 `updateTime` 覆盖率低于下限也照跑。
+    ///
+    /// 默认拒跑：降级目录会落一份「条数都对、滞后指标在被削薄的样本上算」的批次，
+    /// 事后只有 drift 能认出来。确有来源本身不带时间戳时，用这个显式放行。
+    pub allow_thin_catalog: bool,
 }
 
 /// 失败属于哪一类。**分开计数**，因为它们要三种不同的处置：
@@ -425,6 +430,37 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
         catalog.len()
     ));
     let catalog_total = catalog.len();
+
+    // 开跑之前先判这份目录能不能用。判在「目录已落盘、详情还没抓」这中间：
+    // 时间戳被抽掉的目录是「页数、条数都对」，只有把两条一起看才看得出来；
+    // 而跑到 aggregate 才发现时，二十来分钟已经花掉了。
+    let with_time = catalog
+        .iter()
+        .filter(|r| {
+            r.update_time
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        })
+        .count();
+    if catalog_total >= crate::checks::MIN_CATALOG_FOR_RATIO {
+        let ratio = with_time as f64 / catalog_total as f64;
+        if ratio < crate::checks::MIN_UPDATE_TIME_RATIO {
+            let msg = format!(
+                "目录降级：{catalog_total} 条里只有 {with_time} 条带 updateTime（{:.1}%，\
+                 低于 {}%）。滞后中位数与「超 90 天」会在这一小撮上算，看着像变好；\
+                 继续跑会落一份像样、但对不准的批次。\n\
+                 出路：平台恢复后换了 `--out` 重抓；平台本身就该大面积没有时间戳时，\
+                 加 `--allow-thin-catalog` 显式放行。",
+                ratio * 100.0,
+                crate::checks::MIN_UPDATE_TIME_RATIO * 100.0
+            );
+            if opts.allow_thin_catalog {
+                crate::ui::progress(format_args!("⚠ {msg}（已按 --allow-thin-catalog 放行）"));
+            } else {
+                return Err(Error::Unusable(msg));
+            }
+        }
+    }
 
     // 输入路径 C：先拉全量目录（快照要完整），再按 sourceCode 过滤。
     // 查不到就报错——宁可现场红一次，也不产出「0 条」让人以为这份数据没问题。
@@ -850,6 +886,7 @@ mod tests {
             out_dir: dir.to_string_lossy().into_owned(),
             ids: None,
             resume: false,
+            allow_thin_catalog: false,
         };
         let err = match audit(&opts, &EmptyCatalog) {
             Ok(_) => panic!("空目录被当成一次成功的体检"),
@@ -860,6 +897,105 @@ mod tests {
         for f in ["items.jsonl", "catalog_snapshot.json", "run.json"] {
             assert!(!dir.join(f).exists(), "拒了就不该留下 {f}");
         }
+    }
+
+    // ---- 目录降级：时间戳被抽掉的目录要在开跑前拒掉 ----
+
+    /// 一个「条数够多、但只有前几条带时间戳」的源，形如平台降级时的目录。
+    struct ThinCatalog {
+        n: usize,
+        with_time: usize,
+    }
+
+    impl CatalogSource for ThinCatalog {
+        fn platform(&self) -> &str {
+            "降级测试源"
+        }
+        fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((self.n, 1, Vec::new()))
+        }
+        fn catalog_all(&self, _threads: usize) -> Result<Vec<CatalogRecord>> {
+            Ok((0..self.n)
+                .map(|i| CatalogRecord {
+                    id: format!("id{i:03}"),
+                    source_name: format!("数据集{i}"),
+                    update_time: (i < self.with_time).then(|| "2025-06-09 08:27:49".to_string()),
+                    ..Default::default()
+                })
+                .collect())
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            Ok(DatasetMeta {
+                columns: vec!["字段一".to_string()],
+                has_preview: true,
+                description_len: 12,
+            })
+        }
+        fn rows(&self, _id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["字段一".to_string()], vec!["值".to_string()]])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["字段一".to_string()], vec!["值".to_string()]])
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    /// 30 条里只有 3 条带时间戳：滞后指标会在这一小撮上算，必须拒。
+    ///
+    /// 拒在写完目录快照之后：快照留着能复查「那一份目录到底什么样」，
+    /// 落半份 items 才是真正难查的东西。
+    #[test]
+    fn a_thin_catalog_is_refused_before_any_detail_is_crawled() {
+        let dir = crate::testtmp::TmpDir::new("audit-thin-catalog");
+        let opts = opts_for(&dir.to_string_lossy(), 0, false);
+        let err = match audit(
+            &opts,
+            &ThinCatalog {
+                n: 30,
+                with_time: 3,
+            },
+        ) {
+            Ok(_) => panic!("九成没有时间戳的目录被当成可用批次"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, Error::Unusable(_)), "要归到「不可用」：{err}");
+        let text = err.to_string();
+        assert!(text.contains("目录降级"), "要点名成因：{text}");
+        assert!(text.contains("30 条里只有 3 条"), "要把数报出来：{text}");
+        assert!(text.contains("--allow-thin-catalog"), "要给逃生口：{text}");
+        assert!(!dir.join("items.jsonl").exists(), "一条详情都不该抓");
+    }
+
+    /// 显式放行时照跑：来源本身就不带时间戳是合法情况。
+    #[test]
+    fn a_thin_catalog_runs_when_explicitly_allowed() {
+        let dir = crate::testtmp::TmpDir::new("audit-thin-allowed");
+        let mut opts = opts_for(&dir.to_string_lossy(), 0, false);
+        opts.allow_thin_catalog = true;
+        let o = audit(
+            &opts,
+            &ThinCatalog {
+                n: 30,
+                with_time: 3,
+            },
+        )
+        .expect("放了行还拒，逃生口等于没有");
+        assert_eq!(o.audited, 30);
+    }
+
+    /// 小目录不判：三五个 fixture 说「九成没时间戳」没有统计意义。
+    #[test]
+    fn a_small_catalog_is_not_judged() {
+        let dir = crate::testtmp::TmpDir::new("audit-small-catalog");
+        let opts = opts_for(&dir.to_string_lossy(), 0, false);
+        let o =
+            audit(&opts, &ThinCatalog { n: 5, with_time: 0 }).expect("小目录被覆盖率闸门拦住了");
+        assert_eq!(o.audited, 5);
     }
 
     // ---- T054：续跑按 ID 跳过，不按位置 ----
@@ -923,6 +1059,7 @@ mod tests {
             out_dir: out.to_string(),
             ids: None,
             resume,
+            allow_thin_catalog: false,
         }
     }
 
@@ -1603,6 +1740,7 @@ mod tests {
             out_dir: dir.to_string_lossy().into_owned(),
             ids: None,
             resume: false,
+            allow_thin_catalog: false,
         };
         audit(&opts, &OneRecord).expect("最小体检要能跑通");
         let text = fs::read_to_string(dir.join("run.json")).unwrap();
@@ -1684,6 +1822,7 @@ mod tests {
             out_dir: dir.to_string_lossy().into_owned(),
             ids: Some(vec!["r-1".into()]),
             resume: false,
+            allow_thin_catalog: false,
         };
         audit(&opts, &OneRecord).expect("单取要能跑通");
         let v: Value =

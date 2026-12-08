@@ -13,7 +13,7 @@ use crate::spark;
 use crate::ui::copy::board as text;
 use crate::ui::drawer::Drawer;
 use crate::ui::empty;
-use crate::ui::kpi::{KpiBar, KpiRow, KpiValue, Tier};
+use crate::ui::kpi::{self, KpiBar, KpiRow, KpiValue, Tier};
 // 分页与排序状态都从表格模块走：视图不再直接引 `pager`，页码夹取、列宽、顺序
 // 三件事只有 `ui::table` 一个入口。
 use crate::ui::segmented::Segmented;
@@ -239,6 +239,9 @@ pub(crate) fn list_view(
     // 标签自己说清为什么（`hint` 只在缺值时才显示）。
     let empty_pct = KpiValue::Percent(s.empty_rate_mean);
     let lag_median = KpiValue::Days(s.lag_median_days);
+    // 分母写进标签：滞后指标只在带 `updateTime` 的条目上算，降级目录会把它算在
+    // 被削薄的样本上而数字照样好看。老产物没有分母字段时标签原样。
+    let lag_label = kpi::lag_label(text::KPI_LAG_MEDIAN, s.lag_sample_count, s.lag_sample_pct);
     // 没有字段清单时，「声明列数与实际不符 0」是 0/0，不是「字段全对」。
     let mismatch = if s.schema_no_basis {
         KpiValue::Missing
@@ -438,7 +441,10 @@ pub(crate) fn list_view(
             <KpiBar value=KpiValue::Count(s.audited) label=text::KPI_AUDITED hint=None />
             <KpiBar
                 value=lag_over90.clone()
-                label=text::kpi_overdue(&fmt_num(s.lag_over90_days))
+                label=text::kpi_overdue(
+                    &fmt_num(s.lag_over90_days),
+                    s.lag_sample_count.map(fmt_num).as_deref(),
+                )
                 hint=None
                 tier=Tier::for_count(s.lag_over90_days)
             />
@@ -468,8 +474,9 @@ pub(crate) fn list_view(
             />
             <KpiBar
                 value=lag_median.clone()
-                label=text::KPI_LAG_MEDIAN
+                label=&lag_label
                 hint=Some(text::KPI_NO_LAG.to_string())
+                tier=kpi::lag_tier(Tier::Quiet, s.lag_sample_pct, s.lag_sample_floor)
             />
         </KpiRow>
         <p class="coverage">{coverage_text(rows.get().len(), s.evidence_count, s.proof_count, s.explain_count)}</p>

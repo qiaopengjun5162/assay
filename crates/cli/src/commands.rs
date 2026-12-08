@@ -230,6 +230,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             threads,
             limit,
             resume,
+            allow_thin_catalog,
         } => {
             let client = make_source(source.as_deref())?;
             let o = audit::audit(
@@ -239,6 +240,7 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                     threads,
                     limit,
                     out_dir: out,
+                    allow_thin_catalog,
                 },
                 client.as_ref(),
             )?;
@@ -319,6 +321,9 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                         threads: 4,
                         limit,
                         out_dir: out.clone(),
+                        // `check` 是一把梭的判据入口，目录降级时宁可先红一次；
+                        // 要放行走 `audit --allow-thin-catalog` 再接着跑后面的步骤。
+                        allow_thin_catalog: false,
                     },
                     client.as_ref(),
                 )?;

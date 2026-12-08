@@ -20,6 +20,10 @@ ignores:
   - "crates/web/dist"
   - "web/reports"
   - "web/evidence"
+  # 生成产物：`report` 直接写出的两张榜单快照，版式由 aggregate.rs 的模板决定
+  # （表头三行是赛制协议的硬要求），与 web/reports 同类，不是手写文档
+  - "data/leaderboard.md"
+  - "data/leaderboard_dept.md"
   - "out-full"
   - "out-smoke"
   - "vendor"

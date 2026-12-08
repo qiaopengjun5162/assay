@@ -5,6 +5,7 @@
 //! `Result`——`just check` 只看退出码，把失败折成 Err 再统一打印会丢掉「哪一条红」。
 
 use assay_core::bundle;
+use assay_core::lean::{LeanRunner, RealLean, Verdict};
 use std::path::Path;
 
 /// 产物自检：拿到别人给的一批产物，先回答「缺什么、能不能复核」。
@@ -543,26 +544,6 @@ pub(crate) fn check_proofs(targets: &[String]) -> i32 {
     fail
 }
 
-/// 内核裁决。抽成枚举而不是 `(bool, String)`：`找不到 lean` 和 `内核拒绝`
-/// 是两回事——一个是环境没装好，一个是证明真错了，打印时必须分开。
-enum Verdict {
-    Pass,
-    Kernel(String),
-    NoLean,
-}
-
-fn lean_verdict(path: &Path) -> Verdict {
-    match assay_core::lean::lean_command().arg(path).output() {
-        Ok(o) if o.status.success() => Verdict::Pass,
-        Ok(o) => {
-            let mut msg = String::from_utf8_lossy(&o.stdout).to_string();
-            msg.push_str(&String::from_utf8_lossy(&o.stderr));
-            Verdict::Kernel(msg)
-        }
-        Err(_) => Verdict::NoLean,
-    }
-}
-
 /// 「假证明」的判定：把文本切成词，逐个比 `sorry` / `admit`。
 ///
 /// 不用子串匹配：`nosorry` 这种标识符、注释里的英文句子都会被误杀。
@@ -578,6 +559,12 @@ fn print_capped(msg: &str) {
 }
 
 fn check_one(path: &Path) -> bool {
+    check_one_with(path, &RealLean)
+}
+
+/// 单文件模式的判定本体。`runner` 是给单测留的：`sorry` 拒收之后不该再问内核，
+/// 这条短路径只能用假内核验。
+fn check_one_with(path: &Path, runner: &dyn LeanRunner) -> bool {
     println!("== {}", path.display());
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -590,7 +577,7 @@ fn check_one(path: &Path) -> bool {
         println!("   FAIL 含 sorry/admit，拒绝接受");
         return false;
     }
-    match lean_verdict(path) {
+    match runner.check(path) {
         Verdict::Pass => {
             println!("   PASS 内核校验通过");
             true
@@ -600,8 +587,8 @@ fn check_one(path: &Path) -> bool {
             print_capped(&msg);
             false
         }
-        Verdict::NoLean => {
-            println!("   FAIL 找不到 lean 可执行文件");
+        Verdict::NoLean(e) => {
+            println!("   FAIL 找不到 lean 可执行文件（{e}）：先装 elan/lean4，不是证明错了");
             false
         }
     }
@@ -713,6 +700,16 @@ fn plan_shards(dir: &Path) -> Result<ShardPlan, String> {
 }
 
 fn check_proof_dir(dir: &Path) -> i32 {
+    check_proof_dir_with(dir, &RealLean)
+}
+
+/// 目录模式的判定本体。
+///
+/// `runner` 存在的理由不是「以后换实现」，而是这个函数原来**一条测试都没有**：
+/// 它要起 lean，而本地/单测里都没有装；`just proofs` 又只传 `fixtures/expected.lean`
+/// 这一个文件，所以「一片红算不算整体失败」「缺片时会不会照样说合并入口一致」
+/// 全仓只有人工跑 `assay check-proofs <产物目录>` 时才会被看见。
+fn check_proof_dir_with(dir: &Path, runner: &dyn LeanRunner) -> i32 {
     println!("== {}（证明分片）", dir.display());
     let plan = match plan_shards(dir) {
         Ok(p) => p,
@@ -736,7 +733,7 @@ fn check_proof_dir(dir: &Path) -> i32 {
         if !plan.root.join(&s.rel).is_file() {
             continue;
         }
-        match lean_verdict(&plan.root.join(&s.rel)) {
+        match runner.check(&plan.root.join(&s.rel)) {
             Verdict::Pass => {
                 passed += 1;
                 println!("   OK   {}（{} 条定理）", s.rel, s.theorems);
@@ -749,8 +746,8 @@ fn check_proof_dir(dir: &Path) -> i32 {
                 print_capped(&msg);
                 fail = 1;
             }
-            Verdict::NoLean => {
-                println!("   FAIL 找不到 lean 可执行文件");
+            Verdict::NoLean(e) => {
+                println!("   FAIL 找不到 lean 可执行文件（{e}）：先装 elan/lean4，不是证明错了");
                 return 1;
             }
         }
@@ -780,22 +777,23 @@ fn check_proof_dir(dir: &Path) -> i32 {
         }
     }
 
-    if fail == 0 {
-        println!(
-            "== {} / {} 份分片通过，合并入口一致（清单登记 {} 条定理）",
-            passed,
-            plan.shards.len(),
-            declared
-        );
-    } else {
-        println!(
-            "== {} / {} 份分片通过（清单登记 {} 条定理），失败项见上方",
-            passed,
-            plan.shards.len(),
-            declared
-        );
-    }
+    println!(
+        "{}",
+        shard_summary(passed, plan.shards.len(), declared, fail)
+    );
     fail
+}
+
+/// 分片模式的结论行。
+///
+/// 单独成函数是为了能断言一句话：**有失败项时绝不能说「合并入口一致」**。
+/// 这句原来直接 println，只在终端上；读代码时看着对，但没人能证明它真不会说错。
+fn shard_summary(passed: usize, total: usize, declared: usize, fail: i32) -> String {
+    if fail == 0 {
+        format!("== {passed} / {total} 份分片通过，合并入口一致（清单登记 {declared} 条定理）")
+    } else {
+        format!("== {passed} / {total} 份分片通过（清单登记 {declared} 条定理），失败项见上方")
+    }
 }
 
 /// 在一行里找「等式定理的数字」，返回它在该行里的字节区间与数值。
@@ -976,8 +974,9 @@ mod gate_tests {
     // 这个模块原来只管 tamper，现在也管 doctor——两者都是「拿到产物的人
     // 第一步会跑的检查」，放在一起比拆两个模块更好找。
     use super::{
-        doctor, evidence_json, forbidden_proof_word, numeric_theorem_value, plan_shards,
-        tamper_rewrite, toolchain_lines,
+        check_one_with, check_proof_dir_with, doctor, evidence_json, forbidden_proof_word,
+        numeric_theorem_value, plan_shards, shard_summary, tamper_rewrite, toolchain_lines,
+        LeanRunner, Verdict,
     };
 
     /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
@@ -1378,6 +1377,141 @@ mod gate_tests {
         let plan = plan_shards(&d.join("proofs")).expect("直接传 proofs 目录也该读得出来");
         assert_eq!(plan.shards.len(), 2);
         assert_eq!(plan.root, d, "合并入口要回到上一层去找");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 假内核：按文件名决定裁决。目录模式原先只能起真 lean 才能跑，
+    /// 于是「一片红算不算整体红」这条规则从来没被验过。
+    struct FakeLean {
+        reject: Vec<&'static str>,
+        no_lean: bool,
+    }
+
+    impl FakeLean {
+        fn passing() -> Self {
+            FakeLean {
+                reject: Vec::new(),
+                no_lean: false,
+            }
+        }
+
+        fn rejecting(name: &'static str) -> Self {
+            FakeLean {
+                reject: vec![name],
+                no_lean: false,
+            }
+        }
+
+        fn missing() -> Self {
+            FakeLean {
+                reject: Vec::new(),
+                no_lean: true,
+            }
+        }
+    }
+
+    impl LeanRunner for FakeLean {
+        fn check(&self, path: &std::path::Path) -> Verdict {
+            if self.no_lean {
+                return Verdict::NoLean("No such file or directory".into());
+            }
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            if self.reject.iter().any(|r| name.contains(r)) {
+                Verdict::Kernel(format!("error: unsolved goals in {name}"))
+            } else {
+                Verdict::Pass
+            }
+        }
+    }
+
+    // ---- 跑内核的那一半（假内核，不需要 elan） ----
+
+    /// 每一片都过：退出码 0，结论行才可以说「合并入口一致」。
+    #[test]
+    fn dir_mode_passes_only_when_every_shard_verifies() {
+        let d = proof_batch("run-ok", 2);
+        assert_eq!(check_proof_dir_with(&d, &FakeLean::passing()), 0);
+        assert!(
+            shard_summary(2, 2, 2, 0).contains("合并入口一致"),
+            "全过了却不敢说一致"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 一片内核拒绝就整体红，而且结论行不许再说「合并入口一致」——
+    /// 这句是给复核的人看的，说错了比不打印更坏。
+    ///
+    /// 合并入口故意改成只留通过的那一片：否则「内核拒绝」与「合并入口对不上」
+    /// 两条规则会同时置红，测不出到底是哪一条在起作用（实测过：把这条置红删掉，
+    /// 测试依旧绿——是另一条规则接住了）。
+    #[test]
+    fn dir_mode_goes_red_when_one_shard_is_rejected() {
+        let d = proof_batch("run-reject", 2);
+        let ds0 = std::fs::read_to_string(d.join("proofs/ds0.lean")).unwrap();
+        std::fs::write(d.join("TopProofs.lean"), ds0).unwrap();
+        assert_eq!(
+            check_proof_dir_with(&d, &FakeLean::rejecting("ds1")),
+            1,
+            "片越过了内核却被当成通过"
+        );
+        let line = shard_summary(1, 2, 2, 1);
+        assert!(!line.contains("合并入口一致"), "失败了还宣称一致：{line}");
+        assert!(line.contains("失败项"), "得指路去看失败项：{line}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 没装 lean 是环境问题，仍然红；但错误行要与「内核拒绝」分开，
+    /// 否则复核的人会去改一个没错的证明。
+    #[test]
+    fn dir_mode_fails_when_lean_is_missing() {
+        let d = proof_batch("run-nolean", 1);
+        assert_eq!(check_proof_dir_with(&d, &FakeLean::missing()), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 分片都过、但合并入口多出一条定理：也是红。
+    /// 合并文件是发给读者的那一份，它与分片对不上就说明产物在说两套话。
+    #[test]
+    fn dir_mode_compares_the_merged_entry_against_the_shards() {
+        let d = proof_batch("run-merge", 2);
+        let merged = std::fs::read_to_string(d.join("TopProofs.lean")).unwrap();
+        std::fs::write(
+            d.join("TopProofs.lean"),
+            format!("{merged}\n\ntheorem extra : 1 = 1 := by decide\n"),
+        )
+        .unwrap();
+        assert_eq!(check_proof_dir_with(&d, &FakeLean::passing()), 1);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `sorry` 在文本层就拒收，不必再起内核——用一个会炸的 runner 证明没问。
+    #[test]
+    fn a_sorry_proof_is_refused_before_the_kernel_is_asked() {
+        struct NeverAsked;
+        impl LeanRunner for NeverAsked {
+            fn check(&self, _: &std::path::Path) -> Verdict {
+                panic!("含 sorry 的证明不该再交给内核");
+            }
+        }
+        let d = tmp("run-sorry");
+        let f = d.join("sorry.lean");
+        std::fs::write(&f, "theorem t : 1 = 1 := by sorry\n").unwrap();
+        assert!(!check_one_with(&f, &NeverAsked));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 单文件模式下内核拒绝与内核通过都要认：这是「退出码就是语义」的最小验证。
+    #[test]
+    fn a_single_file_follows_the_kernel_verdict() {
+        let d = tmp("run-single");
+        let f = d.join("t.lean");
+        std::fs::write(&f, "theorem t : 1 = 2 := by decide\n").unwrap();
+        assert!(!check_one_with(&f, &FakeLean::rejecting("t.lean")));
+        assert!(check_one_with(&f, &FakeLean::passing()));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

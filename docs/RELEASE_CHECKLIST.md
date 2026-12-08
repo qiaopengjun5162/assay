@@ -215,28 +215,39 @@ gh pr diff <num> -- CHANGELOG.md | grep '^+'
 
 ## 3. 点火（关键，容易漏）
 
-默认 `GITHUB_TOKEN` 创建的 tag **不会**触发其它 workflow。所以发版 PR 合并后：
-`push: tags` 不会自动跑，`release.yml` 也不会自动出资产。必须人工发布草稿：
+`release.yml` 只认 `release: published` 与 `workflow_dispatch` 两个触发源（D118）。
+tag 自己不会点火：release-please 用 `GITHUB_TOKEN` 建 tag，GitHub 规定这类事件
+不再触发其它 workflow。所以发版 PR 合并后，点火动作只有一个——**把草稿发布出去**：
 
 ```bash
-gh release list --limit 3                  # 确认 vX.Y.Z 以 Draft 出现
-gh release edit vX.Y.Z --draft=false       # 用你自己的 token 建 tag，于是点火
-git ls-remote --tags origin | grep vX.Y.Z  # 确认 tag 存在且指向 main
-gh workflow run release.yml --ref vX.Y.Z   # 兜底点火（幂等，见下）
+gh release list --limit 3                     # 确认 vX.Y.Z 以 Draft 出现
+gh release edit vX.Y.Z --draft=false          # 发布 = 点火（event=release）
+git ls-remote --tags origin | grep vX.Y.Z     # 确认 tag 存在
+git diff --stat "vX.Y.Z^{commit}" origin/main # 期望为空：tag 与 main 内容树一致
+gh run watch <id> --exit-status               # 唯一一轮：五平台 + 资产自检
 ```
 
-这一步可能同时触发两个 run（`event=release` 与 `event=push`）。两者都会完整构建
-5 个平台，留一个、取消另一个：
+tag 打在 release-please 在**主干**上的版本提交，不是 main 的合并提交本身；判据是
+**内容树一致**（上面那条 `git diff` 为空），不是「同一个 sha」。v0.2.23 实测：
+tag 在 `70a0a6c`、main 在 `db008ee`，全树 diff 为空。
+
+预期只有**一轮** `event=release` 的 run。2026-12-07 之前的版本还监听 `push: tags`，
+发布时（PAT 建 tag）两轮并行抢同一个 macOS runner 池，push 那轮的 `build · macos-arm64`
+被挤掉、整轮记 `failure`——资产其实由另一轮传齐了，但 Actions 页上留了个红叉，
+五个平台还白构建一遍（v0.2.23 实测）。触发源收敛后就看不到两轮了；若又看到，
+说明 workflow 被改回去了。
+
+兜底重跑（workflow 曾被禁用、或想对同一 tag 再出一轮）：
 
 ```bash
-gh run list --workflow release.yml --limit 6 \
-  --json databaseId,status,event,headBranch --jq '.[] | "\(.databaseId) \(.status) \(.event)"'
-gh run cancel <要取消的 id>
-gh run watch <保留的 id> --exit-status
+gh workflow run release.yml --ref vX.Y.Z
 ```
 
-若给仓库配了 `RELEASE_PAT` secret，release-please 用 PAT 建 tag，就会自动触发；
-此时上面的手工点火可省。PAT 的代价是权限更大，别为了省两条命令盲目开。
+`concurrency: release-<tag>` 让重复触发排队而不是并行，同一 tag 不会两轮同时在跑。
+
+若给仓库配了 `RELEASE_PAT` secret，release-please 用 PAT 建 tag 会额外点火一次
+`push`——现在没有那个监听者了，这条路径不会再产生第二轮。PAT 的代价是权限更大，
+别为了省两条命令盲目开。
 
 ### 点火前：main 顶端那个提交必须被完整地问过
 

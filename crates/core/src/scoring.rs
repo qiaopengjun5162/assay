@@ -380,8 +380,9 @@ mod tests {
     }
 
     #[test]
-    fn pick_top_drops_flag_on_but_zero_rows_only_when_both_empty() {
+    fn pick_top_keeps_header_only_row() {
         // 只有表头（标志 1、行 0）仍算有样例：有表头就有可显示的证据。
+        // 名字之前写作 `..._drops_flag_on_but_zero_rows_...`，与断言相反（断言是保留）。
         let mut header_only = clean();
         header_only.id = "header-only".into();
         header_only.sample_rows = 0;
@@ -403,7 +404,7 @@ mod tests {
         b.id = "b".into();
         let mut no = clean();
         no.id = "no".into();
-        no.has_preview = 2; // 只有 == 1 才算有样例
+        no.has_preview = 2; // 标志 != 1 且 sample_rows == 0（clean() 的默认值），才被滤掉
         let items = vec![a, b, no];
         let picked = pick_top(&items, 99);
         assert_eq!(

@@ -23,7 +23,7 @@
   <text x="76" y="142" font-size="15" font-weight="800" fill="#08492a">① 形式化验证 · 两层，不是一层</text>
   <text x="76" y="160" font-size="10.5" fill="#2f7a55">把「我觉得对」换成「机器算过」</text>
 
-  <text x="76" y="212" font-size="38" font-weight="800" fill="#08492a">4,970</text>
+  <text x="76" y="212" font-size="38" font-weight="800" fill="#08492a">9,714</text>
   <text x="76" y="234" font-size="11" fill="#2f7a55">条定理 · 数据层</text>
 
   <text x="76" y="286" font-size="38" font-weight="800" fill="#08492a">6,400</text>
@@ -88,7 +88,7 @@
   <text x="276" y="774" font-size="10.5" fill="#4d5462">api 只读服务不给也能用；不配 ASSAY_LLM_KEY 也能完整跑批，解释层是唯一会碰模型的地方。</text>
 
   <text x="276" y="804" font-size="12" font-weight="700" fill="#14161a">没有按次计费的环节</text>
-  <text x="276" y="822" font-size="10.5" fill="#4d5462">24,322 条目录跑批、500 份证据重算 SHA-256（中位 70 ms），都在一台笔记本上完成；</text>
+  <text x="276" y="822" font-size="10.5" fill="#4d5462">24,395 条目录跑批、500 份证据重算 SHA-256（中位 70 ms），都在一台笔记本上完成；</text>
   <text x="276" y="838" font-size="10.5" fill="#4d5462">跑一遍和跑一百遍的边际成本相同 —— 这也是「基准日固定」这条设计的经济学理由。</text>
 
   <!-- ============ 底条 ============ -->
@@ -123,7 +123,7 @@
   <text x="1236" y="448" font-size="11" fill="#4d5462">原始字节 + SHA-256，浏览器里能重算</text>
 
   <text x="1166" y="478" font-size="11.5" font-weight="700" fill="#08492a">结论可证明</text>
-  <text x="1236" y="478" font-size="11" fill="#4d5462">4,970 条定理过 Lean 4 内核</text>
+  <text x="1236" y="478" font-size="11" fill="#4d5462">9,714 条定理过 Lean 4 内核</text>
 
   <text x="1166" y="508" font-size="11.5" font-weight="700" fill="#08492a">规则可对账</text>
   <text x="1236" y="508" font-size="11" fill="#4d5462">规格与实现 6,400 条结论全一致</text>
@@ -148,7 +148,7 @@
   <text x="1166" y="766" font-size="10" fill="#4d5462">模型只在解释层写人话，不参与取数与判定</text>
 
   <text x="1166" y="796" font-size="11" font-weight="700" fill="#8f1d17">不是「全量 2.26 亿行都测了」</text>
-  <text x="1166" y="812" font-size="10" fill="#4d5462">24,322 条目录全景 + 500 条样例级深检</text>
+  <text x="1166" y="812" font-size="10" fill="#4d5462">24,395 条目录全景 + 500 条样例级深检</text>
 
   <text x="1166" y="842" font-size="11" font-weight="700" fill="#8f1d17">不是「合规 / 权属判定器」</text>
   <text x="1166" y="858" font-size="10" fill="#4d5462">只勾机器查得到的事实，判断留白给人和机构</text>

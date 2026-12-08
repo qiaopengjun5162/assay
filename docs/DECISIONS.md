@@ -120,6 +120,8 @@
 | D114 | 「无样例」要标志和实拿同时成立：短路实现会让页面两个结论 | 有效 |
 | D115 | 阈值比较只有一个实现点，边界进 Lean 对账表 | 有效 |
 | D116 | 选材也认「实拿到行」，不再只信平台标志 | 有效 |
+| D117 | 跑内核只有一个出口：目录模式的判定必须能离线测 | 有效 |
+| D118 | 发版只点火一次：tag 不触发构建，`release: published` 才是唯一起点 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -3390,3 +3392,78 @@ D114 只把「无样例」的判定掰回事实（标志 0 **且**实拿 0 行�
 已经按事实选材了；反过来，标志为 0 却真有过行的数据集从此会出现在榜上，读者看到的样例行
 是真的。`summary.withPreview`、检查项与选材三处口径合一（都是「有行」），D114 留的那个
 「选材 / 事实两套口径」的缺口就此关掉。
+
+## D117　跑内核只有一个出口：目录模式的判定必须能离线测
+
+`assay check-proofs` 有两种模式：传文件只查那一份；传目录按 `proofs/index.json` 逐片跑内核，
+再比 `TopProofs.lean` 的定理集合。读清单那一半（`plan_shards`：认版本、点缺片、点孤儿）有
+单测——那几条只调 `plan_shards`，因此不需要 lean；**跑内核那一半（`check_proof_dir`）一条测试
+都没有，也从没被任何门禁走过**——
+`just proofs`、CI 的 lean job、`gate-negative.sh` 三处传的都是 `fixtures/expected.lean`
+这一个文件。理由是它要起 `lean` 子进程，本地没装。于是「一片红算不算整体红」「缺片时会不会
+照样打印合并入口一致」这两句话，正确性只取决于「有没有人在装了 elan 的机器上手工跑一次目录
+模式」——而没有人会。同一件事还写着两份：`proof.rs::run_lean` 返回 `(bool, String)`，
+`gates.rs::lean_verdict` 返回本地 `Verdict` 枚举，对「找不到 lean」各自措辞。
+
+**决定**：`core::lean` 出 `Verdict { Pass, Kernel(String), NoLean(String) }` 与 `LeanRunner`
+trait，`RealLean` 是全仓唯一真起子进程的实现。`gates.rs` 删掉本地 `Verdict` / `lean_verdict`，
+`check_one` / `check_proof_dir` 拆出 `_with(path, runner)` 本体、生产路径传 `&RealLean`；
+`proof::run_lean` 改成 `verdict_parts(RealLean.check(path))`，`verdict_parts` 是纯函数，三种
+裁决各自的措辞能单独断言；目录模式的结论行抽成 `shard_summary(passed, total, declared, fail)`，
+让「有失败项时绝不说合并入口一致」变成可断言的句子。`gate_tests` 用 `FakeLean`（按文件名
+裁决 / 整体 `NoLean`）补 6 条：全过、一片红、没装 lean、合并入口多一条、`sorry` 不问内核、
+单文件跟随裁决。
+
+**一次假绿**：这条测试第一版是假绿的。注入「内核拒绝不置红」（`fail = 1` 改成 `0`）后它仍然
+通过——因为「分片定理集合与 `TopProofs.lean` 不一致」那条规则接住了：被拒的那一片没进
+`texts`，合并入口里却还留着它。把合并入口改成只含 ds0 之后，失败只可能来自内核裁决，再注入
+才红（`片越过了内核却被当成通过`）。**同一份输入能让两条规则同时变红时，它证明不了其中任何
+一条。** `shard_summary` 那句同理：把 `fail == 0` 改成 `fail >= 0`，第二处断言立刻红。
+
+**否掉的方案**：
+
+- 只在 `gates.rs` 里加测试、保留 `lean_verdict`：两份分类器都在，各自漂移，而且「找不到 lean
+  该怎么说」仍是两处；
+- 把 `run_lean` 整个搬进 `lean.rs`，让 `.cargo/mutants-survivors.txt` 里 4 条
+  `proof.rs: replace run_lean -> (bool, String) with …` 的「待补」条目跟着失效：那不是补上
+  变异测试，是让变异体消失。**搬不动门禁就搬代码，等于自己给自己发白名单**——那 4 条保持
+  原样，理由不变（要起真实 lean 进程）；
+- 把目录模式挂进 `just check`：会要求每台开发机、每个 runner 都装 elan，而 lean job 本来就是
+  单独那一段。
+
+**边界**：`RealLean` 仍要真 lean——本轮分开的是**规则**（假内核可测）与**产物**（真内核才算
+验过），不是把内核换成假的。`lean.rs` 仍在 `.cargo/mutants.toml` 的取样范围之外：它要起子
+进程，取样物会被真实进程的副作用污染；本决定不改变这一点。目录模式的产物侧仍只有 CI 的 lean
+job 在真跑，那一道没有替代品。
+
+## D118 发版只点火一次：tag 不触发构建，`release: published` 才是唯一起点
+
+**背景**：2026-12-07 发布 v0.2.23，`gh release edit --draft=false` 用 PAT 建 tag，而
+`release.yml` 同时监听 `push: tags` 与 `release: published`，于是两条 run 并行：
+`47849478933`（push）与 `47849482729`（release）。两轮各要一套 5 平台构建，同时去抢
+同一个 macOS runner 池——push 那轮的 `build · macos-arm64` 从 15:08 排到 15:27 被
+`cancelled`，整轮记 `failure`，`release` job 因 `needs: build` 被 skip。资产其实是
+release 那轮传的（10 个文件齐，sha256 自检过），但 Actions 页上留了一个红叉，
+一次发版烧掉两倍构建时间。`docs/RELEASE_CHECKLIST.md` 第 3 节原本就写着「可能同时
+触发两个 run，留一个、取消另一个」——这条人工步骤在没人盯着的时候不会被执行，
+而它的失败形态（被挤掉的那轮记 `failure`）和真失败长得一样。
+
+**决定**：`release.yml` 去掉 `push: tags: v*`，只留 `release: published` 与
+`workflow_dispatch`；并加
+`concurrency: { group: release-${{ github.event.release.tag_name || github.ref_name }}, cancel-in-progress: false }`。
+一次发版 = 一轮构建；重复触发（重发草稿、手动 dispatch）串行排队，不并行、
+不互相覆盖同一个 release 的资产。
+
+**理由**：`push: tags` 在两个方向上都是错的——release-please 用 `GITHUB_TOKEN` 建 tag
+时它根本不点火（GitHub 规定 `GITHUB_TOKEN` 产生的事件不再触发其它 workflow）；
+人工用 PAT 发布草稿时它和 `release: published` 一起点火，多出来的那轮只会抢资源。
+而「tag 一定伴随 release 对象」对两条创建路径都成立，所以 `release: published` 是
+完备的起点。`workflow_dispatch` 保留作兜底：workflow 被禁用过、或需要按 tag 重出
+一轮时用。
+
+**边界**：tag 的指向不受影响——release-please 把 tag 打在**主干**的版本提交上
+（v0.2.23 → `70a0a6c`），不是 main 的合并提交（`db008ee`）；两者内容树逐字节一致
+（`git diff --stat 70a0a6c db008ee` 为空），所以构建产物与部署边界是同一份代码。
+本条不解决「单轮内资产传了一半」——那由 `release` job 的资产自检（必须恰好 10 个
+文件 + 逐份 sha256）兜住。若日后 `release.yml` 拆成多个 workflow，`concurrency`
+的 group 要跟着统一，否则两条 workflow 各有一把锁，等于没有。

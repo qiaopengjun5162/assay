@@ -134,10 +134,10 @@ import threading
 import time
 import urllib.request
 
-# 页数上限。实测：list 10 / detail 4 / proofs 4 / depts 3，余量给到 ~1.5 倍。
-# 超上限说明分页规则坏了（某个 break-inside 失效、或内容被重复渲染），
-# 纸面从「四页结论」变成「一叠废纸」。上限是实测值写死，不跟着数据漂。
-MAX_PAGES = {"list": 16, "detail": 7, "proof": 4, "dept": 4, "depts": 6, "proofs": 7, "checks": 4, "compare": 3}
+# 页数上限。实测：list 10 / detail 4 / proofs 4 / depts 3 / dept 5（本批最大的部门 21 条），
+# 余量给到 ~1.3~2 倍。超上限说明分页规则坏了（某个 break-inside 失效、或内容被重复渲染），
+# 纸面从「四页结论」变成「一叠废纸」。上限按实测值定，换批后数据变了要人看一眼再动。
+MAX_PAGES = {"list": 16, "detail": 7, "proof": 4, "dept": 6, "depts": 6, "proofs": 7, "checks": 4, "compare": 3}
 
 # 探针：页面上没有长表时用它证「收起的 details 也会印出来」。token 足够独特，
 # 撞不上正文。样式跟着主题走，不额外加色。

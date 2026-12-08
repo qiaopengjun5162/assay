@@ -526,6 +526,10 @@ def main():
         ck("Tab 能到搜索框", n is not None, f"{n} 步" if n else "")
 
         # ③ 输入：打字时焦点不许被抢走。
+        # 「统计局」在本批（2026-12-07，500 行）命中 13 行——和 verify-ui 里问题分面的
+        # `9,8,13,0` 是同一份快照。数字换了要跟着换，不然下面「Enter 回目录」会等一个
+        # 永远不出现的行数。
+        HITS = 13
         ws.call("Input.insertText", {"text": "统计局"})
         time.sleep(0.5)
         rows = page.ev(ROWS) or 0

@@ -795,10 +795,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
+          # 24 而不是 22：runner 已经把 action 强制升到 24，run 步骤却停在 22，
+          # 两代混跑；2026-12-08 用 22 跑这一步是「0 issues 却退出码 2」（本地 24 是绿的）。
           # 22 不是随便挑的：markdownlint-cli2@0.23.2 要求 node >= 22。
           # 用 node 20 时它会「0 issues」然后**退出码 2**——2026-12-05 就这样
           # 红了好几次，日志看着像没事，实际是引擎不满足。改 lint 版本时一起看这里。
-          node-version: "22"
+          node-version: "24"
       - name: Lint
         run: |
           chmod +x scripts/lint-docs.sh

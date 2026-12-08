@@ -25,6 +25,7 @@
 #   ./scripts/merge-guard.sh --pr 281 --force "理由"   # 明知红还合，理由必填
 # 退出码：0 = 可以合；1 = 拦下；2 = 环境问题（gh 不在、没登录、JSON 坏了）。
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

@@ -33,6 +33,7 @@
 # 退出码：0 = 登记与源码一一对应；1 = 有未登记 / 过期 / 理由不合格（太短或三问不全）；
 #         2 = 输入格式坏了。
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 DEFAULT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

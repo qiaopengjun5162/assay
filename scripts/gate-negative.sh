@@ -18,6 +18,8 @@
 # 退出码：0 = 每道门禁都对破坏有反应且覆盖完整；1 = 有门禁形同虚设或有门禁没登记；2 = 环境问题。
 set -uo pipefail
 
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 BIN="$ROOT/target/release/assay"

@@ -118,6 +118,14 @@
   `bash scripts/verify-live.sh` 四项全 OK：线上 SHA 与仓库冻结版逐字节一致；500 条榜单 /
   10 项检查 / 曲线 1 点；抽 `HuZoVx_QGmxtyEgbHu_Ulw==` 重算 `0edd12c6…41d6` 与页面一致；
   `reports/…md`、`favicon.svg`、`og.png` 均 200。
+- 证明门禁的判定离线可测（2026-12-08，D117）：`check-proofs` 的目录模式（跑内核那一半）原来
+  **一条测试都没有**，也没被任何门禁走过——`just proofs`、CI 的 lean job、`gate-negative.sh`
+  传的都是 `fixtures/expected.lean` 一个文件。现在 `lean::Verdict` + `LeanRunner` 是全仓唯一
+  「跑 lean 并分类」的出口（`gates.rs` 里那份 `lean_verdict` 删除），`check_one` /
+  `check_proof_dir` 拆出 `_with(runner)` 本体，`FakeLean` 覆盖 6 条规则（全过 / 一片红 /
+  没装 lean / 合并入口多一条 / `sorry` 不问内核 / 单文件跟随裁决）。两次变异注入都让新测试变
+  红；第一次注入曾让测试**保持绿**——是「合并入口不一致」那条规则接住了，隔离成单条规则后
+  才红（D117「一次假绿」）。
 
 ## 阻塞项
 

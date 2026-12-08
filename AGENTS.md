@@ -8,6 +8,7 @@
 
 新增或改动文件前先读：
 
+- `docs/README.md`（文档地图：四类状态、五条阅读路径）
 - `docs/START_HERE_ZH.md`（第一页：这是什么、做到哪了、还剩什么）
 - 本文件
 - `CLAUDE.md`

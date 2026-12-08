@@ -60,7 +60,7 @@
 | 证据包 | 500<!--claim: dircount:web/evidence/*--> 份接口原始响应 + SHA-256，可逐份下载复核 |
 | 单数据集报告 | 500<!--claim: count:web/reports/*.md--> 份 Markdown，与证据同一口径（集合严格一致） |
 | AI 解释层 | 500<!--claim: web/data.json#summary.explainCount--> 条（占 2.0%<!--claim: web/data.json#summary.explainCount / web/data.json#summary.audited %-->，每行都有），数字护栏 500/500<!--claim: where:web/data.json#datasets.explain.status=pass / web/data.json#datasets.len--> 通过；越界即重写，仍不合格不展示 |
-| 站点 | Leptos + WASM 七视图（数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引），纯静态无后端；已去掉原页面的名次与分数语义，目录是浏览筛选的输入入口 |
+| 站点 | Leptos + WASM 八视图（数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 批次对比），纯静态无后端；已去掉原页面的名次与分数语义，目录是浏览筛选的输入入口 |
 | 工程门禁 | fmt / clippy 零容忍 / nextest / cargo-deny / Lean 内核 / 密钥扫描 / 文档 lint |
 | 可复用内核 | 体检 / 证据 / 证明平台无关，只认一个数据源接口；已实现三个适配器（浙江平台 / 本地数据 / 赛事接口），`just reuse-demo` 现场可演换源 |
 

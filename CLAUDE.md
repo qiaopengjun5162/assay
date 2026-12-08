@@ -12,6 +12,7 @@
 4. `docs/TEAM_DAY_ONE.md`（第一天怎么上手、能领什么活）
 5. `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md`（分支、文档先行、提交、PR 纪律）
 6. `docs/ENGINEERING_LESSONS_ZH.md`（已经踩过的坑，排障前先搜）
+7. `docs/README.md`（文档地图：哪份该看、哪份已归档，找不到东西时查这一页）
 
 改统计、证明、证据、导出之前，再加读 `docs/ARCHITECTURE.md` 与 `docs/DECISIONS.md`。
 

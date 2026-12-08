@@ -502,8 +502,10 @@ bash scripts/demo-onstage.sh /path/to/观众给的文件.json
 
 > 这是**页面内容**，不是讲稿。现行投屏稿是单文件 [`assay-pitch-2026-12-08.html`](assay-pitch-2026-12-08.html)
 > （17 页，`just pitch-export` 出 PDF/PPTX），本附录保留 10 页时代的页面文字，供排版或重做 PPT 时参考。
-> 数字分两类来源：**首页大数**（24,397 / 680 / 4,835 / 13,974 / 895 / 10,767）逐项与 `web/data.json` 的 `summary` 相等，
-> 但这几项目前**没有门禁**，止于 2026-12-06 手工核过一遍；**赛事那几项**（23,897 / 30 / 28 / 671）出自 `docs/ARTIFACT_FACTS.json`，`check-doc-facts` 机核。
+> 数字分两类来源。**首页大数**（24,397 / 680 / 4,835 / 13,974 / 895 / 10,767）是 2026-12-06 手工核过的一版，
+> 这几项**没有门禁**，本附录原样留着它们；要拿去当现行口径前先对现值——实测 `web/data.json` 的 `summary`
+> 已是 `allEmptyColumnDatasets` 4,836、`emptyRateOver30` 894，最后一项（10,767）在当前 `summary` 里已无对应键。
+> **赛事那几项**（23,897 / 30 / 28 / 671）出自 `docs/ARTIFACT_FACTS.json`，`check-doc-facts` 机核。
 > 页面上带 `*` 的都能当场点开现算。
 > 导出（历史做法）：Marp / iA Presenter 直接吃这份 Markdown；用 Keynote 就按页抄，**一页不超过 3 行**。
 > 时间轴：1–4 页 2 分钟；5–6 页 2 分钟（现场演示）；7–10 页 1 分钟；余下留给提问。

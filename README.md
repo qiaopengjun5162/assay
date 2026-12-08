@@ -149,6 +149,18 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 ./target/release/assay check --source hzdata: --id S330000TAB0220210528000532
 ```
 
+**手上只有一张 CSV**（业务最常见）：不用先转 JSON、也不用接在线接口，`--csv` 直接吃仓库里的示例表，跑的是同一套检查项。
+
+```bash
+# 整份 CSV = 一个数据集（默认 table 模式，表头当声明字段）
+./target/release/assay --out out-csv check --csv fixtures/csv-table-demo.csv
+
+# 一行一个数据集（目录）：用 --csv-* 把列名指认给它
+./target/release/assay --out out-csv-catalog check --csv fixtures/csv-catalog-demo.csv --csv-mode catalog --csv-id code --csv-name title --csv-time updated --csv-dept dept --csv-cycle cycle --csv-desc summary
+```
+
+`--csv` 是 `--source csv:<路径>` 的简写。跑完接 `assay export --out <目录> --dest data.json`，就能在浏览器顶栏点「载入我的 data.json」看你这批结果——判定始终在本机，不上传。
+
 拿到别人的一批产物想先看「缺什么、能不能复核」，用 `assay doctor --out <产物目录>`：
 只读、不改文件，缺必需件退出码 1，能跑但结论会变弱的（缺目录快照、证明来自实时抓取）
 逐条列出来——它需要一个现成的产物目录，所以不放在上面这段可直接照抄的命令里。
@@ -312,6 +324,7 @@ assay/
 
 **模型的位置**：只在解释层。它拿不到原始数据，只能看事实字典；输出里的每个数字都要和事实
 逐个比对，最多 3 个；不合格重写一次，仍不合格标记 `rejected`、页面不展示。
+**关掉大模型，可复核四件套——报告、证据、证明、数据集目录——一字不少**：解释层是独立子命令，主管道零 AI 也出全套。
 
 **LLM key / 端点 / 模型**：从环境变量或本机 Hermes 配置读，不打印、不入库。
 
@@ -323,12 +336,13 @@ assay/
 | `ASSAY_LLM_PROXY` | 代理 | `socks5h://127.0.0.1:7890` |
 
 不设就走配置文件里的值，再不行才用兜底值。端点带 `/anthropic` 按 Anthropic messages 发，
-其余按 OpenAI 兼容发——换渠道不用改代码。
+其余按 OpenAI 兼容发——换渠道不用改代码。也可以 `assay explain --provider <名称>` 直接选提供商（`anthropic` / `openai` / `deepseek` / `openrouter` / `ollama` / `custom`），它只填默认端点与协议；`ASSAY_LLM_BASE` 等环境变量仍可覆盖端点。`custom` 或不给 `--provider` 时退回上面那句地址启发式，老配置一字不改照样跑。
 
 配置对不对，一条命令就能验（只发一次请求，不跑批）：
 
 ```bash
 assay explain --probe
+# 提供商 auto
 # 端点   https://platform.yeta.ai/v1/chat/completions
 # 模型   deepseek-v4.1-flash
 # 协议   openai-chat

@@ -61,6 +61,16 @@
   `metadata` + `preview` 样例；`rows_from_raw` 从同一串原始字节解析回表格，保证
   「体检的表格」与「存证的快照」逐字同源。接口不给字段清单，声明取自样例表头
   （`DeclaredOrigin::SampleHeader`），schema 三项因此是重言式，报告按「样例级」口径写。
+- CSV 直连 + AI 选择器 + 前端引导（2026-12-08，D119「先 A 后 B」）：业务侧 `assay check --csv` 把
+  自己的表接进同一套判定内核——`csv_source.rs` 的 `CsvSource` 只实现那七个 `CatalogSource` 方法，
+  快照走 `raw_table` 的同一份编解码（不变量 15），`source_contract` 把它纳入逐源契约核对、
+  `rows_from_raw(preview_raw())` 与 `rows()` 逐字节一致；两种语义 `table`（整份一个数据集）/
+  `catalog`（每行一个数据集，`--csv-*` 列映射）。CSV 解析收成唯一一处 `parse_csv`（`invariants.toml`
+  的 `unique` 登记），裸路径不做后缀嗅探、走 `csv:` 显式前缀。AI 侧 `--provider` 把「已可插拔」
+  讲成「点得动」：`config.rs` 新增 `Provider` 预设表替掉地址启发式，`Custom`/省略仍退回旧启发式、
+  老配置不改坏；`explain --probe` 加印提供商；关掉 AI 后报告 / 证据 / 证明 / 数据集目录四件套一字不少。
+  前端只把已有首屏引导升级成可照抄的 `--csv` 入口（不新增判定、不让 `crates/web` 依赖 `crates/core`），
+  `check_web_independence` 绿、`just web-budget` 在预算内、`check-readme` 把两条 CSV 命令实跑进沙箱验通。
 - 导出对齐：500 条、前 200 条关键字段 0 差异。
 - 报告可复现：`just reports 100` 重生成与提交版本逐字节相同。
 - 集合关系：`web/reports` 的 id 集合 == 证据集合（500/500）；证明是其中可证的 498 个（`proof ⊆ evidence`，实测成立）。

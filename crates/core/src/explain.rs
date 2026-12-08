@@ -4,7 +4,7 @@
 //! 不合格重写一次，仍不合格标记 `rejected`，页面上不展示。
 
 use crate::aggregate::{lag_days, load_catalog};
-use crate::config::{LlmConfig, Protocol};
+use crate::config::{LlmConfig, Protocol, Provider};
 use crate::guard::{check, dataset_facts, extract};
 use crate::model::{Dataset, Explanation};
 use crate::util::now_iso8601;
@@ -33,6 +33,8 @@ pub struct ExplainOptions<'a> {
     pub out_dir: &'a str,
     pub top: usize,
     pub threads: usize,
+    /// 显式选择的提供商（`--provider`）；None 则退回 env / URL 启发式。
+    pub provider: Option<Provider>,
 }
 
 pub struct ExplainOutcome {
@@ -51,6 +53,8 @@ pub struct ProbeReport {
     pub endpoint: String,
     pub model: String,
     pub protocol: &'static str,
+    /// 生效的提供商：显式选了印其名，没选印 `auto`（走 URL 启发式）。
+    pub provider: &'static str,
     pub source: String,
     pub masked_key: String,
     pub proxy: Option<String>,
@@ -58,14 +62,15 @@ pub struct ProbeReport {
     pub latency_secs: f64,
 }
 
-pub fn probe() -> Result<ProbeReport> {
-    let cfg = LlmConfig::resolve().map_err(Error::Other)?;
+pub fn probe(provider: Option<Provider>) -> Result<ProbeReport> {
+    let cfg = LlmConfig::resolve_with_provider(provider).map_err(Error::Other)?;
     let t0 = Instant::now();
     let reply = call_once(&cfg, "只回复两个字：可以", 16)?;
     Ok(ProbeReport {
         endpoint: cfg.endpoint(),
         model: cfg.model.clone(),
         protocol: cfg.protocol().as_str(),
+        provider: cfg.provider.map(Provider::as_str).unwrap_or("auto"),
         source: describe_source(&cfg),
         masked_key: cfg.masked_key(),
         proxy: cfg.proxy.clone(),
@@ -93,7 +98,7 @@ fn client(cfg: &LlmConfig) -> Result<ureq::Agent> {
 }
 
 pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
-    let cfg = LlmConfig::resolve().map_err(Error::Other)?;
+    let cfg = LlmConfig::resolve_with_provider(opts.provider).map_err(Error::Other)?;
     let all = crate::audit::read_items(opts.items_path)?;
     let items = crate::scoring::pick_top(&all, opts.top);
 
@@ -133,6 +138,7 @@ pub fn explain(opts: &ExplainOptions<'_>) -> Result<ExplainOutcome> {
         "generatedAt": now_iso8601(),
         "model": cfg.model.clone(),
         "endpoint": cfg.endpoint(),
+        "provider": cfg.provider.map(Provider::as_str).unwrap_or("auto"),
         "guard": "输出中的每个数字必须出现在事实里；最多 3 个数字；不合格重写一次，仍不合格标记 rejected",
         "total": list.len(),
         "passed": passed,
@@ -387,6 +393,7 @@ mod tests {
             model: "deepseek-v4.1-flash".into(),
             proxy: None,
             source: Source::Default,
+            provider: None,
         }
     }
 

@@ -20,6 +20,8 @@ pub const ENV_LLM_BASE: &str = "ASSAY_LLM_BASE";
 pub const ENV_LLM_MODEL: &str = "ASSAY_LLM_MODEL";
 /// 覆盖代理，例如 `socks5h://127.0.0.1:7890`。
 pub const ENV_LLM_PROXY: &str = "ASSAY_LLM_PROXY";
+/// 指定提供商（填默认端点 + 协议），例如 `deepseek` / `openai` / `anthropic`。
+pub const ENV_LLM_PROVIDER: &str = "ASSAY_LLM_PROVIDER";
 /// 新名环境变量：覆盖配置文件路径。
 pub const ENV_CONFIG: &str = "ASSAY_CONFIG";
 
@@ -45,6 +47,83 @@ impl Protocol {
     }
 }
 
+/// 已知模型提供商：把「填哪个默认端点、走哪族协议」收成一张能力表，
+/// 替掉 `protocol()` 里那句 `base_url.contains("/anthropic")` 的 URL 启发式。
+///
+/// 为什么还要留 `Custom`：老配置没写提供商、只设了 `ASSAY_LLM_BASE`，那 URL 就是唯一
+/// 线索——`Custom` 明确保留旧的地址启发式作兵底，老配置一字不改仍能跑（向后兼容）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    /// Anthropic 官方（`/v1/messages`）。
+    Anthropic,
+    /// OpenAI 及同协议兼容端（`/v1/chat/completions`）。
+    OpenAi,
+    /// DeepSeek（默认走 Anthropic 兼容口，与 DEFAULT_BASE 同源）。
+    DeepSeek,
+    /// OpenRouter（OpenAI 兼容，基址特殊带 `/api`）。
+    OpenRouter,
+    /// 本地 Ollama（OpenAI 兼容，默认 `localhost:11434`）。
+    Ollama,
+    /// 自定义 / 未知：不决定协议，退回地址启发式。
+    Custom,
+}
+
+impl Provider {
+    /// 能力表：`(默认端点, 协议族)`。`Custom` 的协议无意义（由启发式定）。
+    pub fn preset(self) -> (&'static str, Protocol) {
+        match self {
+            Provider::Anthropic => ("https://api.anthropic.com", Protocol::Anthropic),
+            Provider::OpenAi => ("https://api.openai.com/v1", Protocol::OpenAi),
+            Provider::DeepSeek => ("https://api.deepseek.com/anthropic", Protocol::Anthropic),
+            Provider::OpenRouter => ("https://openrouter.ai/api/v1", Protocol::OpenAi),
+            Provider::Ollama => ("http://localhost:11434/v1", Protocol::OpenAi),
+            Provider::Custom => (DEFAULT_BASE, Protocol::OpenAi),
+        }
+    }
+
+    /// 该提供商是否显式决定协议：`Custom` 返回 `None`（退回启发式）。
+    fn decides_protocol(self) -> Option<Protocol> {
+        match self {
+            Provider::Custom => None,
+            other => Some(other.preset().1),
+        }
+    }
+
+    /// 从 `--provider` / 环境变量解析（大小写不敏感、容忍空白）。
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "anthropic" => Some(Provider::Anthropic),
+            "openai" => Some(Provider::OpenAi),
+            "deepseek" => Some(Provider::DeepSeek),
+            "openrouter" => Some(Provider::OpenRouter),
+            "ollama" => Some(Provider::Ollama),
+            "custom" => Some(Provider::Custom),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Provider::Anthropic => "anthropic",
+            Provider::OpenAi => "openai",
+            Provider::DeepSeek => "deepseek",
+            Provider::OpenRouter => "openrouter",
+            Provider::Ollama => "ollama",
+            Provider::Custom => "custom",
+        }
+    }
+
+    /// `--provider` 的可选值清单（报错时列给用户看）。
+    pub const ALL: &'static [Provider] = &[
+        Provider::Anthropic,
+        Provider::OpenAi,
+        Provider::DeepSeek,
+        Provider::OpenRouter,
+        Provider::Ollama,
+        Provider::Custom,
+    ];
+}
+
 /// 配置从哪儿来的。`explain --probe` 会把它打出来，省得猜「为什么用的是这个 key」。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -65,6 +144,9 @@ pub struct LlmConfig {
     /// 误读一个不通的代理比不读更难查。
     pub proxy: Option<String>,
     pub source: Source,
+    /// 显式选择的提供商（来自 `--provider` / `ASSAY_LLM_PROVIDER`）。
+    /// `None` = 没选，`protocol()` 退回旧的地址启发式。
+    pub provider: Option<Provider>,
 }
 
 impl LlmConfig {
@@ -72,6 +154,15 @@ impl LlmConfig {
     ///
     /// 三段分别独立取，所以可以只设 `ASSAY_LLM_MODEL` 换模型、继续用配置文件里的 key。
     pub fn resolve() -> std::result::Result<Self, String> {
+        Self::resolve_with_provider(None)
+    }
+
+    /// 同 `resolve`，但允许 CLI 传一个显式 `--provider`。
+    ///
+    /// 优先级写死：`ASSAY_LLM_*` 环境变量与 YAML 始络最高优先；`--provider`（cli 参数）
+    /// 只在环境变量没指定时生效，且只「填默认 base+protocol」——用户仍可用
+    /// `ASSAY_LLM_BASE` 覆盖端点（覆盖后协议仍由非-Custom 的 provider 决定）。
+    pub fn resolve_with_provider(cli: Option<Provider>) -> std::result::Result<Self, String> {
         let path = config_path();
         let file = read_llm_from_yaml(&path);
         let env_key = read_env(&[ENV_LLM_KEY, LEGACY_LLM_KEY]);
@@ -91,9 +182,17 @@ impl LlmConfig {
                 })?,
         };
 
+        // 提供商：环境变量优先于 CLI（env 是用户显式长期配置）；都没有则 None。
+        let provider = read_env(&[ENV_LLM_PROVIDER])
+            .and_then(|(_, v)| Provider::parse(&v))
+            .or(cli);
+        let preset_base = provider.map(|p| p.preset().0.to_string());
+
+        // 端点优先级：env > YAML > provider 默认 > DEFAULT_BASE。
         let base_url = read_env(&[ENV_LLM_BASE])
             .map(|(_, v)| v)
             .or_else(|| file.as_ref().and_then(|y| y.base_url.clone()))
+            .or(preset_base)
             .unwrap_or_else(|| DEFAULT_BASE.to_string());
         let model = read_env(&[ENV_LLM_MODEL])
             .map(|(_, v)| v)
@@ -115,11 +214,16 @@ impl LlmConfig {
             model,
             proxy,
             source,
+            provider,
         })
     }
 
-    /// 端点风格由地址决定：带 `/anthropic` 的走 messages，其余一律当 OpenAI 兼容。
+    /// 请求格式：显式选了非-Custom 的提供商就按它定；否则退回旧的地址启发式
+    /// （带 `/anthropic` 走 messages，其余当 OpenAI 兼容）。后者保证老配置不改坏。
     pub fn protocol(&self) -> Protocol {
+        if let Some(proto) = self.provider.and_then(|p| p.decides_protocol()) {
+            return proto;
+        }
         if self.base_url.contains("/anthropic") {
             Protocol::Anthropic
         } else {
@@ -299,6 +403,7 @@ mod tests {
             model: "m".into(),
             proxy: None,
             source: Source::Default,
+            provider: None,
         }
     }
 
@@ -377,6 +482,106 @@ mod tests {
             c.endpoint(),
             "https://api.deepseek.com/anthropic/v1/messages"
         );
+    }
+
+    /// 每个 preset 的协议与端点拼接都必须正确（去启发式后靠这张表）。
+    #[test]
+    fn provider_presets_map_protocol_and_endpoint() {
+        let cases = [
+            (
+                Provider::Anthropic,
+                Protocol::Anthropic,
+                "https://api.anthropic.com/v1/messages",
+            ),
+            (
+                Provider::OpenAi,
+                Protocol::OpenAi,
+                "https://api.openai.com/v1/chat/completions",
+            ),
+            (
+                Provider::DeepSeek,
+                Protocol::Anthropic,
+                "https://api.deepseek.com/anthropic/v1/messages",
+            ),
+            (
+                Provider::OpenRouter,
+                Protocol::OpenAi,
+                "https://openrouter.ai/api/v1/chat/completions",
+            ),
+            (
+                Provider::Ollama,
+                Protocol::OpenAi,
+                "http://localhost:11434/v1/chat/completions",
+            ),
+        ];
+        for (p, proto, ep) in cases {
+            let c = LlmConfig {
+                provider: Some(p),
+                base_url: p.preset().0.to_string(),
+                ..cfg("x")
+            };
+            assert_eq!(c.protocol(), proto, "{p:?} 协议错");
+            assert_eq!(c.endpoint(), ep, "{p:?} 端点错");
+        }
+    }
+
+    /// Custom 不改坏旧行为：没有显式协议时，逐字等于旧的 URL 启发式。
+    #[test]
+    fn custom_provider_falls_back_to_url_heuristic() {
+        for base in ["https://x/anthropic", "https://x/v1", "https://y"] {
+            let c = LlmConfig {
+                provider: Some(Provider::Custom),
+                base_url: base.into(),
+                ..cfg("x")
+            };
+            assert_eq!(
+                c.protocol(),
+                cfg(base).protocol(),
+                "Custom 必须等于旧启发式: {base}"
+            );
+        }
+    }
+
+    /// 显式 provider 会压过 URL 启发式：DeepSeek 选了 Anthropic 协议，
+    /// 即使端点不含 `/anthropic`（用户拿 base 覆盖）仍按 provider 定。
+    #[test]
+    fn explicit_provider_overrides_url_heuristic() {
+        let c = LlmConfig {
+            provider: Some(Provider::DeepSeek),
+            base_url: "https://my-proxy.example.com".into(),
+            ..cfg("x")
+        };
+        assert_eq!(c.protocol(), Protocol::Anthropic);
+    }
+
+    #[test]
+    fn provider_parse_is_lenient_and_rejects_unknown() {
+        assert_eq!(Provider::parse("  DeepSeek "), Some(Provider::DeepSeek));
+        assert_eq!(Provider::parse("OLLAMA"), Some(Provider::Ollama));
+        assert_eq!(Provider::parse("gemini"), None);
+        // 往返：as_str 能被 parse 回来。
+        for p in Provider::ALL {
+            assert_eq!(Provider::parse(p.as_str()), Some(*p));
+        }
+    }
+
+    /// env 覆盖链不破：`ASSAY_LLM_BASE` 要压过 `--provider` 的默认端点。
+    #[test]
+    fn env_base_still_overrides_provider_preset() {
+        let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var(ENV_LLM_KEY, "k");
+        std::env::set_var(ENV_LLM_BASE, "https://override.example/v1");
+        std::env::remove_var(ENV_LLM_PROVIDER);
+        let c = LlmConfig::resolve_with_provider(Some(Provider::OpenAi)).unwrap();
+        assert_eq!(
+            c.base_url, "https://override.example/v1",
+            "env base 应压过 provider"
+        );
+        assert_eq!(c.provider, Some(Provider::OpenAi));
+        // provider=OpenAi 显式决定协议，即使 base 被覆盖也不走启发式。
+        assert_eq!(c.protocol(), Protocol::OpenAi);
+        std::env::remove_var(ENV_LLM_KEY);
+        std::env::remove_var(ENV_LLM_BASE);
     }
 
     #[test]

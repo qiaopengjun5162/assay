@@ -757,7 +757,7 @@
       "area": "board",
       "kind": "perf",
       "size": "L",
-      "status": "done",
+      "status": "doing",
       "title": "虚拟滚动",
       "why": "分页把 500 行切成 20 页，跨页比较就得来回点。虚拟滚动让一整批数据在同一屏里滚动可读，同时不牺牲首屏速度。",
       "files": [
@@ -886,7 +886,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "声明字段与实际列对照",
       "why": "「页面写 7 个字段，实际给 92 列」这句话现在是散文。逐列对照才能让人自己看见差在哪。",
       "files": [
@@ -903,7 +903,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "样例表渲染器",
       "why": "样例是唯一能自己验的东西，现在被当成普通表格渲染，空列和整列为空看不出来。",
       "files": [
@@ -1216,7 +1216,7 @@
       "area": "viz",
       "kind": "a11y",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "每张图都有等价表格",
       "why": "SVG 对读屏基本等于一张图。图表可访问性的正解不是加 aria-label，而是提供能读的等价数据表。",
       "files": [
@@ -1239,7 +1239,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "图表提示框",
       "why": "图上读数现在只能靠估。提示框要同时支持鼠标、键盘与触摸，而且不能越出容器。",
       "files": [

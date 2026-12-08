@@ -1,17 +1,23 @@
 name: release
 
+# 只认 `release: published`：tag 永远伴随一个 release 对象，而 `push: tags` 两头都不对——
+#   - release-please 用 GITHUB_TOKEN 建 tag，GitHub 规定这类事件不再触发其它
+#     workflow，于是 `push: tags` 在默认配置下**根本不会点火**；
+#   - 人工 `gh release edit --draft=false` 用 PAT 建 tag 时它会点火，而
+#     `release: published` 同时也点火，两轮并行去抢同一个 macOS runner 池。
+# 2026-12-07 v0.2.23 实测：push 那轮 `build · macos-arm64` 被挤掉、整轮记 failure，
+# 资产是另一轮传的（10 个齐全），但 Actions 页上留了一个红叉，五个平台还白构建一遍。
+# 一次发版 = 一轮构建，触发源只留这一个。
 on:
-  push:
-    tags:
-      - "v*"
-  # release-please 用 GITHUB_TOKEN 建 release + tag，而 GitHub 规定
-  # 「GITHUB_TOKEN 产生的事件不会触发其它 workflow」。因此默认配置下
-  # 上面那条 push 不会自动点火；合并发版 PR、把 draft 发布出去之后，
-  # 要手动 `gh workflow run release.yml --ref vX.Y.Z`（见 docs/RELEASE_CHECKLIST.md）。
-  # 配了 RELEASE_PAT 时 tag 由 PAT 创建，才会自动触发。
   release:
     types: [published]
   workflow_dispatch:
+
+# 同一 tag 只允许一轮持有发布权：重发 draft、手动 dispatch 都串行排队，而不是并行。
+# 不加这条时两轮会同时抢 macOS runner，也会同时往同一个 release 覆盖资产。
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write

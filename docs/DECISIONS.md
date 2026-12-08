@@ -121,6 +121,7 @@
 | D115 | 阈值比较只有一个实现点，边界进 Lean 对账表 | 有效 |
 | D116 | 选材也认「实拿到行」，不再只信平台标志 | 有效 |
 | D117 | 跑内核只有一个出口：目录模式的判定必须能离线测 | 有效 |
+| D118 | 发版只点火一次：tag 不触发构建，`release: published` 才是唯一起点 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -3434,3 +3435,35 @@ trait，`RealLean` 是全仓唯一真起子进程的实现。`gates.rs` 删掉�
 验过），不是把内核换成假的。`lean.rs` 仍在 `.cargo/mutants.toml` 的取样范围之外：它要起子
 进程，取样物会被真实进程的副作用污染；本决定不改变这一点。目录模式的产物侧仍只有 CI 的 lean
 job 在真跑，那一道没有替代品。
+
+## D118 发版只点火一次：tag 不触发构建，`release: published` 才是唯一起点
+
+**背景**：2026-12-07 发布 v0.2.23，`gh release edit --draft=false` 用 PAT 建 tag，而
+`release.yml` 同时监听 `push: tags` 与 `release: published`，于是两条 run 并行：
+`47849478933`（push）与 `47849482729`（release）。两轮各要一套 5 平台构建，同时去抢
+同一个 macOS runner 池——push 那轮的 `build · macos-arm64` 从 15:08 排到 15:27 被
+`cancelled`，整轮记 `failure`，`release` job 因 `needs: build` 被 skip。资产其实是
+release 那轮传的（10 个文件齐，sha256 自检过），但 Actions 页上留了一个红叉，
+一次发版烧掉两倍构建时间。`docs/RELEASE_CHECKLIST.md` 第 3 节原本就写着「可能同时
+触发两个 run，留一个、取消另一个」——这条人工步骤在没人盯着的时候不会被执行，
+而它的失败形态（被挤掉的那轮记 `failure`）和真失败长得一样。
+
+**决定**：`release.yml` 去掉 `push: tags: v*`，只留 `release: published` 与
+`workflow_dispatch`；并加
+`concurrency: { group: release-${{ github.event.release.tag_name || github.ref_name }}, cancel-in-progress: false }`。
+一次发版 = 一轮构建；重复触发（重发草稿、手动 dispatch）串行排队，不并行、
+不互相覆盖同一个 release 的资产。
+
+**理由**：`push: tags` 在两个方向上都是错的——release-please 用 `GITHUB_TOKEN` 建 tag
+时它根本不点火（GitHub 规定 `GITHUB_TOKEN` 产生的事件不再触发其它 workflow）；
+人工用 PAT 发布草稿时它和 `release: published` 一起点火，多出来的那轮只会抢资源。
+而「tag 一定伴随 release 对象」对两条创建路径都成立，所以 `release: published` 是
+完备的起点。`workflow_dispatch` 保留作兜底：workflow 被禁用过、或需要按 tag 重出
+一轮时用。
+
+**边界**：tag 的指向不受影响——release-please 把 tag 打在**主干**的版本提交上
+（v0.2.23 → `70a0a6c`），不是 main 的合并提交（`db008ee`）；两者内容树逐字节一致
+（`git diff --stat 70a0a6c db008ee` 为空），所以构建产物与部署边界是同一份代码。
+本条不解决「单轮内资产传了一半」——那由 `release` job 的资产自检（必须恰好 10 个
+文件 + 逐份 sha256）兜住。若日后 `release.yml` 拆成多个 workflow，`concurrency`
+的 group 要跟着统一，否则两条 workflow 各有一把锁，等于没有。

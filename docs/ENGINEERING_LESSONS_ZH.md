@@ -327,7 +327,7 @@ rustc 1.88），1.88.0 通过。据此把 `rust-version` 定为 1.88，并加 `m
 
 **2026-12-08 追加：装了 MSRV 也不等于用了 MSRV。** 上面加的 `msrv` job 用
 `dtolnay/rust-toolchain@master` 装 1.88.0 并 `rustup default 1.88.0`，命令却是裸的
-`cargo check --locked`。实测（CI run 48006822993 的 job 日志）rustup 自报：
+`cargo check --locked`。实测（CI run 48,006,822,993 的 job 日志）rustup 自报：
 `toolchain 'stable-...' is currently in use (overridden by '.../rust-toolchain.toml')`。
 根因是 active toolchain 由多级 override 动态决定，仓库根 `rust-toolchain.toml`（`channel = "stable"`）
 优先级高于 `rustup default`——名字叫「1.88 真编一次」的 job 一直在 stable 上编。本机复现同构：

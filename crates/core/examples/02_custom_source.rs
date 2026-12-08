@@ -138,6 +138,7 @@ fn main() -> Result<()> {
         &AuditOptions {
             ids: None,
             resume: false,
+            allow_thin_catalog: false,
             threads: 2,
             limit: 0,
             out_dir: out.to_string_lossy().into_owned(),

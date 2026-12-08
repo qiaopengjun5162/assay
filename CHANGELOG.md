@@ -3,6 +3,23 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.27](https://github.com/qiaopengjun5162/assay/compare/v0.2.26...v0.2.27) (2026-12-08)
+
+
+### Bug Fixes
+
+* **audit,web:** 目录降级开跑前拦下 + 滞后指标页面上带分母 ([#383](https://github.com/qiaopengjun5162/assay/issues/383)) ([07ccb3d](https://github.com/qiaopengjun5162/assay/commit/07ccb3d5efb4d3a6d6fa6475d99bfdb3380ffd45))
+
+
+### Performance
+
+* **web:** CSS 构建时拼接 67→1 文件，消除 @import 瀑布 ([#379](https://github.com/qiaopengjun5162/assay/issues/379)) ([ce761a8](https://github.com/qiaopengjun5162/assay/commit/ce761a8e2a32a68ad3e81c30d38ff6739cb586ac))
+
+
+### Refactoring
+
+* **cli:** split run() dispatch into cmd_* handlers ([#375](https://github.com/qiaopengjun5162/assay/issues/375)) ([346827f](https://github.com/qiaopengjun5162/assay/commit/346827f1e7b3af3766a445abcad5914fba4e5977))
+
 ## [0.2.26](https://github.com/qiaopengjun5162/assay/compare/v0.2.25...v0.2.26) (2026-12-08)
 
 

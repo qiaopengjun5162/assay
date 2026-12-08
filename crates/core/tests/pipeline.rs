@@ -140,6 +140,7 @@ fn audit_and_report_run_offline() {
         &AuditOptions {
             ids: None,
             resume: false,
+            allow_thin_catalog: false,
             threads: 2,
             limit: 0,
             out_dir: out.clone(),
@@ -245,6 +246,7 @@ fn audit_by_ids_keeps_full_catalog_but_audits_one() {
         &AuditOptions {
             ids: Some(vec!["b".to_string()]),
             resume: false,
+            allow_thin_catalog: false,
             threads: 1,
             limit: 0,
             out_dir: out.clone(),
@@ -271,6 +273,7 @@ fn audit_by_ids_keeps_full_catalog_but_audits_one() {
         &AuditOptions {
             ids: Some(vec!["nope".to_string()]),
             resume: false,
+            allow_thin_catalog: false,
             threads: 1,
             limit: 0,
             out_dir: format!("{out}-missing"),
@@ -302,6 +305,7 @@ fn rerun_into_a_finished_dir_requires_explicit_resume() {
         &AuditOptions {
             ids: None,
             resume: false,
+            allow_thin_catalog: false,
             threads: 2,
             limit: 0,
             out_dir: out.clone(),
@@ -316,6 +320,7 @@ fn rerun_into_a_finished_dir_requires_explicit_resume() {
         &AuditOptions {
             ids: None,
             resume: false,
+            allow_thin_catalog: false,
             threads: 2,
             limit: 0,
             out_dir: out.clone(),
@@ -333,6 +338,7 @@ fn rerun_into_a_finished_dir_requires_explicit_resume() {
         &AuditOptions {
             ids: None,
             resume: true,
+            allow_thin_catalog: false,
             threads: 2,
             limit: 0,
             out_dir: out,

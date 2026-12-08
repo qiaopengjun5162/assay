@@ -799,8 +799,13 @@ pub mod board {
 
     /// 八个 KPI 标签。缺值的两个各带一句 `hint` 说清为什么印「—」。
     pub const KPI_AUDITED: &str = "纳入体检的数据集";
-    pub fn kpi_overdue(n: &str) -> String {
-        format!("超过 90 天未更新（{n} 个）")
+    /// 分母与中位滞后那格同一句话：能判多少条就说多少条，别只给个数。
+    /// 老产物没有分母时退回原句，不拿别的数字顶。
+    pub fn kpi_overdue(n: &str, sample: Option<&str>) -> String {
+        match sample {
+            Some(s) => format!("超过 90 天未更新（{n} 个，样本 {s} 条）"),
+            None => format!("超过 90 天未更新（{n} 个）"),
+        }
     }
     pub const KPI_EMPTY_HIGH: &str = "样例空值率 > 30%";
     pub const KPI_ALL_EMPTY: &str = "存在整列为空";
@@ -923,6 +928,22 @@ pub mod board {
     pub const EXPORT_JSON_HINT: &str = "同一批行的完整字段，含嵌套的证据与解读";
     pub fn export_hint(n: usize) -> String {
         format!("只存筛出来的这 {n} 条，在你自己的浏览器里生成，不上传")
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// 「超 90 天」那格也要给分母：13,974 个是多大的盘子里的 13,974。
+        /// 没有分母（老产物）时原句不变，不拿别的数字顶。
+        #[test]
+        fn overdue_label_carries_the_denominator() {
+            assert_eq!(
+                kpi_overdue("13,974", Some("24,261")),
+                "超过 90 天未更新（13,974 个，样本 24,261 条）"
+            );
+            assert_eq!(kpi_overdue("13,974", None), "超过 90 天未更新（13,974 个）");
+        }
     }
 }
 

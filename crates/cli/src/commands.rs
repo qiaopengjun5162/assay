@@ -230,338 +230,9 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             threads,
             limit,
             resume,
-        } => {
-            let client = make_source(source.as_deref())?;
-            let o = audit::audit(
-                &audit::AuditOptions {
-                    ids: None,
-                    resume,
-                    threads,
-                    limit,
-                    out_dir: out,
-                },
-                client.as_ref(),
-            )?;
-            println!(
-                "audited={} failed={} elapsed={:.1}s",
-                o.audited, o.failed, o.elapsed_secs
-            );
-        }
-        Command::Check {
-            ruleset,
-            limit,
-            json,
-            no_evidence,
-            admission,
-            thresholds,
-            field_baseline,
-            ids,
-            id_file,
-            prove,
-            resume,
-        } => {
-            // `--id` 与 `--id-file` 叠加：两边都按顺序收集，重复的只留一份
-            // （重复不影响判定，但会让人以为「传了两遍就会查两遍」）。
-            let ids = merge_ids(ids, id_file.as_deref())?;
-            let plan = ArgPlan {
-                source: source.as_deref(),
-                limit,
-                no_evidence,
-                admission,
-                thresholds: thresholds.as_deref(),
-                field_baseline: field_baseline.as_deref(),
-                ids: &ids,
-                prove,
-            };
-            // `--json` 的契约：stdout 是**一个** JSON 文档，每个阶段一条事件。
-            // 以前只有 ③ 打数组、前后还是中文——编排方得先剥人话再用正则捞数组，
-            // 而「捞到的数组缺了哪几个阶段」它自己也不知道。
-            let mut log = StageLog::new(json);
-            // JSON 模式下把 core 的进度行关掉：stdout 只留那一个文档，
-            // 否则调用方 `json.loads(stdout)` 会被「目录拉取完成」这类行顶掉。
-            assay_core::ui::set_quiet(json);
-            let items_path = Path::new(&out)
-                .join("items.jsonl")
-                .to_string_lossy()
-                .to_string();
-            let catalog_path = Path::new(&out)
-                .join("catalog_snapshot.json")
-                .to_string_lossy()
-                .to_string();
-
-            // 闭包包住整条流水线：失败时才能把错误挂到「当前阶段」的 `errors` 上。
-            // 不包的话，Err 一路冒到 main 往 stderr 打一段，stdout 只剩半截 JSON。
-            let outcome: assay_core::Result<()> = (|| {
-                if let Some(msg) = plan.conflict() {
-                    return Err(assay_core::Error::Other(msg));
-                }
-                // 文件是否存在是 I/O，不是参数语义，放在纯校验之后查。
-                if let Some(csv) = field_baseline.as_deref() {
-                    if !std::path::Path::new(csv).is_file() {
-                        return Err(assay_core::Error::Other(format!(
-                            "字段基准 CSV 不存在: {csv}"
-                        )));
-                    }
-                }
-                // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
-                // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
-                let rs = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
-                    assay_core::Error::Other(format!(
-                        "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
-                    ))
-                })?;
-                let client =
-                    make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
-                let o = audit::audit(
-                    &audit::AuditOptions {
-                        ids: (!ids.is_empty()).then(|| ids.clone()),
-                        resume,
-                        threads: 4,
-                        limit,
-                        out_dir: out.clone(),
-                    },
-                    client.as_ref(),
-                )?;
-                log.begin("audit");
-                // 三类分开报。原来只有 failed 一个数，「网络断了」「平台改了返回结构」
-                // 「平台根本没给样例」挤在一起，读者没法判断该重跑还是该改适配器。
-                log.field(serde_json::json!({
-                    "audited": o.audited,
-                    "failed": o.failed,
-                    "failures": {
-                        "network": o.failures.network,
-                        "shape": o.failures.shape,
-                        "empty": o.failures.empty,
-                    },
-                }));
-                if !json {
-                    println!(
-                        "① 体检：audited={} 失败 {}（网络 {} / 形状 {} / 空 {}）",
-                        o.audited, o.failed, o.failures.network, o.failures.shape, o.failures.empty
-                    );
-                }
-                // 任意一类 >0 都算「这批不完整」：产物照写（回头看得到缺在哪），
-                // 但退出码非 0。把「少了几条」当完整跑完，就是最典型的假绿。
-                let partial = (o.failed > 0).then(|| {
-                    // 一段话说完，别用行尾反斜杠续行——续行会把缩进原样带进
-                    // 用户看到的报错里，中间多出一堆空白。
-                    let why = "产物已写出，但这批不能当「全部检查过」：\
-                               网络类重跑可能补齐，形状类要改适配器，空类是平台没给数据";
-                    format!(
-                        "这批体检不完整：{} 条失败（网络 {} / 形状 {} / 空 {}）。{why}",
-                        o.failed, o.failures.network, o.failures.shape, o.failures.empty
-                    )
-                });
-
-                let summary = aggregate::aggregate(&items_path, &catalog_path, &out)?;
-                log.begin("aggregate");
-                log.field(serde_json::json!({
-                    "withPreview": summary["withPreview"],
-                    "schemaMismatch": summary["schemaMismatch"],
-                }));
-                if !json {
-                    println!(
-                        "② 聚合：withPreview={} schemaMismatch={}",
-                        summary["withPreview"], summary["schemaMismatch"]
-                    );
-                }
-
-                log.begin("checks");
-                if json {
-                    // 规则集标识必须进产物：否则调用方拿到子集计数，却以为是 default 全表。
-                    log.field(serde_json::json!({
-                        "ruleset": rs.as_str(),
-                        "items": crate::term::checks_rows(&items_path, &catalog_path, rs)?,
-                    }));
-                } else {
-                    println!("③ 检查项（规则集 {}）：", rs.as_str());
-                    print_checks(&items_path, &catalog_path, false, rs)?;
-                }
-
-                // 独立字段基准：声明取自外部目录 CSV，实际取自样例表头。
-                // 产物和规则命中是同一批事实，读者可以拿 CSV 自己复核。
-                if let Some(csv) = field_baseline.as_deref() {
-                    let items = audit::read_items(&items_path)?;
-                    let rep = field_baseline::report_from_items(csv, &items)?;
-                    std::fs::write(
-                        Path::new(&out).join("field_baseline.json"),
-                        serde_json::to_vec_pretty(&rep)?,
-                    )?;
-                    log.begin("fieldBaseline");
-                    log.field(serde_json::json!({
-                        "compared": rep.compared,
-                        "agreeing": rep.agreeing,
-                        "disagreeing": rep.disagreeing,
-                        "skipped": rep.skipped,
-                        "notFound": rep.not_found,
-                    }));
-                    if !json {
-                        println!(
-                            "   字段基准：对照 {} 条，一致 {}，不一致 {}（无样例 {}，CSV 查不到 {}）",
-                            rep.compared, rep.agreeing, rep.disagreeing, rep.skipped, rep.not_found
-                        );
-                    }
-                }
-
-                if !no_evidence {
-                    // 产品包第 5、6 项：确权预检卡 + 合规自查表。
-                    // 逐项事实 + 留白、不给结论的实现只在 `write_provenance` 一处。
-                    let items = audit::read_items(&items_path)?;
-                    let prov = write_provenance(&out, None)?;
-                    let manual = prov
-                        .rights
-                        .items
-                        .iter()
-                        .chain(prov.compliance.items.iter())
-                        .filter(|i| i.state == provenance::CheckState::Manual)
-                        .count();
-                    log.begin("provenance");
-                    log.field(serde_json::json!({
-                        "rights": prov.rights.items.len(),
-                        "compliance": prov.compliance.items.len(),
-                        "manual": manual,
-                    }));
-                    if !json {
-                        println!(
-                            "④ 确权卡/合规表：{} / {} 项（留白 {} 项）",
-                            prov.rights.items.len(),
-                            prov.compliance.items.len(),
-                            manual
-                        );
-                    }
-
-                    // 准入模式（应用层，默认关）：调用方阈值 → 逐份提示，非尺子结论。
-                    if admission {
-                        use assay_core::admission;
-                        use assay_core::checks;
-                        let cfg = admission::AdmissionConfig {
-                            enabled: true,
-                            thresholds_from_caller: thresholds.is_some(),
-                            thresholds: match thresholds.as_deref() {
-                                Some(s) => admission::parse_thresholds(s, rs)?,
-                                None => std::collections::BTreeMap::new(),
-                            },
-                        };
-                        let selected: Vec<_> =
-                            checks::ALL.iter().filter(|c| rs.contains(c)).collect();
-                        let mut results = Vec::with_capacity(items.len());
-                        for d in &items {
-                            let facts = checks::Facts::of(d);
-                            let hits: std::collections::BTreeMap<String, usize> = selected
-                                .iter()
-                                .map(|c| (c.id.to_string(), usize::from(checks::fires(c, &facts))))
-                                .collect();
-                            if let Some(r) = admission::evaluate(&cfg, rs, &hits)? {
-                                results.push(r);
-                            }
-                        }
-                        let adm_path = Path::new(&out).join("admission.json");
-                        std::fs::write(&adm_path, serde_json::to_vec_pretty(&results)?)?;
-                        log.begin("admission");
-                        log.field(serde_json::json!({
-                            "flagged": results.len(),
-                            "thresholdsFrom": if thresholds.is_some() { "caller" } else { "demo" },
-                        }));
-                        if !json {
-                            println!(
-                                "   准入提示（非尺子结论）：{} 份，阈值来源 {}",
-                                results.len(),
-                                if thresholds.is_some() {
-                                    "调用方"
-                                } else {
-                                    "演示"
-                                }
-                            );
-                        }
-                    }
-
-                    let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
-                    log.begin("evidence");
-                    log.field(serde_json::json!({
-                        "captured": ev.captured,
-                        "total": ev.total,
-                    }));
-                    if !json {
-                        println!("⑤ 证据封存：{}/{} 条", ev.captured, ev.total);
-                    }
-
-                    // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，
-                    // 在这里会把「尺子」整条命令提前截断，连退出码都表达不了。
-                    let report = evidence::verify_index(
-                        &Path::new(&out).join("evidence.json"),
-                        &Path::new(&out).join("evidence"),
-                    )?;
-                    let bad = report.listed - report.matched;
-                    log.begin("verifyEvidence");
-                    log.field(serde_json::json!({
-                        "listed": report.listed,
-                        "matched": report.matched,
-                        "mismatched": bad,
-                    }));
-                    if !json {
-                        println!("⑥ 封条复核：{} / {} 份一致", report.matched, report.listed);
-                    }
-                    if !report.passed() {
-                        return Err(assay_core::Error::Other(format!(
-                            "封条复核有 {bad} 份不一致"
-                        )));
-                    }
-
-                    // 可选：接着出 Lean 证明，这样同一个目录能直接 `pack` 出审计包。
-                    // 不加 --prove 就停在封条——Lean 不是每台机器都有，默认不强制。
-                    if prove {
-                        log.begin("proof");
-                        proof::require_lean()?;
-                        let o = proof::prove_top(&items, items.len(), &out, client.as_ref())?;
-                        log.field(serde_json::json!({
-                            "theorems": o.theorems,
-                            "entries": o.entries,
-                            "shards": o.shards,
-                            "skipped": o.skipped,
-                            "passed": o.passed,
-                        }));
-                        if !json {
-                            println!(
-                                "⑦ 证明：{} 条定理 / {} 个数据集（{} 份分片），跳过 {} 条已记账，内核 {}",
-                                o.theorems,
-                                o.entries,
-                                o.shards,
-                                o.skipped,
-                                if o.passed { "PASS" } else { "FAIL" }
-                            );
-                        }
-                        if !o.passed {
-                            return Err(assay_core::Error::Other(format!(
-                                "Lean 内核未通过：\n{}",
-                                o.lean_stdout
-                            )));
-                        }
-                    }
-                }
-                if let Some(why) = partial {
-                    return Err(assay_core::Error::Other(why));
-                }
-                Ok(())
-            })();
-
-            match outcome {
-                Ok(()) => {
-                    if json {
-                        println!("{}", log.finish(true));
-                    }
-                }
-                Err(e) => {
-                    if json {
-                        log.fail(&e.to_string());
-                        println!("{}", log.finish(false));
-                        // 文档已经按契约输出了，失败由退出码表达。
-                        // 再 `return Err` 会让 main 往 stderr 补一段，与 stdout 的文档不同步。
-                        std::process::exit(1);
-                    }
-                    return Err(e);
-                }
-            }
-        }
+            allow_thin_catalog,
+        } => cmd_audit(source, out, threads, limit, resume, allow_thin_catalog)?,
+        cmd @ Command::Check { .. } => cmd_check(source, out, cmd)?,
         Command::Report => {
             let summary = aggregate::aggregate(
                 &Path::new(&out).join("items.jsonl").to_string_lossy(),
@@ -578,174 +249,21 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             top,
             threads,
             probe,
-        } => {
-            if probe {
-                let r = explain::probe()?;
-                println!("端点   {}", r.endpoint);
-                println!("模型   {}", r.model);
-                println!("协议   {}", r.protocol);
-                println!("key    {}（来源：{}）", r.masked_key, r.source);
-                println!("代理   {}", r.proxy.as_deref().unwrap_or("直连"));
-                println!("响应   {:?}  {:.1}s", r.reply, r.latency_secs);
-                return Ok(());
-            }
-            let o = explain::explain(&explain::ExplainOptions {
-                items_path: &Path::new(&out).join("items.jsonl").to_string_lossy(),
-                catalog_path: &Path::new(&out)
-                    .join("catalog_snapshot.json")
-                    .to_string_lossy(),
-                out_dir: &out,
-                top,
-                threads,
-            })?;
-            println!(
-                "解释层: {}/{} 条通过护栏，{:.1}s（模型 {}）",
-                o.passed, o.total, o.elapsed_secs, o.model
-            );
-        }
-        Command::Evidence { top, threads } => {
-            let client = make_source(source.as_deref())?;
-            let items = audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
-            let o = evidence::capture_top(&items, top, &out, client.as_ref(), threads)?;
-            println!("证据包: {}/{} 条", o.captured, o.total);
-        }
-        Command::Prove { top } => {
-            proof::require_lean()?;
-            let client = make_source(source.as_deref())?;
-            let items = audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
-            let o = proof::prove_top(&items, top, &out, client.as_ref())?;
-            // 「0 个数据集、0 条定理、PASS」是最坏的假绿：存证快照得由**同一个**
-            // 适配器解析（D20），换了源就会一条都读不出来，却仍然打印 PASS。
-            // 有样例却一条都没进证明，一定是适配器/快照对不上，宁可红。
-            // 选择规则只有 `scoring::pick_top` 一份（不变量 5）：这里也不另写筛选，
-            // 直接问它「这批会选出几条」，和 prove_top 用的是同一处判定。
-            let with_preview = assay_core::scoring::pick_top(&items, usize::MAX).len();
-            if let Some(msg) = vacuous_proof_error(o.entries, with_preview) {
-                return Err(assay_core::Error::Other(msg));
-            }
-            println!(
-                "定理 {} 条 / {} 个数据集 / {} 份分片 / 跳过 {} 条（明细 proofs_skipped.json），lean 校验: {}",
-                o.theorems,
-                o.entries,
-                o.shards,
-                o.skipped,
-                if o.passed { "PASS" } else { "FAIL" }
-            );
-            if !o.passed {
-                eprintln!("{}", o.lean_stdout);
-                std::process::exit(1);
-            }
-        }
-        Command::Export {
-            limit,
-            dest,
-            split,
-            shards,
-            snapshot_date,
-            history,
-            provenance,
-        } => {
-            // 历史日志跟着产物目录走：默认 `<out>/history/summary.json`。
-            let history_path = history.unwrap_or_else(|| format!("{out}/history/summary.json"));
-            // 确权卡同理：默认跟着这一批的产物目录，不从 CWD 借。
-            let provenance_path = provenance.unwrap_or_else(|| format!("{out}/provenance.json"));
-            let reports_dir = Path::new(&dest).parent().map(|p| p.join("reports"));
-            let reports_dir = reports_dir
-                .as_ref()
-                .map(|p| p.to_string_lossy().to_string());
-            let o = export::export(&export::ExportOptions {
-                items_path: &Path::new(&out).join("items.jsonl").to_string_lossy(),
-                summary_path: &Path::new(&out).join("summary.json").to_string_lossy(),
-                proofs_path: Some(&Path::new(&out).join("proofs.json").to_string_lossy()),
-                catalog_path: Some(
-                    &Path::new(&out)
-                        .join("catalog_snapshot.json")
-                        .to_string_lossy(),
-                ),
-                evidence_path: Some(&Path::new(&out).join("evidence.json").to_string_lossy()),
-                explanations_path: Some(
-                    &Path::new(&out).join("explanations.json").to_string_lossy(),
-                ),
-                provenance_path: Some(&provenance_path),
-                reports_dir: reports_dir.as_deref(),
-                out_path: &dest,
-                limit,
-                snapshot_date: snapshot_date.as_deref(),
-                history_path: Some(&history_path),
-                shards: split.then_some(shards),
-            })?;
-            println!(
-                "导出 {} 条（共 {}）：证明 {} / 证据 {} / 解读 {}",
-                o.rows, o.total, o.proofs, o.evidence, o.explanations
-            );
-            if o.shards_written > 0 {
-                println!(
-                    "分层：index.json {} 条（全量）+ {} 个分片 → {}",
-                    o.total,
-                    o.shards_written,
-                    Path::new(&dest)
-                        .parent()
-                        .unwrap_or(Path::new("."))
-                        .display()
-                );
-            }
-        }
+        } => cmd_explain(source, out, top, threads, probe)?,
+        Command::Evidence { top, threads } => cmd_evidence(source, out, top, threads)?,
+        Command::Prove { top } => cmd_prove(source, out, top)?,
+        cmd @ Command::Export { .. } => cmd_export(source, out, cmd)?,
         Command::Reports {
             top,
             dest,
             evidence_dir,
             no_explain,
-        } => {
-            let items = assay_core::audit::read_items(&format!("{out}/items.jsonl"))?;
-            let explanations = if no_explain {
-                std::collections::HashMap::new()
-            } else {
-                assay_core::single::load_explanations(&out)
-            };
-            let evidence_dir =
-                std::path::PathBuf::from(evidence_dir.unwrap_or_else(|| format!("{out}/evidence")));
-            let o = assay_core::single::render_top_with_evidence(
-                &items,
-                top,
-                &evidence_dir,
-                &dest,
-                &explanations,
-            )?;
-            println!(
-                "报告: {} 条 → {dest}（证据来自 {}）",
-                o.written,
-                evidence_dir.display()
-            );
-        }
+        } => cmd_reports(source, out, top, dest, evidence_dir, no_explain)?,
         Command::ReportOne {
             id,
             to,
             evidence_dir,
-        } => {
-            let items = assay_core::audit::read_items(&format!("{out}/items.jsonl"))?;
-            let d = items
-                .iter()
-                .find(|d| d.id == id)
-                .ok_or_else(|| assay_core::Error::Other(format!("未找到数据集 {id}")))?;
-            let evidence_dir =
-                std::path::PathBuf::from(evidence_dir.unwrap_or_else(|| format!("{out}/evidence")));
-            let (ev, rows) = assay_core::single::load_evidence_dir(&evidence_dir, &id);
-            let explain = assay_core::single::load_explanations(&out);
-            let md = assay_core::single::render(
-                d,
-                d.lag_days,
-                ev.as_ref(),
-                rows.as_deref(),
-                explain.get(&id).map(String::as_str),
-            );
-            match to {
-                Some(path) => {
-                    std::fs::write(&path, &md)?;
-                    println!("已写出 {path}（{} 字节）", md.len());
-                }
-                None => print!("{md}"),
-            }
-        }
+        } => cmd_report_one(source, out, id, to, evidence_dir)?,
         Command::FieldBaseline { csv, out, output } => {
             use assay_core::hzdata_source::preview_rows;
             use assay_core::{field_baseline, raw_table};
@@ -823,280 +341,251 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             policy,
             sample,
             json,
-        } => {
-            std::process::exit(policy_replay(&data, &policy, sample, json));
-        }
-        Command::CheckProofs { files } => {
-            std::process::exit(check_proofs(&files));
-        }
+        } => cmd_policy_replay(source, out, data, policy, sample, json)?,
+        Command::CheckProofs { files } => cmd_check_proofs(source, out, files)?,
         Command::VerifyEvidence {
             index,
             evidence_dir,
             json,
-        } => {
-            std::process::exit(verify_evidence(&index, &evidence_dir, json));
-        }
+        } => cmd_verify_evidence(source, out, index, evidence_dir, json)?,
         Command::VerifyReports {
             index,
             reports_dir,
             evidence_dir,
             json,
-        } => {
-            std::process::exit(verify_reports(&index, &reports_dir, &evidence_dir, json));
-        }
-        Command::BundleManifest { root, dest } => {
-            std::process::exit(bundle_manifest(&root, dest.as_deref()));
-        }
-        Command::VerifyBundle { root } => {
-            std::process::exit(verify_bundle(&root));
-        }
-        Command::Tamper { file } => {
-            let path = file.unwrap_or_else(|| format!("{out}/TopProofs.lean"));
-            tamper(&path)?;
-        }
-        Command::Drift {
-            baseline,
-            current,
-            write_baseline,
-            md_out,
-            captured_at,
-            commit,
-            ratio_pp,
-            lag_days,
-            empty_rate,
-        } => {
-            let current = current.unwrap_or_else(|| format!("{out}/summary.json"));
-            let mut th = drift::Thresholds::default();
-            if let Some(v) = ratio_pp {
-                th.ratio_pp = v;
-            }
-            if let Some(v) = lag_days {
-                th.lag_days = v;
-            }
-            if let Some(v) = empty_rate {
-                th.empty_rate = v;
-            }
-
-            let mut cur = match read_summary(&current) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("错误: {e}");
-                    std::process::exit(2);
-                }
-            };
-            // 采集日期和提交号写进基线，以后才能回答「这条基线是哪来的」。
-            if cur.captured_at.is_none() {
-                cur.captured_at = Some(captured_at.unwrap_or_else(today));
-            }
-            if cur.source_commit.is_none() {
-                cur.source_commit = commit;
-            }
-
-            // 首跑：没有对照系就不判漂移，只落基线。
-            // 不报 Healthy——「没比过」和「比过且正常」必须能区分开。
-            if !Path::new(&baseline).exists() {
-                println!("基线 {baseline} 不存在，首跑：跳过判定");
-                match &write_baseline {
-                    Some(dest) => match cur.to_baseline_text().and_then(|t| write_text(dest, &t)) {
-                        Ok(()) => println!("已写入基线 {dest}"),
-                        Err(e) => {
-                            eprintln!("错误: {e}");
-                            std::process::exit(2);
-                        }
-                    },
-                    None => println!("提示：加 --write-baseline {baseline} 落一份基线"),
-                }
-                std::process::exit(0);
-            }
-
-            let base = match read_summary(&baseline) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("错误: {e}");
-                    std::process::exit(2);
-                }
-            };
-            let report = drift::compare(&base, &cur, &th);
-            let md = report.to_markdown();
-
-            if let Some(dest) = &md_out {
-                if let Err(e) = write_text(dest, &md) {
-                    eprintln!("错误: {e}");
-                    std::process::exit(2);
-                }
-                println!("报告 → {dest}");
-            }
-            print!("{md}");
-
-            match &report.verdict {
-                drift::Verdict::Suspect { reason } => {
-                    eprintln!("跑批不可信：{reason}");
-                    eprintln!("基线未更新（{baseline}）——脏数据不能进对照系");
-                }
-                // 正常不动基线：基线代表「上次人工确认过的常态」。
-                // 这样渐进漂移会累积到越过阈值才报，而不是每周都跟着数据走。
-                drift::Verdict::Healthy => {
-                    if write_baseline.is_some() {
-                        println!("判定正常，基线不动（基线随漂移 PR 合并才前进）");
-                    }
-                }
-                drift::Verdict::Drifted => {
-                    if let Some(dest) = &write_baseline {
-                        match cur.to_baseline_text().and_then(|t| write_text(dest, &t)) {
-                            Ok(()) => println!("基线已更新 → {dest}（随 PR 合并才生效）"),
-                            Err(e) => {
-                                eprintln!("错误: {e}");
-                                std::process::exit(2);
-                            }
-                        }
-                    }
-                }
-            }
-            std::process::exit(report.verdict.exit_code());
-        }
-        Command::History { current, log, date } => {
-            let current = current.unwrap_or_else(|| format!("{out}/summary.json"));
-            let summary = read_json_value(&current)
-                .ok_or_else(|| assay_core::Error::Other(format!("缺少 {current}")))?;
-            let date = match date {
-                Some(d) => d,
-                None => date_of_run(&current)?,
-            };
-            let platform = platform_of_run(&current)?;
-            // 缺字段说明这份 summary 不是本工具的产物；不猜、不补 0。
-            let point = history::Point::from_summary(&date, &summary, Some(&platform)).ok_or_else(
-                || {
-                    assay_core::Error::Other(format!(
-                        "{current} 里缺指标或日期 {date} 不合法，不记这一轮"
-                    ))
-                },
-            )?;
-            let points = history::append(&log, point)?;
-            let first = points.first().map(|p| p.date.as_str()).unwrap_or("-");
-            let last = points.last().map(|p| p.date.as_str()).unwrap_or("-");
-            println!("历史 {log}：{} 点（{first} → {last}）", points.len());
-            if points.len() < 2 {
-                println!("提示：曲线要两点以上才画得出来，等下一次周报");
-            }
-        }
-        Command::Completions { shell } => {
-            use clap::CommandFactory;
-            let sh = match shell.as_str() {
-                "bash" => clap_complete::Shell::Bash,
-                "zsh" => clap_complete::Shell::Zsh,
-                "fish" => clap_complete::Shell::Fish,
-                other => {
-                    eprintln!("错误: 不认识的 shell「{other}」：只支持 bash / zsh / fish");
-                    std::process::exit(2);
-                }
-            };
-            let mut cmd = Cli::command();
-            clap_complete::generate(sh, &mut cmd, "assay", &mut std::io::stdout());
-        }
-        Command::Diff { a, b } => {
-            let report = match diff::compare_dirs(&a, &b) {
-                Ok(r) => r,
-                Err(e) => {
-                    // 比不了就给 2，不给 0：「没比成」和「比过且一致」必须能分开。
-                    eprintln!("错误: {e}");
-                    std::process::exit(2);
-                }
-            };
-            println!("A {a}");
-            println!("B {b}");
-            print!("{}", report.to_text());
-            std::process::exit(report.exit_code());
-        }
+        } => cmd_verify_reports(source, out, index, reports_dir, evidence_dir, json)?,
+        Command::BundleManifest { root, dest } => cmd_bundle_manifest(source, out, root, dest)?,
+        Command::VerifyBundle { root } => cmd_verify_bundle(source, out, root)?,
+        Command::Tamper { file } => cmd_tamper(source, out, file)?,
+        cmd @ Command::Drift { .. } => cmd_drift(source, out, cmd)?,
+        Command::History { current, log, date } => cmd_history(source, out, current, log, date)?,
+        Command::Completions { shell } => cmd_completions(source, out, shell)?,
+        Command::Diff { a, b } => cmd_diff(source, out, a, b)?,
         Command::Pack {
             dest,
             captured_at,
             commit,
             sign,
-        } => {
-            // 基准日只有一个来源：`--captured-at` 或产物自己的 run.json。
-            // 两者都没有就报错，不拿「今天」顶上——包名会写着一个它没采过的日期。
-            let captured_at = match captured_at {
-                Some(d) => d,
-                None => captured_date_of(&out)?,
-            };
-            let dest = dest.unwrap_or_else(|| format!("dist/assay-audit-{captured_at}.tar.gz"));
-            let signer = sign.as_deref().map(|key| GpgSigner { key });
-            let o = pack::pack(&pack::PackOptions {
-                out_dir: &out,
-                dest: &dest,
-                captured_at: &captured_at,
-                commit: commit.as_deref(),
-                signer: signer.as_ref().map(|s| s as &dyn pack::Signer),
-            })?;
-            println!("审计包 → {dest}");
-            println!(
-                "  {} 个文件 / {} 条证据；原始 {:.1} MB → {:.1} MB",
-                o.files,
-                o.evidence_entries,
-                o.bytes_raw as f64 / 1_048_576.0,
-                o.bytes_packed as f64 / 1_048_576.0
-            );
-            // 直接把验证命令打出来：交付时这一行就是要转给对方的话。
-            println!("  验：tar xzf {dest} && cd assay-audit-{captured_at} && shasum -a 256 -c MANIFEST.sha256");
-            match &o.signed {
-                Some(s) => {
-                    println!(
-                        "  签发：{}（密钥 {}）",
-                        s.sig_path.display(),
-                        if s.key.is_empty() { "-" } else { &s.key }
-                    );
-                    println!("  验签：gpg --verify {} {dest}", s.sig_path.display());
-                    println!("  把两个文件一起发给对方——只发包、不发 .asc，等于没签。");
-                }
-                None => {
-                    println!("  未签发：包内已写明这一点（哈希证明「没被改」，不证明「谁给的」）");
-                    println!("  要来源保证：重跑加 `--sign <GPG 密钥>`");
-                }
-            }
-        }
+        } => cmd_pack(source, out, dest, captured_at, commit, sign)?,
         Command::Kit {
             dest,
             ids,
             id_file,
             commit,
-        } => {
-            let ids = merge_ids(ids, id_file.as_deref())?;
-            // 基准日只从产物推，不拿「今天」顶上：包名写着一个它没采过的日期，
-            // 之后所有引用都会跟着错（pack 踩过同一个坑，见 D26）。
-            let captured_at = captured_date_of(&out)?;
-            let dest = dest.unwrap_or_else(|| format!("dist/assay-kit-{captured_at}"));
-            let o = build_kit(&out, &dest, &ids, commit.as_deref(), &captured_at)?;
-            println!("复算包 → {dest}");
-            println!(
-                "  {} 条数据 / {} 个文件；原始字节 {:.1} KB；不含可执行文件",
-                o.entries,
-                o.files,
-                o.bytes as f64 / 1024.0
-            );
-            // 这两行就是转给对方的话，别让人再去翻文档里找命令。
-            println!("  验：cd {dest} && shasum -a 256 -c MANIFEST.sha256");
-            println!("  算：按 RECOMPUTE.md 第二步复算封条（只用 cat / printf / shasum）");
-        }
+        } => cmd_kit(source, out, dest, ids, id_file, commit)?,
         Command::Serve { dir, port } => serve(&dir, port)?,
         Command::Checks {
             items,
             catalog,
             json,
             ruleset,
-        } => {
-            // 未知规则集必须报错，不能静默回退到 default——否则用户以为换了尺子，
-            // 实际拿到的是老口径，而且不会有任何提示。
-            let ruleset = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
-                assay_core::Error::Other(format!(
-                    "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
-                ))
-            })?;
-            let items_path = items.unwrap_or_else(|| format!("{out}/items.jsonl"));
-            let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
-            print_checks(&items_path, &catalog_path, json, ruleset)?;
+        } => cmd_checks(source, out, items, catalog, json, ruleset)?,
+        Command::Provenance { items } => cmd_provenance(source, out, items)?,
+        Command::Eval {
+            file,
+            items,
+            catalog,
+            json,
+        } => cmd_eval(source, out, file, items, catalog, json)?,
+    }
+    Ok(())
+}
+
+fn cmd_audit(
+    source: Option<String>,
+    out: String,
+    threads: usize,
+    limit: usize,
+    resume: bool,
+    allow_thin_catalog: bool,
+) -> assay_core::Result<()> {
+    let client = make_source(source.as_deref())?;
+    let o = audit::audit(
+        &audit::AuditOptions {
+            ids: None,
+            resume,
+            threads,
+            limit,
+            out_dir: out,
+            allow_thin_catalog,
+        },
+        client.as_ref(),
+    )?;
+    println!(
+        "audited={} failed={} elapsed={:.1}s",
+        o.audited, o.failed, o.elapsed_secs
+    );
+    Ok(())
+}
+
+fn cmd_check(source: Option<String>, out: String, command: Command) -> assay_core::Result<()> {
+    let Command::Check {
+        ruleset,
+        limit,
+        json,
+        no_evidence,
+        admission,
+        thresholds,
+        field_baseline,
+        ids,
+        id_file,
+        prove,
+        resume,
+    } = command
+    else {
+        unreachable!("run 的 match 保证变体匹配")
+    };
+
+    // `--id` 与 `--id-file` 叠加：两边都按顺序收集，重复的只留一份
+    // （重复不影响判定，但会让人以为「传了两遍就会查两遍」）。
+    let ids = merge_ids(ids, id_file.as_deref())?;
+    let plan = ArgPlan {
+        source: source.as_deref(),
+        limit,
+        no_evidence,
+        admission,
+        thresholds: thresholds.as_deref(),
+        field_baseline: field_baseline.as_deref(),
+        ids: &ids,
+        prove,
+    };
+    // `--json` 的契约：stdout 是**一个** JSON 文档，每个阶段一条事件。
+    // 以前只有 ③ 打数组、前后还是中文——编排方得先剥人话再用正则捞数组，
+    // 而「捞到的数组缺了哪几个阶段」它自己也不知道。
+    let mut log = StageLog::new(json);
+    // JSON 模式下把 core 的进度行关掉：stdout 只留那一个文档，
+    // 否则调用方 `json.loads(stdout)` 会被「目录拉取完成」这类行顶掉。
+    assay_core::ui::set_quiet(json);
+    let items_path = Path::new(&out)
+        .join("items.jsonl")
+        .to_string_lossy()
+        .to_string();
+    let catalog_path = Path::new(&out)
+        .join("catalog_snapshot.json")
+        .to_string_lossy()
+        .to_string();
+
+    // 闭包包住整条流水线：失败时才能把错误挂到「当前阶段」的 `errors` 上。
+    // 不包的话，Err 一路冒到 main 往 stderr 打一段，stdout 只剩半截 JSON。
+    let outcome: assay_core::Result<()> = (|| {
+        if let Some(msg) = plan.conflict() {
+            return Err(assay_core::Error::Other(msg));
         }
-        Command::Provenance { items } => {
-            let prov = write_provenance(&out, items.as_deref())?;
+        // 文件是否存在是 I/O，不是参数语义，放在纯校验之后查。
+        if let Some(csv) = field_baseline.as_deref() {
+            if !std::path::Path::new(csv).is_file() {
+                return Err(assay_core::Error::Other(format!(
+                    "字段基准 CSV 不存在: {csv}"
+                )));
+            }
+        }
+        // 尺子入口：把已有的 audit/report/checks/evidence/verify 串成一条命令。
+        // 判定全在 core，这里只接力产物路径——与拆分跑单命令完全同一套口径。
+        let rs = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
+            assay_core::Error::Other(format!(
+                "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
+            ))
+        })?;
+        let client = make_source_with_baseline(source.as_deref(), field_baseline.as_deref())?;
+        let o = audit::audit(
+            &audit::AuditOptions {
+                ids: (!ids.is_empty()).then(|| ids.clone()),
+                resume,
+                threads: 4,
+                limit,
+                out_dir: out.clone(),
+                // `check` 是一把梭的判据入口，目录降级时宁可先红一次；
+                // 要放行走 `audit --allow-thin-catalog` 再接着跑后面的步骤。
+                allow_thin_catalog: false,
+            },
+            client.as_ref(),
+        )?;
+        log.begin("audit");
+        // 三类分开报。原来只有 failed 一个数，「网络断了」「平台改了返回结构」
+        // 「平台根本没给样例」挤在一起，读者没法判断该重跑还是该改适配器。
+        log.field(serde_json::json!({
+            "audited": o.audited,
+            "failed": o.failed,
+            "failures": {
+                "network": o.failures.network,
+                "shape": o.failures.shape,
+                "empty": o.failures.empty,
+            },
+        }));
+        if !json {
+            println!(
+                "① 体检：audited={} 失败 {}（网络 {} / 形状 {} / 空 {}）",
+                o.audited, o.failed, o.failures.network, o.failures.shape, o.failures.empty
+            );
+        }
+        // 任意一类 >0 都算「这批不完整」：产物照写（回头看得到缺在哪），
+        // 但退出码非 0。把「少了几条」当完整跑完，就是最典型的假绿。
+        let partial = (o.failed > 0).then(|| {
+            // 一段话说完，别用行尾反斜杠续行——续行会把缩进原样带进
+            // 用户看到的报错里，中间多出一堆空白。
+            let why = "产物已写出，但这批不能当「全部检查过」：\
+                               网络类重跑可能补齐，形状类要改适配器，空类是平台没给数据";
+            format!(
+                "这批体检不完整：{} 条失败（网络 {} / 形状 {} / 空 {}）。{why}",
+                o.failed, o.failures.network, o.failures.shape, o.failures.empty
+            )
+        });
+
+        let summary = aggregate::aggregate(&items_path, &catalog_path, &out)?;
+        log.begin("aggregate");
+        log.field(serde_json::json!({
+            "withPreview": summary["withPreview"],
+            "schemaMismatch": summary["schemaMismatch"],
+        }));
+        if !json {
+            println!(
+                "② 聚合：withPreview={} schemaMismatch={}",
+                summary["withPreview"], summary["schemaMismatch"]
+            );
+        }
+
+        log.begin("checks");
+        if json {
+            // 规则集标识必须进产物：否则调用方拿到子集计数，却以为是 default 全表。
+            log.field(serde_json::json!({
+                "ruleset": rs.as_str(),
+                "items": crate::term::checks_rows(&items_path, &catalog_path, rs)?,
+            }));
+        } else {
+            println!("③ 检查项（规则集 {}）：", rs.as_str());
+            print_checks(&items_path, &catalog_path, false, rs)?;
+        }
+
+        // 独立字段基准：声明取自外部目录 CSV，实际取自样例表头。
+        // 产物和规则命中是同一批事实，读者可以拿 CSV 自己复核。
+        if let Some(csv) = field_baseline.as_deref() {
+            let items = audit::read_items(&items_path)?;
+            let rep = field_baseline::report_from_items(csv, &items)?;
+            std::fs::write(
+                Path::new(&out).join("field_baseline.json"),
+                serde_json::to_vec_pretty(&rep)?,
+            )?;
+            log.begin("fieldBaseline");
+            log.field(serde_json::json!({
+                "compared": rep.compared,
+                "agreeing": rep.agreeing,
+                "disagreeing": rep.disagreeing,
+                "skipped": rep.skipped,
+                "notFound": rep.not_found,
+            }));
+            if !json {
+                println!(
+                    "   字段基准：对照 {} 条，一致 {}，不一致 {}（无样例 {}，CSV 查不到 {}）",
+                    rep.compared, rep.agreeing, rep.disagreeing, rep.skipped, rep.not_found
+                );
+            }
+        }
+
+        if !no_evidence {
+            // 产品包第 5、6 项：确权预检卡 + 合规自查表。
+            // 逐项事实 + 留白、不给结论的实现只在 `write_provenance` 一处。
+            let items = audit::read_items(&items_path)?;
+            let prov = write_provenance(&out, None)?;
             let manual = prov
                 .rights
                 .items
@@ -1104,29 +593,727 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
                 .chain(prov.compliance.items.iter())
                 .filter(|i| i.state == provenance::CheckState::Manual)
                 .count();
-            println!(
-                "确权卡 {} 项 / 合规表 {} 项（留白 {} 项）→ {out}/provenance.json",
-                prov.rights.items.len(),
-                prov.compliance.items.len(),
-                manual
-            );
-        }
-        Command::Eval {
-            file,
-            items,
-            catalog,
-            json,
-        } => {
-            let file = file.unwrap_or_else(|| format!("{out}/explanations.json"));
-            let items_path = items.unwrap_or_else(|| format!("{out}/items.jsonl"));
-            let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
-            let report = run_eval(&file, &items_path, &catalog_path)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
-            } else {
-                print_eval_summary(&report);
+            log.begin("provenance");
+            log.field(serde_json::json!({
+                "rights": prov.rights.items.len(),
+                "compliance": prov.compliance.items.len(),
+                "manual": manual,
+            }));
+            if !json {
+                println!(
+                    "④ 确权卡/合规表：{} / {} 项（留白 {} 项）",
+                    prov.rights.items.len(),
+                    prov.compliance.items.len(),
+                    manual
+                );
+            }
+
+            // 准入模式（应用层，默认关）：调用方阈值 → 逐份提示，非尺子结论。
+            if admission {
+                use assay_core::admission;
+                use assay_core::checks;
+                let cfg = admission::AdmissionConfig {
+                    enabled: true,
+                    thresholds_from_caller: thresholds.is_some(),
+                    thresholds: match thresholds.as_deref() {
+                        Some(s) => admission::parse_thresholds(s, rs)?,
+                        None => std::collections::BTreeMap::new(),
+                    },
+                };
+                let selected: Vec<_> = checks::ALL.iter().filter(|c| rs.contains(c)).collect();
+                let mut results = Vec::with_capacity(items.len());
+                for d in &items {
+                    let facts = checks::Facts::of(d);
+                    let hits: std::collections::BTreeMap<String, usize> = selected
+                        .iter()
+                        .map(|c| (c.id.to_string(), usize::from(checks::fires(c, &facts))))
+                        .collect();
+                    if let Some(r) = admission::evaluate(&cfg, rs, &hits)? {
+                        results.push(r);
+                    }
+                }
+                let adm_path = Path::new(&out).join("admission.json");
+                std::fs::write(&adm_path, serde_json::to_vec_pretty(&results)?)?;
+                log.begin("admission");
+                log.field(serde_json::json!({
+                    "flagged": results.len(),
+                    "thresholdsFrom": if thresholds.is_some() { "caller" } else { "demo" },
+                }));
+                if !json {
+                    println!(
+                        "   准入提示（非尺子结论）：{} 份，阈值来源 {}",
+                        results.len(),
+                        if thresholds.is_some() {
+                            "调用方"
+                        } else {
+                            "演示"
+                        }
+                    );
+                }
+            }
+
+            let ev = evidence::capture_top(&items, items.len(), &out, client.as_ref(), 4)?;
+            log.begin("evidence");
+            log.field(serde_json::json!({
+                "captured": ev.captured,
+                "total": ev.total,
+            }));
+            if !json {
+                println!("⑤ 证据封存：{}/{} 条", ev.captured, ev.total);
+            }
+
+            // 直接用纯函数，不调 gates::verify_evidence——后者会 process::exit，
+            // 在这里会把「尺子」整条命令提前截断，连退出码都表达不了。
+            let report = evidence::verify_index(
+                &Path::new(&out).join("evidence.json"),
+                &Path::new(&out).join("evidence"),
+            )?;
+            let bad = report.listed - report.matched;
+            log.begin("verifyEvidence");
+            log.field(serde_json::json!({
+                "listed": report.listed,
+                "matched": report.matched,
+                "mismatched": bad,
+            }));
+            if !json {
+                println!("⑥ 封条复核：{} / {} 份一致", report.matched, report.listed);
+            }
+            if !report.passed() {
+                return Err(assay_core::Error::Other(format!(
+                    "封条复核有 {bad} 份不一致"
+                )));
+            }
+
+            // 可选：接着出 Lean 证明，这样同一个目录能直接 `pack` 出审计包。
+            // 不加 --prove 就停在封条——Lean 不是每台机器都有，默认不强制。
+            if prove {
+                log.begin("proof");
+                proof::require_lean()?;
+                let o = proof::prove_top(&items, items.len(), &out, client.as_ref())?;
+                log.field(serde_json::json!({
+                    "theorems": o.theorems,
+                    "entries": o.entries,
+                    "shards": o.shards,
+                    "skipped": o.skipped,
+                    "passed": o.passed,
+                }));
+                if !json {
+                    println!(
+                        "⑦ 证明：{} 条定理 / {} 个数据集（{} 份分片），跳过 {} 条已记账，内核 {}",
+                        o.theorems,
+                        o.entries,
+                        o.shards,
+                        o.skipped,
+                        if o.passed { "PASS" } else { "FAIL" }
+                    );
+                }
+                if !o.passed {
+                    return Err(assay_core::Error::Other(format!(
+                        "Lean 内核未通过：\n{}",
+                        o.lean_stdout
+                    )));
+                }
             }
         }
+        if let Some(why) = partial {
+            return Err(assay_core::Error::Other(why));
+        }
+        Ok(())
+    })();
+
+    match outcome {
+        Ok(()) => {
+            if json {
+                println!("{}", log.finish(true));
+            }
+        }
+        Err(e) => {
+            if json {
+                log.fail(&e.to_string());
+                println!("{}", log.finish(false));
+                // 文档已经按契约输出了，失败由退出码表达。
+                // 再 `return Err` 会让 main 往 stderr 补一段，与 stdout 的文档不同步。
+                std::process::exit(1);
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+fn cmd_explain(
+    _source: Option<String>,
+    out: String,
+    top: usize,
+    threads: usize,
+    probe: bool,
+) -> assay_core::Result<()> {
+    if probe {
+        let r = explain::probe()?;
+        println!("端点   {}", r.endpoint);
+        println!("模型   {}", r.model);
+        println!("协议   {}", r.protocol);
+        println!("key    {}（来源：{}）", r.masked_key, r.source);
+        println!("代理   {}", r.proxy.as_deref().unwrap_or("直连"));
+        println!("响应   {:?}  {:.1}s", r.reply, r.latency_secs);
+        return Ok(());
+    }
+    let o = explain::explain(&explain::ExplainOptions {
+        items_path: &Path::new(&out).join("items.jsonl").to_string_lossy(),
+        catalog_path: &Path::new(&out)
+            .join("catalog_snapshot.json")
+            .to_string_lossy(),
+        out_dir: &out,
+        top,
+        threads,
+    })?;
+    println!(
+        "解释层: {}/{} 条通过护栏，{:.1}s（模型 {}）",
+        o.passed, o.total, o.elapsed_secs, o.model
+    );
+    Ok(())
+}
+
+fn cmd_evidence(
+    source: Option<String>,
+    out: String,
+    top: usize,
+    threads: usize,
+) -> assay_core::Result<()> {
+    let client = make_source(source.as_deref())?;
+    let items = audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
+    let o = evidence::capture_top(&items, top, &out, client.as_ref(), threads)?;
+    println!("证据包: {}/{} 条", o.captured, o.total);
+    Ok(())
+}
+
+fn cmd_prove(source: Option<String>, out: String, top: usize) -> assay_core::Result<()> {
+    proof::require_lean()?;
+    let client = make_source(source.as_deref())?;
+    let items = audit::read_items(&Path::new(&out).join("items.jsonl").to_string_lossy())?;
+    let o = proof::prove_top(&items, top, &out, client.as_ref())?;
+    // 「0 个数据集、0 条定理、PASS」是最坏的假绿：存证快照得由**同一个**
+    // 适配器解析（D20），换了源就会一条都读不出来，却仍然打印 PASS。
+    // 有样例却一条都没进证明，一定是适配器/快照对不上，宁可红。
+    // 选择规则只有 `scoring::pick_top` 一份（不变量 5）：这里也不另写筛选，
+    // 直接问它「这批会选出几条」，和 prove_top 用的是同一处判定。
+    let with_preview = assay_core::scoring::pick_top(&items, usize::MAX).len();
+    if let Some(msg) = vacuous_proof_error(o.entries, with_preview) {
+        return Err(assay_core::Error::Other(msg));
+    }
+    println!(
+                "定理 {} 条 / {} 个数据集 / {} 份分片 / 跳过 {} 条（明细 proofs_skipped.json），lean 校验: {}",
+                o.theorems,
+                o.entries,
+                o.shards,
+                o.skipped,
+                if o.passed { "PASS" } else { "FAIL" }
+            );
+    if !o.passed {
+        eprintln!("{}", o.lean_stdout);
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn cmd_export(_source: Option<String>, out: String, command: Command) -> assay_core::Result<()> {
+    let Command::Export {
+        limit,
+        dest,
+        split,
+        shards,
+        snapshot_date,
+        history,
+        provenance,
+    } = command
+    else {
+        unreachable!("run 的 match 保证变体匹配")
+    };
+
+    // 历史日志跟着产物目录走：默认 `<out>/history/summary.json`。
+    let history_path = history.unwrap_or_else(|| format!("{out}/history/summary.json"));
+    // 确权卡同理：默认跟着这一批的产物目录，不从 CWD 借。
+    let provenance_path = provenance.unwrap_or_else(|| format!("{out}/provenance.json"));
+    let reports_dir = Path::new(&dest).parent().map(|p| p.join("reports"));
+    let reports_dir = reports_dir
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string());
+    let o = export::export(&export::ExportOptions {
+        items_path: &Path::new(&out).join("items.jsonl").to_string_lossy(),
+        summary_path: &Path::new(&out).join("summary.json").to_string_lossy(),
+        proofs_path: Some(&Path::new(&out).join("proofs.json").to_string_lossy()),
+        catalog_path: Some(
+            &Path::new(&out)
+                .join("catalog_snapshot.json")
+                .to_string_lossy(),
+        ),
+        evidence_path: Some(&Path::new(&out).join("evidence.json").to_string_lossy()),
+        explanations_path: Some(&Path::new(&out).join("explanations.json").to_string_lossy()),
+        provenance_path: Some(&provenance_path),
+        reports_dir: reports_dir.as_deref(),
+        out_path: &dest,
+        limit,
+        snapshot_date: snapshot_date.as_deref(),
+        history_path: Some(&history_path),
+        shards: split.then_some(shards),
+    })?;
+    println!(
+        "导出 {} 条（共 {}）：证明 {} / 证据 {} / 解读 {}",
+        o.rows, o.total, o.proofs, o.evidence, o.explanations
+    );
+    if o.shards_written > 0 {
+        println!(
+            "分层：index.json {} 条（全量）+ {} 个分片 → {}",
+            o.total,
+            o.shards_written,
+            Path::new(&dest)
+                .parent()
+                .unwrap_or(Path::new("."))
+                .display()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_reports(
+    _source: Option<String>,
+    out: String,
+    top: usize,
+    dest: String,
+    evidence_dir: Option<String>,
+    no_explain: bool,
+) -> assay_core::Result<()> {
+    let items = assay_core::audit::read_items(&format!("{out}/items.jsonl"))?;
+    let explanations = if no_explain {
+        std::collections::HashMap::new()
+    } else {
+        assay_core::single::load_explanations(&out)
+    };
+    let evidence_dir =
+        std::path::PathBuf::from(evidence_dir.unwrap_or_else(|| format!("{out}/evidence")));
+    let o = assay_core::single::render_top_with_evidence(
+        &items,
+        top,
+        &evidence_dir,
+        &dest,
+        &explanations,
+    )?;
+    println!(
+        "报告: {} 条 → {dest}（证据来自 {}）",
+        o.written,
+        evidence_dir.display()
+    );
+    Ok(())
+}
+
+fn cmd_report_one(
+    _source: Option<String>,
+    out: String,
+    id: String,
+    to: Option<String>,
+    evidence_dir: Option<String>,
+) -> assay_core::Result<()> {
+    let items = assay_core::audit::read_items(&format!("{out}/items.jsonl"))?;
+    let d = items
+        .iter()
+        .find(|d| d.id == id)
+        .ok_or_else(|| assay_core::Error::Other(format!("未找到数据集 {id}")))?;
+    let evidence_dir =
+        std::path::PathBuf::from(evidence_dir.unwrap_or_else(|| format!("{out}/evidence")));
+    let (ev, rows) = assay_core::single::load_evidence_dir(&evidence_dir, &id);
+    let explain = assay_core::single::load_explanations(&out);
+    let md = assay_core::single::render(
+        d,
+        d.lag_days,
+        ev.as_ref(),
+        rows.as_deref(),
+        explain.get(&id).map(String::as_str),
+    );
+    match to {
+        Some(path) => {
+            std::fs::write(&path, &md)?;
+            println!("已写出 {path}（{} 字节）", md.len());
+        }
+        None => print!("{md}"),
+    }
+    Ok(())
+}
+
+fn cmd_policy_replay(
+    _source: Option<String>,
+    _out: String,
+    data: String,
+    policy: String,
+    sample: usize,
+    json: bool,
+) -> assay_core::Result<()> {
+    std::process::exit(policy_replay(&data, &policy, sample, json));
+}
+
+fn cmd_check_proofs(
+    _source: Option<String>,
+    _out: String,
+    files: Vec<String>,
+) -> assay_core::Result<()> {
+    std::process::exit(check_proofs(&files));
+}
+
+fn cmd_verify_evidence(
+    _source: Option<String>,
+    _out: String,
+    index: String,
+    evidence_dir: String,
+    json: bool,
+) -> assay_core::Result<()> {
+    std::process::exit(verify_evidence(&index, &evidence_dir, json));
+}
+
+fn cmd_verify_reports(
+    _source: Option<String>,
+    _out: String,
+    index: String,
+    reports_dir: String,
+    evidence_dir: String,
+    json: bool,
+) -> assay_core::Result<()> {
+    std::process::exit(verify_reports(&index, &reports_dir, &evidence_dir, json));
+}
+
+fn cmd_bundle_manifest(
+    _source: Option<String>,
+    _out: String,
+    root: String,
+    dest: Option<String>,
+) -> assay_core::Result<()> {
+    std::process::exit(bundle_manifest(&root, dest.as_deref()));
+}
+
+fn cmd_verify_bundle(
+    _source: Option<String>,
+    _out: String,
+    root: String,
+) -> assay_core::Result<()> {
+    std::process::exit(verify_bundle(&root));
+}
+
+fn cmd_tamper(
+    _source: Option<String>,
+    out: String,
+    file: Option<String>,
+) -> assay_core::Result<()> {
+    let path = file.unwrap_or_else(|| format!("{out}/TopProofs.lean"));
+    tamper(&path)?;
+    Ok(())
+}
+
+fn cmd_drift(_source: Option<String>, out: String, command: Command) -> assay_core::Result<()> {
+    let Command::Drift {
+        baseline,
+        current,
+        write_baseline,
+        md_out,
+        captured_at,
+        commit,
+        ratio_pp,
+        lag_days,
+        empty_rate,
+    } = command
+    else {
+        unreachable!("run 的 match 保证变体匹配")
+    };
+
+    let current = current.unwrap_or_else(|| format!("{out}/summary.json"));
+    let mut th = drift::Thresholds::default();
+    if let Some(v) = ratio_pp {
+        th.ratio_pp = v;
+    }
+    if let Some(v) = lag_days {
+        th.lag_days = v;
+    }
+    if let Some(v) = empty_rate {
+        th.empty_rate = v;
+    }
+
+    let mut cur = match read_summary(&current) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("错误: {e}");
+            std::process::exit(2);
+        }
+    };
+    // 采集日期和提交号写进基线，以后才能回答「这条基线是哪来的」。
+    if cur.captured_at.is_none() {
+        cur.captured_at = Some(captured_at.unwrap_or_else(today));
+    }
+    if cur.source_commit.is_none() {
+        cur.source_commit = commit;
+    }
+
+    // 首跑：没有对照系就不判漂移，只落基线。
+    // 不报 Healthy——「没比过」和「比过且正常」必须能区分开。
+    if !Path::new(&baseline).exists() {
+        println!("基线 {baseline} 不存在，首跑：跳过判定");
+        match &write_baseline {
+            Some(dest) => match cur.to_baseline_text().and_then(|t| write_text(dest, &t)) {
+                Ok(()) => println!("已写入基线 {dest}"),
+                Err(e) => {
+                    eprintln!("错误: {e}");
+                    std::process::exit(2);
+                }
+            },
+            None => println!("提示：加 --write-baseline {baseline} 落一份基线"),
+        }
+        std::process::exit(0);
+    }
+
+    let base = match read_summary(&baseline) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("错误: {e}");
+            std::process::exit(2);
+        }
+    };
+    let report = drift::compare(&base, &cur, &th);
+    let md = report.to_markdown();
+
+    if let Some(dest) = &md_out {
+        if let Err(e) = write_text(dest, &md) {
+            eprintln!("错误: {e}");
+            std::process::exit(2);
+        }
+        println!("报告 → {dest}");
+    }
+    print!("{md}");
+
+    match &report.verdict {
+        drift::Verdict::Suspect { reason } => {
+            eprintln!("跑批不可信：{reason}");
+            eprintln!("基线未更新（{baseline}）——脏数据不能进对照系");
+        }
+        // 正常不动基线：基线代表「上次人工确认过的常态」。
+        // 这样渐进漂移会累积到越过阈值才报，而不是每周都跟着数据走。
+        drift::Verdict::Healthy => {
+            if write_baseline.is_some() {
+                println!("判定正常，基线不动（基线随漂移 PR 合并才前进）");
+            }
+        }
+        drift::Verdict::Drifted => {
+            if let Some(dest) = &write_baseline {
+                match cur.to_baseline_text().and_then(|t| write_text(dest, &t)) {
+                    Ok(()) => println!("基线已更新 → {dest}（随 PR 合并才生效）"),
+                    Err(e) => {
+                        eprintln!("错误: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+        }
+    }
+    std::process::exit(report.verdict.exit_code());
+}
+
+fn cmd_history(
+    _source: Option<String>,
+    out: String,
+    current: Option<String>,
+    log: String,
+    date: Option<String>,
+) -> assay_core::Result<()> {
+    let current = current.unwrap_or_else(|| format!("{out}/summary.json"));
+    let summary = read_json_value(&current)
+        .ok_or_else(|| assay_core::Error::Other(format!("缺少 {current}")))?;
+    let date = match date {
+        Some(d) => d,
+        None => date_of_run(&current)?,
+    };
+    let platform = platform_of_run(&current)?;
+    // 缺字段说明这份 summary 不是本工具的产物；不猜、不补 0。
+    let point =
+        history::Point::from_summary(&date, &summary, Some(&platform)).ok_or_else(|| {
+            assay_core::Error::Other(format!(
+                "{current} 里缺指标或日期 {date} 不合法，不记这一轮"
+            ))
+        })?;
+    let points = history::append(&log, point)?;
+    let first = points.first().map(|p| p.date.as_str()).unwrap_or("-");
+    let last = points.last().map(|p| p.date.as_str()).unwrap_or("-");
+    println!("历史 {log}：{} 点（{first} → {last}）", points.len());
+    if points.len() < 2 {
+        println!("提示：曲线要两点以上才画得出来，等下一次周报");
+    }
+    Ok(())
+}
+
+fn cmd_completions(_source: Option<String>, _out: String, shell: String) -> assay_core::Result<()> {
+    use clap::CommandFactory;
+    let sh = match shell.as_str() {
+        "bash" => clap_complete::Shell::Bash,
+        "zsh" => clap_complete::Shell::Zsh,
+        "fish" => clap_complete::Shell::Fish,
+        other => {
+            eprintln!("错误: 不认识的 shell「{other}」：只支持 bash / zsh / fish");
+            std::process::exit(2);
+        }
+    };
+    let mut cmd = Cli::command();
+    clap_complete::generate(sh, &mut cmd, "assay", &mut std::io::stdout());
+    Ok(())
+}
+
+fn cmd_diff(_source: Option<String>, _out: String, a: String, b: String) -> assay_core::Result<()> {
+    let report = match diff::compare_dirs(&a, &b) {
+        Ok(r) => r,
+        Err(e) => {
+            // 比不了就给 2，不给 0：「没比成」和「比过且一致」必须能分开。
+            eprintln!("错误: {e}");
+            std::process::exit(2);
+        }
+    };
+    println!("A {a}");
+    println!("B {b}");
+    print!("{}", report.to_text());
+    std::process::exit(report.exit_code());
+}
+
+fn cmd_pack(
+    _source: Option<String>,
+    out: String,
+    dest: Option<String>,
+    captured_at: Option<String>,
+    commit: Option<String>,
+    sign: Option<String>,
+) -> assay_core::Result<()> {
+    // 基准日只有一个来源：`--captured-at` 或产物自己的 run.json。
+    // 两者都没有就报错，不拿「今天」顶上——包名会写着一个它没采过的日期。
+    let captured_at = match captured_at {
+        Some(d) => d,
+        None => captured_date_of(&out)?,
+    };
+    let dest = dest.unwrap_or_else(|| format!("dist/assay-audit-{captured_at}.tar.gz"));
+    let signer = sign.as_deref().map(|key| GpgSigner { key });
+    let o = pack::pack(&pack::PackOptions {
+        out_dir: &out,
+        dest: &dest,
+        captured_at: &captured_at,
+        commit: commit.as_deref(),
+        signer: signer.as_ref().map(|s| s as &dyn pack::Signer),
+    })?;
+    println!("审计包 → {dest}");
+    println!(
+        "  {} 个文件 / {} 条证据；原始 {:.1} MB → {:.1} MB",
+        o.files,
+        o.evidence_entries,
+        o.bytes_raw as f64 / 1_048_576.0,
+        o.bytes_packed as f64 / 1_048_576.0
+    );
+    // 直接把验证命令打出来：交付时这一行就是要转给对方的话。
+    println!(
+        "  验：tar xzf {dest} && cd assay-audit-{captured_at} && shasum -a 256 -c MANIFEST.sha256"
+    );
+    match &o.signed {
+        Some(s) => {
+            println!(
+                "  签发：{}（密钥 {}）",
+                s.sig_path.display(),
+                if s.key.is_empty() { "-" } else { &s.key }
+            );
+            println!("  验签：gpg --verify {} {dest}", s.sig_path.display());
+            println!("  把两个文件一起发给对方——只发包、不发 .asc，等于没签。");
+        }
+        None => {
+            println!("  未签发：包内已写明这一点（哈希证明「没被改」，不证明「谁给的」）");
+            println!("  要来源保证：重跑加 `--sign <GPG 密钥>`");
+        }
+    }
+    Ok(())
+}
+
+fn cmd_kit(
+    _source: Option<String>,
+    out: String,
+    dest: Option<String>,
+    ids: Vec<String>,
+    id_file: Option<String>,
+    commit: Option<String>,
+) -> assay_core::Result<()> {
+    let ids = merge_ids(ids, id_file.as_deref())?;
+    // 基准日只从产物推，不拿「今天」顶上：包名写着一个它没采过的日期，
+    // 之后所有引用都会跟着错（pack 踩过同一个坑，见 D26）。
+    let captured_at = captured_date_of(&out)?;
+    let dest = dest.unwrap_or_else(|| format!("dist/assay-kit-{captured_at}"));
+    let o = build_kit(&out, &dest, &ids, commit.as_deref(), &captured_at)?;
+    println!("复算包 → {dest}");
+    println!(
+        "  {} 条数据 / {} 个文件；原始字节 {:.1} KB；不含可执行文件",
+        o.entries,
+        o.files,
+        o.bytes as f64 / 1024.0
+    );
+    // 这两行就是转给对方的话，别让人再去翻文档里找命令。
+    println!("  验：cd {dest} && shasum -a 256 -c MANIFEST.sha256");
+    println!("  算：按 RECOMPUTE.md 第二步复算封条（只用 cat / printf / shasum）");
+    Ok(())
+}
+
+fn cmd_checks(
+    _source: Option<String>,
+    out: String,
+    items: Option<String>,
+    catalog: Option<String>,
+    json: bool,
+    ruleset: String,
+) -> assay_core::Result<()> {
+    // 未知规则集必须报错，不能静默回退到 default——否则用户以为换了尺子，
+    // 实际拿到的是老口径，而且不会有任何提示。
+    let ruleset = assay_core::checks::RuleSet::parse(&ruleset).ok_or_else(|| {
+        assay_core::Error::Other(format!(
+            "未知规则集 '{ruleset}'，可选：default / hard-facts / completeness"
+        ))
+    })?;
+    let items_path = items.unwrap_or_else(|| format!("{out}/items.jsonl"));
+    let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
+    print_checks(&items_path, &catalog_path, json, ruleset)?;
+    Ok(())
+}
+
+fn cmd_provenance(
+    _source: Option<String>,
+    out: String,
+    items: Option<String>,
+) -> assay_core::Result<()> {
+    let prov = write_provenance(&out, items.as_deref())?;
+    let manual = prov
+        .rights
+        .items
+        .iter()
+        .chain(prov.compliance.items.iter())
+        .filter(|i| i.state == provenance::CheckState::Manual)
+        .count();
+    println!(
+        "确权卡 {} 项 / 合规表 {} 项（留白 {} 项）→ {out}/provenance.json",
+        prov.rights.items.len(),
+        prov.compliance.items.len(),
+        manual
+    );
+    Ok(())
+}
+
+fn cmd_eval(
+    _source: Option<String>,
+    out: String,
+    file: Option<String>,
+    items: Option<String>,
+    catalog: Option<String>,
+    json: bool,
+) -> assay_core::Result<()> {
+    let file = file.unwrap_or_else(|| format!("{out}/explanations.json"));
+    let items_path = items.unwrap_or_else(|| format!("{out}/items.jsonl"));
+    let catalog_path = catalog.unwrap_or_else(|| format!("{out}/catalog_snapshot.json"));
+    let report = run_eval(&file, &items_path, &catalog_path)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print_eval_summary(&report);
     }
     Ok(())
 }

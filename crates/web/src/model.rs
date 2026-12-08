@@ -176,6 +176,21 @@ pub struct Summary {
     pub lag_over90_days: u64,
     #[serde(default)]
     pub lag_median_days: Option<i64>,
+    /// 滞后指标的分母：这批里有多少条真的带 `updateTime`。
+    ///
+    /// 中位滞后与「超 90 天」只在这些人身上算。降级目录会把它算在被削薄的样本上，
+    /// 数字照样印——不写分母，读者看不出 130 天是来自九千条里的几十条。
+    /// 老产物缺这两个字段时，标签照旧、不拼分母（不拿别的数字凑一个）。
+    #[serde(default)]
+    pub lag_sample_count: Option<u64>,
+    #[serde(default)]
+    pub lag_sample_pct: Option<f64>,
+    /// 覆盖率低到多少算「样本被削薄」，与 `checks::MIN_UPDATE_TIME_RATIO` 同值。
+    ///
+    /// 由 summary 带下来而不是前端写常量：前端刻意不依赖 core，写副本就多一个
+    /// 会分叉的地方。缺字段时不做黄标，只印分母。
+    #[serde(default)]
+    pub lag_sample_floor: Option<f64>,
     #[serde(default)]
     pub proof_count: usize,
     #[serde(default)]

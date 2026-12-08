@@ -136,6 +136,7 @@ fn run_audit(entry: &Entry<'_>, dir: &Path) -> Run {
         out_dir: dir.to_string_lossy().into_owned(),
         ids: None,
         resume: false,
+        allow_thin_catalog: false,
     };
     audit(&opts, entry).expect("audit 必须成功");
 

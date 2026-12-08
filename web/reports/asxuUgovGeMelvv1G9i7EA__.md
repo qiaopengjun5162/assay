@@ -29,7 +29,7 @@ DN110U-PVC平壁管6537米，DN160U-PVC平 | 0 | 330800 |  | 75 | 175 |  | 33080
 
 ## 证据
 
-- detail.json SHA-256：`13fad1c04a1861e60322a54b866b21f2c7c67b724760100bdab5e95f7bb7c1aa`
-- preview.json SHA-256：`d3cbf7b964e4a4dc239540a9973e459e931f75c68137181123e50f7bb667b767`
+- detail.json SHA-256：`59a1af98db380a47bb06f9f87b35e74846aa4db210bbaf03457c434668afa55a`
+- preview.json SHA-256：`495e01ceaa6bf3de6bab66562788ec70030b7a0245b33ed19f8d67e699a7c7bb`
 
 > 哈希对应抓取时点的原始响应字节，可重新计算核对。

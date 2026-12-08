@@ -1,68 +1,422 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>数验 Assay · 项目全景</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;overflow:hidden;background:#f5f4f1;color:#14161a;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
-.slide{position:absolute;inset:0;padding:3.4vh 5vw;display:none;flex-direction:column;justify-content:center}
-.slide.on{display:flex}
-.kicker{font-size:1.25vw;color:#6a7180;letter-spacing:.16em;margin-bottom:1vh}
-h1{font-size:4.6vw;line-height:1.15;letter-spacing:-.02em}
-h2{font-size:2.9vw;line-height:1.2;letter-spacing:-.01em;margin-bottom:1.2vh}
-.sub{font-size:1.7vw;color:#4d5462;line-height:1.6;margin-top:1.2vh;max-width:88%}
-.em{color:#b4452f;font-weight:700}.ok{color:#2f7a55;font-weight:700}
-.fig{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden}
-.fig svg{width:100%;max-height:78vh}
-.steps{display:flex;gap:1.4vw;margin-top:2vh}
-.step{flex:1;background:#fff;border:1px solid #d8d5cd;border-radius:14px;padding:2.2vh 1.8vw}
-.step .n{font-size:1.2vw;color:#9aa1ad;letter-spacing:.1em}
-.step .t{font-size:2.2vw;font-weight:700;margin:.8vh 0}
-.step .d{font-size:1.35vw;color:#4d5462;line-height:1.6}
-ul{margin-top:1.4vh;padding-left:2.2vw}
-li{font-size:1.75vw;line-height:1.85;color:#2a2f38;margin-bottom:.5vh}
-.q{background:#fff;border:1px solid #d8d5cd;border-radius:14px;padding:2vh 2vw;margin-top:1.2vh}
-.q .qq{font-size:1.9vw;font-weight:700;color:#b4452f;margin-bottom:.6vh}
-.q .aa{font-size:1.6vw;color:#2a2f38;line-height:1.65}
-.nums{display:flex;gap:1.6vw;margin-top:2vh}
-.num{flex:1;text-align:center;background:#fff;border:1px solid #d8d5cd;border-radius:14px;padding:2.6vh 1vw}
-.num .v{font-size:3.4vw;font-weight:800;color:#2f7a55}
-.num .l{font-size:1.35vw;color:#4d5462;margin-top:.8vh}
-.foot{position:absolute;bottom:2.6vh;right:5vw;font-size:1.15vw;color:#9aa1ad}
-.hint{position:absolute;bottom:2.6vh;left:5vw;font-size:1.15vw;color:#9aa1ad}
-</style>
-</head>
-<body>
-<section class="slide on">
-<div class="kicker">数 验 · A S S A Y</div>
-<h1>可信数据体检台</h1>
-<div class="sub">别人说数据有多好，我们不采信。<br>自己上手验，把证据摆出来，<span class="em">你可以当场重算。</span></div>
-<div class="hint">→ 翻页　·　F 全屏　·　Home 首页　·　End 末页</div>
-</section>
-<section class="slide">
-<div class="kicker">01 · 问题</div>
-<h2>它说的，和它给的，不是一回事</h2>
-<div class="steps">
-<div class="step"><div class="n">平台页面写</div><div class="t">7 个字段</div><div class="d">说明完整、更新及时、可以下载</div></div>
-<div class="step"><div class="n">点进去实际</div><div class="t"><span class="em">92 列</span></div><div class="d">46 列整列全空，平台自己标了停更</div></div>
-</div>
-<div class="sub">我们只回答一个问题：<span class="em">它说的和它给的是不是一回事。</span>不评好坏。</div>
-</section>
-<section class="slide">
-<div class="kicker">02 · 一条链</div>
-<h2>体检 → 存证 → 证明</h2>
-<div class="steps">
-<div class="step"><div class="n">01</div><div class="t">体检</div><div class="d">全量扫描，不是抽样。查声明与实测：字段、空值、更新、预览。</div></div>
-<div class="step"><div class="n">02</div><div class="t">存证</div><div class="d">原始响应一个字节不改存下来，算哈希（数字指纹）。报告同时存。</div></div>
-<div class="step"><div class="n">03</div><div class="t">证明</div><div class="d">关键判定写成 Lean 证明，让机器验算法本身。尺子全部公开。</div></div>
-</div>
-<div class="sub">每一步都<span class="ok">可重算、可复核、可自证</span>。</div>
-</section>
-<section class="slide">
-<div class="kicker">03 · 全景架构</div>
-<div class="fig"><svg
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>数验 Assay · 项目全景</title>
+    <style>
+      :root {
+        --bg0: #0b1220;
+        --bg1: #111c2e;
+        --ink: #eef3fb;
+        --mut: #93a4bd;
+        --dim: #64748b;
+        --line: rgba(148, 163, 184, 0.18);
+        --card: rgba(255, 255, 255, 0.045);
+        --cyan: #38bdf8;
+        --amber: #fbbf24;
+        --green: #34d399;
+        --red: #fb7185;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: linear-gradient(135deg, var(--bg0), var(--bg1));
+        color: var(--ink);
+        font-family:
+          -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+      .slide {
+        position: absolute;
+        inset: 0;
+        padding: 5.2vh 6vw 6.5vh;
+        display: none;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .slide.on {
+        display: flex;
+      }
+      .bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 3px;
+        background: linear-gradient(
+          90deg,
+          var(--cyan),
+          var(--green),
+          var(--amber)
+        );
+        width: 0;
+        transition: width 0.25s ease;
+      }
+      .kicker {
+        font-size: 1.05vw;
+        color: var(--cyan);
+        letter-spacing: 0.28em;
+        font-weight: 700;
+        margin-bottom: 1.6vh;
+        text-transform: uppercase;
+      }
+      h1 {
+        font-size: 5.1vw;
+        line-height: 1.12;
+        letter-spacing: -0.03em;
+        font-weight: 800;
+      }
+      h2 {
+        font-size: 3.05vw;
+        line-height: 1.22;
+        letter-spacing: -0.02em;
+        font-weight: 750;
+        margin-bottom: 2.4vh;
+      }
+      .sub {
+        font-size: 1.65vw;
+        color: var(--mut);
+        line-height: 1.7;
+        margin-top: 2vh;
+        max-width: 86%;
+      }
+      .em {
+        color: var(--red);
+        font-weight: 700;
+      }
+      .ok {
+        color: var(--green);
+        font-weight: 700;
+      }
+      .cy {
+        color: var(--cyan);
+        font-weight: 700;
+      }
+      .flow {
+        display: flex;
+        align-items: stretch;
+        gap: 1.6vw;
+        margin-top: 2.6vh;
+      }
+      .step {
+        flex: 1;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 2.6vh 1.8vw;
+        position: relative;
+        overflow: hidden;
+      }
+      .step:before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: var(--cyan);
+      }
+      .step:nth-child(2):before {
+        background: var(--green);
+      }
+      .step:nth-child(3):before {
+        background: var(--amber);
+      }
+      .step .n {
+        font-size: 1vw;
+        color: var(--dim);
+        letter-spacing: 0.2em;
+        font-weight: 700;
+      }
+      .step .t {
+        font-size: 2.3vw;
+        font-weight: 800;
+        margin: 1vh 0 1.2vh;
+      }
+      .step .d {
+        font-size: 1.3vw;
+        color: var(--mut);
+        line-height: 1.65;
+      }
+      .vs {
+        display: flex;
+        align-items: stretch;
+        gap: 2vw;
+        margin-top: 2vh;
+      }
+      .vs .card {
+        flex: 1;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 3vh 2vw;
+      }
+      .vs .card.bad {
+        border-color: rgba(251, 113, 133, 0.35);
+      }
+      .vs .card .lab {
+        font-size: 1.1vw;
+        color: var(--dim);
+        letter-spacing: 0.14em;
+        margin-bottom: 1.4vh;
+      }
+      .vs .card .big {
+        font-size: 3.6vw;
+        font-weight: 850;
+        line-height: 1;
+      }
+      .vs .card.bad .big {
+        color: var(--red);
+      }
+      .vs .card.good .big {
+        color: var(--green);
+      }
+      .vs .card .desc {
+        font-size: 1.35vw;
+        color: var(--mut);
+        line-height: 1.65;
+        margin-top: 1.4vh;
+      }
+      .fig {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 0;
+        margin-top: 1vh;
+      }
+      .fig .paper {
+        background: #fff;
+        border-radius: 14px;
+        padding: 1.1vw;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .fig svg {
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
+      }
+      ul {
+        margin-top: 1.8vh;
+        padding-left: 0;
+        list-style: none;
+      }
+      li {
+        font-size: 1.62vw;
+        line-height: 1.6;
+        color: var(--ink);
+        margin-bottom: 1.5vh;
+        padding-left: 2.2vw;
+        position: relative;
+      }
+      li:before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0.62vw;
+        width: 0.7vw;
+        height: 0.7vw;
+        border-radius: 50%;
+        background: var(--cyan);
+      }
+      .q {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--cyan);
+        border-radius: 12px;
+        padding: 1.8vh 1.8vw;
+        margin-bottom: 1.4vh;
+      }
+      .q:nth-of-type(2) {
+        border-left-color: var(--amber);
+      }
+      .q:nth-of-type(3) {
+        border-left-color: var(--green);
+      }
+      .q .qq {
+        font-size: 1.55vw;
+        font-weight: 800;
+        color: var(--cyan);
+        margin-bottom: 0.7vh;
+      }
+      .q:nth-of-type(2) .qq {
+        color: var(--amber);
+      }
+      .q:nth-of-type(3) .qq {
+        color: var(--green);
+      }
+      .q .aa {
+        font-size: 1.4vw;
+        color: var(--mut);
+        line-height: 1.65;
+      }
+      .nums {
+        display: flex;
+        gap: 1.6vw;
+        margin-top: 2.6vh;
+      }
+      .num {
+        flex: 1;
+        text-align: center;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 2.8vh 1vw;
+      }
+      .num .v {
+        font-size: 4vw;
+        font-weight: 850;
+        color: var(--green);
+        line-height: 1;
+      }
+      .num .l {
+        font-size: 1.25vw;
+        color: var(--mut);
+        margin-top: 1.2vh;
+        line-height: 1.4;
+      }
+      .tags {
+        display: flex;
+        gap: 1vw;
+        margin-top: 3vh;
+      }
+      .tag {
+        border: 1px solid var(--line);
+        border-radius: 30px;
+        padding: 0.9vh 1.5vw;
+        font-size: 1.2vw;
+        color: var(--mut);
+        letter-spacing: 0.05em;
+      }
+      .tag span {
+        color: var(--cyan);
+        font-weight: 700;
+      }
+      .foot {
+        position: absolute;
+        bottom: 2.4vh;
+        right: 6vw;
+        font-size: 1.05vw;
+        color: var(--dim);
+        letter-spacing: 0.1em;
+      }
+      .hint {
+        position: absolute;
+        bottom: 2.4vh;
+        left: 6vw;
+        font-size: 1.05vw;
+        color: var(--dim);
+      }
+      .decor {
+        position: absolute;
+        right: 6vw;
+        top: 12vh;
+        width: 26vw;
+        height: 26vw;
+        border: 1px solid rgba(56, 189, 248, 0.12);
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      .decor:after {
+        content: "";
+        position: absolute;
+        inset: 14%;
+        border: 1px solid rgba(52, 211, 153, 0.1);
+        border-radius: 50%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar" id="bar"></div>
+
+    <section class="slide on">
+      <div class="decor"></div>
+      <div class="kicker">数 验 · A S S A Y</div>
+      <h1>可信数据体检台</h1>
+      <div class="sub">
+        别人说数据有多好，我们不采信。<br />自己上手验，把证据摆出来，<span
+          class="em"
+          >你可以当场重算。</span
+        >
+      </div>
+      <div class="tags">
+        <div class="tag"><span>可重算</span></div>
+        <div class="tag"><span>可复核</span></div>
+        <div class="tag"><span>可自证</span></div>
+      </div>
+      <div class="hint">→ 翻页　·　F 全屏　·　Home 首页　·　End 末页</div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">01 · 问题</div>
+      <h2>它说的，和它给的，不是一回事</h2>
+      <div class="vs">
+        <div class="card good">
+          <div class="lab">平台页面写</div>
+          <div class="big">7 个字段</div>
+          <div class="desc">说明完整 · 更新及时 · 可以下载</div>
+        </div>
+        <div class="card bad">
+          <div class="lab">点进去实际</div>
+          <div class="big">92 列</div>
+          <div class="desc">46 列整列全空，平台自己标了停更</div>
+        </div>
+      </div>
+      <div class="sub">
+        我们只回答一个问题：<span class="em">它说的和它给的是不是一回事。</span
+        >不评好坏。
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">02 · 一条链</div>
+      <h2>体检 → 存证 → 证明</h2>
+      <div class="flow">
+        <div class="step">
+          <div class="n">01</div>
+          <div class="t">体检</div>
+          <div class="d">
+            全量扫描，不是抽样。查声明与实测：字段、空值、更新、预览。
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">02</div>
+          <div class="t">存证</div>
+          <div class="d">
+            原始响应一个字节不改存下来，算哈希（数字指纹）。报告同时存。
+          </div>
+        </div>
+        <div class="step">
+          <div class="n">03</div>
+          <div class="t">证明</div>
+          <div class="d">
+            关键判定写成 Lean 证明，让机器验算法本身。尺子全部公开。
+          </div>
+        </div>
+      </div>
+      <div class="sub">
+        每一步都<span class="ok">可重算、可复核、可自证</span>。
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">03 · 全景架构</div>
+      <div class="fig">
+        <div class="paper">
+          <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 1600 1010"
             font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
@@ -235,7 +589,7 @@ li{font-size:1.75vw;line-height:1.85;color:#2a2f38;margin-bottom:.5vh}
               font-weight="800"
               fill="#14161a"
             >
-              crates/core · 24,049 行 · 34 个模块 · 零内部依赖
+              crates/core · 24,838 行 · 34 个模块 · 零内部依赖
             </text>
             <text x="470" y="298" font-size="10.5" fill="#5a6270">
               谁能依赖谁：core 不依赖任何内部 crate；cli / api 只依赖 core；web
@@ -1012,7 +1366,7 @@ li{font-size:1.75vw;line-height:1.85;color:#2a2f38;margin-bottom:.5vh}
               font-weight="700"
               fill="#14161a"
             >
-              crates/cli · 5,113 行
+              crates/cli · 5,167 行
             </text>
             <text x="66" y="844" font-size="10.5" fill="#4d5462">
               只解析参数 + 编排调用，业务逻辑全在 core
@@ -1068,7 +1422,7 @@ li{font-size:1.75vw;line-height:1.85;color:#2a2f38;margin-bottom:.5vh}
               font-weight="700"
               fill="#14161a"
             >
-              crates/web · 40,929 行
+              crates/web · 41,106 行
             </text>
             <text x="810" y="844" font-size="10.5" fill="#4d5462">
               Leptos + WASM 静态站，无后端
@@ -1336,906 +1690,883 @@ li{font-size:1.75vw;line-height:1.85;color:#2a2f38;margin-bottom:.5vh}
             <text x="1196" y="976" font-size="10" fill="#8f1d17">
               不给合规 / 权属结论 · 模型不参与取数
             </text>
-          </svg></div>
-</section>
-<section class="slide">
-<div class="kicker">04 · 分层依赖</div>
-<div class="fig"><svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 1000 620"
-                font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">04 · 分层依赖</div>
+      <div class="fig">
+        <div class="paper">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 1000 620"
+            font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          >
+            <rect width="1000" height="620" fill="#f5f4f1" />
+
+            <text x="40" y="46" font-size="22" font-weight="800" fill="#14161a">
+              数验 Assay · 数据体检与可复核证明
+            </text>
+            <text x="40" y="70" font-size="13" fill="#4d5462">
+              两条链都绕开模型：哈希钉住时点，定理钉住推导
+            </text>
+
+            <defs>
+              <marker
+                id="arw"
+                markerWidth="9"
+                markerHeight="9"
+                refX="7"
+                refY="3.5"
+                orient="auto"
               >
-                <rect width="1000" height="620" fill="#f5f4f1" />
+                <path d="M0,0 L7,3.5 L0,7 z" fill="#3b4048" />
+              </marker>
+            </defs>
 
-                <text
-                  x="40"
-                  y="46"
-                  font-size="22"
-                  font-weight="800"
-                  fill="#14161a"
-                >
-                  数验 Assay · 数据体检与可复核证明
-                </text>
-                <text x="40" y="70" font-size="13" fill="#4d5462">
-                  两条链都绕开模型：哈希钉住时点，定理钉住推导
-                </text>
+            <rect
+              x="40"
+              y="96"
+              width="310"
+              height="92"
+              rx="10"
+              fill="#fff"
+              stroke="#b9c0cb"
+            />
+            <text
+              x="60"
+              y="124"
+              font-size="14"
+              font-weight="700"
+              fill="#14161a"
+            >
+              浙江省公共数据开放平台
+            </text>
+            <text x="60" y="146" font-size="12" fill="#4d5462">
+              24,397 个数据集 · 免登录接口
+            </text>
+            <text x="60" y="166" font-size="12" fill="#4d5462">
+              目录 / 字段定义 / 5 行样例
+            </text>
 
-                <defs>
-                  <marker
-                    id="arw"
-                    markerWidth="9"
-                    markerHeight="9"
-                    refX="7"
-                    refY="3.5"
-                    orient="auto"
-                  >
-                    <path d="M0,0 L7,3.5 L0,7 z" fill="#3b4048" />
-                  </marker>
-                </defs>
+            <rect
+              x="40"
+              y="236"
+              width="310"
+              height="104"
+              rx="10"
+              fill="#fff"
+              stroke="#b9c0cb"
+            />
+            <text
+              x="60"
+              y="262"
+              font-size="14"
+              font-weight="700"
+              fill="#14161a"
+            >
+              Rust 采集（8 线程）
+            </text>
+            <text x="60" y="284" font-size="12" fill="#4d5462">
+              全量 24,397 条 · 0 条抓取失败
+            </text>
+            <text x="60" y="304" font-size="12" fill="#4d5462">
+              断点续跑，逐条落 JSONL
+            </text>
+            <text x="60" y="324" font-size="12" fill="#4d5462">
+              目录快照一并落盘
+            </text>
 
-                <rect
-                  x="40"
-                  y="96"
-                  width="310"
-                  height="92"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#b9c0cb"
-                />
-                <text
-                  x="60"
-                  y="124"
-                  font-size="14"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  浙江省公共数据开放平台
-                </text>
-                <text x="60" y="146" font-size="12" fill="#4d5462">
-                  24,397 个数据集 · 免登录接口
-                </text>
-                <text x="60" y="166" font-size="12" fill="#4d5462">
-                  目录 / 字段定义 / 5 行样例
-                </text>
+            <rect
+              x="390"
+              y="236"
+              width="270"
+              height="104"
+              rx="10"
+              fill="#fff"
+              stroke="#b9c0cb"
+            />
+            <text
+              x="410"
+              y="262"
+              font-size="14"
+              font-weight="700"
+              fill="#14161a"
+            >
+              规则判定（确定性）
+            </text>
+            <text x="410" y="284" font-size="12" fill="#4d5462">
+              GB/T 36344-2018 六维
+            </text>
+            <text x="410" y="304" font-size="12" fill="#4d5462">
+              准确性：不评价
+            </text>
+            <text x="410" y="324" font-size="12" fill="#4d5462">
+              字段一致性分三类
+            </text>
 
-                <rect
-                  x="40"
-                  y="236"
-                  width="310"
-                  height="104"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#b9c0cb"
-                />
-                <text
-                  x="60"
-                  y="262"
-                  font-size="14"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  Rust 采集（8 线程）
-                </text>
-                <text x="60" y="284" font-size="12" fill="#4d5462">
-                  全量 14.9 分钟 · 0 条失败
-                </text>
-                <text x="60" y="304" font-size="12" fill="#4d5462">
-                  断点续跑，逐条落 JSONL
-                </text>
-                <text x="60" y="324" font-size="12" fill="#4d5462">
-                  目录快照一并落盘
-                </text>
+            <rect
+              x="700"
+              y="196"
+              width="230"
+              height="82"
+              rx="10"
+              fill="#fff"
+              stroke="#a8d5ba"
+              stroke-width="2"
+            />
+            <text
+              x="718"
+              y="220"
+              font-size="13.5"
+              font-weight="700"
+              fill="#08492a"
+            >
+              证据包 · 500 份
+            </text>
+            <text x="718" y="240" font-size="11.5" fill="#4d5462">
+              原始响应 + SHA-256
+            </text>
+            <text x="718" y="258" font-size="11.5" fill="#4d5462">
+              抓取时点 · 可下载
+            </text>
 
-                <rect
-                  x="390"
-                  y="236"
-                  width="270"
-                  height="104"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#b9c0cb"
-                />
-                <text
-                  x="410"
-                  y="262"
-                  font-size="14"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  规则判定（确定性）
-                </text>
-                <text x="410" y="284" font-size="12" fill="#4d5462">
-                  GB/T 36344-2018 六维
-                </text>
-                <text x="410" y="304" font-size="12" fill="#4d5462">
-                  准确性：不评价
-                </text>
-                <text x="410" y="324" font-size="12" fill="#4d5462">
-                  字段一致性分三类
-                </text>
+            <rect
+              x="700"
+              y="296"
+              width="230"
+              height="82"
+              rx="10"
+              fill="#fff"
+              stroke="#a8d5ba"
+              stroke-width="2"
+            />
+            <text
+              x="718"
+              y="320"
+              font-size="13.5"
+              font-weight="700"
+              fill="#08492a"
+            >
+              Lean 4 · 10,767 条定理
+            </text>
+            <text x="718" y="340" font-size="11.5" fill="#4d5462">
+              内核逐条穷举校验
+            </text>
+            <text x="718" y="358" font-size="11.5" fill="#4d5462">
+              改一位数字即报错
+            </text>
 
-                <rect
-                  x="700"
-                  y="196"
-                  width="230"
-                  height="82"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#a8d5ba"
-                  stroke-width="2"
-                />
-                <text
-                  x="718"
-                  y="220"
-                  font-size="13.5"
-                  font-weight="700"
-                  fill="#08492a"
-                >
-                  证据包 · 500 份
-                </text>
-                <text x="718" y="240" font-size="11.5" fill="#4d5462">
-                  原始响应 + SHA-256
-                </text>
-                <text x="718" y="258" font-size="11.5" fill="#4d5462">
-                  抓取时点 · 可下载
-                </text>
+            <rect
+              x="40"
+              y="440"
+              width="890"
+              height="98"
+              rx="10"
+              fill="#fff"
+              stroke="#b9c0cb"
+            />
+            <text
+              x="60"
+              y="466"
+              font-size="14"
+              font-weight="700"
+              fill="#14161a"
+            >
+              静态前端（无后端，断网可演示）
+            </text>
+            <text x="60" y="488" font-size="12" fill="#4d5462">
+              榜单 500 条 · 详情六维 · 证据包 · 证明页 PASS
+            </text>
+            <text x="60" y="510" font-size="12" fill="#4d5462">
+              web/data.json 1.5MB，纯静态部署
+            </text>
+            <text x="600" y="488" font-size="12" fill="#14161a">
+              在线：qiaopengjun5162.github.io/assay
+            </text>
+            <text x="600" y="510" font-size="12" fill="#4d5462">
+              本地：just serve → :8080
+            </text>
 
-                <rect
-                  x="700"
-                  y="296"
-                  width="230"
-                  height="82"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#a8d5ba"
-                  stroke-width="2"
-                />
-                <text
-                  x="718"
-                  y="320"
-                  font-size="13.5"
-                  font-weight="700"
-                  fill="#08492a"
-                >
-                  Lean 4 · 10,767 条定理
-                </text>
-                <text x="718" y="340" font-size="11.5" fill="#4d5462">
-                  内核逐条穷举校验
-                </text>
-                <text x="718" y="358" font-size="11.5" fill="#4d5462">
-                  改一位数字即报错
-                </text>
+            <rect
+              x="40"
+              y="562"
+              width="890"
+              height="46"
+              rx="8"
+              fill="#fdecea"
+              stroke="#e9b3ad"
+            />
+            <text
+              x="60"
+              y="582"
+              font-size="12.5"
+              font-weight="700"
+              fill="#8f1d17"
+            >
+              AI 的边界：只写人话，不参与取数。
+            </text>
+            <text x="60" y="600" font-size="11.5" fill="#8f1d17">
+              实测 read_url 读该平台详情页返回 0
+              字节文档，模型仍"抄"出了不存在的「数据条数：382」。
+            </text>
 
-                <rect
-                  x="40"
-                  y="440"
-                  width="890"
-                  height="98"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#b9c0cb"
-                />
-                <text
-                  x="60"
-                  y="466"
-                  font-size="14"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  静态前端（无后端，断网可演示）
-                </text>
-                <text x="60" y="488" font-size="12" fill="#4d5462">
-                  榜单 500 条 · 详情六维 · 证据包 · 证明页 PASS
-                </text>
-                <text x="60" y="510" font-size="12" fill="#4d5462">
-                  web/data.json 1.1MB，纯静态部署
-                </text>
-                <text x="600" y="488" font-size="12" fill="#14161a">
-                  在线：qiaopengjun5162.github.io/assay
-                </text>
-                <text x="600" y="510" font-size="12" fill="#4d5462">
-                  本地：just serve → :8080
-                </text>
+            <line
+              x1="195"
+              y1="192"
+              x2="195"
+              y2="230"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+            <line
+              x1="355"
+              y1="288"
+              x2="384"
+              y2="288"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+            <path
+              d="M 665 280 L 682 280 L 682 237 L 694 237"
+              fill="none"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+            <path
+              d="M 665 300 L 682 300 L 682 337 L 694 337"
+              fill="none"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+            <line
+              x1="815"
+              y1="382"
+              x2="815"
+              y2="434"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+            <path
+              d="M 930 240 L 952 240 L 952 434"
+              fill="none"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+            <line
+              x1="195"
+              y1="344"
+              x2="195"
+              y2="434"
+              stroke="#3b4048"
+              stroke-width="1.6"
+              marker-end="url(#arw)"
+            />
+          </svg>
+        </div>
+      </div>
+    </section>
 
-                <rect
-                  x="40"
-                  y="562"
-                  width="890"
-                  height="46"
-                  rx="8"
-                  fill="#fdecea"
-                  stroke="#e9b3ad"
-                />
-                <text
-                  x="60"
-                  y="582"
-                  font-size="12.5"
-                  font-weight="700"
-                  fill="#8f1d17"
-                >
-                  AI 的边界：只写人话，不参与取数。
-                </text>
-                <text x="60" y="600" font-size="11.5" fill="#8f1d17">
-                  实测 read_url 读该平台详情页返回 0
-                  字节文档，模型仍"抄"出了不存在的「数据条数：382」。
-                </text>
+    <section class="slide">
+      <div class="kicker">05 · 三个硬亮点</div>
+      <div class="fig">
+        <div class="paper">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 1600 1010"
+            font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
+          >
+            <rect width="1600" height="1010" fill="#f5f4f1" />
 
-                <line
-                  x1="195"
-                  y1="192"
-                  x2="195"
-                  y2="230"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-                <line
-                  x1="355"
-                  y1="288"
-                  x2="384"
-                  y2="288"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-                <path
-                  d="M 665 280 L 682 280 L 682 237 L 694 237"
-                  fill="none"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-                <path
-                  d="M 665 300 L 682 300 L 682 337 L 694 337"
-                  fill="none"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-                <line
-                  x1="815"
-                  y1="382"
-                  x2="815"
-                  y2="434"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-                <path
-                  d="M 930 240 L 952 240 L 952 434"
-                  fill="none"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-                <line
-                  x1="195"
-                  y1="344"
-                  x2="195"
-                  y2="434"
-                  stroke="#3b4048"
-                  stroke-width="1.6"
-                  marker-end="url(#arw)"
-                />
-              </svg></div>
-</section>
-<section class="slide">
-<div class="kicker">05 · 三个硬亮点</div>
-<div class="fig"><svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 1600 1010"
-                font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
-              >
-                <rect width="1600" height="1010" fill="#f5f4f1" />
+            <text x="48" y="52" font-size="27" font-weight="800" fill="#14161a">
+              数验 Assay · 三个硬亮点
+            </text>
+            <text x="48" y="80" font-size="13" fill="#4d5462">
+              没有一个数字是形容词：形式化验证可执行、全 Rust 可清点、成本可核算
+            </text>
+            <line x1="48" y1="94" x2="1552" y2="94" stroke="#d8d5cd" />
 
-                <text
-                  x="48"
-                  y="52"
-                  font-size="27"
-                  font-weight="800"
-                  fill="#14161a"
-                >
-                  数验 Assay · 三个硬亮点
-                </text>
-                <text x="48" y="80" font-size="13" fill="#4d5462">
-                  没有一个数字是形容词：形式化验证可执行、全 Rust
-                  可清点、成本可核算
-                </text>
-                <line x1="48" y1="94" x2="1552" y2="94" stroke="#d8d5cd" />
+            <rect
+              x="48"
+              y="110"
+              width="1072"
+              height="246"
+              rx="10"
+              fill="#f2f8f4"
+              stroke="#a8d5ba"
+              stroke-width="1.4"
+            />
+            <rect x="48" y="110" width="6" height="246" rx="3" fill="#2f7a55" />
 
-                <rect
-                  x="48"
-                  y="110"
-                  width="1072"
-                  height="246"
-                  rx="10"
-                  fill="#f2f8f4"
-                  stroke="#a8d5ba"
-                  stroke-width="1.4"
-                />
-                <rect
-                  x="48"
-                  y="110"
-                  width="6"
-                  height="246"
-                  rx="3"
-                  fill="#2f7a55"
-                />
+            <text
+              x="76"
+              y="142"
+              font-size="15"
+              font-weight="800"
+              fill="#08492a"
+            >
+              ① 形式化验证 · 两层，不是一层
+            </text>
+            <text x="76" y="160" font-size="10.5" fill="#2f7a55">
+              把「我觉得对」换成「机器算过」
+            </text>
 
-                <text
-                  x="76"
-                  y="142"
-                  font-size="15"
-                  font-weight="800"
-                  fill="#08492a"
-                >
-                  ① 形式化验证 · 两层，不是一层
-                </text>
-                <text x="76" y="160" font-size="10.5" fill="#2f7a55">
-                  把「我觉得对」换成「机器算过」
-                </text>
+            <text
+              x="76"
+              y="212"
+              font-size="38"
+              font-weight="800"
+              fill="#08492a"
+            >
+              10,767
+            </text>
+            <text x="76" y="234" font-size="11" fill="#2f7a55">
+              条定理 · 数据层
+            </text>
 
-                <text
-                  x="76"
-                  y="212"
-                  font-size="38"
-                  font-weight="800"
-                  fill="#08492a"
-                >
-                  10,767
-                </text>
-                <text x="76" y="234" font-size="11" fill="#2f7a55">
-                  条定理 · 数据层
-                </text>
+            <text
+              x="76"
+              y="286"
+              font-size="38"
+              font-weight="800"
+              fill="#08492a"
+            >
+              6,400
+            </text>
+            <text x="76" y="308" font-size="11" fill="#2f7a55">
+              条结论 · 规则层
+            </text>
+            <line x1="252" y1="128" x2="252" y2="338" stroke="#c8e2d3" />
 
-                <text
-                  x="76"
-                  y="286"
-                  font-size="38"
-                  font-weight="800"
-                  fill="#08492a"
-                >
-                  6,400
-                </text>
-                <text x="76" y="308" font-size="11" fill="#2f7a55">
-                  条结论 · 规则层
-                </text>
-                <line x1="252" y1="128" x2="252" y2="338" stroke="#c8e2d3" />
+            <text
+              x="276"
+              y="190"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              数据层：每条定理只钉一个具体数据集的数值命题
+            </text>
+            <text x="276" y="208" font-size="10.5" fill="#4d5462">
+              「lag_over90 / audited == 0.5728」这种一句话，交给 Lean 4
+              内核逐条穷尽校验；
+            </text>
+            <text x="276" y="224" font-size="10.5" fill="#4d5462">
+              把任何一个数字改掉一位，lake build 当场失败 ——
+              不是测试报错，是证明不成立。
+            </text>
 
-                <text
-                  x="276"
-                  y="190"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  数据层：每条定理只钉一个具体数据集的数值命题
-                </text>
-                <text x="276" y="208" font-size="10.5" fill="#4d5462">
-                  「lag_over90 / audited == 0.562」这种一句话，交给 Lean 4
-                  内核逐条穷尽校验；
-                </text>
-                <text x="276" y="224" font-size="10.5" fill="#4d5462">
-                  把任何一个数字改掉一位，lake build 当场失败 ——
-                  不是测试报错，是证明不成立。
-                </text>
+            <text
+              x="276"
+              y="254"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              规则层：不 import 实现，独立写一份规格再对账
+            </text>
+            <text x="276" y="272" font-size="10.5" fill="#4d5462">
+              lean/FiresSpec.lean 用 Bool 语义重写 10
+              条判定规则，阈值字面量刻意复制而非引用实现常量；
+            </text>
+            <text x="276" y="288" font-size="10.5" fill="#4d5462">
+              与 checks::fires_core 在 640 组输入 × 10 条规则上逐条比对，6,400
+              条结论全一致。
+            </text>
 
-                <text
-                  x="276"
-                  y="254"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  规则层：不 import 实现，独立写一份规格再对账
-                </text>
-                <text x="276" y="272" font-size="10.5" fill="#4d5462">
-                  lean/FiresSpec.lean 用 Bool 语义重写 10
-                  条判定规则，阈值字面量刻意复制而非引用实现常量；
-                </text>
-                <text x="276" y="288" font-size="10.5" fill="#4d5462">
-                  与 checks::fires_core 在 640 组输入 × 10
-                  条规则上逐条比对，6,400 条结论全一致。
-                </text>
+            <text
+              x="276"
+              y="318"
+              font-size="12"
+              font-weight="700"
+              fill="#8f1d17"
+            >
+              边界：证的是「这批结论成立」与「规则没被偷偷改」，不是「整个软件正确」
+            </text>
+            <text x="276" y="336" font-size="10.5" fill="#8f1d17">
+              说不清边界的形式化，第一次追问就会崩 —— 所以边界直接写在亮点旁边。
+            </text>
 
-                <text
-                  x="276"
-                  y="318"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#8f1d17"
-                >
-                  边界：证的是「这批结论成立」与「规则没被偷偷改」，不是「整个软件正确」
-                </text>
-                <text x="276" y="336" font-size="10.5" fill="#8f1d17">
-                  说不清边界的形式化，第一次追问就会崩 ——
-                  所以边界直接写在亮点旁边。
-                </text>
+            <rect
+              x="48"
+              y="368"
+              width="1072"
+              height="246"
+              rx="10"
+              fill="#fdf7ef"
+              stroke="#e8c9a0"
+              stroke-width="1.4"
+            />
+            <rect x="48" y="368" width="6" height="246" rx="3" fill="#7a4a12" />
 
-                <rect
-                  x="48"
-                  y="368"
-                  width="1072"
-                  height="246"
-                  rx="10"
-                  fill="#fdf7ef"
-                  stroke="#e8c9a0"
-                  stroke-width="1.4"
-                />
-                <rect
-                  x="48"
-                  y="368"
-                  width="6"
-                  height="246"
-                  rx="3"
-                  fill="#7a4a12"
-                />
+            <text
+              x="76"
+              y="400"
+              font-size="15"
+              font-weight="800"
+              fill="#7a4a12"
+            >
+              ② 全 Rust 实现 · 一条工具链走到底
+            </text>
+            <text x="76" y="420" font-size="10.5" fill="#7a4a12">
+              采集、判定、证明、前端、接口，同一门语言
+            </text>
 
-                <text
-                  x="76"
-                  y="400"
-                  font-size="15"
-                  font-weight="800"
-                  fill="#7a4a12"
-                >
-                  ② 全 Rust 实现 · 一条工具链走到底
-                </text>
-                <text x="76" y="420" font-size="10.5" fill="#7a4a12">
-                  采集、判定、证明、前端、接口，同一门语言
-                </text>
+            <text
+              x="76"
+              y="468"
+              font-size="38"
+              font-weight="800"
+              fill="#7a4a12"
+            >
+              72,327
+            </text>
+            <text x="76" y="490" font-size="11" fill="#7a4a12">
+              行 Rust · 162 个文件
+            </text>
 
-                <text
-                  x="76"
-                  y="468"
-                  font-size="38"
-                  font-weight="800"
-                  fill="#7a4a12"
-                >
-                  71,307
-                </text>
-                <text x="76" y="490" font-size="11" fill="#7a4a12">
-                  行 Rust · 162 个文件
-                </text>
+            <text
+              x="76"
+              y="542"
+              font-size="38"
+              font-weight="800"
+              fill="#7a4a12"
+            >
+              0
+            </text>
+            <text x="76" y="562" font-size="11" fill="#7a4a12">处 unsafe</text>
+            <text x="76" y="578" font-size="11" fill="#7a4a12">
+              2 条例外 = dead_code 豁免
+            </text>
+            <line x1="252" y1="386" x2="252" y2="596" stroke="#efdcc2" />
 
-                <text
-                  x="76"
-                  y="542"
-                  font-size="38"
-                  font-weight="800"
-                  fill="#7a4a12"
-                >
-                  0
-                </text>
-                <text x="76" y="562" font-size="11" fill="#7a4a12">
-                  处 unsafe
-                </text>
-                <text x="76" y="578" font-size="11" fill="#7a4a12">
-                  2 条例外 = dead_code 豁免
-                </text>
-                <line x1="252" y1="386" x2="252" y2="596" stroke="#efdcc2" />
+            <text
+              x="276"
+              y="450"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              4 个 crate，前后端同语言
+            </text>
+            <text x="276" y="468" font-size="10.5" fill="#4d5462">
+              core 24,838 · cli 5,167 · api 1,216 · web 41,106
+            </text>
+            <text x="276" y="484" font-size="10.5" fill="#4d5462">
+              前端是四个 crate 里最大的一个（41,106 行），Leptos 编译成
+              WASM，没有 TypeScript、没有 node_modules。
+            </text>
 
-                <text
-                  x="276"
-                  y="450"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  4 个 crate，前后端同语言
-                </text>
-                <text x="276" y="468" font-size="10.5" fill="#4d5462">
-                  core 24,049 · cli 5,113 · api 1,216 · web 40,929
-                </text>
-                <text x="276" y="484" font-size="10.5" fill="#4d5462">
-                  前端是四个 crate 里最大的一个（40,929 行），Leptos 编译成
-                  WASM，没有 TypeScript、没有 node_modules。
-                </text>
+            <text
+              x="276"
+              y="512"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              产品侧零运行时依赖
+            </text>
+            <text x="276" y="530" font-size="10.5" fill="#4d5462">
+              不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.8
+              MB，一台笔记本就是全部环境。
+            </text>
 
-                <text
-                  x="276"
-                  y="512"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  产品侧零运行时依赖
-                </text>
-                <text x="276" y="530" font-size="10.5" fill="#4d5462">
-                  不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.6
-                  MB，一台笔记本就是全部环境。
-                </text>
+            <text
+              x="276"
+              y="560"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              依赖克制到可以一个个念出来
+            </text>
+            <text x="276" y="578" font-size="10.5" fill="#4d5462">
+              workspace 直接依赖 7 个：serde / serde_json / sha2 / thiserror /
+              ureq / clap / clap_complete；
+            </text>
+            <text x="276" y="594" font-size="10.5" fill="#4d5462">
+              连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,464 条测试
+              · 55 条门禁兜底。
+            </text>
 
-                <text
-                  x="276"
-                  y="560"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  依赖克制到可以一个个念出来
-                </text>
-                <text x="276" y="578" font-size="10.5" fill="#4d5462">
-                  workspace 直接依赖 7 个：serde / serde_json / sha2 / thiserror
-                  / ureq / clap / clap_complete；
-                </text>
-                <text x="276" y="594" font-size="10.5" fill="#4d5462">
-                  连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,440
-                  条测试 · 54 条门禁兜底。
-                </text>
+            <rect
+              x="48"
+              y="626"
+              width="1072"
+              height="246"
+              rx="10"
+              fill="#f2f6fa"
+              stroke="#b9cfe4"
+              stroke-width="1.4"
+            />
+            <rect x="48" y="626" width="6" height="246" rx="3" fill="#1f4d75" />
 
-                <rect
-                  x="48"
-                  y="626"
-                  width="1072"
-                  height="246"
-                  rx="10"
-                  fill="#f2f6fa"
-                  stroke="#b9cfe4"
-                  stroke-width="1.4"
-                />
-                <rect
-                  x="48"
-                  y="626"
-                  width="6"
-                  height="246"
-                  rx="3"
-                  fill="#1f4d75"
-                />
+            <text
+              x="76"
+              y="658"
+              font-size="15"
+              font-weight="800"
+              fill="#1f4d75"
+            >
+              ③ 成本 · 静态托管，0 元/月
+            </text>
+            <text x="76" y="678" font-size="10.5" fill="#1f4d75">
+              成本结构透明：该为零的地方为零，该自托管的地方不上云
+            </text>
 
-                <text
-                  x="76"
-                  y="658"
-                  font-size="15"
-                  font-weight="800"
-                  fill="#1f4d75"
-                >
-                  ③ 成本 · 静态托管，0 元/月
-                </text>
-                <text x="76" y="678" font-size="10.5" fill="#1f4d75">
-                  成本结构透明：该为零的地方为零，该自托管的地方不上云
-                </text>
+            <text
+              x="76"
+              y="728"
+              font-size="38"
+              font-weight="800"
+              fill="#1f4d75"
+            >
+              0
+            </text>
+            <text x="76" y="750" font-size="11" fill="#1f4d75">
+              元 / 月 托管成本
+            </text>
 
-                <text
-                  x="76"
-                  y="728"
-                  font-size="38"
-                  font-weight="800"
-                  fill="#1f4d75"
-                >
-                  0
-                </text>
-                <text x="76" y="750" font-size="11" fill="#1f4d75">
-                  元 / 月 托管成本
-                </text>
+            <text
+              x="76"
+              y="802"
+              font-size="38"
+              font-weight="800"
+              fill="#1f4d75"
+            >
+              1
+            </text>
+            <text x="76" y="824" font-size="11" fill="#1f4d75">
+              个二进制，从采集到报告
+            </text>
+            <line x1="252" y1="644" x2="252" y2="854" stroke="#cfe0ef" />
 
-                <text
-                  x="76"
-                  y="802"
-                  font-size="38"
-                  font-weight="800"
-                  fill="#1f4d75"
-                >
-                  1
-                </text>
-                <text x="76" y="824" font-size="11" fill="#1f4d75">
-                  个二进制，从采集到报告
-                </text>
-                <line x1="252" y1="644" x2="252" y2="854" stroke="#cfe0ef" />
+            <text
+              x="276"
+              y="708"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              部署：GitHub Pages 静态站
+            </text>
+            <text x="276" y="726" font-size="10.5" fill="#4d5462">
+              没有服务器、没有数据库、没有对象存储；页面断网也能打开，证据是静态文件，服务挂了照样能验。
+            </text>
 
-                <text
-                  x="276"
-                  y="708"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  部署：GitHub Pages 静态站
-                </text>
-                <text x="276" y="726" font-size="10.5" fill="#4d5462">
-                  没有服务器、没有数据库、没有对象存储；页面断网也能打开，证据是静态文件，服务挂了照样能验。
-                </text>
+            <text
+              x="276"
+              y="756"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              数据库和 LLM 都是可选项
+            </text>
+            <text x="276" y="774" font-size="10.5" fill="#4d5462">
+              api 只读服务不给也能用；不配 ASSAY_LLM_KEY
+              也能完整跑批，解释层是唯一会碰模型的地方。
+            </text>
 
-                <text
-                  x="276"
-                  y="756"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  数据库和 LLM 都是可选项
-                </text>
-                <text x="276" y="774" font-size="10.5" fill="#4d5462">
-                  api 只读服务不给也能用；不配 ASSAY_LLM_KEY
-                  也能完整跑批，解释层是唯一会碰模型的地方。
-                </text>
+            <text
+              x="276"
+              y="804"
+              font-size="12"
+              font-weight="700"
+              fill="#14161a"
+            >
+              没有按次计费的环节
+            </text>
+            <text x="276" y="822" font-size="10.5" fill="#4d5462">
+              24,397 条目录跑批、500 份证据重算 SHA-256（中位 70
+              ms），都在一台笔记本上完成；
+            </text>
+            <text x="276" y="838" font-size="10.5" fill="#4d5462">
+              跑一遍和跑一百遍的边际成本相同 ——
+              这也是「基准日固定」这条设计的经济学理由。
+            </text>
 
-                <text
-                  x="276"
-                  y="804"
-                  font-size="12"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  没有按次计费的环节
-                </text>
-                <text x="276" y="822" font-size="10.5" fill="#4d5462">
-                  24,397 条目录跑批、500 份证据重算 SHA-256（中位 70
-                  ms），都在一台笔记本上完成；
-                </text>
-                <text x="276" y="838" font-size="10.5" fill="#4d5462">
-                  跑一遍和跑一百遍的边际成本相同 ——
-                  这也是「基准日固定」这条设计的经济学理由。
-                </text>
+            <rect
+              x="48"
+              y="884"
+              width="1504"
+              height="94"
+              rx="10"
+              fill="#fff"
+              stroke="#b9c0cb"
+            />
+            <text
+              x="72"
+              y="916"
+              font-size="15"
+              font-weight="800"
+              fill="#14161a"
+            >
+              三个亮点都不靠形容词：每一个数字都能被你当场推翻 —— 而它仍然成立。
+            </text>
+            <text x="72" y="942" font-size="11.5" fill="#4d5462">
+              可复核入口：just proofs · just check-rule-parity · just check ·
+              just serve（断网）
+            </text>
+            <text x="72" y="962" font-size="11.5" fill="#4d5462">
+              做不到的也写在明处：准确性不评价、样例级不全量、合规只勾事实、模型不参与取数。
+            </text>
 
-                <rect
-                  x="48"
-                  y="884"
-                  width="1504"
-                  height="94"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#b9c0cb"
-                />
-                <text
-                  x="72"
-                  y="916"
-                  font-size="15"
-                  font-weight="800"
-                  fill="#14161a"
-                >
-                  三个亮点都不靠形容词：每一个数字都能被你当场推翻 ——
-                  而它仍然成立。
-                </text>
-                <text x="72" y="942" font-size="11.5" fill="#4d5462">
-                  可复核入口：just proofs · just check-rule-parity · just check
-                  · just serve（断网）
-                </text>
-                <text x="72" y="962" font-size="11.5" fill="#4d5462">
-                  做不到的也写在明处：准确性不评价、样例级不全量、合规只勾事实、模型不参与取数。
-                </text>
+            <rect
+              x="1144"
+              y="110"
+              width="408"
+              height="246"
+              rx="10"
+              fill="#fff"
+              stroke="#a8d5ba"
+              stroke-width="1.4"
+            />
+            <text
+              x="1166"
+              y="140"
+              font-size="14"
+              font-weight="800"
+              fill="#08492a"
+            >
+              专家会追问什么
+            </text>
+            <text x="1166" y="158" font-size="10.5" fill="#2f7a55">
+              主动给证伪路径，而不是等被问
+            </text>
 
-                <rect
-                  x="1144"
-                  y="110"
-                  width="408"
-                  height="246"
-                  rx="10"
-                  fill="#fff"
-                  stroke="#a8d5ba"
-                  stroke-width="1.4"
-                />
-                <text
-                  x="1166"
-                  y="140"
-                  font-size="14"
-                  font-weight="800"
-                  fill="#08492a"
-                >
-                  专家会追问什么
-                </text>
-                <text x="1166" y="158" font-size="10.5" fill="#2f7a55">
-                  主动给证伪路径，而不是等被问
-                </text>
+            <text
+              x="1166"
+              y="188"
+              font-size="11.5"
+              font-weight="700"
+              fill="#14161a"
+            >
+              「定理是不是凑出来的？」
+            </text>
+            <text x="1166" y="206" font-size="10" fill="#4d5462">
+              随机挑一条，改一个数字，lake build
+            </text>
+            <text x="1166" y="220" font-size="10" fill="#4d5462">
+              当场报错。四位数不是重点，能被改坏才是。
+            </text>
 
-                <text
-                  x="1166"
-                  y="188"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  「定理是不是凑出来的？」
-                </text>
-                <text x="1166" y="206" font-size="10" fill="#4d5462">
-                  随机挑一条，改一个数字，lake build
-                </text>
-                <text x="1166" y="220" font-size="10" fill="#4d5462">
-                  当场报错。四位数不是重点，能被改坏才是。
-                </text>
+            <text
+              x="1166"
+              y="250"
+              font-size="11.5"
+              font-weight="700"
+              fill="#14161a"
+            >
+              「规则对不对，不是你说了算？」
+            </text>
+            <text x="1166" y="268" font-size="10" fill="#4d5462">
+              规格侧刻意不 import 实现常量，否则就是
+            </text>
+            <text x="1166" y="282" font-size="10" fill="#4d5462">
+              「实现和自己相等」。parity 才是那条尺子。
+            </text>
 
-                <text
-                  x="1166"
-                  y="250"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  「规则对不对，不是你说了算？」
-                </text>
-                <text x="1166" y="268" font-size="10" fill="#4d5462">
-                  规格侧刻意不 import 实现常量，否则就是
-                </text>
-                <text x="1166" y="282" font-size="10" fill="#4d5462">
-                  「实现和自己相等」。parity 才是那条尺子。
-                </text>
+            <text
+              x="1166"
+              y="312"
+              font-size="11.5"
+              font-weight="700"
+              fill="#14161a"
+            >
+              「全 Rust 是不是只写了壳？」
+            </text>
+            <text x="1166" y="330" font-size="10" fill="#4d5462">
+              162 个文件、1,464 条测试、55 条门禁、
+            </text>
+            <text x="1166" y="344" font-size="10" fill="#4d5462">
+              零 unsafe —— 都可以一条命令数出来。
+            </text>
 
-                <text
-                  x="1166"
-                  y="312"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#14161a"
-                >
-                  「全 Rust 是不是只写了壳？」
-                </text>
-                <text x="1166" y="330" font-size="10" fill="#4d5462">
-                  162 个文件、1,440 条测试、54 条门禁、
-                </text>
-                <text x="1166" y="344" font-size="10" fill="#4d5462">
-                  零 unsafe —— 都可以一条命令数出来。
-                </text>
+            <rect
+              x="1144"
+              y="368"
+              width="408"
+              height="246"
+              rx="10"
+              fill="#fbfaf8"
+              stroke="#b9c0cb"
+              stroke-width="1.4"
+            />
+            <text
+              x="1166"
+              y="398"
+              font-size="14"
+              font-weight="800"
+              fill="#14161a"
+            >
+              五个「可」
+            </text>
+            <text x="1166" y="416" font-size="10.5" fill="#5a6270">
+              背下这五条，就是整个项目的骨架
+            </text>
 
-                <rect
-                  x="1144"
-                  y="368"
-                  width="408"
-                  height="246"
-                  rx="10"
-                  fill="#fbfaf8"
-                  stroke="#b9c0cb"
-                  stroke-width="1.4"
-                />
-                <text
-                  x="1166"
-                  y="398"
-                  font-size="14"
-                  font-weight="800"
-                  fill="#14161a"
-                >
-                  五个「可」
-                </text>
-                <text x="1166" y="416" font-size="10.5" fill="#5a6270">
-                  背下这五条，就是整个项目的骨架
-                </text>
+            <text
+              x="1166"
+              y="448"
+              font-size="11.5"
+              font-weight="700"
+              fill="#08492a"
+            >
+              数据可复核
+            </text>
+            <text x="1236" y="448" font-size="11" fill="#4d5462">
+              原始字节 + SHA-256，浏览器里能重算
+            </text>
 
-                <text
-                  x="1166"
-                  y="448"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#08492a"
-                >
-                  数据可复核
-                </text>
-                <text x="1236" y="448" font-size="11" fill="#4d5462">
-                  原始字节 + SHA-256，浏览器里能重算
-                </text>
+            <text
+              x="1166"
+              y="478"
+              font-size="11.5"
+              font-weight="700"
+              fill="#08492a"
+            >
+              结论可证明
+            </text>
+            <text x="1236" y="478" font-size="11" fill="#4d5462">
+              10,767 条定理过 Lean 4 内核
+            </text>
 
-                <text
-                  x="1166"
-                  y="478"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#08492a"
-                >
-                  结论可证明
-                </text>
-                <text x="1236" y="478" font-size="11" fill="#4d5462">
-                  10,767 条定理过 Lean 4 内核
-                </text>
+            <text
+              x="1166"
+              y="508"
+              font-size="11.5"
+              font-weight="700"
+              fill="#08492a"
+            >
+              规则可对账
+            </text>
+            <text x="1236" y="508" font-size="11" fill="#4d5462">
+              规格与实现 6,400 条结论全一致
+            </text>
 
-                <text
-                  x="1166"
-                  y="508"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#08492a"
-                >
-                  规则可对账
-                </text>
-                <text x="1236" y="508" font-size="11" fill="#4d5462">
-                  规格与实现 6,400 条结论全一致
-                </text>
+            <text
+              x="1166"
+              y="538"
+              font-size="11.5"
+              font-weight="700"
+              fill="#1f4d75"
+            >
+              前端可离线
+            </text>
+            <text x="1236" y="538" font-size="11" fill="#4d5462">
+              纯静态 WASM，断网可演示
+            </text>
 
-                <text
-                  x="1166"
-                  y="538"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#1f4d75"
-                >
-                  前端可离线
-                </text>
-                <text x="1236" y="538" font-size="11" fill="#4d5462">
-                  纯静态 WASM，断网可演示
-                </text>
+            <text
+              x="1166"
+              y="568"
+              font-size="11.5"
+              font-weight="700"
+              fill="#7a4a12"
+            >
+              成本可为零
+            </text>
+            <text x="1236" y="568" font-size="11" fill="#4d5462">
+              静态托管，无服务器与按次计费
+            </text>
 
-                <text
-                  x="1166"
-                  y="568"
-                  font-size="11.5"
-                  font-weight="700"
-                  fill="#7a4a12"
-                >
-                  成本可为零
-                </text>
-                <text x="1236" y="568" font-size="11" fill="#4d5462">
-                  静态托管，无服务器与按次计费
-                </text>
+            <text x="1166" y="598" font-size="10" fill="#8a8f99">
+              五条各自对应一条门禁或一个产物，不是宣传语。
+            </text>
 
-                <text x="1166" y="598" font-size="10" fill="#8a8f99">
-                  五条各自对应一条门禁或一个产物，不是宣传语。
-                </text>
+            <rect
+              x="1144"
+              y="626"
+              width="408"
+              height="246"
+              rx="10"
+              fill="#fdecea"
+              stroke="#e9b3ad"
+              stroke-width="1.4"
+            />
+            <text
+              x="1166"
+              y="656"
+              font-size="14"
+              font-weight="800"
+              fill="#8f1d17"
+            >
+              别把它说成什么
+            </text>
+            <text x="1166" y="674" font-size="10.5" fill="#8f1d17">
+              亮点讲清楚，边界也讲清楚，才经得起追问
+            </text>
 
-                <rect
-                  x="1144"
-                  y="626"
-                  width="408"
-                  height="246"
-                  rx="10"
-                  fill="#fdecea"
-                  stroke="#e9b3ad"
-                  stroke-width="1.4"
-                />
-                <text
-                  x="1166"
-                  y="656"
-                  font-size="14"
-                  font-weight="800"
-                  fill="#8f1d17"
-                >
-                  别把它说成什么
-                </text>
-                <text x="1166" y="674" font-size="10.5" fill="#8f1d17">
-                  亮点讲清楚，边界也讲清楚，才经得起追问
-                </text>
+            <text
+              x="1166"
+              y="704"
+              font-size="11"
+              font-weight="700"
+              fill="#8f1d17"
+            >
+              不是「证明了整个软件正确」
+            </text>
+            <text x="1166" y="720" font-size="10" fill="#4d5462">
+              证的是这批数据结论与规则规格，不是通用正确性
+            </text>
 
-                <text
-                  x="1166"
-                  y="704"
-                  font-size="11"
-                  font-weight="700"
-                  fill="#8f1d17"
-                >
-                  不是「证明了整个软件正确」
-                </text>
-                <text x="1166" y="720" font-size="10" fill="#4d5462">
-                  证的是这批数据结论与规则规格，不是通用正确性
-                </text>
+            <text
+              x="1166"
+              y="750"
+              font-size="11"
+              font-weight="700"
+              fill="#8f1d17"
+            >
+              不是「AI 生成测评结论」
+            </text>
+            <text x="1166" y="766" font-size="10" fill="#4d5462">
+              模型只在解释层写人话，不参与取数与判定
+            </text>
 
-                <text
-                  x="1166"
-                  y="750"
-                  font-size="11"
-                  font-weight="700"
-                  fill="#8f1d17"
-                >
-                  不是「AI 生成测评结论」
-                </text>
-                <text x="1166" y="766" font-size="10" fill="#4d5462">
-                  模型只在解释层写人话，不参与取数与判定
-                </text>
+            <text
+              x="1166"
+              y="796"
+              font-size="11"
+              font-weight="700"
+              fill="#8f1d17"
+            >
+              不是「全量 2.26 亿行都测了」
+            </text>
+            <text x="1166" y="812" font-size="10" fill="#4d5462">
+              24,397 条目录全景 + 500 条样例级深检
+            </text>
 
-                <text
-                  x="1166"
-                  y="796"
-                  font-size="11"
-                  font-weight="700"
-                  fill="#8f1d17"
-                >
-                  不是「全量 2.26 亿行都测了」
-                </text>
-                <text x="1166" y="812" font-size="10" fill="#4d5462">
-                  24,397 条目录全景 + 500 条样例级深检
-                </text>
+            <text
+              x="1166"
+              y="842"
+              font-size="11"
+              font-weight="700"
+              fill="#8f1d17"
+            >
+              不是「合规 / 权属判定器」
+            </text>
+            <text x="1166" y="858" font-size="10" fill="#4d5462">
+              只勾机器查得到的事实，判断留白给人和机构
+            </text>
+          </svg>
+        </div>
+      </div>
+    </section>
 
-                <text
-                  x="1166"
-                  y="842"
-                  font-size="11"
-                  font-weight="700"
-                  fill="#8f1d17"
-                >
-                  不是「合规 / 权属判定器」
-                </text>
-                <text x="1166" y="858" font-size="10" fill="#4d5462">
-                  只勾机器查得到的事实，判断留白给人和机构
-                </text>
-              </svg></div>
-</section>
-<section class="slide">
-<div class="kicker">06 · 能力全景</div>
-<div class="fig"><svg
+    <section class="slide">
+      <div class="kicker">06 · 能力全景</div>
+      <div class="fig">
+        <div class="paper">
+          <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 1600 1010"
             font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
@@ -3017,52 +3348,139 @@ li{font-size:1.75vw;line-height:1.85;color:#2a2f38;margin-bottom:.5vh}
               复核入口：assay --help · ls out-&lt;批次&gt;/ · sed -n '/^gates
               :=/,+1p' Justfile · grep -c '^pub mod' crates/core/src/lib.rs
             </text>
-          </svg></div>
-</section>
-<section class="slide">
-<div class="kicker">07 · 形式化验证（一）</div>
-<h2>是什么 · 为什么用 · 验证了什么</h2>
-<div class="q"><div class="qq">是什么</div><div class="aa">把判定规则写成 <b>Lean</b> 语言能读懂的数学命题，用证明内核逐条验——不是「我算了一遍说对」，是「机器验过这个推导本身成立」。</div></div>
-<div class="q"><div class="qq">为什么用</div><div class="aa">普通测试只能查「这几个例子对不对」；证明覆盖的是<b>所有情况</b>。而且规则写错一处、代码改一处，两边对账立刻红——防止「页面说有样例、检查说没样例」这种自己跟自己打架。</div></div>
-<div class="q"><div class="qq">验证了什么</div><div class="aa">验的是<b>判定逻辑本身</b>，不是数据好坏。比如「平台不提供样例」必须<b>标志为 0 且实拿 0 行</b>同时成立——这条规则在 Lean 里有对应定理，和代码逐条对账（6,400 条）。</div></div>
-</section>
-<section class="slide">
-<div class="kicker">08 · 形式化验证（二）</div>
-<h2>关键澄清：我们证明的不是「数据没问题」</h2>
-<div class="sub"><span class="em">别人证明「数据没问题」要你信他；我们证明「这个数字是这么算出来的」，让你自己验。</span></div>
-<div class="nums">
-<div class="num"><div class="v">500</div><div class="l">证据包 · 可重算哈希</div></div>
-<div class="num"><div class="v">391</div><div class="l">可证数据集（有可证命题）</div></div>
-<div class="num"><div class="v">10,767</div><div class="l">Lean 定理 PASS</div></div>
-</div>
-<ul>
-<li>证明<b>只读封存件</b>，不现场重抓——否则验证时换一份干净数据给你看。</li>
-<li>报告 500 / 证据 500 / 证明 391，关系是 <b>证明 ⊆ 证据 = 报告</b>。差的 109 个是平台只给表头、没有可证命题，<b>刻意不编</b>。</li>
-<li>现场可演示篡改：改一位数 0→1，内核立刻报错（<code>just tamper</code>）。</li>
-</ul>
-</section>
-<section class="slide">
-<div class="kicker">09 · 凭什么可信</div>
-<h2>三个「你自己能验」</h2>
-<ul>
-<li>不信分数 → 下载证据包，<span class="ok">在浏览器里重算哈希</span>，逐字符对得上。</li>
-<li>不信规则 → 尺子（10 项检查）全部公开，站点原样印出来。</li>
-<li>不信结论 → Lean 证明在那儿，还能注入反例看它红不红。</li>
-</ul>
-<div class="sub">核心不是「我给你一个分数」，是<span class="em">每一步你都能自己重算</span>。</div>
-</section>
-<section class="slide">
-<div class="kicker">10 · 收尾</div>
-<h1 style="font-size:4vw">不评好坏，<br>只回答「说的和给的是不是一回事」。</h1>
-<div class="sub">每条你自己能验，不用信我。<br><br>代码开源 <span class="ok">github.com/qiaopengjun5162/assay</span>　·　一条命令复现：<code>just check</code></div>
-</section><div class="foot" id="foot">1 / 11</div>
-<script>
-var ss=document.querySelectorAll('.slide'),i=0,f=document.getElementById('foot');
-function show(n){i=(n+ss.length)%ss.length;ss.forEach(function(s,k){s.classList.toggle('on',k===i)});f.textContent=(i+1)+' / '+ss.length}
-document.addEventListener('keydown',function(e){var k=e.key;
-if(k==='ArrowRight'||k===' '||k==='PageDown'||k==='Enter')show(i+1);
-else if(k==='ArrowLeft'||k==='PageUp')show(i-1);
-else if(k==='Home')show(0);else if(k==='End')show(ss.length-1);
-else if(k==='f'||k==='F'){if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen();}});
-</script>
-</body></html>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">07 · 形式化验证（一）</div>
+      <h2>是什么 · 为什么用 · 验证了什么</h2>
+      <div class="q">
+        <div class="qq">是什么</div>
+        <div class="aa">
+          把判定规则写成
+          <b>Lean</b>
+          能读懂的数学命题，用证明内核逐条验——不是「我算了一遍说对」，是「机器验过这个推导本身成立」。
+        </div>
+      </div>
+      <div class="q">
+        <div class="qq">为什么用</div>
+        <div class="aa">
+          普通测试只查「这几个例子对不对」；证明覆盖<b>所有情况</b>。代码和规格两边对账（6,400
+          条），防止「页面说有样例、检查说没样例」自相矛盾。
+        </div>
+      </div>
+      <div class="q">
+        <div class="qq">验证了什么</div>
+        <div class="aa">
+          验的是<b>判定逻辑本身</b>，不是数据好坏。例如「平台不提供样例」必须<b
+            >标志为 0 且实拿 0 行</b
+          >同时成立——这条规则在 Lean 里有对应定理。
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">08 · 形式化验证（二）</div>
+      <h2>关键澄清：我们证明的不是「数据没问题」</h2>
+      <div class="sub" style="margin-top: 0">
+        <span class="em"
+          >别人证明「数据没问题」要你信他；我们证明「这个数字是这么算出来的」，让你自己验。</span
+        >
+      </div>
+      <div class="nums">
+        <div class="num">
+          <div class="v">500</div>
+          <div class="l">证据包 · 可重算哈希</div>
+        </div>
+        <div class="num">
+          <div class="v">498</div>
+          <div class="l">可证数据集</div>
+        </div>
+        <div class="num">
+          <div class="v">10,767</div>
+          <div class="l">Lean 定理 PASS</div>
+        </div>
+      </div>
+      <ul>
+        <li>
+          证明<b>只读封存件</b>，不现场重抓——否则验证时换一份干净数据给你看。
+        </li>
+        <li>
+          报告 500 / 证据 500 / 证明 498，关系是 <b>证明 ⊆ 证据 = 报告</b>。差的
+          2 个是平台只给表头、没有数据行——没有可证命题，<b>刻意不编</b>。
+        </li>
+        <li>
+          现场可演示篡改：改一位数 0→1，内核立刻报错（<code>just tamper</code
+          >）。
+        </li>
+      </ul>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">09 · 凭什么可信</div>
+      <h2>三个「你自己能验」</h2>
+      <ul>
+        <li>
+          不信分数 → 下载证据包，<span class="ok">在浏览器里重算哈希</span
+          >，逐字符对得上。
+        </li>
+        <li>不信规则 → 尺子（10 项检查）全部公开，站点原样印出来。</li>
+        <li>不信结论 → Lean 证明在那儿，还能注入反例看它红不红。</li>
+      </ul>
+      <div class="sub">
+        核心不是「我给你一个分数」，是<span class="em"
+          >每一步你都能自己重算</span
+        >。
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="kicker">10 · 收尾</div>
+      <h1 style="font-size: 4.2vw">
+        不评好坏，<br />只回答「说的和给的是不是一回事」。
+      </h1>
+      <div class="sub">
+        每条你自己能验，不用信我。<br /><br />代码开源
+        <span class="ok">github.com/qiaopengjun5162/assay</span
+        >　·　一条命令复现：<code>just check</code>
+      </div>
+    </section>
+
+    <div class="foot" id="foot">1 / 11</div>
+    <script>
+      var ss = document.querySelectorAll(".slide"),
+        i = 0,
+        f = document.getElementById("foot"),
+        b = document.getElementById("bar");
+      function show(n) {
+        i = (n + ss.length) % ss.length;
+        ss.forEach(function (s, k) {
+          s.classList.toggle("on", k === i);
+        });
+        f.textContent = i + 1 + " / " + ss.length;
+        b.style.width = ((i + 1) / ss.length) * 100 + "%";
+      }
+      document.addEventListener("keydown", function (e) {
+        var k = e.key;
+        if (
+          k === "ArrowRight" ||
+          k === " " ||
+          k === "PageDown" ||
+          k === "Enter"
+        )
+          show(i + 1);
+        else if (k === "ArrowLeft" || k === "PageUp") show(i - 1);
+        else if (k === "Home") show(0);
+        else if (k === "End") show(ss.length - 1);
+        else if (k === "f" || k === "F") {
+          if (!document.fullscreenElement)
+            document.documentElement.requestFullscreen();
+          else document.exitFullscreen();
+        }
+      });
+      show(0);
+    </script>
+  </body>
+</html>

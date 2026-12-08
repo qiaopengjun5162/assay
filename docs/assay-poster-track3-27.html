@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>数验 Assay · 赛道 3 项目号 27</title>
+    <style>
+      :root {
+        --bg: #f7f6f3;
+        --panel: #fff;
+        --ink: #111319;
+        --ink2: #333840;
+        --muted: #565d68;
+        --line: #e3dfd7;
+        --line2: #c6c0b4;
+        --bad: #b3261e;
+        --bad-bg: #fbeceb;
+        --bad-line: #ecc3bf;
+        --accent: #1b3fd8;
+        --ok: #0b6b3a;
+        --band: #121418;
+        --band-ink: #f4f5f7;
+        --band-ink2: #c3c8d2;
+        --band-line: rgb(255 255 255 / 14%);
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        width: 1080px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          -apple-system, "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue",
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .num {
+        font-family: "SF Mono", ui-monospace, "Menlo", monospace;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+      }
+
+      /* ── 顶部墨带 ── */
+      .hero {
+        background: var(--band);
+        color: var(--band-ink);
+        padding: 56px 64px 60px;
+        position: relative;
+        overflow: hidden;
+      }
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.5;
+        background-image:
+          linear-gradient(var(--band-line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--band-line) 1px, transparent 1px);
+        background-size: 54px 54px;
+        mask-image: radial-gradient(
+          120% 80% at 100% 0%,
+          #000 0%,
+          transparent 72%
+        );
+      }
+      .hero > * {
+        position: relative;
+        z-index: 1;
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 19px;
+        color: var(--band-ink2);
+      }
+      .tag {
+        border: 1px solid var(--band-line);
+        border-radius: 999px;
+        padding: 6px 16px;
+        font-weight: 600;
+        color: #fff;
+        letter-spacing: 0.04em;
+        font-size: 18px;
+      }
+      h1 {
+        font-size: 104px;
+        line-height: 1.02;
+        letter-spacing: -0.035em;
+        margin: 26px 0 0;
+        font-weight: 800;
+      }
+      h1 em {
+        font-style: normal;
+        color: #8fa4ff;
+      }
+      .lede {
+        font-size: 27px;
+        line-height: 1.5;
+        color: var(--band-ink2);
+        margin-top: 18px;
+        max-width: 880px;
+      }
+      .hook {
+        margin-top: 34px;
+        padding: 24px 28px;
+        border-left: 5px solid #ff6b5e;
+        background: rgb(255 255 255 / 6%);
+        border-radius: 0 12px 12px 0;
+        font-size: 32px;
+        line-height: 1.46;
+        letter-spacing: -0.01em;
+      }
+      .hook b {
+        color: #ffb4ab;
+        font-weight: 800;
+      }
+
+      /* ── 纸面 ── */
+      .sheet {
+        padding: 44px 64px 0;
+      }
+      .case {
+        background: var(--panel);
+        border: 1px solid var(--line2);
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 2px 0 rgb(17 19 25 / 4%);
+      }
+      .case-hd {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 18px 26px;
+        border-bottom: 1px solid var(--line);
+        background: #fbfaf8;
+        font-size: 17px;
+        color: var(--muted);
+      }
+      .case-hd b {
+        font-size: 19px;
+        color: var(--bad);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .case-bd {
+        padding: 26px 26px 22px;
+      }
+      .case-name {
+        font-size: 31px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .case-sub {
+        font-size: 19px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      .cmp {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        margin-top: 24px;
+      }
+      .cmp-cell {
+        flex: 1;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 20px 22px;
+        background: #fcfbf9;
+      }
+      .cmp-cell .k {
+        font-size: 17px;
+        color: var(--muted);
+      }
+      .cmp-cell .v {
+        font-size: 60px;
+        font-weight: 800;
+        line-height: 1.06;
+        margin-top: 6px;
+      }
+      .cmp-cell.bad {
+        border-color: var(--bad-line);
+        background: var(--bad-bg);
+      }
+      .cmp-cell.bad .v {
+        color: var(--bad);
+      }
+      .cmp-arrow {
+        font-size: 34px;
+        color: var(--line2);
+        font-weight: 300;
+      }
+      .hash {
+        margin-top: 20px;
+        padding-top: 16px;
+        border-top: 1px dashed var(--line);
+        font-size: 16px;
+        color: var(--muted);
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        flex-wrap: wrap;
+      }
+      .hash code {
+        font-family: "SF Mono", ui-monospace, monospace;
+        font-size: 15px;
+        color: var(--ink2);
+        word-break: break-all;
+      }
+
+      /* ── KPI ── */
+      .kpis {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+        margin-top: 22px;
+      }
+      .kpi {
+        background: var(--panel);
+        border: 1px solid var(--line2);
+        border-radius: 16px;
+        padding: 24px 26px 22px;
+      }
+      .kpi .v {
+        font-size: 62px;
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.03em;
+      }
+      .kpi .l {
+        font-size: 22px;
+        color: var(--ink2);
+        margin-top: 12px;
+        line-height: 1.4;
+      }
+      .kpi .s {
+        font-size: 16px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      .kpi.hot {
+        border-color: var(--bad-line);
+        background: var(--bad-bg);
+      }
+      .kpi.hot .v {
+        color: var(--bad);
+      }
+
+      /* ── 能自己验 ── */
+      .verifiable {
+        margin-top: 34px;
+      }
+      .sec-t {
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--muted);
+        letter-spacing: 0.14em;
+      }
+      .rows {
+        display: grid;
+        gap: 14px;
+        margin-top: 16px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 56px 1fr;
+        gap: 18px;
+        align-items: start;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 20px 24px;
+      }
+      .row .i {
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--accent);
+        font-family: "SF Mono", ui-monospace, monospace;
+      }
+      .row .t {
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .row .d {
+        font-size: 19px;
+        color: var(--muted);
+        line-height: 1.55;
+        margin-top: 6px;
+      }
+      .row .d b {
+        color: var(--ink2);
+      }
+
+      /* ── 底部墨带 ── */
+      .vote {
+        margin-top: 40px;
+        background: var(--band);
+        color: var(--band-ink);
+        padding: 40px 64px 42px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 36px;
+      }
+      .vote .l {
+        flex: 1;
+      }
+      .vote .ask {
+        font-size: 44px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+      }
+      .vote .ask span {
+        color: #8fa4ff;
+      }
+      .vote .repo {
+        font-size: 20px;
+        color: var(--band-ink2);
+        margin-top: 14px;
+        line-height: 1.5;
+      }
+      .vote .repo code {
+        font-family: "SF Mono", ui-monospace, monospace;
+        color: #fff;
+        font-size: 19px;
+      }
+      .qr {
+        width: 196px;
+        text-align: center;
+        flex: 0 0 auto;
+      }
+      .qr img {
+        width: 196px;
+        height: 196px;
+        border-radius: 10px;
+        background: #fff;
+        padding: 8px;
+        display: block;
+      }
+      .qr .cap {
+        font-size: 15px;
+        color: var(--band-ink2);
+        margin-top: 10px;
+        line-height: 1.4;
+      }
+
+      .fine {
+        padding: 20px 64px 28px;
+        font-size: 15.5px;
+        line-height: 1.65;
+        color: var(--muted);
+      }
+      .fine b {
+        color: var(--ink2);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="hero">
+      <div class="meta">
+        <span class="tag">赛道 3 · 项目号 27</span>
+        <span>AI 基础设施与可信数据</span>
+      </div>
+      <h1>数验 <em>Assay</em></h1>
+      <p class="lede">
+        2.4 万个公共开放数据集，逐条查一件事：<br /><strong style="color: #fff"
+          >页面声明的东西，是不是真的给了。</strong
+        >
+      </p>
+      <p class="hook">
+        页面上写着 <b>7</b> 个字段。实际给了 <b>92</b> 列，<br />其中
+        <b>46</b> 列整列是空的。三个毛病，全是数出来的。
+      </p>
+    </header>
+
+    <div class="sheet">
+      <div class="case">
+        <div class="case-hd">
+          <span>这不是举例说明，是一个能点开核对的条目</span>
+          <b>声明与实际不一致</b>
+        </div>
+        <div class="case-bd">
+          <div class="case-name">票务线上交易明细信息</div>
+          <div class="case-sub">
+            浙江省 · 南浔区文旅集团 · 表头 5 行样例的回执
+          </div>
+          <div class="cmp">
+            <div class="cmp-cell">
+              <div class="k">元数据声明的字段</div>
+              <div class="v num">7</div>
+            </div>
+            <div class="cmp-arrow">→</div>
+            <div class="cmp-cell bad">
+              <div class="k">实际返回的列</div>
+              <div class="v num">92</div>
+            </div>
+            <div class="cmp-cell bad">
+              <div class="k">其中整列为空</div>
+              <div class="v num">46</div>
+            </div>
+          </div>
+          <div class="hash">
+            <span>存证 sha256</span>
+            <code
+              >d02c38ba34d44ebd463453ef0d1df481f6028798e5538c12f1c5a79154b5d8b4</code
+            >
+          </div>
+        </div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <div class="v num">24,397</div>
+          <div class="l">个数据集做过体检</div>
+          <div class="s">20,335 个取到了真实样本</div>
+        </div>
+        <div class="kpi hot">
+          <div class="v num">680</div>
+          <div class="l">个「说的和给的不一样」</div>
+          <div class="s">声明字段与实际列对不上</div>
+        </div>
+        <div class="kpi">
+          <div class="v num">13,974</div>
+          <div class="l">个超 90 天没更新</div>
+          <div class="s">中位滞后 130 天，另有 9,043 个疑似停更</div>
+        </div>
+        <div class="kpi">
+          <div class="v num">4,836</div>
+          <div class="l">个存在整列为空</div>
+          <div class="s">列在，值不在</div>
+        </div>
+      </div>
+
+      <section class="verifiable">
+        <div class="sec-t">所以每条结论都能自己验</div>
+        <div class="rows">
+          <div class="row">
+            <div class="i">01</div>
+            <div>
+              <div class="t">原始响应 + SHA-256 一起落盘</div>
+              <div class="d">
+                500
+                份证据存档，原始响应一起落盘——哈希印在报告里，<b>浏览器重算一遍就对得上</b>。
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="i">02</div>
+            <div>
+              <div class="t">数值结论由 Lean 4 定理支撑</div>
+              <div class="d">
+                10,767 条定理、498 份证明守着这批数字。<b
+                  >改一位数，证明当场过不去。</b
+                >
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="i">03</div>
+            <div>
+              <div class="t">规则本身也有独立规格对账</div>
+              <div class="d">
+                阈值与判定各只有一处实现；Lean 侧另写一份规格，6,400
+                条结论逐组合比对，写反了当场红。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="vote">
+      <div class="l">
+        <div class="ask">请投 <span>赛道 3 · 27 号</span></div>
+        <div class="repo">
+          代码与全量报告开源：<br /><code
+            >github.com/qiaopengjun5162/assay</code
+          >
+        </div>
+      </div>
+      <div class="qr">
+        <img src="qr-repo.png" alt="仓库二维码" />
+        <div class="cap">扫码看代码<br />与每一条证据</div>
+      </div>
+    </footer>
+
+    <p class="fine">
+      <b>口径：</b>样例级体检——按表头 + 5
+      行样例判断「声明与实际是否一致」，不评价数据准确性（没有权威源），也不声称覆盖全量
+      2.26 亿行。 数字取自
+      <b>2026-12-08</b>
+      批次，站点可在线复核；证明数是证据数的子集，空的样例凑不出可证的命题。
+    </p>
+  </body>
+</html>

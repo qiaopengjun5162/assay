@@ -62,6 +62,58 @@
         z-index: 60;
         background: var(--bg);
       }
+      /* ---- 附录：三联 / 四联 ---- */
+      .tri {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: clamp(10px, 1.2vw, 20px);
+      }
+      .quad {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: clamp(10px, 1.2vw, 20px);
+      }
+      .tri .panel h3,
+      .quad .panel h3 {
+        margin: 0 0 8px;
+        font-size: clamp(14px, 1.25vw, 18px);
+        color: var(--red2);
+        letter-spacing: 0.04em;
+        font-weight: 700;
+      }
+      .quad .panel.mut h3 {
+        color: var(--dim);
+      }
+      .tri .panel p,
+      .quad .panel p,
+      .quad .panel ul {
+        margin: 0;
+        color: #cfd6e2;
+        font-size: clamp(12.5px, 1.05vw, 15px);
+        line-height: 1.68;
+      }
+      .quad .panel li {
+        margin: 0.32em 0;
+        font-size: clamp(12.5px, 1.05vw, 15px);
+      }
+      pre.cmd {
+        margin: 0;
+        background: #0a0c10;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: clamp(14px, 1.5vw, 24px);
+        font: 500 clamp(13px, 1.15vw, 16px)/2 var(--mono);
+        color: #d7e0ee;
+        overflow: auto;
+        white-space: pre;
+      }
+      pre.cmd b {
+        color: var(--ok);
+      }
+      pre.cmd i {
+        color: var(--dim);
+        font-style: normal;
+      }
       /* ---- 页头 ---- */
       .pg-head {
         display: flex;
@@ -357,11 +409,53 @@
           position: static;
           display: flex !important;
           inset: auto;
-          overflow: visible;
+          overflow: hidden;
           break-after: page;
           page-break-after: always;
-          min-height: 92vh;
-          padding: 14mm 14mm;
+          min-height: 0;
+          height: 167mm;
+          padding: 11mm 13mm;
+        }
+        /* 屏幕操作提示不进纸面 */
+        .keys,
+        .hint {
+          display: none !important;
+        }
+        .cover .lede {
+          color: #2b3240;
+        }
+        .tri .panel p,
+        .quad .panel p,
+        .quad .panel ul,
+        .stage {
+          color: #2b3240;
+        }
+        .quad .panel h3 {
+          color: #b3261e;
+        }
+        .quad .panel.mut h3 {
+          color: #5a6270;
+        }
+        pre.cmd {
+          background: #f4f5f7;
+          border-color: #ccc;
+          color: #1a1f28;
+          font-size: 3mm;
+          line-height: 1.5;
+          padding: 3mm 4mm;
+        }
+        pre.cmd i {
+          color: #6b7280;
+        }
+        pre.cmd b {
+          color: #1f7a4d;
+        }
+        /* 深色底下这两处是白字/琥珀，纸面上要换回深色 */
+        td:first-child {
+          color: #111;
+        }
+        .stage b {
+          color: #8a5a00;
         }
         .bar,
         .hud {
@@ -387,6 +481,321 @@
           color: #111;
         }
       }
+      /* ================= 动效层：光斑 / 入场 / 数字 / 呼吸 ================= */
+      body {
+        background:
+          radial-gradient(
+            1100px 720px at 12% -12%,
+            rgba(56, 189, 248, 0.1),
+            transparent 62%
+          ),
+          radial-gradient(
+            900px 640px at 108% 112%,
+            rgba(244, 114, 182, 0.09),
+            transparent 60%
+          ),
+          var(--bg);
+      }
+      body:before,
+      body:after {
+        content: "";
+        position: fixed;
+        border-radius: 50%;
+        filter: blur(90px);
+        pointer-events: none;
+        z-index: 0;
+      }
+      body:before {
+        width: 44vw;
+        height: 44vw;
+        left: -10vw;
+        top: -16vw;
+        background: radial-gradient(
+          circle,
+          rgba(56, 189, 248, 0.3),
+          transparent 68%
+        );
+        animation: drift 19s ease-in-out infinite alternate;
+      }
+      body:after {
+        width: 38vw;
+        height: 38vw;
+        right: -8vw;
+        bottom: -14vw;
+        background: radial-gradient(
+          circle,
+          rgba(244, 114, 182, 0.24),
+          transparent 68%
+        );
+        animation: drift 24s ease-in-out infinite alternate-reverse;
+      }
+      @keyframes drift {
+        from {
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+        to {
+          transform: translate3d(4vw, 4vh, 0) scale(1.18);
+        }
+      }
+      .deck {
+        z-index: 1;
+      }
+
+      /* 翻页入场：子元素依次上浮。刻意不动 opacity——
+         合成动画被冻结/节流时，淡入会把页面变成空白，位移不会。 */
+      @keyframes rise {
+        from {
+          transform: translateY(18px);
+        }
+        to {
+          transform: none;
+        }
+      }
+      .page.on > * {
+        animation: rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .page.on > *:nth-child(2) {
+        animation-delay: 0.05s;
+      }
+      .page.on > *:nth-child(3) {
+        animation-delay: 0.1s;
+      }
+      .page.on > *:nth-child(4) {
+        animation-delay: 0.15s;
+      }
+      .page.on > *:nth-child(5) {
+        animation-delay: 0.2s;
+      }
+      .page.on > *:nth-child(6) {
+        animation-delay: 0.25s;
+      }
+      .page.on > *:nth-child(n + 7) {
+        animation-delay: 0.3s;
+      }
+
+      /* 卡片：圆一点、会抬起来 */
+      .panel {
+        border-radius: 14px;
+        transition:
+          transform 0.26s ease,
+          border-color 0.26s ease,
+          box-shadow 0.26s ease;
+      }
+      .panel:hover {
+        transform: translateY(-4px);
+        border-color: #3f5478;
+        box-shadow: 0 14px 34px rgba(56, 189, 248, 0.14);
+      }
+      .kpi .panel {
+        position: relative;
+        overflow: hidden;
+      }
+      .kpi .panel:after {
+        content: "";
+        position: absolute;
+        right: -22px;
+        top: -22px;
+        width: 76px;
+        height: 76px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(56, 189, 248, 0.22),
+          transparent 70%
+        );
+      }
+      .kpi .panel:nth-child(2):after {
+        background: radial-gradient(
+          circle,
+          rgba(244, 114, 182, 0.2),
+          transparent 70%
+        );
+      }
+      .kpi .panel:nth-child(3):after {
+        background: radial-gradient(
+          circle,
+          rgba(251, 191, 36, 0.18),
+          transparent 70%
+        );
+      }
+      .kpi .panel:nth-child(4):after {
+        background: radial-gradient(
+          circle,
+          rgba(52, 211, 153, 0.2),
+          transparent 70%
+        );
+      }
+      .kpi .n {
+        background: linear-gradient(
+          115deg,
+          #ffffff 20%,
+          #a9e9ff 55%,
+          #ffffff 90%
+        );
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      /* 台词条：暖光缓慢呼吸 */
+      .say {
+        animation: breathe 3.8s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        50% {
+          border-left-color: #ff8069;
+        }
+      }
+
+      /* 进度条发光 */
+      .bar > i {
+        box-shadow: 0 0 14px rgba(224, 90, 74, 0.65);
+      }
+
+      /* 封面标题：渐变字 */
+      h1 {
+        background: linear-gradient(
+          120deg,
+          #ffffff 8%,
+          #9ae6ff 52%,
+          #ffd9f0 92%
+        );
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      h1 small {
+        background: none;
+        -webkit-text-fill-color: var(--red2);
+      }
+
+      /* 不支持 background-clip:text 的浏览器：回落实色，别变成一团透明 */
+      @supports not (
+        (-webkit-background-clip: text) or (background-clip: text)
+      ) {
+        .kpi .n,
+        h1 {
+          background: none;
+          -webkit-text-fill-color: #fff;
+        }
+        h1 small {
+          -webkit-text-fill-color: var(--red2);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        body:before,
+        body:after,
+        .say,
+        .page.on > * {
+          animation: none !important;
+        }
+      }
+      /* ---- 目录浮层（G） ---- */
+      .toc {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        display: none;
+        padding: 6vh 7vw;
+        overflow: auto;
+        background: rgba(8, 10, 14, 0.9);
+        backdrop-filter: blur(8px);
+      }
+      .toc.on {
+        display: block;
+      }
+      .toc h3 {
+        margin: 0 0 18px;
+        font: 600 clamp(13px, 1.1vw, 15px)/1 var(--mono);
+        color: var(--dim);
+        letter-spacing: 0.22em;
+      }
+      .toc ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px 22px;
+      }
+      .toc li {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        padding: 7px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: clamp(12px, 1.05vw, 15px);
+        color: #cfd6e2;
+        transition:
+          background 0.15s ease,
+          color 0.15s ease;
+      }
+      .toc li b {
+        min-width: 20px;
+        font: 600 11px/1 var(--mono);
+        color: var(--dim);
+      }
+      .toc li:hover,
+      .toc li.cur {
+        background: rgba(56, 189, 248, 0.16);
+        color: #fff;
+      }
+      .toc li.cur b {
+        color: var(--red2);
+      }
+      .toc .toc-tip {
+        margin-top: 20px;
+        font-size: clamp(11px, 0.95vw, 13px);
+        color: var(--dim);
+      }
+
+      /* ---- 投屏模式（C）：凉掉只给自己看的提示 ---- */
+      body.clean .stage,
+      body.clean .tip,
+      body.clean .pg-clock,
+      body.clean .keys {
+        display: none !important;
+      }
+      body.clean .page {
+        justify-content: center;
+      }
+      body.clean .say {
+        font-size: clamp(22px, 2.7vw, 40px);
+      }
+
+      /* 纸面不放动效 */
+      @page {
+        size: 297mm 167mm;
+        margin: 0;
+      }
+      @media print {
+        body:before,
+        body:after {
+          display: none !important;
+        }
+        .kpi .panel:after {
+          display: none !important;
+        }
+        .page.on > *,
+        .say,
+        .panel,
+        .bar > i {
+          animation: none !important;
+          transition: none !important;
+        }
+        h1,
+        .kpi .n {
+          -webkit-text-fill-color: currentColor;
+          -webkit-background-clip: border-box;
+          background-clip: border-box;
+          background: none;
+        }
+        h1 small {
+          -webkit-text-fill-color: #b3261e;
+        }
+      }
     </style>
   </head>
   <body>
@@ -405,7 +814,7 @@
           </div>
           <div class="panel">
             <div class="n">680</div>
-            <div class="l">声明列数 ≠ 实际列数<br />（2.8%）</div>
+            <div class="l">声明与样例对不上<br />（2.8%）</div>
           </div>
           <div class="panel">
             <div class="n">13,974</div>
@@ -417,8 +826,11 @@
           </div>
         </div>
         <p class="keys">
-          <kbd>←</kbd><kbd>→</kbd> 翻页　<kbd>T</kbd> 计时　<kbd>N</kbd>
-          备忘　<kbd>P</kbd> 打印　<kbd>F</kbd> 全屏　<kbd>Home</kbd> 回封面
+          <kbd>←</kbd><kbd>→</kbd> 翻页　<kbd>T</kbd> 计时　<kbd>G</kbd>
+          目录　<kbd>C</kbd> 投屏　<kbd>N</kbd> 备忘　<kbd>P</kbd> 打印　<kbd
+            >F</kbd
+          >
+          全屏　<kbd>Home</kbd> 回封面
         </p>
       </section>
 
@@ -589,7 +1001,9 @@
           想在报告里编一个数，就得重新生成整份证明，而证明里钉着快照的哈希。
         </blockquote>
         <p class="tip">
-          终端字号 18pt 以上；讲完把终端关到后台，别让它抢焦点。
+          终端字号 18pt 以上；讲完把终端关到后台，别让它抢焦点。<br />
+          若被追问「到底什么是形式化验证 / 它证了什么」：按
+          <kbd>End</kbd> 到最后，再按 <kbd>←</kbd> 一次，就是附录 E 的那三问。
         </p>
       </section>
 
@@ -4236,7 +4650,7 @@
           </tr>
           <tr>
             <td>680（2.8%）</td>
-            <td>声明列数与实际不符</td>
+            <td>声明与样例对不上：列数 669 · 字段集合 8 · 仅命名 3</td>
           </tr>
           <tr>
             <td>4,836（19.8%）</td>
@@ -4269,11 +4683,154 @@
           条定理）与主批不是同一批，别混着说。
         </p>
       </section>
+
+      <!-- ============ 附录：形式化验证三问 ============ -->
+      <section class="page">
+        <div class="pg-head">
+          <span class="pg-no">E</span>
+          <h2 class="pg-title">
+            附录 · 形式化验证：是什么 · 为什么 · 验证了什么
+          </h2>
+        </div>
+        <div class="quad">
+          <div class="panel">
+            <h3>是什么</h3>
+            <p>
+              把判定规则写成
+              <b>Lean 4 能读的数学命题</b>，由证明内核逐条复核推导本身。
+              不是「我又算了一遍说对」，是「机器验过这个推导成立」。
+            </p>
+          </div>
+          <div class="panel">
+            <h3>为什么用</h3>
+            <p>
+              测试只覆盖写出来的那几个例子，证明覆盖<b>所有输入</b>。规则再和它的独立规格
+              两边对账 <b>6,400 条</b>，防的是「实现和规格一起抄错」。
+            </p>
+          </div>
+          <div class="panel">
+            <h3>验证了什么</h3>
+            <ul>
+              <li>
+                数据层：<b>10,767</b> 条定理，覆盖 498 个数据集（列数 / 空值数 /
+                样例行数）
+              </li>
+              <li>规则层：640 组输入 × 10 条规则 = <b>6,400</b> 条逐条对账</li>
+              <li>
+                阈值层：6 个真实阈值 × 恰等于 / 多一天 / 少一天 = <b>18</b> 条
+              </li>
+            </ul>
+          </div>
+          <div class="panel mut">
+            <h3>不证什么</h3>
+            <ul>
+              <li>不证数据可信，也不评准确性（没有权威源，评了就是编）</li>
+              <li>
+                不证规则本身合理：规格若引用实现常量，就退化成「实现和自己相等」
+              </li>
+              <li>
+                所以只说「<b>498</b> 个数据集有证明」，不说「498 个数据集可靠」
+              </li>
+            </ul>
+          </div>
+        </div>
+        <pre
+          class="cmd"
+        ><i>-- web/TopProofs.lean 头部就是这三个定义，下面紧跟 10,767 条 theorem</i>
+/-- 某列空值条数 -/
+def countEmpty (rs : List (List Nat)) (col : Nat) : Nat :=
+  (rs.filter (fun r =&gt; r.getD col 0 == 1)).length
+
+<i>-- 少数民族行政村信息 | 样例 5×3 | 空值率 66.7%</i>
+theorem empty_0_1 : countEmpty rows_0 1 = 5 := by decide</pre>
+        <p class="say" style="font-size: clamp(16px, 1.65vw, 23px)">
+          证明的对象是<em>已落盘、算过哈希的快照</em>，不是现场重抓的新数据——
+          否则验证时换一份干净的给你看。
+        </p>
+      </section>
+
+      <!-- ============ 附录：一条链 + 三条命令 ============ -->
+      <section class="page">
+        <div class="pg-head">
+          <span class="pg-no">F</span>
+          <h2 class="pg-title">
+            附录 · 一条链（体检 → 存证 → 证明）与三条命令
+          </h2>
+        </div>
+        <div class="tri">
+          <div class="panel">
+            <h3>① 体检</h3>
+            <p>
+              全量枚举
+              <b>24,397</b>
+              条，不抽样。查的是声明与实测：字段、空值、更新周期、样例。
+            </p>
+          </div>
+          <div class="panel">
+            <h3>② 存证</h3>
+            <p>
+              平台原始响应<b>逐字节落盘</b>，算
+              SHA-256；报告同批生成，字节序只有一处定义。
+            </p>
+          </div>
+          <div class="panel">
+            <h3>③ 证明</h3>
+            <p>
+              数值结论写成 Lean 命题交内核复核；尺子 10 条，阈值与权重全部公开。
+            </p>
+          </div>
+        </div>
+        <pre
+          class="cmd"
+        ><b>$</b> just check           <i># 55 道门禁一次跑完（fmt / clippy / 测试 / 证据 / 证明 / 不变量 / 架构 / 前端）</i>
+<b>$</b> just smoke           <i># 联网拉 200 条，打一遍真数据</i>
+<b>$</b> just verify-bundle   <i># 发布产物与清单逐条对账：缺失 / 孤儿 / 被改</i></pre>
+        <table>
+          <tr>
+            <th style="width: 30%">跑完拿到什么</th>
+            <th>数量 / 判据</th>
+          </tr>
+          <tr>
+            <td>web/data.json</td>
+            <td>24,397 行体检结果 + 汇总；500 条带证据键</td>
+          </tr>
+          <tr>
+            <td>web/evidence/</td>
+            <td>500 个目录：原始响应 + preview.json，各自一份 SHA-256</td>
+          </tr>
+          <tr>
+            <td>web/reports/</td>
+            <td>500 份报告，每份正文里印着它自己的哈希</td>
+          </tr>
+          <tr>
+            <td>web/manifest.json</td>
+            <td>1,505 项登记 + 聚合 digest（本批 ebaaf042379c…）</td>
+          </tr>
+          <tr>
+            <td>web/TopProofs.lean</td>
+            <td>10,767 条定理，覆盖 498 个数据集</td>
+          </tr>
+        </table>
+        <p class="tip">
+          没有后端：纯静态站 + 纯 Rust 二进制。站点
+          <code>qiaopengjun5162.github.io/assay/</code
+          >，打开任一数据集就能在浏览器里重算哈希。
+        </p>
+      </section>
     </div>
 
     <div class="bar"><i id="prog"></i></div>
     <div class="hud">
-      <span class="t" id="timer">0:00</span><span id="pageno">1 / 20</span>
+      <span class="t" id="timer">0:00</span><span id="pageno">1 / 24</span>
+    </div>
+
+    <div class="toc" id="toc">
+      <h3>目 录</h3>
+      <ol id="toc-list"></ol>
+      <p class="toc-tip">
+        <kbd>←</kbd> <kbd>→</kbd> 选　<kbd>Enter</kbd> 跳　<kbd>G</kbd> /
+        <kbd>Esc</kbd> 关闭
+      </p>
     </div>
 
     <script>
@@ -4300,6 +4857,98 @@
         var i = 0,
           prog = document.getElementById("prog"),
           pageno = document.getElementById("pageno");
+        // KPI 数字滚动：只对纯数字生效；打印前恢复终值，避免纸上印个半截数
+        function popNumbers(root) {
+          // 不从 0 改文本：只有 rAF 真的跑起来才写中间值，并带定时兜底——
+          // rAF 被节流 / 翻页打断 / 开减少动效时，数字留在原文，不会印出个 0。
+          if (
+            window.matchMedia &&
+            matchMedia("(prefers-reduced-motion: reduce)").matches
+          )
+            return;
+          [].slice
+            .call(root.querySelectorAll(".kpi .n"))
+            .forEach(function (el) {
+              var txt = el.textContent.trim();
+              if (!/^[\d,]+$/.test(txt)) return;
+              var target = parseInt(txt.replace(/,/g, ""), 10);
+              if (!isFinite(target) || target < 10) return;
+              el.dataset.target = txt;
+              var t0 = null,
+                done = false,
+                dur = 820;
+              function stop() {
+                if (done) return;
+                done = true;
+                el.textContent = txt;
+              }
+              setTimeout(stop, dur + 400);
+              function step(ts) {
+                if (done) return;
+                if (t0 === null) t0 = ts;
+                var p = Math.min(1, (ts - t0) / dur);
+                if (p >= 1) return stop();
+                var e = 1 - Math.pow(1 - p, 3);
+                el.textContent = Math.round(target * e).toLocaleString("en-US");
+                requestAnimationFrame(step);
+              }
+              requestAnimationFrame(step);
+            });
+        }
+        window.addEventListener("beforeprint", function () {
+          [].slice
+            .call(document.querySelectorAll(".kpi .n[data-target]"))
+            .forEach(function (el) {
+              el.textContent = el.dataset.target;
+            });
+        });
+        // 目录浮层：G 开合，方向键选，Enter 跳
+        var toc = document.getElementById("toc"),
+          tocList = document.getElementById("toc-list"),
+          tI = 0;
+        function markToc() {
+          [].slice.call(tocList.children).forEach(function (li, k) {
+            li.classList.toggle("cur", k === tI);
+          });
+          var cur = tocList.children[tI];
+          if (cur && cur.scrollIntoView)
+            cur.scrollIntoView({ block: "nearest" });
+        }
+        function buildToc() {
+          tocList.innerHTML = "";
+          pages.forEach(function (p, k) {
+            var h = p.querySelector(".pg-title");
+            var t = "";
+            if (h) {
+              t = h.textContent;
+            } else {
+              // 封面是 h1 + <small>眉题：只取标题本体，别把日期拼进去
+              var h1 = p.querySelector("h1");
+              if (h1)
+                t =
+                  (h1.lastChild && h1.lastChild.textContent) || h1.textContent;
+            }
+            t = t.replace(/\s+/g, " ").trim() || "第 " + (k + 1) + " 页";
+            var li = document.createElement("li");
+            li.innerHTML = "<b>" + (k + 1) + "</b><span></span>";
+            li.lastChild.textContent = t;
+            li.addEventListener("click", function () {
+              show(k);
+              toggleToc(false);
+            });
+            tocList.appendChild(li);
+          });
+          markToc();
+        }
+        function toggleToc(force) {
+          var on =
+            typeof force === "boolean" ? force : !toc.classList.contains("on");
+          toc.classList.toggle("on", on);
+          if (on) {
+            tI = i;
+            buildToc();
+          }
+        }
         function show(n) {
           i = Math.max(0, Math.min(pages.length - 1, n));
           pages.forEach(function (p, k) {
@@ -4310,6 +4959,7 @@
           pageno.textContent = i + 1 + " / " + pages.length;
           location.hash = i ? "p" + (i + 1) : "";
           pages[i].scrollTop = 0;
+          popNumbers(pages[i]);
         }
         function fromHash() {
           var m = (location.hash || "").match(/^#p(\d+)$/);
@@ -4317,6 +4967,33 @@
         }
         document.addEventListener("keydown", function (e) {
           var k = e.key;
+          // 目录打开时，方向键在目录里走，不再翻页
+          if (toc.classList.contains("on")) {
+            if (k === "g" || k === "G" || k === "Escape") {
+              e.preventDefault();
+              toggleToc(false);
+              return;
+            }
+            if (k === "ArrowRight" || k === "ArrowDown" || k === "j") {
+              e.preventDefault();
+              tI = Math.min(tocList.children.length - 1, tI + 1);
+              markToc();
+              return;
+            }
+            if (k === "ArrowLeft" || k === "ArrowUp" || k === "k") {
+              e.preventDefault();
+              tI = Math.max(0, tI - 1);
+              markToc();
+              return;
+            }
+            if (k === "Enter" || k === " ") {
+              e.preventDefault();
+              show(tI);
+              toggleToc(false);
+              return;
+            }
+            return;
+          }
           if (
             k === "ArrowRight" ||
             k === "ArrowDown" ||
@@ -4351,6 +5028,11 @@
           } else if (k === "n" || k === "N") {
             e.preventDefault();
             peekNotes();
+          } else if (k === "c" || k === "C") {
+            document.body.classList.toggle("clean");
+          } else if (k === "g" || k === "G") {
+            e.preventDefault();
+            toggleToc(true);
           } else if (k === "Escape") {
             hideNotes();
           } else if (/^[0-9]$/.test(k)) {
@@ -4408,6 +5090,7 @@
           });
         window.addEventListener("hashchange", fromHash);
         fromHash();
+        if (location.hash === "#toc") toggleToc(true);
         if (!/^#p\d+$/.test(location.hash)) show(0);
       })();
     </script>

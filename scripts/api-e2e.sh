@@ -178,7 +178,9 @@ PY
 WANT_MINEMPTY="$(python3 - "$OUT/items.jsonl" <<'PY'
 import json, struct, sys
 f32 = lambda v: struct.unpack("f", struct.pack("f", v))[0]
-THR = 0.8
+# 阈值变量写完整词：三字母缩写会被拼写检查判成另一个常用词，
+# 而这里恰好是门禁脚本自己，红的时候只会指着一个不存在的拼写。
+EMPTY_RATE_LIMIT = 0.8
 n = 0
 for line in open(sys.argv[1], encoding="utf-8"):
     line = line.strip()
@@ -187,7 +189,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
     r = json.loads(line)
     if not (r.get("hasPreview") == 1 or (r.get("sampleRows") or 0) > 0):
         continue
-    if f32(r.get("emptyRate") or 0.0) > THR:
+    if f32(r.get("emptyRate") or 0.0) > EMPTY_RATE_LIMIT:
         n += 1
 print(n)
 PY

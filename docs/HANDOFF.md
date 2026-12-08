@@ -1,7 +1,7 @@
 # HANDOFF — 接手须知
 
 > 给接手的 AI 或开发者。读完这份再动代码，能省掉大部分返工。
-> 最后更新：2026-12-08（分支 `feat/full-refresh-1207`，已合入主干 `a84b0708`（D115 / release 0.2.24），HEAD `432198f0`+）
+> 最后更新：2026-12-08（分支 `feat/full-refresh-1207` 已合入主干 `3a61c87b`（#361 换批）并同步到 `main`；当前 release 0.2.25）
 >
 > 这份文档的规矩：**过期的话不删，标日期和取代者**。删掉的是踩过的坑，
 > 后来的人会照着旧结论再踩一次。
@@ -208,6 +208,19 @@
   DEMO_DAY_CARD / BOUNDARIES / REQUIREMENTS / USER_GUIDE / SUBMIT_COPY / TEAM_DAY_ONE）
   已同步到 12-08；历史文档（HISTORY / DECISIONS / docs/audit / PERF_BASELINE /
   DATA_COMPLIANCE）保留当时数字。本文件里带日期的历史小节也不回改。
+- **线上站点曾比主干晚 2 小时，必须再开一次主干→main 的同步 PR**：换批 PR #361 在
+  01:34 合入主干（CI 20/20 全绿），但 Pages 只从 `main` 部署，而 `main` 没同步——
+  线上 `data.json` 一直是 02:13 那批薄数据（24,295 / lag90 2,348 / 中位 165 天），
+  与仓库文档对不上。01:41 开了 #362（`--base main --head refactor/raw-table`，
+  用 `--merge` 保持同树）合入后 pages 部署，线上才核到 24,397 / 20,337 / 13,974 /
+  680 / 498 / 1,254,141 B，与仓库 `web/data.json` 的 SHA-256 逐字节一致，抽查一条
+  证据的 SHA-256 也一致。判据是 curl 线上 `data.json` 比 SHA-256，不是看主干 CI。
+  另：`sw.js` 会把旧缓存留在浏览器里，演示前先硬刷新一次（Cmd+Shift+R）。
+
+  ```bash
+  curl -sO https://qiaopengjun5162.github.io/assay/data.json
+  shasum -a 256 data.json web/data.json   # 两个哈希相同才算线上已换批
+  ```
 
 已完成（2026-12-05 · 可核对性建设：每个数字有出处、每条边界写清、空批次不装绿）：
 

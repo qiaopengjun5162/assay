@@ -639,7 +639,14 @@ f.onload = async () => {
     await jump(doc, 20);
     ck('榜单跳到第 20 页', txt(doc).includes('第 476-500 条') && nums(doc)[0] === '476', txt(doc));
     ck('翻页后地址栏记下了页码', /[?&]p=20\b/.test(w.location.hash), w.location.hash);
-    await openRow(doc, 0);
+    // 证明不是每行都有（证明 ⊆ 证据），先在本页找一条有证明的再进详情：
+    // 挑到没有证明的行，`d-proof` 这一整段本来就不渲染，七段断言会假红。
+    {
+      const provedIdx = rows(doc).findIndex((r) => r.querySelector('[data-proof], .proofmark, .rowlink')
+        && /证明/.test(r.textContent));
+      await openRow(doc, provedIdx >= 0 ? provedIdx : 0);
+      ck('榜单行里有带证明的（七段里的 d-proof 才有对象）', provedIdx >= 0, '本页 ' + rows(doc).length + ' 行');
+    }
     ck('榜单行进详情', !!doc.querySelector('.detail-title') && !!doc.querySelector('#d-evidence'),
        doc.querySelector('h1')?.textContent || '?');
     // 详情页的信息架构（W039）：结论 → 凭据 → 原始材料，七段各有固定锚点。

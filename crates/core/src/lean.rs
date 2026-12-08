@@ -80,6 +80,47 @@ pub fn toolchain_override(current: Option<&std::ffi::OsStr>) -> Option<&'static 
     }
 }
 
+/// 内核对一份证明的裁决。
+///
+/// 三种结果必须分开：`找不到 lean` 与 `内核拒绝` 是两回事——一个是环境没装好，
+/// 一个是证明真错了。折成一个 bool 之后，前者会被打印成后者：复核的人会去改
+/// 证明，而真正该做的是装 elan。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// 退出码 0：内核认可。
+    Pass,
+    /// 退出码非 0：内核报错，正文是 `lean` 的 stdout + stderr。
+    Kernel(String),
+    /// 起不来 `lean`：正文是操作系统的错误（通常是没装）。
+    NoLean(String),
+}
+
+/// 跑内核的唯一出口。
+///
+/// 抽成 trait 不是为了换实现，是为了让**门禁的判定**能在没装 lean 的机器上被测：
+/// `check-proofs` 的目录模式要判「哪一片红 / 缺片 / 合并入口一致」，这些规则若只能
+/// 在装了 elan 的 CI 里跑，本地就一条都验不了。
+pub trait LeanRunner {
+    fn check(&self, path: &std::path::Path) -> Verdict;
+}
+
+/// 真的起一次 `lean` 子进程。
+pub struct RealLean;
+
+impl LeanRunner for RealLean {
+    fn check(&self, path: &std::path::Path) -> Verdict {
+        match lean_command().arg(path).output() {
+            Ok(o) if o.status.success() => Verdict::Pass,
+            Ok(o) => {
+                let mut msg = String::from_utf8_lossy(&o.stdout).to_string();
+                msg.push_str(&String::from_utf8_lossy(&o.stderr));
+                Verdict::Kernel(msg)
+            }
+            Err(e) => Verdict::NoLean(e.to_string()),
+        }
+    }
+}
+
 /// 构造一个对齐项目版本的 `lean` 命令。
 ///
 /// 只额外设置 `ELAN_TOOLCHAIN`；非 elan 安装的 lean 会忽略它，行为不变。

@@ -5,6 +5,7 @@
 
 use crate::api::CatalogSource;
 use crate::lean;
+use crate::lean::LeanRunner;
 use crate::model::{Dataset, ProofEntry};
 use crate::util::safe_id;
 use crate::{Error, Result};
@@ -227,12 +228,19 @@ pub fn prove_top(
 /// 执行 Lean 内核。抽成函数是让「生成」与「验证」在测试里能分开：
 /// 生成逻辑要能离线校验，不该因为机器上没装 lean 就一行都测不了。
 fn run_lean(path: &Path) -> (bool, String) {
-    match lean::lean_command().arg(path).output() {
-        Ok(o) => (
-            o.status.success(),
-            String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr),
-        ),
-        Err(e) => (false, format!("无法执行 lean: {e}")),
+    verdict_parts(lean::RealLean.check(path))
+}
+
+/// 把内核裁决翻成「过没过 + 给人看的正文」。
+///
+/// 单独成函数是因为这一层能单测：三种裁决各对应什么输出，不需要装 lean。
+/// 起进程那一步在 `lean::RealLean`，门禁（`gates::check_proofs`）读的也是同一份
+/// `Verdict`——「跑完 lean 之后怎么分结论」全仓只有这一处措辞。
+fn verdict_parts(v: lean::Verdict) -> (bool, String) {
+    match v {
+        lean::Verdict::Pass => (true, String::new()),
+        lean::Verdict::Kernel(msg) => (false, msg),
+        lean::Verdict::NoLean(e) => (false, format!("无法执行 lean: {e}")),
     }
 }
 
@@ -1207,6 +1215,22 @@ mod tests {
         assert!(err.to_string().contains("not-a-dir"), "{err}");
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 内核三种裁决的翻译：过没过、正文写什么。这一层不需要装 lean，所以它活在单测里。
+    /// 「装没装 lean」必须与「证明错了」分开——合成一句「失败」会把人送去改证明。
+    #[test]
+    fn verdict_parts_separate_a_missing_lean_from_a_rejection() {
+        assert_eq!(verdict_parts(lean::Verdict::Pass), (true, String::new()));
+
+        let (ok, text) = verdict_parts(lean::Verdict::Kernel("error: unsolved goals".into()));
+        assert!(!ok);
+        assert_eq!(text, "error: unsolved goals", "内核正文要原样落盘");
+
+        let (ok, text) = verdict_parts(lean::Verdict::NoLean("No such file or directory".into()));
+        assert!(!ok);
+        assert!(text.contains("无法执行 lean"), "要说清是环境问题：{text}");
+        assert!(text.contains("No such file"), "系统错因不能丢：{text}");
     }
 
     /// Lean 失败时要把内核输出原样落盘，而不是只写 FAIL 让人猜。

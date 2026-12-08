@@ -5923,6 +5923,85 @@ theorem empty_0_1 : countEmpty rows_0 1 = 5 := by decide</pre>
           行（平台只给表头），没有可写成命题的行—— 不是漏做。
         </p>
       </section>
+
+      <!-- ============ 追问弹药 G：一条结论的来路 ============ -->
+      <section class="page internal">
+        <div class="pg-head">
+          <span class="pg-no">G</span>
+          <h2 class="pg-title">
+            <span class="ico">🧾</span>一条结论的来路：数 → 证据 → 规则 → 证明
+          </h2>
+        </div>
+        <p class="stage">
+          <b>动作：</b>被问「这个数凭什么可信 / 能追到哪一步」时翻到这里，
+          从上往下指着走，一层只讲一句。
+        </p>
+        <table>
+          <tr>
+            <th style="width: 14%">追到哪一层</th>
+            <th style="width: 30%">站在页面上看什么</th>
+            <th>落到哪个文件 / 哪条命令</th>
+          </tr>
+          <tr>
+            <td><b>① 数</b></td>
+            <td>详情页顶部红条上那个数（例：第 1 列空值 5 条）</td>
+            <td><code>crates/web/dist/reports/&lt;证据键&gt;.md</code>，站点把它渲染成详情页</td>
+          </tr>
+          <tr>
+            <td><b>② 证据</b></td>
+            <td>同一页底部的「证据包」——这个数对应的那份原始响应</td>
+            <td><code>crates/web/dist/evidence/&lt;证据键&gt;/detail.json</code> +
+              <code>preview.json</code>，只此一份，不重抓</td>
+          </tr>
+          <tr>
+            <td><b>③ 字节</b></td>
+            <td>证据页的 SHA-256 与「浏览器重算」徽标</td>
+            <td><code>shasum -a 256</code> 重算同一份字节，一致即同一份</td>
+          </tr>
+          <tr>
+            <td><b>④ 规则</b></td>
+            <td>详情页底部那张登记表：这条数据命中了哪几行、阈值多少</td>
+            <td><code>checks.rs</code> 一张表（全项目只出现一次）</td>
+          </tr>
+          <tr>
+            <td><b>⑤ 证明</b></td>
+            <td>证明 PASS 徽标 → 对应该数据集的那条定理</td>
+            <td><code>web/TopProofs.lean</code>：<code
+              >theorem empty_0_1 : countEmpty rows_0 1 = 5 := by decide</code></td>
+          </tr>
+        </table>
+        <pre class="cmd"><i># 从页面上任一数据集的证据键出发，三行命令走到黑</i>
+<b>$</b> shasum -a 256 crates/web/dist/evidence/&lt;证据键&gt;/detail.json crates/web/dist/evidence/&lt;证据键&gt;/preview.json
+<b>$</b> grep -n "empty_0_1" web/TopProofs.lean     <i># 定理钉的是同一份 rows_0</i>
+<b>$</b> just proofs web/TopProofs.lean             <i># 10,767 条定理全过一遍，内核复核</i></pre>
+        <div class="quad">
+          <div class="panel">
+            <h3>这条链证了什么</h3>
+            <p>
+              同一个数被<b>两套独立实现</b>各算一遍：Rust 规则线判「符不符」，Lean
+              内核判「算得对不对」；两份都读<b>同一份已落盘快照</b>。
+              所以追到底不是「再信我一次」，是「换套写法还算不算得出来」。
+            </p>
+          </div>
+          <div class="panel mut">
+            <h3>追不到哪一步（别说满）</h3>
+            <ul>
+              <li>追不到「平台数据是真是假」——没有权威源，不在范围内</li>
+              <li>追不到「规则本身合理」——规格与实现可能一起抄错，故另有 6,400 条对账</li>
+              <li>只覆盖出证的 498 个数据集，不是全部 24,397 条</li>
+            </ul>
+          </div>
+        </div>
+        <blockquote class="say">
+          每一格都能往下追一层：<em>数 → 证据键 → 字节 → 哈希 → 规则行 → 定理</em>。
+          追到底看的不是我的信誉，是同一份字节在两套实现里对不对得上。
+        </blockquote>
+        <p class="tip">
+          <b>被问「2 万多条你们怎么看得过来」：</b>不整包摊开——目录树先给你全貌，
+          你问到哪一条，才展开哪一条的字节。像按需加载的工作区：<em>看得见全部目录，读到才取内容</em>。
+          这也是为什么站点能是纯静态、断网还能翻已看过的页。
+        </p>
+      </section>
     </div>
 
     <div class="bar"><i id="prog"></i></div>

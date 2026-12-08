@@ -15,7 +15,7 @@
 | 一个坑的根因与最终修法 | `docs/ENGINEERING_LESSONS_ZH.md` | 每条五段：现象 / 根因 / 修复 / 防复发 / 证据 |
 | 某个口径为什么这样、谁推翻过谁 | `docs/DECISIONS.md`（索引跑 `just decisions-index`） | 结论 / 理由 / 取舍 / 适用与失效条件 |
 | 项目怎么一步步长成现在这样 | 本文件 | 叙事 + 按时间的坑表 |
-| 某一次交付做了什么、怎么验的 | `docs/DELIVERY_2026-12-04.md`、`docs/DISCUSSION_LOG_2026-12-03.md` | 分包的交付结果 + 与用户的对齐过程 |
+| 某一次交付做了什么、怎么验的 | `docs/archive/DELIVERY_2026-12-04.md`、`docs/archive/DISCUSSION_LOG_2026-12-03.md` | 分包的交付结果 + 与用户的对齐过程 |
 | 还剩哪些活、每项的验收是什么 | `tasks/task_graph.json` → `docs/TASK_GRAPH_100.md` | 任务 × 碰哪些文件 / 验收命令 / 剩余事项 |
 | 哪些事一碰就返工 | `AGENTS.md` 与 `invariants.toml` | 不变量，以及每条挂在哪道门禁上 |
 | 每一步改了什么 | `git log` | 一条提交只做一件事（Conventional Commits） |

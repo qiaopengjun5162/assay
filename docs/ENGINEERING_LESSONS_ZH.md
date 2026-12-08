@@ -327,7 +327,7 @@ rustc 1.88），1.88.0 通过。据此把 `rust-version` 定为 1.88，并加 `m
 
 **2026-12-08 追加：装了 MSRV 也不等于用了 MSRV。** 上面加的 `msrv` job 用
 `dtolnay/rust-toolchain@master` 装 1.88.0 并 `rustup default 1.88.0`，命令却是裸的
-`cargo check --locked`。实测（CI run 48,006,822,993 的 job 日志）rustup 自报：
+`cargo check --locked`。实测（CI run 48006822993 的 job 日志）rustup 自报：
 `toolchain 'stable-...' is currently in use (overridden by '.../rust-toolchain.toml')`。
 根因是 active toolchain 由多级 override 动态决定，仓库根 `rust-toolchain.toml`（`channel = "stable"`）
 优先级高于 `rustup default`——名字叫「1.88 真编一次」的 job 一直在 stable 上编。本机复现同构：
@@ -1097,7 +1097,7 @@ mode，一律按 `100644` 建，于是 `check-mutants.sh` 落库后失去可执�
 它不能把输入变回来。`field_baseline.json` 里记了 `sourceCsv` 的绝对路径，但路径不等于文件——
 记下路径反而让人以为输入有归档。
 
-**修复：** 已把这件事写进 `docs/DELIVERY_2026-12-04.md`：明说仓库里是结果不是输入，
+**修复：** 已把这件事写进 `docs/archive/DELIVERY_2026-12-04.md`：明说仓库里是结果不是输入，
 并写清重跑必须先重新导出字段清单；不挂基准时三条 schema 规则恒 0 命中，那不是「没问题」。
 
 **防复发：** 每交一份结论，问一句「**别人只有仓库，能不能重跑出这个数**」。

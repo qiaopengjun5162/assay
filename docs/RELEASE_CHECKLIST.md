@@ -165,7 +165,8 @@ just web && just verify-ui -- --live   # 逐条点真实入口 + 线上文案指
 
 ## 2. 发版 PR
 
-release-please 在每次推 `main` 后自动开/更新 `chore(main): release x.y.z` PR。
+release-please 在每次推 `main` 后自动开 / 更新发版 PR。PR 的 base 跟随仓库默认分支
+（当前是开发主干），所以标题形如 `chore(<主干名>): release x.y.z`，而不是 `chore(main): …`。
 **合并前先跑这一条**，把下面所有人眼判据变成断言：
 
 ```bash
@@ -213,6 +214,31 @@ gh pr diff <num> -- CHANGELOG.md | grep '^+'
 | #104 / #100 / #95 / #91 | MERGED | 通过 | 全部 `exit=0` |
 | #97 / #92 / #88 / #71 | CLOSED（假发版） | 拦住 | 全部 `exit=1` |
 
+### 2.1 draft 的正文是第二个真值源，改 `CHANGELOG.md` 改不到它
+
+release-please 建 release 时用的是**它自己按 commits 算出的 notes**，锚点是仓库里最新的 tag，
+**不读 `CHANGELOG.md`**。所以把某一段 changelog 改对了，只修了仓库里那一份；
+GitHub 上的发布说明仍是旧的重复内容。实测 2026-12-08：`#385` 把 0.2.27 段改成 3 条，
+`#386` 同步 main 后建出的 draft 正文仍是 246 条（见 `docs/bugfix/009`）。
+
+还有一个连带后果：**tag 没建出来，锚点就不前移**，于是同一个窗口里每推一次 main
+都会重算一遍、再开一个假发版 PR（`#387` 在同步后 4 分钟出现，52 条重复）。
+「关一次就完」不成立，断根是发布 tag（第 3 节）。
+
+同步 main 之后、发布之前，先对一次正文（`VER=0.2.27` 这样传）：
+
+```bash
+VER=x.y.z
+# 取 CHANGELOG.md 里属于本版的那一段（含标题行）
+sec() { awk -v v="## [$VER]" 'index($0, v)==1 {f=1} f && NR>1 && /^## \[/ && index($0, v)!=1 {exit} f' CHANGELOG.md; }
+
+sec | grep -c '^\* '                                  # 仓库那份的条目数
+gh release view v$VER --json body --jq .body | grep -c '^\* '   # draft 那份，期望相等
+
+# 不等就覆盖（仍是 draft，不建 tag）
+gh release edit v$VER --draft --notes-file <(sec)
+```
+
 ## 3. 点火（关键，容易漏）
 
 `release.yml` 只认 `release: published` 与 `workflow_dispatch` 两个触发源（D118）。
@@ -221,15 +247,25 @@ tag 自己不会点火：release-please 用 `GITHUB_TOKEN` 建 tag，GitHub 规�
 
 ```bash
 gh release list --limit 3                     # 确认 vX.Y.Z 以 Draft 出现
+                                              # 发布前先对正文，命令见 2.1：改 CHANGELOG 改不到 draft
 gh release edit vX.Y.Z --draft=false          # 发布 = 点火（event=release）
 git ls-remote --tags origin | grep vX.Y.Z     # 确认 tag 存在
-git diff --stat "vX.Y.Z^{commit}" origin/main # 期望为空：tag 与 main 内容树一致
+git diff --stat "vX.Y.Z^{commit}" origin/main # 期望只差 docs；差到代码路径就得重打 tag
 gh run watch <id> --exit-status               # 唯一一轮：五平台 + 资产自检
 ```
 
 tag 打在 release-please 在**主干**上的版本提交，不是 main 的合并提交本身；判据是
-**内容树一致**（上面那条 `git diff` 为空），不是「同一个 sha」。v0.2.23 实测：
-tag 在 `70a0a6c`、main 在 `db008ee`，全树 diff 为空。
+**代码树一致**，不是「同一个 sha」。v0.2.23 实测：tag 在 `70a0a6c`、main 在 `db008ee`，全树 diff 为空。
+
+但「全树 diff 为空」只在**发版提交恰好是同步时的主干顶端**时成立。更常见的是发版提交之后
+主干又进了提交：v0.2.27 实测差 6 个文件（`CHANGELOG.md` + 三份 docs + 两个导出脚本）。
+所以判据是：**差异不得落在 `crates/` `web/` `lean/` `Cargo*` `fixtures/` 之内**——
+只在 docs 与一次性脚本内就是「同一份代码」，发布资产仍等于部署线；命中代码路径才是真问题（tag 与
+部署线不同码），必须重打 tag。查一句：
+
+```bash
+git diff --name-only "vX.Y.Z^{tree}" origin/main | grep -E '^(crates/|web/|lean/|Cargo|fixtures/)'  # 期望无输出
+```
 
 预期只有**一轮** `event=release` 的 run。2026-12-07 之前的版本还监听 `push: tags`，
 发布时（PAT 建 tag）两轮并行抢同一个 macOS runner 池，push 那轮的 `build · macos-arm64`

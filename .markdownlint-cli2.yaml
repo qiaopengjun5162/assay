@@ -34,6 +34,8 @@ ignores:
   # `out/` 是 PR 正文、临时报告这类草稿，永远从 `##` 起头、随 PR 合完就没用
   # 各并行 worktree 在 .git/worktrees/*/ 下也放 PR 草稿，同样是 `##` 起头
   - ".git"
+  # 本地 `npm i` 过的话，依赖自带的 README 会被扫进来（几百条别处的风格问题）
+  - "node_modules"
   - "out"
   - "out-*"
   - "out-*/**"

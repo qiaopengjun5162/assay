@@ -12,11 +12,15 @@
 # 退出码：0 = 全部端点符合预期；非 0 = 有断言失败或缺依赖。
 set -uo pipefail
 
-# tracing 的日志带 ANSI 颜色码会把 `datasets=24322` 拆成 `datasets\x1b[3m=\x1b[0m...`，
+# tracing 的日志带 ANSI 颜色码会把 `datasets=<条数>` 拆成 `datasets\x1b[3m=\x1b[0m...`，
 # 让字符串断言失败——关掉颜色，断言才可预期。
 export NO_COLOR=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Postgres 17 在 macOS 上没 locale 会「postmaster 在启动期间变为多线程」直接起不来。
+# 钉成 C：这几处跑批与环境无关，不该受机器 locale 影响。
+export LC_ALL=C LANG=C
+
 BIN="$ROOT/target/release/assay-api"
 OUT="$ROOT/out-full"
 
@@ -81,8 +85,28 @@ OUT1="$(DATABASE_URL="$DBURL" "$BIN" ingest --out "$OUT" --captured-at 2026-11-1
 RC1=$?
 OUT2="$(DATABASE_URL="$DBURL" "$BIN" ingest --out "$OUT" --captured-at 2026-11-18 --commit e2e-test 2>&1)"
 RC2=$?
-if [[ $RC1 -eq 0 && "$OUT1" == *"datasets=24322"* ]]; then ok "灌入 24322 条"; else bad "灌入条数(rc=$RC1): $OUT1"; fi
-if [[ $RC2 -eq 0 && "$OUT2" == *"run_id=1"* && "$OUT2" == *"datasets=24322"* ]]; then
+# 期望条数从 items.jsonl 现算（非空 id 去重，跟 `ingest` 的 `dedup` 同口径），
+# 不写字面量：换批之后 24,322 会变成 24,397，钉死的数字只会让这道门禁自己坏掉。
+EXPECT="$(python3 - "$OUT/items.jsonl" <<'PY'
+import json, sys
+ids = set()
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if not line:
+        continue
+    r = json.loads(line)
+    # 与 `scoring::pick_top` 的入池条件同口径（`export::index_rows` 就调它）：
+    # 有实拿到行的人才灌库，平台只给表头的行本来就没有可上榜的内容。
+    if not (r.get("hasPreview") == 1 or (r.get("sampleRows") or 0) > 0):
+        continue
+    i = r.get("id")
+    if isinstance(i, str) and i:
+        ids.add(i)
+print(len(ids))
+PY
+)"
+if [[ $RC1 -eq 0 && "$OUT1" == *"datasets=$EXPECT"* ]]; then ok "灌入 $EXPECT 条"; else bad "灌入条数(rc=$RC1): $OUT1"; fi
+if [[ $RC2 -eq 0 && "$OUT2" == *"run_id=1"* && "$OUT2" == *"datasets=$EXPECT"* ]]; then
   ok "同日重灌幂等（仍 run #1）"
 else
   bad "重灌不幂等(rc=$RC2): $OUT2"
@@ -105,9 +129,44 @@ fi
 
 echo "── ③ 端点断言 ──────────────────────────────────"
 check_eq "/v1/runs 条数" "1" "$(curl -s "$B/v1/runs" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))')"
-check_eq "/v1/runs 体检数" "24322" "$(curl -s "$B/v1/runs" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["audited"])')"
+# `audited` 是「跑批体检了多少条」，取 summary；`datasets` 才是灌进去的行数。
+# 两者本就不等（只给表头的条目没有可上榜内容），别拿一个顶另一个。
+WANT_AUDITED="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["audited"])' "$OUT/summary.json")"
+check_eq "/v1/runs 体检数" "$WANT_AUDITED" "$(curl -s "$B/v1/runs" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["audited"])')"
 
-# 票务是讲稿点名的那条：7→92 列、35 天、9.0 分。
+# 期望值一律取自静态榜 `web/data.json`（同一批冻结产物），不写死条数：
+# 换批之后 1,284 会变 680、35 天会变 0 天，钉死的数字只会让门禁自己坏掉。
+# 这里验的是「接口与静态榜逐字段同形」，不是「这批的数字等于某个常数」。
+BOARD="$ROOT/web/data.json"
+WANT_TICKET="$(python3 - "$BOARD" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1], encoding="utf-8"))["datasets"]
+r = next((x for x in rows if x["name"] == "票务线上交易明细信息"), None)
+print("|".join(str(r[k]) for k in ("declaredCols", "sampleCols", "lagDays", "score")) if r else "MISSING")
+PY
+)"
+WANT_MISMATCH="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["summary"]["schemaMismatch"])' "$BOARD")"
+# 计数要从 `items.jsonl` 数（榜只有前 500 条，接口的 total 是全量）。
+# `empty_rate` 在库里是 f32；SQL 判据是 `o.empty_rate > $6`（严格大于）。
+# 两边一样才算同口径：先按 f32 舍入、再用 `>` 比，入池条件沿用 pick_top 那条。
+WANT_MINEMPTY="$(python3 - "$OUT/items.jsonl" <<'PY'
+import json, struct, sys
+f32 = lambda v: struct.unpack("f", struct.pack("f", v))[0]
+n = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if not line:
+        continue
+    r = json.loads(line)
+    if not (r.get("hasPreview") == 1 or (r.get("sampleRows") or 0) > 0):
+        continue
+    if f32(r.get("emptyRate") or 0.0) > 0.8:
+        n += 1
+print(n)
+PY
+)"
+
+# 票务是讲稿点名的那条：列数与分数都从榜上取，接口必须逐字段对上。
 TICKET="$(curl -s "$B/v1/datasets?run=1&q=%E7%A5%A8%E5%8A%A1&size=5" | python3 -c '
 import sys,json
 rows=json.load(sys.stdin)["items"]
@@ -116,10 +175,10 @@ if r:
     print("|".join(str(r[k]) for k in ("declaredCols","sampleCols","lagDays","score")))
 else:
     print("MISSING")')"
-check_eq "票务行与静态榜一致" "7|92|35|9.0" "$TICKET"
+check_eq "票务行与静态榜一致" "$WANT_TICKET" "$TICKET"
 
-check_eq "mismatch 过滤 = 全量口径" "1284" "$(curl -s "$B/v1/datasets?run=1&mismatch=true&size=1" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')"
-check_eq "minEmpty=0.8 比率语义" "441" "$(curl -s "$B/v1/datasets?run=1&minEmpty=0.8&size=1" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')"
+check_eq "mismatch 过滤 = 全量口径" "$WANT_MISMATCH" "$(curl -s "$B/v1/datasets?run=1&mismatch=true&size=1" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')"
+check_eq "minEmpty=0.8 比率语义" "$WANT_MINEMPTY" "$(curl -s "$B/v1/datasets?run=1&minEmpty=0.8&size=1" | python3 -c 'import sys,json;print(json.load(sys.stdin)["total"])')"
 
 HIST="$(curl -s "$B/v1/datasets/ati4nLKVPhIJLxa3CeV5Ng%3D%3D/history")"
 [[ "$HIST" == *'2026-11-18'* ]] && ok "history 返回该数据集" || bad "history: $HIST"

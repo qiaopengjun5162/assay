@@ -36,10 +36,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 export PATH="/opt/homebrew/bin:$PATH"
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "缺少 python3（系统 /usr/bin/python3 是 3.9，脚本里的 `str | None` 会 TypeError）" >&2
-  exit 2
-fi
+# 版本不够要按「环境不满足」拦下，别让它先在语法层抛 TypeError——见 scripts/lib/py.sh。
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/py.sh"
 if [[ ! -f "$ROOT/scripts/check-web-layers.py" ]]; then
   echo "找不到 $ROOT/scripts/check-web-layers.py：剥离注释的实现从那里复用" >&2
   exit 2

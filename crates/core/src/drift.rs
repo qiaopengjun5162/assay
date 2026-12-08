@@ -29,7 +29,7 @@ pub const SUMMARY_SCHEMA_VERSION: u32 = 1;
 ///
 /// `fields` 这把锁就是对着这张表做的双向闭包：文件里有的必须列进 `fields`，
 /// 列进 `fields` 的必须真的在文件里。任何一头对不上都说明文件被改过。
-pub const METRIC_KEYS: [&str; 11] = [
+pub const METRIC_KEYS: [&str; 12] = [
     "audited",
     "withPreview",
     "schemaMismatch",
@@ -41,6 +41,7 @@ pub const METRIC_KEYS: [&str; 11] = [
     "emptyRateMedian",
     "emptyRateP90",
     "lagMedianDays",
+    "lagSampleCount",
 ];
 
 /// `summary.json` 的读侧视图。
@@ -90,6 +91,9 @@ pub struct Summary {
     pub empty_rate_p90: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lag_median_days: Option<i64>,
+    /// 能算出滞后天数的条目数（`lagMedianDays` 的分母）。老基线没有这个字段 → `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lag_sample_count: Option<u64>,
 }
 
 impl Summary {
@@ -172,6 +176,7 @@ impl Summary {
             "emptyRateMedian" => self.empty_rate_median.is_some(),
             "emptyRateP90" => self.empty_rate_p90.is_some(),
             "lagMedianDays" => self.lag_median_days.is_some(),
+            "lagSampleCount" => self.lag_sample_count.is_some(),
             _ => false,
         }
     }
@@ -221,6 +226,12 @@ pub struct Thresholds {
     pub empty_rate: f64,
     /// 目录条目数减少超过这个比例 → 判跑批异常（多半是分页/接口坏了）。
     pub audited_drop: f64,
+    /// 「能算出滞后」的样本占比下跌超过这么多 pp → 判跑批异常。
+    ///
+    /// 平台降级时会返回「页数条数都对、只有字段大面积空掉」的目录：2026-12-08 那批
+    /// 82% 的条目没有 `updateTime`，滞后中位数被削到 165 天（真值 130），
+    /// 而当时所有指标都「在阈值内」。这类降级不撞 `preview_drop_pp`，得单独一条。
+    pub lag_sample_drop_pp: f64,
 }
 
 impl Default for Thresholds {
@@ -231,6 +242,7 @@ impl Default for Thresholds {
             lag_days: 14,
             empty_rate: 0.05,
             audited_drop: 0.2,
+            lag_sample_drop_pp: 20.0,
         }
     }
 }
@@ -427,6 +439,23 @@ pub fn compare(baseline: &Summary, current: &Summary, th: &Thresholds) -> DriftR
         }
     }
 
+    // 滞后样本覆盖率塌陷：和样例覆盖率是两回事，别合并。样例还在、时间戳没了的时候，
+    // `lagMedianDays` / `lagOver90Days` 会拿一小撮样本算出一个看着正常的数。
+    if let (Some(b), Some(c)) = (
+        ratio(baseline.lag_sample_count, baseline.audited),
+        ratio(current.lag_sample_count, current.audited),
+    ) {
+        let drop_pp = round2((b - c) * 100.0);
+        if drop_pp > th.lag_sample_drop_pp {
+            suspect.get_or_insert_with(|| {
+                format!(
+                    "滞后样本覆盖率 {:.2}% → {:.2}%（跌 {:.2}pp，阈值 {:.2}pp）：滞后指标是在被削薄的样本上算的",
+                    b * 100.0, c * 100.0, drop_pp, th.lag_sample_drop_pp
+                )
+            });
+        }
+    }
+
     let mut deltas: Vec<MetricDelta> = Vec::new();
 
     deltas.extend(ratio_delta(
@@ -607,6 +636,7 @@ mod tests {
             empty_rate_median: Some(0.0),
             empty_rate_p90: Some(0.2),
             lag_median_days: Some(115),
+            lag_sample_count: Some(24_000),
             ..Default::default()
         }
     }
@@ -655,6 +685,39 @@ mod tests {
             other => panic!("期望 Suspect，得到 {other:?}"),
         }
         assert_eq!(r.verdict.exit_code(), 2);
+    }
+
+    /// 样例还在、时间戳没了：滞后指标会在一小撮样本上给出一个看着正常的数。
+    /// 2026-12-08 那批 82% 没有 `updateTime`，中位滞后 115 → 165 天，当时所有指标
+    /// 都在阈值内，没人发现是样本被削薄。
+    #[test]
+    fn lag_sample_collapse_is_suspect() {
+        let mut now = base();
+        now.lag_sample_count = Some(4_250);
+        now.lag_median_days = Some(165);
+        let r = compare(&base(), &now, &Thresholds::default());
+        match r.verdict {
+            Verdict::Suspect { ref reason } => {
+                assert!(reason.contains("滞后样本覆盖率"), "{reason}");
+            }
+            other => panic!("期望 Suspect，得到 {other:?}"),
+        }
+        assert_eq!(r.verdict.exit_code(), 2, "判可疑就该挡住基线前进");
+    }
+
+    /// 老基线没有 `lagSampleCount`：不知道就别判，免得新字段上线第一周凭空红一次。
+    #[test]
+    fn missing_lag_sample_count_is_not_judged() {
+        let mut old = base();
+        old.lag_sample_count = None;
+        let mut now = base();
+        now.lag_sample_count = Some(10);
+        let r = compare(&old, &now, &Thresholds::default());
+        assert!(
+            !matches!(r.verdict, Verdict::Suspect { .. }),
+            "{:?}",
+            r.verdict
+        );
     }
 
     #[test]
@@ -787,6 +850,13 @@ mod tests {
                 "lagMedianDays",
                 Summary {
                     lag_median_days: Some(115),
+                    ..Default::default()
+                },
+            ),
+            (
+                "lagSampleCount",
+                Summary {
+                    lag_sample_count: Some(400),
                     ..Default::default()
                 },
             ),
@@ -1133,7 +1203,7 @@ mod tests {
         assert_eq!(s.metric_names_present(), vec!["audited", "withPreview"]);
     }
 
-    /// 十一个指标键，每一个都得有一个会说话的分支。
+    /// 十二个指标键，每一个都得有一个会说话的分支。
     ///
     /// `has_metric` 是一张手写的 match 表，`METRIC_KEYS` 是另一张手写的常量表；
     /// 两张表对不上时，缺的那一条不会报错——它只是让那个指标从 `fields` 里消失，
@@ -1154,6 +1224,7 @@ mod tests {
             empty_rate_median: Some(0.0),
             empty_rate_p90: Some(0.0),
             lag_median_days: Some(0),
+            lag_sample_count: Some(0),
             ..Default::default()
         };
         assert_eq!(

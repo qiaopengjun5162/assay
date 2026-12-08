@@ -886,7 +886,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "doing",
+      "status": "done",
       "title": "声明字段与实际列对照",
       "why": "「页面写 7 个字段，实际给 92 列」这句话现在是散文。逐列对照才能让人自己看见差在哪。",
       "files": [
@@ -1042,7 +1042,7 @@
       "area": "detail",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "规则页：阈值与命中数并排",
       "why": "现在规则只以标签形式出现在行内，用户看不到「这条规则是什么」。规则页要把阈值、口径、命中数放在一起。",
       "files": [

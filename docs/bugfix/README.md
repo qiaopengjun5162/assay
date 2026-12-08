@@ -38,3 +38,4 @@
 | [005](005-tag-name-assertions-break-on-markup-change.md) | 本地全绿、CI 走查红 | 结构断言写在标签名上，行容器一换就失配 | 断言按类名 + 改结构必须自带走查结果 |
 | [006](006-gate-grep-pipe-sigpipe-false-red.md) | 无障碍门禁报「渲染出未替换的占位符」，其实 18 档的 `stray_placeholders` 全是 0 | `echo "$dom" \| grep -q` 在 `pipefail` 下被 SIGPIPE（141）判成不匹配 | 判据读文件不读管道 + 日志逐档印 `dom_bytes` |
 | [007](007-catalog-degradation-thins-lag-sample.md) | 一批 82% 的条目没有 `updateTime`，滞后中位数 115 → 165 天却「看着变好」 | 平台目录接口降级时返回「页数条数都对、只有字段空掉」，`aggregate` 把算不出天数的条目 `continue` 掉，分母悄悄缩了 5 倍 | `summary` 出 `lagSampleCount/Pct`、`drift` 第三条不可信闸门、覆盖率 < 90% 当场警告 |
+| [008](008-done-without-wiring.md) | 前端任务图 100/100 全 done，但五个模块（3837 行）在页面上没有调用方 | 验收条款只写组件内部行为，没有一条是「它在某个视图里被渲染」；`const _: fn()` 引用块又把「没人调」这条唯一的机器可见信号抹掉了 | 改 status 前先跑 `scripts/probe-wiring.py` 并人工看命中；根治是往验收里补「在 X 视图渲染，`verify-ui` 扫得到」 |

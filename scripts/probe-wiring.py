@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""人工核查：模块在页面上到底有没有调用方。
+
+用在「把一项 W0xx 从 doing 改成 done 之前」。默认扫**全部**任务而不只 done 的：
+否则改之前那项还在 doing，正好扫不到自己。
+
+不是 `just check` 的一环（原因见 `docs/bugfix/008` 的「防复发」）：它分不清
+「CSS 守卫模块（零 Rust 引用是设计意图）」和「组件未接线（零引用是缺陷）」，
+硬接进门禁会天天误报。所以分两轨出，第一轨可直接信，第二轨得人工看一眼。
+
+判据是**限定路径**（`ui::virtual_list`），不是裸标识符。第一版用裸符号名，
+`data` / `scope` / `fallback` 这类常见词让 `charts/a11y.rs` 的 `pub fn data`
+在 172 个文件里都「命中」，判据等于没判。
+
+用法：
+  python3 scripts/probe-wiring.py              # 扫全部，分两轨
+  python3 scripts/probe-wiring.py --only W034  # 只看某几项（逗号分隔）
+  python3 scripts/probe-wiring.py --explain    # 打印命中行，用于确认判据本身没错
+
+退出码恒为 0：这是给人看的报告，不是闸门。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "crates/web/src"
+GRAPH = ROOT / "tasks/web_task_graph.json"
+
+# 组合根：没有外部调用方是设计使然。
+SKIP_NAMES = {"mod.rs", "main.rs", "app.rs"}
+# 骨架任务：验收就是「把模块建全」，零调用方是它的目标状态。
+SKIP_TASKS = {"W002"}
+
+FAKE_START = re.compile(r"const\s+_\s*:")
+CFG_TEST = re.compile(r"#\[cfg\(test\)\]")
+CFG_NOT_TEST = re.compile(r"#\[cfg\(not\(test\)\)\]")
+# 整行注释（含 doc 注释）。路径引用写在注释里不算接线。
+COMMENT_LINE = re.compile(r"^\s*(//|/\*|\*)")
+# 模块声明与重导出：「建了模块」不等于「有人调」，它们不能当接线证据。
+MOD_DECL = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;")
+REEXPORT = re.compile(r"^\s*pub(?:\([^)]*\))?\s+use\s+")
+# 只有定义了 Leptos 组件的模块才适用「接线」判据。
+# typography / elevation / palette / scrollspy 这类 CSS 守卫模块，它的验收是
+# 「样式表里有这个类名」，本来就不该有 Rust 调用方——拿 Rust 引用判它必错。
+COMPONENT = re.compile(r"#\[component\]")
+
+
+def prod_lines(text: str) -> set[int]:
+    """生产区行号：排除测试区与文件末尾的编译期引用块。"""
+    out: set[int] = set()
+    in_fake = False
+    in_test = False
+    depth = 0
+    for i, line in enumerate(text.split("\n"), 1):
+        if CFG_TEST.search(line):
+            in_test = True
+        if CFG_NOT_TEST.search(line):
+            continue
+        if FAKE_START.search(line):
+            in_fake = True
+            depth = line.count("{") - line.count("}")
+            if depth <= 0:
+                in_fake = False
+            continue
+        if in_fake:
+            depth += line.count("{") - line.count("}")
+            if depth <= 0:
+                in_fake = False
+            continue
+        if not in_test and not COMMENT_LINE.match(line):
+            if MOD_DECL.match(line) or REEXPORT.match(line):
+                continue
+            out.add(i)
+    return out
+
+
+def module_path(rel: str) -> str | None:
+    """crates/web/src/ui/virtual_list.rs -> ui::virtual_list"""
+    p = Path(rel).relative_to("crates/web/src")
+    parts = list(p.with_suffix("").parts)
+    if len(parts) < 2:
+        return None  # src 根下的单文件（shell.rs / model.rs）没有父目录限定
+    return "::".join(parts)
+
+
+def main() -> int:
+    files = {p: p.read_text() for p in SRC.rglob("*.rs")}
+    prod = {p: prod_lines(t) for p, t in files.items()}
+
+    graph = json.loads(GRAPH.read_text())
+    tasks = graph["tasks"] if isinstance(graph, dict) and "tasks" in graph else graph
+
+    rows = []
+    only = None
+    if "--only" in sys.argv:
+        k = sys.argv.index("--only")
+        if k + 1 < len(sys.argv):
+            only = set(sys.argv[k + 1].split(","))
+    for t in tasks:
+        # 不按 status 过滤：这条工具的主用法是「标 done 之前查一下」，
+        # 那一刻这项还是 doing，过滤掉它等于让工具在唯一需要它的时刻失明。
+        if t["id"] in SKIP_TASKS or (only and t["id"] not in only):
+            continue
+        for rel in t.get("files", []):
+            if not rel.startswith("crates/web/src/") or not rel.endswith(".rs"):
+                continue
+            p = ROOT / rel
+            if p.name in SKIP_NAMES or p not in files:
+                continue
+            mp = module_path(rel)
+            if mp is None:
+                continue
+            # 模块有没有 `#[component]` 决它进哪一轨，而不是要不要看它。
+            # 只看有组件的会漏 W060（返回 `Table` 数据模型的普通函数）和
+            # W050（`checks_table` 刻意避开宏，同文件 190 行写了原因）；
+            # 全部硬判又会把 typography / elevation / palette / scrollspy 这四个
+            # CSS 守卫报成死代码——它们的验收在样式表里，本来就不该有 Rust 调用方。
+            has_comp = bool(COMPONENT.search(files[p]))
+            # 查限定路径：必须带父目录前缀，否则 `use crate::ui::copy::detail_schema`
+            # 会被当成 `views::detail_schema` 的接线证据（两者只是同名）。
+            parent, tail = mp.rsplit("::", 1)
+            ep, et = re.escape(parent), re.escape(tail)
+            p1 = re.compile(ep + r"(?:::\w+)*::" + et + r"\b")
+            p2 = re.compile(ep + r"::\{[^}]*\b" + et + r"\b[^}]*\}")
+            hits = []
+            for q, text in files.items():
+                if q == p:
+                    continue
+                keep = prod[q]
+                for i, line in enumerate(text.split("\n"), 1):
+                    if i in keep and (p1.search(line) or p2.search(line)):
+                        hits.append(f"{q.relative_to(SRC)}:{i}  {line.strip()[:70]}")
+                        break
+            if not hits:
+                rows.append((t["id"], t["status"], rel, mp, has_comp))
+            elif "--explain" in sys.argv:
+                for h in hits[:3]:
+                    print(f"  [{t['id']}] {rel} HIT {h}")
+
+    def emit(title: str, items, note: str):
+        print(f"\n{title}")
+        print(f"{'任务':<6}{'状态':<7}{'模块':<32}{'限定路径':<26}")
+        print("-" * 72)
+        for tid, st, rel, mp, _c in items:
+            short = rel.replace("crates/web/src/", "")
+            print(f"{tid:<6}{st:<7}{short:<32}{mp:<26}")
+        if not items:
+            print("  (无)")
+        print(f"  {note}")
+
+    hard = [r for r in rows if r[4]]
+    soft = [r for r in rows if not r[4]]
+    emit(
+        "第一轨——带 #[component] 且零限定路径引用（可直接判定未接线）：",
+        hard,
+        "组件没人调就不会渲染，这一轨没有合法例外。",
+    )
+    emit(
+        "第二轨——不带组件且零限定路径引用（要人工看一眼再下结论）：",
+        soft,
+        "其中 CSS 守卫模块（typography / elevation / palette / scrollspy 等）零引用是设计意图；\n"
+        "  但 views/checks.rs、charts/a11y.rs 也长在这列里——它们是真未接线，"
+        "只是入口没走宏。\n"
+        "  分不开它们靠不了机器：去视图目录 rg 一眼模块里那个返回 impl IntoView 的函数名。",
+    )
+    print(
+        f"\n合计：{len(rows)} 个模块零限定路径引用（第一轨 {len(hard)}，第二轨 {len(soft)}）。"
+        "其中状态为 done 的才是要处理的假完成。"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

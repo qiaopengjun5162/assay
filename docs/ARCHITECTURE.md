@@ -4,9 +4,10 @@
 > 最后看第 5 节的不变量——那几条是改动时最容易踩坏的。
 >
 > 图形版两张，分工不同，不要互相替代，都直接嵌在下面（编辑器里能看，不用另开文件）：
-> 模块分层图 [`architecture-modules.svg`](architecture-modules.svg)（1600×1010，可直接插入 PPT；
-> 位图与 PDF 见 `out-submission/05-architecture.png` 与 `.pdf`），
+> 模块分层图 [`architecture-modules.svg`](architecture-modules.svg)（1600×1010，可直接插入 PPT），
 > 首页用的流程概念图 [`architecture.svg`](architecture.svg)（1000×620）。
+> 位图与 PDF 在 `out-submission/05-architecture.png` 与 `.pdf`，那是 **2026-12-04 提交版**，
+> 里面的行数与目录数停在当时（数据源和 SVG 后来都又更新过）——要当前数字以内嵌的 SVG 为准。
 
 ## 1. 分层与依赖方向
 

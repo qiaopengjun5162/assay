@@ -442,8 +442,8 @@ box-shadow: var(--shadow-1)       /* 0 1px 2px rgba(0,0,0,.6)，几乎看不见 
 
 | 主张 | 执行者 | 断言 |
 |---|---|---|
-| 正文灰能读 | `scripts/a11y.sh` | 七个视图 axe `color-contrast` violations = 0 |
-| 移动端不横滚 | `scripts/ui-shots.sh` | 七视图 390×844 下 `scrollWidth ≤ 375` |
+| 正文灰能读 | `scripts/a11y.sh` | 八个视图 axe `color-contrast` violations = 0 |
+| 移动端不横滚 | `scripts/ui-shots.sh` | 八视图 390×844 下 `scrollWidth ≤ 375` |
 | 榜单结构不变 | `scripts/verify-ui.sh` | `.top-meta` 文本精确等于「本站展板数据」；榜单行是 `div.row` 且内含 `a.rowlink` |
 
 几条踩过的坑，写在这里因为不写就会再踩一次：

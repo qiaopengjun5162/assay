@@ -741,7 +741,7 @@ just verify-ui -- --selftest  # 假站点必须判红
 
 **两者都已在 CI 的 `wasm` job 里跑**（D53）。本地跑是为了早点知道，不是因为 CI 跑不了。
 
-`scripts/a11y.sh` 会起一个临时静态服务，把七个视图塞进 iframe，用 axe-core 跑
+`scripts/a11y.sh` 会起一个临时静态服务，把八个视图塞进 iframe，用 axe-core 跑
 WCAG 2.1 A/AA + best-practice，**任一视图 `violations != 0` 就非零退出**。axe 只下一次，
 缓存在 `~/.cache/assay-axe/`。
 
@@ -789,9 +789,9 @@ Leptos 把 `{var}` 写进字符串字面量时编译不报错、页面也不报�
 - [ ] `just smoke` 通过
 - [ ] 口径对齐（若改了统计）
 - [ ] `lean` PASS，`verify.txt` 为 PASS
-- [ ] 前端七视图（数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引）可访问，浏览器返回正常
+- [ ] 前端八视图（数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 批次对比）可访问，浏览器返回正常
 - [ ] 窄视口（≈390px）无横向溢出，分享卡片能展开（见上一节）
-- [ ] `just a11y` 七个视图 `violations=0`；`incomplete` 四项的实测值见上一节表格，变了要重新量
+- [ ] `just a11y` 八个视图 `violations=0`；`incomplete` 四项的实测值见上一节表格，变了要重新量
 - [ ] `just verify-live` 通过：线上 github.io 与仓库冻结版逐字节一致、抽一条证据重算哈希对得上、报告与静态资源非 404（交付前对活站验一次，可传自定义域名验镜像）
 - [ ] `just verify-live-negative` 通过：本地假站点上 8 项（正向基线 + 7 种破坏：data 被改 / 结构砍条 / 证据字节被改 / 证据文件消失 / 报告 404 / 资源取不到 / 站点不可达）都按预期反应，证明它不是橡皮图章
 - [ ] `just verify-release <tag>` 通过：release 10 资产齐、哈希全对、包内二进制可用

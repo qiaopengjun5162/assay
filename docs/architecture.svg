@@ -13,7 +13,7 @@
   <!-- 1 数据源 -->
   <rect x="40" y="96" width="310" height="92" rx="10" fill="#fff" stroke="#b9c0cb"/>
   <text x="60" y="124" font-size="14" font-weight="700" fill="#14161a">浙江省公共数据开放平台</text>
-  <text x="60" y="146" font-size="12" fill="#4d5462">24,395 个数据集 · 免登录接口</text>
+  <text x="60" y="146" font-size="12" fill="#4d5462">24,397 个数据集 · 免登录接口</text>
   <text x="60" y="166" font-size="12" fill="#4d5462">目录 / 字段定义 / 5 行样例</text>
 
   <!-- 2 采集 -->
@@ -38,7 +38,7 @@
 
   <!-- 5 证明 -->
   <rect x="700" y="296" width="230" height="82" rx="10" fill="#fff" stroke="#a8d5ba" stroke-width="2"/>
-  <text x="718" y="320" font-size="13.5" font-weight="700" fill="#08492a">Lean 4 · 9,714 条定理</text>
+  <text x="718" y="320" font-size="13.5" font-weight="700" fill="#08492a">Lean 4 · 10,767 条定理</text>
   <text x="718" y="340" font-size="11.5" fill="#4d5462">内核逐条穷举校验</text>
   <text x="718" y="358" font-size="11.5" fill="#4d5462">改一位数字即报错</text>
 

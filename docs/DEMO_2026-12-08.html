@@ -55,6 +55,13 @@
       .page.on {
         display: flex;
       }
+      /* 演讲者备忘页：不进 ←/→ 主序列（JS 只收 .page:not(.notes)），
+         按 N 才临时盖上来；投影时误按方向键不会把它们放出去。 */
+      .page.notes.peek {
+        display: flex;
+        z-index: 60;
+        background: var(--bg);
+      }
       /* ---- 页头 ---- */
       .pg-head {
         display: flex;
@@ -343,6 +350,9 @@
         .deck {
           height: auto;
         }
+        .page.notes {
+          display: none !important;
+        }
         .page {
           position: static;
           display: flex !important;
@@ -407,13 +417,13 @@
           </div>
         </div>
         <p class="keys">
-          <kbd>←</kbd><kbd>→</kbd> 翻页　<kbd>T</kbd> 计时　<kbd>P</kbd>
-          打印　<kbd>F</kbd> 全屏　<kbd>Home</kbd> 回封面
+          <kbd>←</kbd><kbd>→</kbd> 翻页　<kbd>T</kbd> 计时　<kbd>N</kbd>
+          备忘　<kbd>P</kbd> 打印　<kbd>F</kbd> 全屏　<kbd>Home</kbd> 回封面
         </p>
       </section>
 
-      <!-- ============ 上台前 60 秒 ============ -->
-      <section class="page">
+      <!-- ============ 上台前 60 秒（演讲者备忘，按 N 调出） ============ -->
+      <section class="page notes">
         <div class="pg-head">
           <span class="pg-no">00</span>
           <h2 class="pg-title">上台前 60 秒：只记这五行</h2>
@@ -441,8 +451,8 @@
           <tr>
             <td>时点口径</td>
             <td>
-              体检与证据都在 <b>2026-12-08</b>：同一天两批动作 （23:49
-              体检、08:21 存证）。<br />被问「数据什么时候的」答
+              体检与证据都在 <b>2026-12-08</b>：同一天两批动作 （09:09
+              体检、09:28 存证）。<br />被问「数据什么时候的」答
               <b>12-08</b>；页头与证据卡同一天，别把它们说成两批数据。
             </td>
           </tr>
@@ -452,8 +462,8 @@
           </tr>
         </table>
         <p class="tip">
-          <b>屏幕先停在首页首屏卡</b
-          >（票务线上交易明细），不切页、不动鼠标。缩放 110%，全屏，关通知。
+          <b>屏幕先停在首页首屏卡</b>（第 1 张是「少数民族行政村信息」，票务在第
+          3 张：先往下滚一格停住），缩放 110%，全屏，关通知。
         </p>
       </section>
 
@@ -463,11 +473,13 @@
           <span class="pg-no">01</span><span class="pg-clock">0:00 – 0:30</span>
           <h2 class="pg-title">开场：屏幕上已经有一个案例</h2>
         </div>
-        <p class="stage"><b>动作：</b>不切页、不动鼠标，手指首屏那张卡。</p>
+        <p class="stage">
+          <b>动作：</b>不切页、不换视图，往下滚一格，手指第三张卡。
+        </p>
         <blockquote class="say">
           浙江省公共数据开放平台上有
           <em>24,397 个</em>数据集，我们全量跑了一遍。<br />
-          第一张卡片是全场最离谱的一条：页面写着 <em>7 个字段</em>，实际给了
+          榜单第三张卡是全场最离谱的一条：页面写着 <em>7 个字段</em>，实际给了
           <em>92 列</em>，其中
           <em>46 列整列是空的</em>，平台自己标了停更。<br />
           这三个毛病不是猜的，是数出来的——下面我用一分钟让你自己验一遍。
@@ -485,12 +497,12 @@
           <h2 class="pg-title">我们做了什么</h2>
         </div>
         <p class="stage">
-          <b>动作：</b>手指点过首页 kicker 与指标网格（24,397 个 / 20,337
+          <b>动作：</b>手指点过首页 kicker 与指标网格（24,397 个 / 20,335
           个含样例 / 体检于 2026-12-08）。
         </p>
         <blockquote class="say">
-          不是抽样，是全量：24,397 个数据集，20,337 个拿到样例，8 线程 5.9
-          分钟，0 条失败。<br />
+          不是抽样，是全量：24,397 个数据集，20,335 个拿到样例，8 线程，0
+          条抓取失败。<br />
           口径对齐 GB/T 36344
           的六个维度。但<em>准确性我们明确不评价</em>——没有权威源可比对，评了就是编。<br />
           报告里那一格写的是「不评价」，不是 0 分。这条我愿意被追问。
@@ -507,12 +519,13 @@
           <h2 class="pg-title">点进详情页</h2>
         </div>
         <p class="stage">
-          <b>动作：</b>点首屏卡「或先看完整分析」→ 详情页顶部红条。<b
+          <b>动作：</b>点第三张卡「或先看完整分析」→ 详情页顶部红条。<b
             >只读红条，不解释。</b
           >
         </p>
         <blockquote class="say">
-          声明 7 列、实际 92 列；46 列整列全空；平台标了停更，距上次更新 59 天。
+          声明 7 列、实际 92 列；46 列整列全空；平台标了停更，更新时点却是
+          2026-12-07——标志和事实自相矛盾。
         </blockquote>
         <p class="stage"><b>动作：</b>指六维卡最后一格。</p>
         <blockquote class="say">
@@ -874,7 +887,7 @@
             </p>
             <ul style="margin: 0">
               <li>
-                <b>54 道门禁</b>、<b>1,440 个测试</b
+                <b>55 道门禁</b>、<b>1,464 个测试</b
                 >、变异测试（往源码里塞错，考测试集抓不抓得住）
               </li>
               <li>
@@ -891,8 +904,8 @@
               不假设，先验证：<b>谁愿意为「能交给别人的报告」付钱</b>才是这批用户，不是所有人。
             </p>
             <p style="margin: 10px 0 0; color: #cfd6e2">
-              成本侧清楚：全量 24,397 条、8 线程、5.9
-              分钟，边际成本接近零。慢的从来不是算力，是<b>拿到授权的数据</b>。
+              成本侧清楚：全量 24,397 条、8
+              线程，边际成本接近零。慢的从来不是算力，是<b>拿到授权的数据</b>。
             </p>
           </div>
         </div>
@@ -993,8 +1006,8 @@
           <tr>
             <td>页头 12-08 又说证据卡 12-08，哪个真？</td>
             <td>
-              两个都对、说的不是同一件事：<b>12-08 08:02</b> 是体检跑批，<b
-                >12-08 08:21</b
+              两个都对、说的不是同一件事：<b>12-08 09:09</b> 是体检跑批，<b
+                >12-08 09:28</b
               >
               是 500 条原始响应存证；同一条计数两次一致，这正是「可重复」。
             </td>
@@ -1116,7 +1129,7 @@
           <li>
             <b>Lean 跑不起来</b> → 播提前录好的 <code>just tamper</code> 录屏。
           </li>
-          <li><b>投影太小</b> → 只讲首屏那张卡 + PASS 截图。</li>
+          <li><b>投影太小</b> → 只讲票务那张卡 + PASS 截图。</li>
           <li><b>压到 3 分钟</b> → 一句话定位 + 浏览器重算 + 收尾一句。</li>
         </ol>
         <div class="panel" style="margin-top: 10px">
@@ -1138,8 +1151,8 @@
         </div>
       </section>
 
-      <!-- ============ 彩排 ============ -->
-      <section class="page">
+      <!-- ============ 彩排（演讲者备忘，按 N 调出） ============ -->
+      <section class="page notes">
         <div class="pg-head">
           <span class="pg-no">15</span>
           <h2 class="pg-title">上台前 30 分钟：逐项打勾</h2>
@@ -1165,7 +1178,7 @@
             >
             <label class="check"
               ><input type="checkbox" data-k="c4" /><span
-                >首屏卡确认是「票务线上交易明细」（不是就是
+                >首屏第 3 张确认是「票务线上交易明细」（不是就是
                 <code>dist/data.json</code> 旧了）</span
               ></label
             >
@@ -1379,7 +1392,7 @@
               font-weight="800"
               fill="#14161a"
             >
-              crates/core · 24,049 行 · 34 个模块 · 零内部依赖
+              crates/core · 24,838 行 · 34 个模块 · 零内部依赖
             </text>
             <text x="470" y="298" font-size="10.5" fill="#5a6270">
               谁能依赖谁：core 不依赖任何内部 crate；cli / api 只依赖 core；web
@@ -2156,7 +2169,7 @@
               font-weight="700"
               fill="#14161a"
             >
-              crates/cli · 5,113 行
+              crates/cli · 5,167 行
             </text>
             <text x="66" y="844" font-size="10.5" fill="#4d5462">
               只解析参数 + 编排调用，业务逻辑全在 core
@@ -2212,7 +2225,7 @@
               font-weight="700"
               fill="#14161a"
             >
-              crates/web · 40,929 行
+              crates/web · 41,106 行
             </text>
             <text x="810" y="844" font-size="10.5" fill="#4d5462">
               Leptos + WASM 静态站，无后端
@@ -2574,7 +2587,7 @@
                   Rust 采集（8 线程）
                 </text>
                 <text x="60" y="284" font-size="12" fill="#4d5462">
-                  全量 14.9 分钟 · 0 条失败
+                  全量 24,397 条 · 0 条抓取失败
                 </text>
                 <text x="60" y="304" font-size="12" fill="#4d5462">
                   断点续跑，逐条落 JSONL
@@ -2685,7 +2698,7 @@
                   榜单 500 条 · 详情六维 · 证据包 · 证明页 PASS
                 </text>
                 <text x="60" y="510" font-size="12" fill="#4d5462">
-                  web/data.json 1.1MB，纯静态部署
+                  web/data.json 1.5MB，纯静态部署
                 </text>
                 <text x="600" y="488" font-size="12" fill="#14161a">
                   在线：qiaopengjun5162.github.io/assay
@@ -2952,7 +2965,7 @@
                   font-weight="800"
                   fill="#7a4a12"
                 >
-                  71,307
+                  72,327
                 </text>
                 <text x="76" y="490" font-size="11" fill="#7a4a12">
                   行 Rust · 162 个文件
@@ -2985,10 +2998,10 @@
                   4 个 crate，前后端同语言
                 </text>
                 <text x="276" y="468" font-size="10.5" fill="#4d5462">
-                  core 24,049 · cli 5,113 · api 1,216 · web 40,929
+                  core 24,838 · cli 5,167 · api 1,216 · web 41,106
                 </text>
                 <text x="276" y="484" font-size="10.5" fill="#4d5462">
-                  前端是四个 crate 里最大的一个（40,929 行），Leptos 编译成
+                  前端是四个 crate 里最大的一个（41,106 行），Leptos 编译成
                   WASM，没有 TypeScript、没有 node_modules。
                 </text>
 
@@ -3002,7 +3015,7 @@
                   产品侧零运行时依赖
                 </text>
                 <text x="276" y="530" font-size="10.5" fill="#4d5462">
-                  不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.6
+                  不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.8
                   MB，一台笔记本就是全部环境。
                 </text>
 
@@ -3020,8 +3033,8 @@
                   / ureq / clap / clap_complete；
                 </text>
                 <text x="276" y="594" font-size="10.5" fill="#4d5462">
-                  连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,440
-                  条测试 · 54 条门禁兜底。
+                  连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,464
+                  条测试 · 55 条门禁兜底。
                 </text>
 
                 <rect
@@ -3220,7 +3233,7 @@
                   「全 Rust 是不是只写了壳？」
                 </text>
                 <text x="1166" y="330" font-size="10" fill="#4d5462">
-                  162 个文件、1,440 条测试、54 条门禁、
+                  162 个文件、1,464 条测试、55 条门禁、
                 </text>
                 <text x="1166" y="344" font-size="10" fill="#4d5462">
                   零 unsafe —— 都可以一条命令数出来。
@@ -4210,11 +4223,11 @@
             <td>纳入体检的数据集，全量枚举（快照 2026-12-08）</td>
           </tr>
           <tr>
-            <td>20,337</td>
+            <td>20,335</td>
             <td>能拿到样例的数据集（含 5 行样例）</td>
           </tr>
           <tr>
-            <td>14.9 分钟 / 8 线程 / 0 失败</td>
+            <td>8 线程 / 0 条抓取失败</td>
             <td>一次全量跑批</td>
           </tr>
           <tr>
@@ -4226,11 +4239,11 @@
             <td>声明列数与实际不符</td>
           </tr>
           <tr>
-            <td>4,835（19.8%）</td>
+            <td>4,836（19.8%）</td>
             <td>存在整列全空的字段</td>
           </tr>
           <tr>
-            <td>895</td>
+            <td>894</td>
             <td>样例空值率 &gt; 30%</td>
           </tr>
           <tr>
@@ -4242,7 +4255,7 @@
             <td>规则规格与实现穷举对账的结论条数（640 组 × 10 条）</td>
           </tr>
           <tr>
-            <td>54</td>
+            <td>55</td>
             <td>门禁条数（<code>just check</code> 一条命令全跑）</td>
           </tr>
           <tr>
@@ -4251,7 +4264,7 @@
           </tr>
         </table>
         <p class="tip">
-          <b>体检与证据：</b>均在 2026-12-08（08:02 体检、08:21
+          <b>体检与证据：</b>均在 2026-12-08（09:09 体检、09:28
           存证）。赛事批（23,897 条目录、30 条深检、671
           条定理）与主批不是同一批，别混着说。
         </p>
@@ -4265,7 +4278,25 @@
 
     <script>
       (function () {
-        var pages = [].slice.call(document.querySelectorAll(".page"));
+        // 演讲者备忘页（台前 60 秒 / 彩排清单）不在投屏序列里：它们
+        // 是给自己看的，混进 ←/→ 就会被投影出去。按 N 依次调出、再按收起。
+        var pages = [].slice.call(
+          document.querySelectorAll(".page:not(.notes)"),
+        );
+        var notes = [].slice.call(document.querySelectorAll(".page.notes"));
+        var nI = -1;
+        function peekNotes() {
+          nI = nI + 1 >= notes.length ? -1 : nI + 1;
+          notes.forEach(function (p, k) {
+            p.classList.toggle("peek", k === nI);
+          });
+        }
+        function hideNotes() {
+          nI = -1;
+          notes.forEach(function (p) {
+            p.classList.remove("peek");
+          });
+        }
         var i = 0,
           prog = document.getElementById("prog"),
           pageno = document.getElementById("pageno");
@@ -4274,6 +4305,7 @@
           pages.forEach(function (p, k) {
             p.classList.toggle("on", k === i);
           });
+          hideNotes(); // 翻页即收起备忘，免得盖住下一张
           prog.style.width = ((i + 1) / pages.length) * 100 + "%";
           pageno.textContent = i + 1 + " / " + pages.length;
           location.hash = i ? "p" + (i + 1) : "";
@@ -4316,6 +4348,11 @@
             window.print();
           } else if (k === "t" || k === "T") {
             toggle();
+          } else if (k === "n" || k === "N") {
+            e.preventDefault();
+            peekNotes();
+          } else if (k === "Escape") {
+            hideNotes();
           } else if (/^[0-9]$/.test(k)) {
             /* 数字键留给计时，不跳页 */
           }

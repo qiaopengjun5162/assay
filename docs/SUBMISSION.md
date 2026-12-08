@@ -54,9 +54,9 @@
 
 | 项 | 实测结果 |
 |---|---|
-| 全量体检 | 24,397<!--claim: web/data.json#summary.audited--> 个数据集，8 线程 14.9 分钟，0 条详情失败 |
-| 样例覆盖 | 20,337<!--claim: web/data.json#summary.withPreview--> 个（83.4%<!--claim: web/data.json#summary.withPreview / web/data.json#summary.audited %-->）有样例数据 |
-| Lean 证明 | 498<!--claim: web/data.json#summary.proofCount--> 个可证数据集 10,767<!--claim: theorems:web/TopProofs.lean--> 条定理，`lean` 退出码 0 |
+| 全量体检 | 24,397<!--claim: web/data.json#summary.audited--> 个数据集，8 线程 11.7 分钟，0 条详情失败 |
+| 样例覆盖 | 20,335<!--claim: web/data.json#summary.withPreview--> 个（83.4%<!--claim: web/data.json#summary.withPreview / web/data.json#summary.audited %-->）有样例数据 |
+| Lean 证明 | 498<!--claim: web/data.json#summary.proofCount--> 个可证数据集 10,767<!--claim: theorems:web/TopProofs.lean--> 条定理，`lean` 退出码 0（39.5 秒） |
 | 证据包 | 500<!--claim: dircount:web/evidence/*--> 份接口原始响应 + SHA-256，可逐份下载复核 |
 | 单数据集报告 | 500<!--claim: count:web/reports/*.md--> 份 Markdown，与证据同一口径（集合严格一致） |
 | AI 解释层 | 500<!--claim: web/data.json#summary.explainCount--> 条（占 2.0%<!--claim: web/data.json#summary.explainCount / web/data.json#summary.audited %-->，每行都有），数字护栏 500/500<!--claim: where:web/data.json#datasets.explain.status=pass / web/data.json#datasets.len--> 通过；越界即重写，仍不合格不展示 |

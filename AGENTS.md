@@ -162,7 +162,7 @@ just ui-geom                 # 布局几何：八视图 × 三档断点，与各
 just ui-zoom                 # 文字 200% 下不重叠、不溢出、不硬截
 just ui-theme                # 双主题矩阵：对比度 / 主题真生效 / 深色里没有浅色硬编码
 just ui-print                # 打印产出：五条纸面判据（要 poppler）
-just web-budget              # 首屏体积：wasm / css / data.json 的 gzip 传输体积
+just web-budget              # 首屏体积：wasm / css / data.json 的 gzip 传输体积；另断言 CSS 产物只有一份（构建期拼接静默跳过时体积看不出来，见 D119）
 ```
 
 `just check` 不包含 `just mutants`：它比其余门禁慢两个数量级，塞进去只会让人绕过整条闸门。

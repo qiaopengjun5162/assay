@@ -462,6 +462,16 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         ));
     }
 
+    // 时间戳大面积缺失时滞后指标不可信：先在跑批时喊一声，别等人去看 summary。
+    // 阈值 90% 是「正常批次实测 99%+」的对侧，见 docs/bugfix/007。
+    if n > 0 && (lags.len() as f64) < n as f64 * 0.9 {
+        crate::ui::progress(format_args!(
+            "⚠ 警告：{n} 条里只有 {} 条带 updateTime（{:.1}%），滞后中位数与「超 90 天」是在被削薄的样本上算的；目录接口多半正在降级。\n  若同时看到样例覆盖率也塌，按跑批不可信处理，别写基线。",
+            lags.len(),
+            lags.len() as f64 / n as f64 * 100.0
+        ));
+    }
+
     let summary = json!({
         "audited": n,
         "withPreview": with_preview.len(),
@@ -493,6 +503,12 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         // 两个都要读——只看前者会把「没基准」当成「比过了」。
         "schemaNoBasis": no_basis,
         "stoppedUpdate": stopped.len(),
+        // 滞后类指标只收「平台给了 `updateTime` 且能算出天数」的条目，这个数就是它的分母。
+        // 单独成项是因为平台降级时会返回「页数条数都对、只有字段大面积空掉」的目录：
+        // 那时滞后中位数看着像变好，实际是样本被削薄（2026-12-08 那批 82% 没有时间戳，
+        // 中位滞后从 115 天变成 165 天）。见 docs/bugfix/007。
+        "lagSampleCount": lags.len(),
+        "lagSamplePct": (n > 0).then(|| round4(lags.len() as f64 / n as f64)),
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         // 「超过」的语义与逾期判定共用 `checks::exceeds_days`：同一个「>」
         // 只写一次，边界（恰好 90 / 365 天不算超过）由规则对账表钉住。

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "digest": "ebaaf042379c15d6471070a36a9912348337367ef297a842da7d0d9035d36441",
+  "digest": "711a4f1990037a3b78d4fb30cbf013cc26be300e149cd609ee31717bd79a38c3",
   "entries": [
     {
       "path": "TopProofs.lean",
@@ -14,8 +14,8 @@
     },
     {
       "path": "data.json",
-      "sha256": "6a21bebe77838db521758107f29877c89959d3f691372158caf2a81d080405b6",
-      "bytes": 1454774
+      "sha256": "b13ddb3d7a4fa71c5bfc572505bff9a74888a26883930926291efaa2a7c79770",
+      "bytes": 1254765
     },
     {
       "path": "evidence/05azA69gM5LYZEhkgZlOYA__/detail.json",

@@ -13,7 +13,8 @@
     "emptyRateOver30",
     "emptyRateMedian",
     "emptyRateP90",
-    "lagMedianDays"
+    "lagMedianDays",
+    "lagSampleCount"
   ],
   "allEmptyColumnDatasets": 4836,
   "audited": 24397,
@@ -27625,5 +27626,6 @@
     "不更新": 973,
     "每年": 1278
   },
-  "withPreview": 20335
+  "withPreview": 20335,
+  "lagSampleCount": 24261
 }

@@ -193,6 +193,8 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     // 体检时间印的是**批次日**，不印今天（不变量 4：基准日取自本批 run.json）。
     // 印打开这一页的时间，隔一天再看同一页就会声称换了一天做的体检。
     let checked_at = crate::format::date::batch_date(Some(data.generated_at.as_str())).to_string();
+    // 证明覆盖面：没有定理的那几条要拿它说清「排在覆盖范围之外还是确实无命题」。
+    let proof_cover = data.summary.proof_count;
 
     // 原始响应：文件名与字节数都从证据里取，顺序就是证据清单的顺序（detail 在前）。
     // 清单只有两个文件（`recompute` 也这么认），多出来的按 preview 记字节数即可。
@@ -398,30 +400,50 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
 
         // ⑥ 证明：凭据的机器可核部分。定理列表按需取原文，取不到就明说，
         // 上一行的证明详情入口不依赖它。
-        {proof.map(|p| {
-            let pid = id_for_proof.clone();
-            let index = p.index;
-            view! {
+        //
+        // 段本身无条件渲染：七段的顺序是信息架构（`Section::ALL`、`verify-ui`
+        // 与 `every_section_id_appears_exactly_once_and_takes_focus` 都按固定七段判），
+        // 没有定理时整段消失，`#/detail/<id>?s=d-proof` 与键盘锚点就跳空。
+        // 覆盖不到的少数几条讲清为什么，不摆一个空段、也不摆一个假 PASS。
+        {match proof {
+            Some(p) => {
+                let pid = id_for_proof.clone();
+                let index = p.index;
+                view! {
+                    <section class="panel" id=Section::Proof.id() tabindex="-1">
+                        <h2>
+                            {text::PROOF_TITLE}
+                            <a class="sec-link" href=link_proof
+                               aria-label=detail_schema::section_link_label(Section::Proof.label())
+                               title=detail_schema::SECTION_LINK_TITLE>"#"</a>
+                            <span class="chip ok">"PASS"</span>
+                        </h2>
+                        <p>{text::proof_body(p.rows, p.cols)}</p>
+                        <p class="hint">{text::PROOF_SHA_PRE}{p.sha256.clone()}</p>
+                        <p class="verify">
+                            <a class="btn" href=format!("#/proof/{}", urlencoding(&pid))
+                               on:click=move |_| route.set(Route::Proof(pid.clone()))>{text::PROOF_LINK}</a>
+                        </p>
+                        <h3>{text::PROOF_THEOREMS_TITLE}</h3>
+                        <p class="hint">{text::PROOF_THEOREMS_HINT}</p>
+                        <ProofTheorems dataset=id_for_proof.clone() index=index />
+                    </section>
+                }
+                .into_any()
+            }
+            None => view! {
                 <section class="panel" id=Section::Proof.id() tabindex="-1">
                     <h2>
                         {text::PROOF_TITLE}
                         <a class="sec-link" href=link_proof
                            aria-label=detail_schema::section_link_label(Section::Proof.label())
                            title=detail_schema::SECTION_LINK_TITLE>"#"</a>
-                        <span class="chip ok">"PASS"</span>
                     </h2>
-                    <p>{text::proof_body(p.rows, p.cols)}</p>
-                    <p class="hint">{text::PROOF_SHA_PRE}{p.sha256.clone()}</p>
-                    <p class="verify">
-                        <a class="btn" href=format!("#/proof/{}", urlencoding(&pid))
-                           on:click=move |_| route.set(Route::Proof(pid.clone()))>{text::PROOF_LINK}</a>
-                    </p>
-                    <h3>{text::PROOF_THEOREMS_TITLE}</h3>
-                    <p class="hint">{text::PROOF_THEOREMS_HINT}</p>
-                    <ProofTheorems dataset=id_for_proof.clone() index=index />
+                    <p class="hint">{text::no_proof_hint(proof_cover)}</p>
                 </section>
             }
-        })}
+            .into_any(),
+        }}
 
         // ⑦ 原始响应。全页最底层：哈希算的就是这两份字节，下载走静态文件。
         <section class="panel" id=Section::Raw.id() tabindex="-1">
@@ -961,8 +983,11 @@ mod layout_tests {
     }
 
     fn html() -> String {
+        html_of(row())
+    }
+
+    fn html_of(r: Row) -> String {
         let _ = leptos::task::Executor::init_local_custom_executor(DropExecutor);
-        let r = row();
         Owner::new().with(|| {
             let data = Data {
                 generated_at: "2026-11-14".to_string(),
@@ -972,6 +997,28 @@ mod layout_tests {
             let route = RwSignal::new(Route::Detail("a+b/c=".to_string()));
             detail_view(data, "a+b/c=", route).into_any().to_html()
         })
+    }
+
+    /// 没有定理的那几条：证明段仍然在，换成人话讲清为什么，且不挂 PASS。
+    ///
+    /// 本批 500 条里恰好有 2 条样例行全空、凑不出可证的命题
+    /// （`proofs_skipped.json` 里 reason 是 `empty-sample`），又都在第 20 页榜上。
+    /// 段一消失，`#/detail/<id>?s=d-proof` 就跳空，`verify-ui` 与
+    /// `every_section_id_appears_exactly_once_and_takes_focus` 也会一起红。
+    #[test]
+    fn a_dataset_without_a_proof_still_renders_the_proof_section() {
+        let mut r = row();
+        r.proof = None;
+        let out = html_of(r);
+        assert!(out.contains("id=\"d-proof\""), "{out}");
+        assert!(out.contains("没进证明覆盖榜"), "{out}");
+        assert!(!out.contains("chip ok\">PASS"), "{out}");
+        // 段顺序不受影响：证明段仍夹在证据与原始响应之间。
+        let at = |id: &str| out.find(&format!("id=\"{id}\"")).unwrap_or(0);
+        assert!(
+            at("d-evidence") < at("d-proof") && at("d-proof") < at("d-raw"),
+            "{out}"
+        );
     }
 
     /// 顺序本身就是结论：结论 → 六维 → 解读 → 声明对照 → 证据 → 证明 → 原始响应。

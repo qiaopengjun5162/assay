@@ -250,6 +250,15 @@ done
 
 fail=0
 
+# 判据一律读文件、不读管道。`echo "$dom" | grep -q` 在 pipefail 下有个坑：grep 命中后
+# 立刻退出，echo 还在往管道里写剩下的字节，收到 SIGPIPE（日志里的 `echo: write error:
+# Broken pipe`），整条管道于是被判成失败——文本越大越容易撞上。2026-12-08 的 #354 就是
+# 这样被误判成「checks（light）渲染出未替换的占位符」，而紧挨着的下一档是
+# stray_placeholders=0。判据读文件，字节再多也不会破管；正则原样不动。
+domf="$(mktemp)"
+probef="$(mktemp)"
+trap 'rm -f "$domf" "$probef"' EXIT
+
 # 负向自测：先证明这套扫描抓得住一个已知违规，再相信它对九个状态说出的 0。
 # 不加这一关，「violations=0」既可能是页面没问题，也可能是 axe 压根没跑起来。
 if [ "${1:-}" == "--selftest" ]; then
@@ -257,11 +266,12 @@ if [ "${1:-}" == "--selftest" ]; then
         --virtual-time-budget=30000 --window-size=1300,1200 \
         --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=list&probe=img-alt" 2>/dev/null \
         | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')" || true
-  if echo "$probe" | grep -q 'image-alt'; then
+  printf '%s\n' "$probe" > "$probef"
+  if grep -q 'image-alt' "$probef"; then
     echo "负向自测：注入无 alt 的 img 后 axe 报 image-alt ✅"
   else
     echo "负向自测失败：注入无 alt 的 img 之后 axe 没报 image-alt——扫描本身没在工作" >&2
-    echo "$probe" | head -20 >&2
+    head -20 "$probef" >&2
     exit 1
   fi
 fi
@@ -278,27 +288,29 @@ for r in list checks detail proof dept depts proofs compare error; do
         --dump-dom "http://127.0.0.1:$PORT/_a11y.html?r=$r&theme=$t" 2>/dev/null \
         | sed -n '/<pre/,/<\/pre>/p' | sed 's/<[^>]*>//g')" || true
   echo "$dom"
-  if ! echo "$dom" | grep -q '^violations=0$'; then
+  printf '%s\n' "$dom" > "$domf"
+  echo "dom_bytes=$(wc -c < "$domf")"
+  if ! grep -q '^violations=0$' "$domf"; then
     fail=1
   fi
-  if ! echo "$dom" | grep -q '^stray_placeholders=0'; then
+  if ! grep -q '^stray_placeholders=0' "$domf"; then
     echo "!! $r（$t）渲染出未替换的占位符（Leptos 里把 {var} 写进了字符串字面量）" >&2
     fail=1
   fi
-  if ! echo "$dom" | grep -q '===== DONE'; then
+  if ! grep -q '===== DONE' "$domf"; then
     echo "!! $r（$t）没跑完（页面没渲染出内容或浏览器提前退出）" >&2
     fail=1
   fi
   # 错误态：面板没挂出来就说明这一档扫的是别的页面，等于没验。
-  if [ "$r" = "error" ] && ! echo "$dom" | grep -q '^panel=ok$'; then
-    echo "!! $r（$t）面板没有挂出来：$(echo "$dom" | grep '^panel=' || true)" >&2
+  if [ "$r" = "error" ] && ! grep -q '^panel=ok$' "$domf"; then
+    echo "!! $r（$t）面板没有挂出来：$(grep '^panel=' "$domf" || true)" >&2
     fail=1
   fi
   # 对话框：焦点陷阱、归还、aria 三条都必须是 ok。缺入口（not-open）也算红——
   # 那说明组件没挂进页面，这一轮等于没验。
   for probe in focus_trap focus_restore dialog_aria; do
-    if ! echo "$dom" | grep -q "^$probe=ok$"; then
-      echo "!! $r（$t）$probe 不是 ok：$(echo "$dom" | grep "^$probe=" || true)" >&2
+    if ! grep -q "^$probe=ok$" "$domf"; then
+      echo "!! $r（$t）$probe 不是 ok：$(grep "^$probe=" "$domf" || true)" >&2
       fail=1
     fi
   done

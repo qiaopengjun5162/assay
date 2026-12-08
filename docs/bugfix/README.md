@@ -36,3 +36,4 @@
 | [003](003-wallclock-assert-flakes-under-load.md) | 100 ms 墙钟断言在并行编译下假红 | 用墙钟当判据，机器忙一直是别人的问题 | 单独跑确认真值；预算只在证明口径错时才动 |
 | [004](004-concurrent-gates-fake-failures.md) | 两道门禁在同一棵树上并发跑 | 造坏样本改共享文件，两侧互相覆盖 | `gate-negative` 加 PID 互斥锁，超时退 2 |
 | [005](005-tag-name-assertions-break-on-markup-change.md) | 本地全绿、CI 走查红 | 结构断言写在标签名上，行容器一换就失配 | 断言按类名 + 改结构必须自带走查结果 |
+| [006](006-gate-grep-pipe-sigpipe-false-red.md) | 无障碍门禁报「渲染出未替换的占位符」，其实 18 档的 `stray_placeholders` 全是 0 | `echo "$dom" \| grep -q` 在 `pipefail` 下被 SIGPIPE（141）判成不匹配 | 判据读文件不读管道 + 日志逐档印 `dom_bytes` |

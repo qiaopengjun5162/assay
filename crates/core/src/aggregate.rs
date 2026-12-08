@@ -509,6 +509,9 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         // 中位滞后从 115 天变成 165 天）。见 docs/bugfix/007。
         "lagSampleCount": lags.len(),
         "lagSamplePct": (n > 0).then(|| round4(lags.len() as f64 / n as f64)),
+        // 判定线跟着产物走：前端不依赖 core，拿不到这个常量，写副本就会分叉。
+        // 三条一起读：`pct` 说「有多少」，`count` 说「多少条」，`floor` 说「多少算少」。
+        "lagSampleFloor": crate::checks::MIN_UPDATE_TIME_RATIO,
         "lagMedianDays": median(lags.iter().map(|d| *d as f64).collect()).map(|m| m as i64),
         // 「超过」的语义与逾期判定共用 `checks::exceeds_days`：同一个「>」
         // 只写一次，边界（恰好 90 / 365 天不算超过）由规则对账表钉住。

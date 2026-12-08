@@ -230,7 +230,8 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
             threads,
             limit,
             resume,
-        } => cmd_audit(source, out, threads, limit, resume)?,
+            allow_thin_catalog,
+        } => cmd_audit(source, out, threads, limit, resume, allow_thin_catalog)?,
         cmd @ Command::Check { .. } => cmd_check(source, out, cmd)?,
         Command::Report => {
             let summary = aggregate::aggregate(
@@ -396,6 +397,7 @@ fn cmd_audit(
     threads: usize,
     limit: usize,
     resume: bool,
+    allow_thin_catalog: bool,
 ) -> assay_core::Result<()> {
     let client = make_source(source.as_deref())?;
     let o = audit::audit(
@@ -405,6 +407,7 @@ fn cmd_audit(
             threads,
             limit,
             out_dir: out,
+            allow_thin_catalog,
         },
         client.as_ref(),
     )?;
@@ -491,6 +494,9 @@ fn cmd_check(source: Option<String>, out: String, command: Command) -> assay_cor
                 threads: 4,
                 limit,
                 out_dir: out.clone(),
+                // `check` 是一把梭的判据入口，目录降级时宁可先红一次；
+                // 要放行走 `audit --allow-thin-catalog` 再接着跑后面的步骤。
+                allow_thin_catalog: false,
             },
             client.as_ref(),
         )?;

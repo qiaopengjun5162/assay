@@ -76,6 +76,13 @@ pub(crate) enum Command {
         /// 算出「新结论」（12-05 踩过：audited=0 却照样报 671 条定理）。
         #[arg(long)]
         resume: bool,
+        /// 目录里 `updateTime` 覆盖率过低也照跑。
+        ///
+        /// 默认拒跑：平台降级会返回「条数都对、时间戳大面积空掉」的目录，滞后指标
+        /// 于是算在被削薄的样本上（2026-12-08 那批 82% 没有时间戳）。来源本身就该
+        /// 不带时间戳时才需要放行，加完记得在 PR 里说清是哪一种。
+        #[arg(long)]
+        allow_thin_catalog: bool,
     },
     /// 聚合测评结果，产出 summary.json / leaderboard.md
     Report,

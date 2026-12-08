@@ -397,7 +397,7 @@ AI 评测台（本轮）。方案与取舍记在 `docs/AI_EVAL_PROPOSAL.md`。
 - 结论：`CatalogSource` 六方法都能实现，引擎可真跑；`raw_table` 编解码直接复用。
 - 赛事数据与旧 500 条同源不同批（旧来自 data.zjzwfw.gov.cn），必须重抓重算，不搬旧产物。
 
-方案已写入 `docs/FIFTH_ELEMENT_PLAN_2026-12-04.md`：新增 `hzdata_source.rs`（core 零改动）、
+方案已写入 `docs/archive/FIFTH_ELEMENT_PLAN_2026-12-04.md`：新增 `hzdata_source.rs`（core 零改动）、
 `--source hzdata` CLI 分支、新目录 `competition/hzdata-2026-12-04/` 独立产物、先 300 条冒烟再全量。
 
 **用户要求先读协议，代码未动。** 已读完 `赛事数据使用协议`（飞书，11/30 修改，正文 8 条），

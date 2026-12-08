@@ -7,7 +7,7 @@
 > [`assay-pitch-2026-12-08.pptx`](assay-pitch-2026-12-08.pptx)（17 页，每页整幅图，文字不能在 PowerPoint 里改）；
 > 群聊海报是 [`assay-poster-track3-27.png`](assay-poster-track3-27.png)（2160×4658，源稿
 > [`assay-poster-track3-27.html`](assay-poster-track3-27.html)）。源稿改一个字，这几份成品要一起重出。
-> 本页是它的文字底稿；要改内容两边一起改。逐字稿见 [`PITCH_5MIN_ZH.md`](PITCH_5MIN_ZH.md)，
+> 本页是它的文字底稿；要改内容两边一起改。逐字稿见 [`PITCH.md`](PITCH.md) 的「5 分钟硬砍版」一章，
 > 6 分钟版与必答问题见 [`PITCH.md`](PITCH.md)，答辩依据见 [`QA_POSITIONING_ZH.md`](QA_POSITIONING_ZH.md)。
 > 演示日 **2026-12-08**（第五元素 AI × 数据创新赛，杭州 12-04～08，赛道「AI 基础设施与可信数据」）。
 > 本卡只放上台前要扫的、被问到要秒回的；展开讲的地方都标了出处，别在台上现编。

@@ -3,14 +3,22 @@
 > 读这份文档的顺序：先看第 1 节的分层，再看第 3 节的模块契约，
 > 最后看第 5 节的不变量——那几条是改动时最容易踩坏的。
 >
-> 图形版：[`architecture-modules.svg`](architecture-modules.svg)（模块分层 + 机器核对的边界 + 扩展点，
-> 1600×1010，可直接插入 PPT；位图与 PDF 见 `out-submission/05-architecture.png` 与 `.pdf`）。
-> 首页用的流程概念图是 [`architecture.svg`](architecture.svg)，两张图分工不同，不要互相替代。
+> 图形版两张，分工不同，不要互相替代，都直接嵌在下面（编辑器里能看，不用另开文件）：
+> 模块分层图 [`architecture-modules.svg`](architecture-modules.svg)（1600×1010，可直接插入 PPT；
+> 位图与 PDF 见 `out-submission/05-architecture.png` 与 `.pdf`），
+> 首页用的流程概念图 [`architecture.svg`](architecture.svg)（1000×620）。
 
 ## 1. 分层与依赖方向
 
-下图是文字版；模块粒度与四条纯度边界见 `architecture-modules.svg`，
-图里的每一层都能被 `just check-arch` 核对，不是示意。
+![数验 Assay 模块架构：输入层三个适配器 → crates/core 四层模块 → cli/api/web 单向依赖，四条纯度边界由 just check-arch 机核](architecture-modules.svg)
+
+同一套事实的另一种切法：首页那张流程概念图，讲的是取数 → 判定 → 存证 → 证明 → 发布这条链，
+不讲模块边界，两者不可替换。
+
+![数验 Assay 流水线概念图：Rust 采集 → 确定性规则判定 → 证据包与 Lean 定理 → 静态前端](architecture.svg)
+
+下面这份 ASCII 图是文字版，把每层里装了什么写清楚；逐条能否机核见第 3 节，
+模块粒度与四条纯度边界见上面第一张图，不是示意。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐

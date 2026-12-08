@@ -12,9 +12,20 @@
 `data` / `scope` / `fallback` 这类常见词让 `charts/a11y.rs` 的 `pub fn data`
 在 172 个文件里都「命中」，判据等于没判。
 
+**零引用不等于没做**，所以本脚本只是第一层。本项目大量图表走的是 `charts/mod.rs`
+里的几何函数（`donut_arc` / `bar_pct` / `history_series`）加视图里手写的 SVG，
+组件名与页面上的图本来就不是一对一：`Donut` 组件零调用，但环形图在页面上（W054 真 done）；
+`heatmap` 零调用，页面上也就真没有热力图（W057 假 done）。两者在第一层判据里长得一模一样。
+分开它们要靠第二层 `--artifact`：去构建产物的 wasm 字节里搜该模块独有的 CSS 类名。
+产物是代码与页面唯一的交汇点，而且 LTO 已经把没人调的 Rust 剪干净了，
+所以「类名在 wasm 里 0 命中」是真的没渲染，不是没优化。
+
 用法：
   python3 scripts/probe-wiring.py              # 扫全部，分两轨
   python3 scripts/probe-wiring.py --only W034  # 只看某几项（逗号分隔）
+  python3 scripts/probe-wiring.py --artifact   # 第二层：去 dist 产物里核类名
+  python3 scripts/probe-wiring.py --artifact --dist ../../crates/web/dist
+      # worktree 里没有 dist（产物不入库），拿主工作树已构建的那份核
   python3 scripts/probe-wiring.py --explain    # 打印命中行，用于确认判据本身没错
 
 退出码恒为 0：这是给人看的报告，不是闸门。
@@ -172,7 +183,74 @@ def main() -> int:
         f"\n合计：{len(rows)} 个模块零限定路径引用（第一轨 {len(hard)}，第二轨 {len(soft)}）。"
         "其中状态为 done 的才是要处理的假完成。"
     )
+
+    if "--artifact" in sys.argv:
+        artifact_report(
+            {tid for tid, _st, _rel, _mp, _c in rows},
+            {t["id"]: t for t in tasks},
+            dist_arg(),
+        )
     return 0
+
+
+def dist_arg():
+    """--dist PATH：worktree 里没有构建产物，拿另一个工作树的 dist 核是常态用法。"""
+    if "--dist" in sys.argv:
+        i = sys.argv.index("--dist")
+        if i + 1 < len(sys.argv):
+            return Path(sys.argv[i + 1])
+    return ROOT / "crates/web/dist"
+
+
+def artifact_report(suspects, by_id, dist):
+    """第二层：拿上面的候选去构建产物里对一次，把「换实现」和「真没做」分开。
+
+    为什么不拿全量任务扫：这一层慢（要读 5 MB wasm）而且只对「源码里看着像没接」
+    的模块有信息量——已接线的没必要再核。
+    """
+    import glob
+
+    wasm = sorted(glob.glob(str(dist / "*.wasm")))
+    if not wasm:
+        print(
+            f"\n第二层——产物核对：没找到 {dist}/*.wasm。\n"
+            "  这一层判的是最终产物，得先 just web（dist 不入库）；"
+            "在 worktree 里跑可以加 --dist <另一个树的 crates/web/dist>。"
+        )
+        return
+    blob = Path(wasm[0]).read_bytes()
+    print(f"\n第二层——产物核对（{Path(wasm[0]).name}，{len(blob):,} B）")
+    print(f"{'任务':<6}{'样式表':<30}{'类名':>5}{'零命中':>7}  判读")
+    print("-" * 78)
+    for tid in sorted(suspects):
+        t = by_id.get(tid)
+        if not t:
+            continue
+        for f in t.get("files", []):
+            if not f.endswith(".css"):
+                continue
+            css = ROOT / f          # files 里存的是完整仓径，不能再拼 crates/web
+            if not css.exists():
+                print(f"{tid:<6}{f:<30}{'-':>5}{'-':>7}  样式表不存在")
+                continue
+            text = css.read_text()
+            cls = sorted({c for c in re.findall(r"\.([a-z][a-z0-9_-]{3,})", text)})
+            dead = [c for c in cls if blob.count(c.encode()) == 0]
+            rel = f.replace("style/", "")
+            if not cls:
+                verdict = "无类名可判"
+            elif len(dead) == len(cls):
+                verdict = "整表无 DOM 产出——页面上真没这个东西"
+            elif dead:
+                verdict = f"部分死（{len(dead)}/{len(cls)}），不算整表"
+            else:
+                verdict = "类名都在——源码零引用但页面有，是换了实现"
+            print(f"{tid:<6}{rel:<30}{len(cls):>5}{len(dead):>7}  {verdict}")
+    print(
+        "  读法：「整表无 DOM 产出」是硬结论；「类名都在」推翻了第一层的零引用判定。\n"
+        "  拿 0 命中下结论前先确产物是新的：随便选一个已上线模块的类名核一下应有命中，"
+        "\n  否则可能只是 dist 没重建。",
+    )
 
 
 if __name__ == "__main__":

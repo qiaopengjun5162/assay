@@ -1165,7 +1165,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "部门与问题类型热力矩阵",
       "why": "部门和问题类型是两个维度，各自看都是一列数，叠起来才看得出「哪个部门集中出哪类问题」。",
       "files": [
@@ -1182,7 +1182,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "问题构成瀑布图",
       "why": "「纳入体检 500 个，最后 391 个有证明」中间的差额是一串筛选条件，瀑布图把这串条件画成台阶。",
       "files": [
@@ -1199,7 +1199,7 @@
       "area": "viz",
       "kind": "feat",
       "size": "M",
-      "status": "done",
+      "status": "doing",
       "title": "空值率与滞后散点图",
       "why": "「空值多」和「很久没更新」是两件事，散点能看出它们是否同时出现，以及有没有离群点。",
       "files": [
@@ -1399,7 +1399,7 @@
       "area": "interaction",
       "kind": "feat",
       "size": "S",
-      "status": "done",
+      "status": "doing",
       "title": "章节滚动导航",
       "why": "详情页变成五个区块后，滚到一半就不知道自己在哪。侧边章节导航是长页面的必需品。",
       "files": [

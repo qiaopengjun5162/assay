@@ -247,6 +247,12 @@ reuse-demo:
 ruler-demo:
     bash scripts/ruler-demo.sh
 
+# 演示稿导出：docs/assay-pitch-2026-12-08.html → 同名 .pdf（纸面版）与 .pptx（逐页截图装订）。
+# 参数：pdf / pptx / all（默认 all）。不进 check：一次性导出物不是门禁，
+# 且要 Chrome 能把进程起起来（受限沙箱里会崩）；中间产物落 target/pitch-export/ 可删。
+pitch-export *ARGS:
+    bash scripts/export-pitch.sh {{ARGS}}
+
 # 复用演示（新闻源）：直接吃 qunmind 的 PublicNewsItem 形状（snake_case / 无 id），
 # id 由 assay 派生，上游不用改结构。不进 check：能力演示，产物写临时目录。
 reuse-news:

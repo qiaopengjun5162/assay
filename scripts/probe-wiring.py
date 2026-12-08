@@ -20,6 +20,16 @@
 产物是代码与页面唯一的交汇点，而且 LTO 已经把没人调的 Rust 剪干净了，
 所以「类名在 wasm 里 0 命中」是真的没渲染，不是没优化。
 
+**未接线还分两种成本**，靠「渲染层」列分：数 `#[component]` / `impl IntoView` /
+`view!` 三个信号。有渲染层的是接一根线（W034/W042/W050/W061）；全 0 的是连渲染层
+都没写，只按 CSS 规格备好了数据与几何函数，要补一整层（W057/W058/W059/W060/W070）。
+把后者当前者会低估工作量，当废弃实现会误删它的样式契约。
+
+但本列**不能自己完成判断**：第二轨 18 个模块全部是 0/0/0，而其中大部分本来就不该
+有渲染层（CSS 守卫靠 `@font-face` / CSS 变量生效，工具层不画 DOM，真 done 的那几个
+是视图改用手写 SVG）。分开「设计如此」与「缺活」靠的是 accept 要不要页面可见，
+不是计数。这一列的价值是把「要先写 view!」从「接一根线」里拆出来，省掉误估工作量。
+
 用法：
   python3 scripts/probe-wiring.py              # 扫全部，分两轨
   python3 scripts/probe-wiring.py --only W034  # 只看某几项（逗号分隔）
@@ -59,6 +69,26 @@ REEXPORT = re.compile(r"^\s*pub(?:\([^)]*\))?\s+use\s+")
 # typography / elevation / palette / scrollspy 这类 CSS 守卫模块，它的验收是
 # 「样式表里有这个类名」，本来就不该有 Rust 调用方——拿 Rust 引用判它必错。
 COMPONENT = re.compile(r"#\[component\]")
+INTO_VIEW = re.compile(r"impl\s+IntoView")
+VIEW_MACRO = re.compile(r"view!\s*\{")
+
+
+def layer_counts(text):
+    """数三个渲染层信号：(#[component], impl IntoView, view!)。
+
+    为什么需要这一列：零引用有两种成因，修法和成本完全不同。一种是组件写好了
+    但视图里没调（接一根线的事），另一种是**根本没有渲染层**，只有按 CSS 规格
+    写好的数据与几何函数（要补一整层 view!）。2026-12-08 本轮就在此踩过：
+    `charts/heatmap.rs` 的 `tone()` 返回 `Tone::L1`，`Tone::class()` 产出
+    `heatmap__cell--l1`，与 `heatmap.css` 逐字对得上——样式和数据都写完了，
+    但没有任何 `view!` 把 struct 画出来。把它当成「只差接线」会严重低估工作量，
+    把它当成「废弃实现」会误删别人照着写好的设计契约。见 `docs/bugfix/008`。
+    """
+    return (
+        len(COMPONENT.findall(text)),
+        len(INTO_VIEW.findall(text)),
+        len(VIEW_MACRO.findall(text)),
+    )
 
 
 def prod_lines(text: str) -> set[int]:
@@ -132,6 +162,7 @@ def main() -> int:
             # 全部硬判又会把 typography / elevation / palette / scrollspy 这四个
             # CSS 守卫报成死代码——它们的验收在样式表里，本来就不该有 Rust 调用方。
             has_comp = bool(COMPONENT.search(files[p]))
+            layer = layer_counts(files[p])
             # 查限定路径：必须带父目录前缀，否则 `use crate::ui::copy::detail_schema`
             # 会被当成 `views::detail_schema` 的接线证据（两者只是同名）。
             parent, tail = mp.rsplit("::", 1)
@@ -148,18 +179,22 @@ def main() -> int:
                         hits.append(f"{q.relative_to(SRC)}:{i}  {line.strip()[:70]}")
                         break
             if not hits:
-                rows.append((t["id"], t["status"], rel, mp, has_comp))
+                rows.append((t["id"], t["status"], rel, mp, has_comp, layer))
             elif "--explain" in sys.argv:
                 for h in hits[:3]:
                     print(f"  [{t['id']}] {rel} HIT {h}")
 
     def emit(title: str, items, note: str):
         print(f"\n{title}")
-        print(f"{'任务':<6}{'状态':<7}{'模块':<32}{'限定路径':<26}")
-        print("-" * 72)
-        for tid, st, rel, mp, _c in items:
+        print(f"{'任务':<6}{'状态':<7}{'模块':<30}{'限定路径':<24}{'渲染层 c/i/v':<14}")
+        print("-" * 84)
+        for tid, st, rel, mp, _c, layer in items:
             short = rel.replace("crates/web/src/", "")
-            print(f"{tid:<6}{st:<7}{short:<32}{mp:<26}")
+            # 全 0 = 没有渲染层，接线之前得先写 view!
+            mark = f"{layer[0]}/{layer[1]}/{layer[2]}" + (
+                "" if any(layer) else "  ← 无渲染层"
+            )
+            print(f"{tid:<6}{st:<7}{short:<30}{mp:<24}{mark:<14}")
         if not items:
             print("  (无)")
         print(f"  {note}")
@@ -172,12 +207,19 @@ def main() -> int:
         "组件没人调就不会渲染，这一轨没有合法例外。",
     )
     emit(
-        "第二轨——不带组件且零限定路径引用（要人工看一眼再下结论）：",
+        "第二轨——不带组件且零限定路径引用（拿着 accept 再看渲染层列）：",
         soft,
-        "其中 CSS 守卫模块（typography / elevation / palette / scrollspy 等）零引用是设计意图；\n"
-        "  但 views/checks.rs、charts/a11y.rs 也长在这列里——它们是真未接线，"
-        "只是入口没走宏。\n"
-        "  分不开它们靠不了机器：去视图目录 rg 一眼模块里那个返回 impl IntoView 的函数名。",
+        "本列只回答「有没有渲染层」，**不回答「该不该有」**——全 0 有两种成因，\n"
+        "  只能靠读 accept 分开（实测：本轨 18 个全是 0/0/0，其中大部分是设计意图）。\n"
+        "  accept 要求页面可见而计数全 0 = 缺渲染层，要补的是一整层 view!，不是接线\n"
+        "  （本轮实测五项：heatmap / waterfall / scatter / a11y / scrollspy）。它们的\n"
+        "  样式表就是渲染契约，类名与 Tone::class() / density_class() 逐字对得上，\n"
+        "  删 CSS 等于扔掉已写完的一半设计。\n"
+        "  accept 本来就在样式表或纯函数里的，0/0/0 是意图，不是缺口：CSS 守卫\n"
+        "  （tokens / typography / layout / motion / elevation / palette / fonts 靠\n"
+        "  @font-face 与 CSS 变量生效）、工具层（select::highlight / state::router）、\n"
+        "  以及图在页上但视图换了手写的真 done（charts/donut / bars / axis / scale）。\n"
+        "  拿 Rust 引用或本列判这三类是死代码，都会错。见 docs/bugfix/008。",
     )
     print(
         f"\n合计：{len(rows)} 个模块零限定路径引用（第一轨 {len(hard)}，第二轨 {len(soft)}）。"
@@ -186,7 +228,7 @@ def main() -> int:
 
     if "--artifact" in sys.argv:
         artifact_report(
-            {tid for tid, _st, _rel, _mp, _c in rows},
+            {tid for tid, _st, _rel, _mp, _c, _l in rows},
             {t["id"]: t for t in tasks},
             dist_arg(),
         )
@@ -229,7 +271,7 @@ def artifact_report(suspects, by_id, dist):
         for f in t.get("files", []):
             if not f.endswith(".css"):
                 continue
-            css = ROOT / f          # files 里存的是完整仓径，不能再拼 crates/web
+            css = ROOT / f  # files 里存的是完整仓径，不能再拼 crates/web
             if not css.exists():
                 print(f"{tid:<6}{f:<30}{'-':>5}{'-':>7}  样式表不存在")
                 continue

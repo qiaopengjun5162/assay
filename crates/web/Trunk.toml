@@ -59,3 +59,40 @@ build = h.hexdigest()[:12]
 print(f"sw.js -> dist/sw.js（缓存版本 {build}）")
 ''',
 ]
+
+# ── CSS 拼接：67 个 @import 子文件 → 单份 main.css ─────────────────
+# 源文件保持拆分（所有权与可读性），只有产物被拼接。
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = [
+  "-c",
+  '''
+import os, pathlib, subprocess, sys
+
+root = pathlib.Path.cwd()
+stage = pathlib.Path(os.environ.get("TRUNK_STAGING_DIR") or root / "dist")
+style_src = root / "style"
+concat_script = (root / ".." / ".." / "scripts" / "concat-css.py").resolve()
+
+if not concat_script.is_file():
+    print("跳过 CSS 拼接：找不到 scripts/concat-css.py")
+    sys.exit(0)
+
+result = subprocess.run(
+    [sys.executable, str(concat_script), str(style_src), str(stage / "style" / "main.css")],
+    capture_output=True, text=True,
+)
+if result.returncode != 0:
+    sys.exit(f"CSS 拼接失败：{result.stderr}")
+print(result.stdout.strip())
+
+# 拼接后删除子文件（内容已进 main.css）
+removed = 0
+for p in (stage / "style").rglob("*.css"):
+    if p.name != "main.css" and p.is_file():
+        p.unlink()
+        removed += 1
+print(f"清理 {removed} 个已拼接的子样式文件")
+''',
+]

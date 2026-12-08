@@ -14,6 +14,7 @@
  *      看着像新数据的旧页面。
  *   3. **静态资源先缓存**（样式 / wasm / 证据 / 报告），断网时照样能翻详情——
  *      会场上要讲的东西得事先点过一次，这是「已看过」的含义，别写成「全站离线」。
+ *      CSS 已在构建时拼接为单份 main.css，无需递归发现 @import 子文件。
  *
  * 注册不在这里：注册逻辑在 Rust 侧（`platform/sw.rs`），失败只打日志、页面照开。
  */
@@ -132,7 +133,7 @@ async function asset(req) {
   }
 }
 
-/** 预缓存：壳 + 壳里引用的同源资源 + 样式递归引用的子表。 */
+/** 预缓存：壳 + 壳里引用的同源资源。 */
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
   const seen = new Set();
@@ -145,9 +146,8 @@ async function precache() {
     seen.add(abs);
 
     const text = await cacheOne(cache, abs);
-    // 样式里的 @import 必须跟着抓：主表抓到了、子表没抓到，断网时页面无样式，
-    // 而所有按类名查 DOM 的断言照样全过（那种坏最难发现）。
-    if (abs.endsWith('.css') && text) queue.push(...imports(text, abs));
+    // CSS 已在构建时拼接为单份 main.css，不再有 @import 子文件需要递归发现。
+    // index.html 里的同源 src/href 仍需发现（wasm、data.json 等）。
     if (abs.endsWith('index.html') || abs.endsWith('/')) queue.push(...sameOriginRefs(text, abs));
   }
 }
@@ -172,15 +172,6 @@ async function cacheOne(cache, abs) {
 function sameOriginRefs(html, base) {
   const out = [];
   for (const m of (html || '').matchAll(/(?:src|href)="([^"]+)"/g)) {
-    out.push(...resolve(m[1], base));
-  }
-  return out;
-}
-
-/** css 里的 @import 目标。 */
-function imports(css, base) {
-  const out = [];
-  for (const m of (css || '').matchAll(/@import\s+(?:url\()?["']?([^"')\s;]+)/g)) {
     out.push(...resolve(m[1], base));
   }
   return out;

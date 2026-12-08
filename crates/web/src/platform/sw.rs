@@ -266,8 +266,11 @@ mod tests {
         for seed in ["./index.html", "./style/main.css", "./data.json"] {
             assert!(SW_JS.contains(&format!("'{seed}'")), "壳没有预缓存 {seed}");
         }
-        // 样式是 @import 拆开的，只抓主表等于断网时页面无样式。
-        assert!(SW_JS.contains("@import"), "没有沿 @import 抓子样式表");
+        // CSS 已在构建时拼接为单份 main.css，不再有 @import 子文件需要递归发现。
+        assert!(
+            !SW_JS.contains("function imports"),
+            "sw.js 不应再有 @import 递归发现逻辑（已拼接）"
+        );
         // 导航失败必须给带标记的缓存壳，不能只给空响应。
         assert!(
             SW_JS.contains("offlineDocument(cached)"),

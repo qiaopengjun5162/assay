@@ -148,10 +148,11 @@
 ## 常用验证
 
 ```bash
-just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
+just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
 just check-main       # 合入后核验：main 顶端那个提交有没有跑完且结论 success 的 ci push run（要 gh + 网络，不进 just check）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
+just check-headline    # 对外文档的头条数与工程规模必须等于当前产物实测；真源当场算，脚本里不写死真值（与 check-claims 的分工见 Justfile 注释）
 just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则 + 18 条阈值边界）
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
 just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改

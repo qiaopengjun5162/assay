@@ -579,13 +579,13 @@ GET /v1/datasets/{ext_id}/history
 | `dist/assay-audit-<日期>.tar.gz` | pack | 交付给买方 / 评审 | **可重现：同输入字节一致**，含 `MANIFEST.sha256` |
 | `dist/assay-audit-<日期>.tar.gz.asc` | pack `--sign` | 与包一起交付 | detached 签名（包外）；缺它就只有「没被改」这一层 |
 
-**为什么要有 `--split`（2026-11-18 实测）**：全量 24,322 条下，`data.json` 只带 500 条
-（732 KB）；全量索引 `index.json` 是 **7.3 MB**（每行 276 字节），详情分片合计 **12 MB**。
+**为什么要有 `--split`（2026-11-18 实测，那一批全量 24,322 条，当前批次是 24,397 条<!--headline-ok: 本段体积与条数都是 2026-11-18 那一批的实测，不是当前批次-->）：
+`data.json` 只带 500 条（732 KB）；全量索引 `index.json` 是 **7.3 MB**（每行 276 字节），详情分片合计 **12 MB**。
 共用一份单文件意味着首屏要拉 19 MB，分层后首屏只拉索引（gzip 后约 1.5 MB），
 详情按片 500 KB 懒加载。
 
 **证明分片为什么不取代合并入口（T022）**：`proofs/<safe_id>.lean` 让人只挑一个
-数据集单独 `lean` 一遍，不必先啃 5,000 条定理的合并文件。但它不能成为唯一的交付
+数据集单独 `lean` 一遍，不必先啃 10,767 条定理的合并文件。但它不能成为唯一的交付
 形式——「这批证了什么」必须有一个**单文件**能回答，否则「证了 498 个」就退化成
 「目录里有 498 个文件，你自己数」。于是两条约束同时成立：
 
@@ -678,7 +678,7 @@ GET /v1/datasets/{ext_id}/history
 | 格式与静态 | `fmt-check` `clippy` `typos` `check-thresholds` `check-evidence-marker` `check-safe-id` `check-doc-facts` `check-decisions-selftest` `check-decisions` `check-invariants` `check-arch` `check-web-layers` `check-web-platform` `check-unsafe` `check-pr-target` | 编译期能守的规矩：口径单点、不变量登记、分层与平台边界、例外登记、PR base |
 | 测试与覆盖 | `test` `web-coverage` `web-budget` `check-doctest-selftest` `check-doctest` `check-rule-parity` | 单元与集成、纯函数覆盖地板、首屏体积、文档示例、规则规格对账 |
 | 产物与证据 | `deny` `verify-evidence` `verify-reports` `verify-bundle` `og-check` `proofs` | 依赖许可、哈希与报告、清单缺失 / 孤儿 / 被改、分享卡、定理 |
-| 计划与文档 | `gate-negative` `task-graph` `check-links` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `verify-package-selftest` | 门禁自己的负向自测、任务图、死链、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字 |
+| 计划与文档 | `gate-negative` `task-graph` `check-links` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `check-headline-selftest` `check-headline` `verify-package-selftest` | 门禁自己的负向自测、任务图、死链、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字、对外文档的头条数 |
 | 离线与浏览器 | `offline-selftest` `wasm-offline-selftest` `verify-ui` `verify-ui-keys` `ui-geom` `ui-theme` `ui-zoom` `ui-print` | 断网可用、41 条真实入口、纯键盘、三档几何、双主题、200% 缩放、纸面判据 |
 
 末端七项读 `crates/web/dist`（六道浏览器门禁与 `web-budget`），没构建过会退 2 并让你

@@ -8,8 +8,8 @@
 
 ### Features
 
-* **product:** CSV 直连 + AI Provider 选择器 + 前端引导（D119 先 A 后 B） ([cdedfd9](https://github.com/qiaopengjun5162/assay/commit/cdedfd97bc39edfcf06db8684453c704593a2954))
-* **product:** CSV 直连 + AI Provider 选择器 + 前端引导（D119 先 A 后 B） ([6422d4b](https://github.com/qiaopengjun5162/assay/commit/6422d4b0f77dee2c52d0cce446eeabe2b9496155))
+* **gates:** 新增 check-headline —— 对外文档的头条数必须等于当前产物实测 ([#394](https://github.com/qiaopengjun5162/assay/issues/394)) ([e0b4c30](https://github.com/qiaopengjun5162/assay/commit/e0b4c3023dd7d885b0fa436283dc3ad3b07aad40))
+* **product:** CSV 直连 + AI Provider 选择器 + 前端引导（D119 先 A 后 B） ([#392](https://github.com/qiaopengjun5162/assay/issues/392)) ([cdedfd9](https://github.com/qiaopengjun5162/assay/commit/cdedfd97bc39edfcf06db8684453c704593a2954))
 * **web:** CSS 产物只一份进门禁，D119 记构建期拼接已落地 ([#391](https://github.com/qiaopengjun5162/assay/issues/391)) ([98b878f](https://github.com/qiaopengjun5162/assay/commit/98b878f91703724fbe72f6af6b0ac8fca599087f))
 
 

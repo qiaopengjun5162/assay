@@ -48,7 +48,7 @@
 # 不刷新冻结产物。它只回答一个问题：字放大一倍，还有没有东西被压住 / 挤出去 / 截掉。
 #
 # 用法：
-#   just web && bash scripts/ui-zoom.sh          # 七视图 × 两模式，断言 + 截图到 target/ui-zoom
+#   just web && bash scripts/ui-zoom.sh          # 八视图 × 两模式，断言 + 截图到 target/ui-zoom
 #   bash scripts/ui-zoom.sh --selftest           # 负向自测：每条判据各造一个假例，必须红
 #   bash scripts/ui-zoom.sh --out /tmp/z         # 指定截图目录
 #   bash scripts/ui-zoom.sh --only detail        # 只跑一个视图（调样式时用）
@@ -667,7 +667,7 @@ if [[ "$MODE" == "selftest" ]]; then
 fi
 
 # ── 正跑 ────────────────────────────────────────────────────────────────────
-echo "== 200% 文字 × 七视图：无重叠 / 无横向溢出 / 无截断 =="
+echo "== 200% 文字 × 八视图：无重叠 / 无横向溢出 / 无截断 =="
 echo "截图目录：$OUT"
 echo
 

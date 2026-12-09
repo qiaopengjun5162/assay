@@ -868,3 +868,13 @@ jobs:
         run: |
           bash scripts/check-architecture.sh --selftest
           bash scripts/check-architecture.sh
+
+      # 对外文档的头条数与工程规模。换批次、并进来一个碰代码的 PR 之后，
+      # README / 亮点页 / 边界表 / 三张 SVG 里那些「现在有多少」最容易漏改——
+      # 漏一处不是「数字旧了」，是「读者怀疑全部」。真源当场算（web/data.json、
+      # TopProofs.lean、Justfile 的 gates、crates/**.rs），脚本里不写死真值。
+      # 先跑 --selftest：改错数 / 删锚点 / 空理由 / 破等式都要红，缺产物单独报环境。
+      - name: 文档头条数（对齐当前产物）
+        run: |
+          python3 scripts/check-headline.py --selftest
+          python3 scripts/check-headline.py

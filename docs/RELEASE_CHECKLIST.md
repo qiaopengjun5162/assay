@@ -214,12 +214,22 @@ gh pr diff <num> -- CHANGELOG.md | grep '^+'
 | #104 / #100 / #95 / #91 | MERGED | 通过 | 全部 `exit=0` |
 | #97 / #92 / #88 / #71 | CLOSED（假发版） | 拦住 | 全部 `exit=1` |
 
-### 2.1 draft 的正文是第二个真值源，改 `CHANGELOG.md` 改不到它
+### 2.1 点火前逐字对一次 draft 正文：它读哪一份，两次实测相反
 
-release-please 建 release 时用的是**它自己按 commits 算出的 notes**，锚点是仓库里最新的 tag，
-**不读 `CHANGELOG.md`**。所以把某一段 changelog 改对了，只修了仓库里那一份；
-GitHub 上的发布说明仍是旧的重复内容。实测 2026-12-08：`#385` 把 0.2.27 段改成 3 条，
-`#386` 同步 main 后建出的 draft 正文仍是 246 条（见 `docs/bugfix/009`）。
+release-please 建 release 时的 notes 从哪一份来，**机制未定**——同一仓库两次量到相反结果：
+
+| 版本 | 仓库 `CHANGELOG.md` 的对应段 | draft 正文 | 像读文件吗 |
+|---|---|---|---|
+| v0.2.27 | `main@9ca42bd0` 实测 **3 条** | **246 条** | 不像 |
+| v0.2.28 | `main@818ac0b2` 实测 4 条（已去重、含手写补记） | 逐字一致，只差一个行尾空行 | 像 |
+
+v0.2.28 这侧的证据很硬：draft 里有 `**gates:** 新增 check-headline —— 对外文档的头条数……`，
+这句话只存在于 `#399` 手写进 `CHANGELOG.md` 的文本里（它挂的提交是 `chore(gates)`，按
+「用 commits 算」根本不该出现），而发版提交 `f311f72d` 上那一段仍是去重前的旧版——
+**既不是 commits，也不是 tag 那一版的文件**。别再声称知道它读哪一份，
+证据与推论见 `docs/bugfix/009` 的复测小节。
+
+判据因此只有一条，与机制无关：**同步 main 之后、发布之前，逐字比一次正文**。
 
 还有一个连带后果：**tag 没建出来，锚点就不前移**，于是同一个窗口里每推一次 main
 都会重算一遍、再开一个假发版 PR（`#387` 在同步后 4 分钟出现，52 条重复）。
@@ -232,11 +242,15 @@ VER=x.y.z
 # 取 CHANGELOG.md 里属于本版的那一段（含标题行）
 sec() { awk -v v="## [$VER]" 'index($0, v)==1 {f=1} f && NR>1 && /^## \[/ && index($0, v)!=1 {exit} f' CHANGELOG.md; }
 
-sec | grep -c '^\* '                                  # 仓库那份的条目数
-gh release view v$VER --json body --jq .body | grep -c '^\* '   # draft 那份，期望相等
+sec > /tmp/sec.md
+gh release view v$VER --json body --jq .body > /tmp/draft.md
 
-# 不等就覆盖（仍是 draft，不建 tag）
-gh release edit v$VER --draft --notes-file <(sec)
+# 判据是逐字 diff，不是条目数：v0.2.28 去重前后都是 4 条（删一条重复的同时补了一条
+# check-headline），只比数会假绿。尾部多一个空行是 release-please 自己加的，可接受。
+diff /tmp/sec.md /tmp/draft.md
+
+# 差到内容才覆盖（仍是 draft，不建 tag）
+gh release edit v$VER --draft --notes-file /tmp/sec.md
 ```
 
 ## 3. 点火（关键，容易漏）
@@ -247,7 +261,7 @@ tag 自己不会点火：release-please 用 `GITHUB_TOKEN` 建 tag，GitHub 规�
 
 ```bash
 gh release list --limit 3                     # 确认 vX.Y.Z 以 Draft 出现
-                                              # 发布前先对正文，命令见 2.1：改 CHANGELOG 改不到 draft
+                                              # 发布前逐字对一次正文，命令见 2.1（它读哪一份未定）
 gh release edit vX.Y.Z --draft=false          # 发布 = 点火（event=release）
 git ls-remote --tags origin | grep vX.Y.Z     # 确认 tag 存在
 git diff --stat "vX.Y.Z^{commit}" origin/main # 期望只差 docs；差到代码路径就得重打 tag

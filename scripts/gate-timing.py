@@ -60,6 +60,9 @@ BUDGET_S: dict[str, int] = {
     "check-terms": 10,
     "check-claims-selftest": 10,
     "check-claims": 10,
+    # 真源当场算（扫 crates/**.rs 与 web/ 产物）：实测 0.28s / 0.08s，统一给 10s 下限。
+    "check-headline-selftest": 10,
+    "check-headline": 10,
     "task-graph": 10,
     "check-links": 10,
     "offline-selftest": 10,

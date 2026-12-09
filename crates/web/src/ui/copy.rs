@@ -859,6 +859,14 @@ pub mod board {
     pub const ONBOARD_DOT: &str = " · ";
     pub const ONBOARD_DOWNLOAD: &str = "下载校验器";
 
+    /// 把 HOW 里「下载工具在本地跑」落到能直接照抄的命令上：阶段一刚接的 `--csv`。
+    /// 只给一行可执行的命令 + 一句衔接，不新开一个上传口（顶栏已有载入按钮）。
+    /// 依旧不说「上传」——网页只读本地导出的文件（见同文件的引导测试）。
+    pub const ONBOARD_CSV_LEAD: &str = "用自己的 CSV 跑同一套检查，命令是：";
+    pub const ONBOARD_CSV_CMD: &str = "assay check --csv your.csv";
+    pub const ONBOARD_CSV_TAIL: &str =
+        "跑完接一句 assay export，再用顶栏「载入我的 data.json」看你这批结果。";
+
     /// 三步走。序号与动词分开：序号是排版，动词是内容。
     pub const STEP_1_N: &str = "① 看目录";
     pub const STEP_1: &str = "按事实标记排序，左边带红条的是停更或字段对不上的。";

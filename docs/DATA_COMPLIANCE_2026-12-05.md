@@ -10,7 +10,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 工具底座（冻结快照） | 浙江省公共数据开放平台公开接口 `data.zjzwfw.gov.cn/dopServer`，24,322 条目录 + 500 份证据，体检日 2026-11-14、证据复核日 2026-11-18（已冻结，见 `docs/DELIVERY_2026-12-04.md`） |
+| 工具底座（冻结快照） | 浙江省公共数据开放平台公开接口 `data.zjzwfw.gov.cn/dopServer`，24,322 条目录 + 500 份证据，体检日 2026-11-14、证据复核日 2026-11-18（已冻结，见 `docs/archive/DELIVERY_2026-12-04.md`） |
 | 本次赛事新结果 | 赛事提供的受限开放数据目录接口 `https://hzdata.coze.site/api/tables?page=N&size=100`，单条 `GET /api/tables/{sourceCode}`。目录 23,897 条 / 239 页，本次抽样 30 条详情，2026-12-04/05 现场新跑，非旧产物 |
 | 证据标注 | `out-hzdata-20261204/evidence.json` 的 `source` / `api` 字段直接取适配器的 `platform()` / `api_label()`，不再写死旧平台；`leaderboard.md` 头部印「数据来源 + 下载日期 + 免责声明」 |
 | 不做什么 | 不申请受限明细、不下载原始文件、不绕过任何访问限制、不识别自然人、不还原脱敏值 |

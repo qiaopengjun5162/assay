@@ -199,6 +199,16 @@ h2.section[id] {
   font-size: var(--fs-px-14);
   color: var(--ink-2);
 }
+/* 引导里那行可照抄的命令：等宽 + 发丝线描边，把它与周围正文区分开。
+   字号随 `.onboarding p`（不写裸 0.95em），不用 --panel-2 当底——那个只在深色定义。 */
+.onboarding code {
+  font-family: var(--mono);
+  padding: var(--p-1) var(--p-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  white-space: nowrap;
+}
 
 /* 边界声明：放在判定规则页底部。用中性描边（不是 warn——这不是问题项，
  * 是尺子的使用说明）；dt/dd 竖排在窄屏下自然换行，不引入横向滚动。 */

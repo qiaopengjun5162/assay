@@ -10,7 +10,8 @@
 # 三项产物：
 #   wasm       crates/web/dist/*.wasm（逐个判：首屏只加载被引用的那个，
 #              但新塞进来的胖 wasm 也要当场红，不能靠「合计没超」蒙混）
-#   css        crates/web/dist/style/ 下全部 CSS 合计（首屏一次拉全）
+#   css        crates/web/dist/style/ 下全部 CSS 合计（首屏一次拉全），
+#              另断言产物只有一份（见 check_css_count：拼接静默跳过时体积看不出来）
 #   data.json  web/data.json（预算从 constants.rs 解析，不在这里造第二套数字）
 #
 # 前置条件：dist 是构建产物、不入库。没跑过 `just web` 就报「环境错误」退出 2，
@@ -21,7 +22,7 @@
 #   ./scripts/web-budget.sh --selftest  # 用假数字证明判定函数真的会红
 #   ./scripts/web-budget.sh --help
 #
-# 退出码：0 = 三项都在预算内；1 = 至少一项超预算；2 = 环境错误（产物缺失 / 预算解析失败）。
+# 退出码：0 = 三项都在预算内且 CSS 只有一份；1 = 至少一项红；2 = 环境错误（产物缺失 / 预算解析失败）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -83,6 +84,23 @@ check_budget() {
   return 0
 }
 
+# CSS 产物只允许一份：这是「构建期拼接」（D119）到底跑没跑的【唯一】机器可见信号。
+#
+# 为什么不靠体积预算兜住：Trunk.toml 的 post_build hook 在 scripts/concat-css.py
+# 找不到时打印「跳过」并 `exit 0`——不报错、不红。那时产物退回 67 份、首屏退回 67 个
+# 请求，而合计 gzip 只差几百字节（实测 90,318 B vs 拼接前 91,109 B），预算判定完全看不出来。
+# 体积能拦住「变胖」，拦不住「静默回到旧口径」——后者只能按条数判。
+check_css_count() {
+  local actual="$1"
+  if (( actual != 1 )); then
+    printf 'FAIL  %-12s 文件数=%s / 期望=1（拼接钩子没跑：查 crates/web/Trunk.toml 的 post_build 与 scripts/concat-css.py）\n' \
+      'css-count' "$actual"
+    return 1
+  fi
+  printf 'OK    %-12s 文件数=1\n' 'css-count'
+  return 0
+}
+
 selftest() {
   local fail=0
   local -a cases=(
@@ -98,6 +116,24 @@ selftest() {
   for line in "${cases[@]}"; do
     IFS='|' read -r name actual budget want why <<<"$line"
     if check_budget "$name" "$actual" "$budget" >/dev/null 2>&1; then got=0; else got=1; fi
+    if [[ "$got" == "$want" ]]; then
+      printf 'PASS  %s\n' "$why"
+    else
+      printf 'FAIL  %s（期望退出 %s，实得 %s）\n' "$why" "$want" "$got"
+      fail=$((fail + 1))
+    fi
+  done
+
+  # 条数判据也要证明会红：0 份（根本没构建）与 67 份（拼接静默跳过）都必须红。
+  local -a count_cases=(
+    '1|0|产物只有一份 CSS 应放过'
+    '0|1|零份 CSS 应判红（环境侧由 run() 提前 exit 2，这里只验判定本身）'
+    '67|1|退回 67 份必须判红（就是 Trunk.toml 那个 exit 0 的跳过分支）'
+  )
+  local cnt
+  for line in "${count_cases[@]}"; do
+    IFS='|' read -r cnt want why <<<"$line"
+    if check_css_count "$cnt" >/dev/null 2>&1; then got=0; else got=1; fi
     if [[ "$got" == "$want" ]]; then
       printf 'PASS  %s\n' "$why"
     else
@@ -124,12 +160,12 @@ selftest() {
     echo "selftest：$fail 项失败"
     return 1
   fi
-  echo 'selftest：8/8 通过（判定函数确实会红）'
+  echo 'selftest：11/11 通过（体积与条数两条判据都会红）'
   return 0
 }
 
 usage() {
-  sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 run() {
@@ -160,6 +196,7 @@ run() {
   fi
   gz="$(find crates/web/dist/style -name '*.css' -type f -print0 \
     | sort -z | xargs -0 cat | gzip -9 -n -c | wc -c | tr -d ' ')"
+  check_css_count "$css_count" || red=1
   check_budget "css($css_count)" "$gz" "$CSS_BUDGET" || red=1
 
   # data.json：仓库内产物，必须存在。
@@ -171,10 +208,10 @@ run() {
   check_budget 'data.json' "$gz" "$DATA_JSON_BUDGET" || red=1
 
   if (( red > 0 )); then
-    echo '体积超预算：先想拆分 / 按需加载，别直接抬预算（见 constants.rs 注释）' >&2
+    echo '体积超预算或 CSS 产物不止一份：体积先想拆分 / 按需加载，条数先查拼接钩子有没有跑（见 D119）' >&2
     return 1
   fi
-  echo '首屏体积：三项均在预算内'
+  echo '首屏体积：三项均在预算内，CSS 产物一份'
   return 0
 }
 

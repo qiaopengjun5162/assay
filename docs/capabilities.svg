@@ -183,6 +183,6 @@
 
   <!-- ============ 底条 ============ -->
   <rect x="48" y="898" width="1504" height="80" rx="10" fill="#fff" stroke="#b9c0cb"/>
-  <text x="72" y="928" font-size="15" font-weight="800" fill="#14161a">能力不止页面上的 8 个视图：28 个命令、15 类产物、34 个模块，每一条都能自己跑一遍。</text>
+  <text x="72" y="928" font-size="15" font-weight="800" fill="#14161a">能力不止页面上的 8 个视图：29 个命令、15 类产物、34 个模块，每一条都能自己跑一遍。</text>
   <text x="72" y="954" font-size="11.5" fill="#4d5462">复核入口：assay --help · ls out-&lt;批次&gt;/ · sed -n '/^gates :=/,+1p' Justfile · grep -c '^pub mod' crates/core/src/lib.rs</text>
 </svg>

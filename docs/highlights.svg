@@ -23,7 +23,7 @@
   <text x="76" y="142" font-size="15" font-weight="800" fill="#08492a">① 形式化验证 · 两层，不是一层</text>
   <text x="76" y="160" font-size="10.5" fill="#2f7a55">把「我觉得对」换成「机器算过」</text>
 
-  <text x="76" y="212" font-size="38" font-weight="800" fill="#08492a">9,714</text>
+  <text x="76" y="212" font-size="38" font-weight="800" fill="#08492a">10,767</text>
   <text x="76" y="234" font-size="11" fill="#2f7a55">条定理 · 数据层</text>
 
   <text x="76" y="286" font-size="38" font-weight="800" fill="#08492a">6,400</text>
@@ -48,7 +48,7 @@
   <text x="76" y="400" font-size="15" font-weight="800" fill="#7a4a12">② 全 Rust 实现 · 一条工具链走到底</text>
   <text x="76" y="420" font-size="10.5" fill="#7a4a12">采集、判定、证明、前端、接口，同一门语言</text>
 
-  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">71,307</text>
+  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">73,235</text>
   <text x="76" y="490" font-size="11" fill="#7a4a12">行 Rust · 162 个文件</text>
 
   <text x="76" y="542" font-size="38" font-weight="800" fill="#7a4a12">0</text>
@@ -57,15 +57,15 @@
   <line x1="252" y1="386" x2="252" y2="596" stroke="#efdcc2"/>
 
   <text x="276" y="450" font-size="12" font-weight="700" fill="#14161a">4 个 crate，前后端同语言</text>
-  <text x="276" y="468" font-size="10.5" fill="#4d5462">core 24,049 · cli 5,113 · api 1,216 · web 40,929</text>
-  <text x="276" y="484" font-size="10.5" fill="#4d5462">前端是四个 crate 里最大的一个（40,929 行），Leptos 编译成 WASM，没有 TypeScript、没有 node_modules。</text>
+  <text x="276" y="468" font-size="10.5" fill="#4d5462">core 25,224 · cli 5,495 · api 1,216 · web 41,300</text>
+  <text x="276" y="484" font-size="10.5" fill="#4d5462">前端是四个 crate 里最大的一个（41,300 行），Leptos 编译成 WASM，没有 TypeScript、没有 node_modules。</text>
 
   <text x="276" y="512" font-size="12" font-weight="700" fill="#14161a">产品侧零运行时依赖</text>
-  <text x="276" y="530" font-size="10.5" fill="#4d5462">不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.6 MB，一台笔记本就是全部环境。</text>
+  <text x="276" y="530" font-size="10.5" fill="#4d5462">不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.8 MB，一台笔记本就是全部环境。</text>
 
   <text x="276" y="560" font-size="12" font-weight="700" fill="#14161a">依赖克制到可以一个个念出来</text>
   <text x="276" y="578" font-size="10.5" fill="#4d5462">workspace 直接依赖 7 个：serde / serde_json / sha2 / thiserror / ureq / clap / clap_complete；</text>
-  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,440 条测试 · 54 条门禁兜底。</text>
+  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,484 条测试 · 55 条门禁兜底。</text>
 
   <!-- ============ 块 3 成本 ============ -->
   <rect x="48" y="626" width="1072" height="246" rx="10" fill="#f2f6fa" stroke="#b9cfe4" stroke-width="1.4"/>
@@ -88,7 +88,7 @@
   <text x="276" y="774" font-size="10.5" fill="#4d5462">api 只读服务不给也能用；不配 ASSAY_LLM_KEY 也能完整跑批，解释层是唯一会碰模型的地方。</text>
 
   <text x="276" y="804" font-size="12" font-weight="700" fill="#14161a">没有按次计费的环节</text>
-  <text x="276" y="822" font-size="10.5" fill="#4d5462">24,395 条目录跑批、500 份证据重算 SHA-256（中位 70 ms），都在一台笔记本上完成；</text>
+  <text x="276" y="822" font-size="10.5" fill="#4d5462">24,397 条目录跑批、500 份证据重算 SHA-256（中位 70 ms），都在一台笔记本上完成；</text>
   <text x="276" y="838" font-size="10.5" fill="#4d5462">跑一遍和跑一百遍的边际成本相同 —— 这也是「基准日固定」这条设计的经济学理由。</text>
 
   <!-- ============ 底条 ============ -->
@@ -111,7 +111,7 @@
   <text x="1166" y="282" font-size="10" fill="#4d5462">「实现和自己相等」。parity 才是那条尺子。</text>
 
   <text x="1166" y="312" font-size="11.5" font-weight="700" fill="#14161a">「全 Rust 是不是只写了壳？」</text>
-  <text x="1166" y="330" font-size="10" fill="#4d5462">162 个文件、1,440 条测试、54 条门禁、</text>
+  <text x="1166" y="330" font-size="10" fill="#4d5462">162 个文件、1,484 条测试、55 条门禁、</text>
   <text x="1166" y="344" font-size="10" fill="#4d5462">零 unsafe —— 都可以一条命令数出来。</text>
 
   <!-- 右栏 2：一句话版 -->
@@ -123,7 +123,7 @@
   <text x="1236" y="448" font-size="11" fill="#4d5462">原始字节 + SHA-256，浏览器里能重算</text>
 
   <text x="1166" y="478" font-size="11.5" font-weight="700" fill="#08492a">结论可证明</text>
-  <text x="1236" y="478" font-size="11" fill="#4d5462">9,714 条定理过 Lean 4 内核</text>
+  <text x="1236" y="478" font-size="11" fill="#4d5462">10,767 条定理过 Lean 4 内核</text>
 
   <text x="1166" y="508" font-size="11.5" font-weight="700" fill="#08492a">规则可对账</text>
   <text x="1236" y="508" font-size="11" fill="#4d5462">规格与实现 6,400 条结论全一致</text>
@@ -148,7 +148,7 @@
   <text x="1166" y="766" font-size="10" fill="#4d5462">模型只在解释层写人话，不参与取数与判定</text>
 
   <text x="1166" y="796" font-size="11" font-weight="700" fill="#8f1d17">不是「全量 2.26 亿行都测了」</text>
-  <text x="1166" y="812" font-size="10" fill="#4d5462">24,395 条目录全景 + 500 条样例级深检</text>
+  <text x="1166" y="812" font-size="10" fill="#4d5462">24,397 条目录全景 + 500 条样例级深检</text>
 
   <text x="1166" y="842" font-size="11" font-weight="700" fill="#8f1d17">不是「合规 / 权属判定器」</text>
   <text x="1166" y="858" font-size="10" fill="#4d5462">只勾机器查得到的事实，判断留白给人和机构</text>

@@ -1,11 +1,13 @@
 # 能力全景：实现了什么，在哪能看到
 
-> 为什么有这份文档：站点只露出 8 个视图，而仓库里有 34 个模块、28 个命令、
+> 为什么有这份文档：站点只露出 8 个视图，而仓库里有 34 个模块、29 个命令、
 > 一批 15 个产物条目。这三层不是同一件事——有的能力只在命令行，有的只在产物文件里。
 > 这份文档把「实现 → 入口 → 怎么验」对齐，避免两种失真：
 > 把没做的说成做了，把做了的说成没做。
 >
 > 数量随代码变，**不要从这里抄数字当结论**；文末给了每一条的重取命令。
+
+![数验 Assay 能力全景：五条主线、三层可见性、可见性缺口](capabilities.svg)
 
 ## 一句话
 
@@ -29,7 +31,7 @@
 
 页面是纯静态 WASM：**断网可演示**，证据与报告都是本地文件。
 
-## 二、命令行：28 个子命令
+## 二、命令行：29 个子命令
 
 按「你在哪一步」分五组。真实命令名可直接 `assay <cmd> --help` 核对。
 
@@ -74,6 +76,7 @@
 |---|---|---|
 | `policy-dump` | 导出当前判定政策（阈值 / 权重 / 规则表） | `policy.json` |
 | `policy-replay` | 按候选政策对一批 `data.json` 重放，打印命中翻面 | stdout |
+| `provenance` | 确权预检卡与合规自查表（`check` 里也会顺带跑） | `provenance.json` |
 | `field-baseline` | 拿外部 CSV 的字段清单当「声明」，与样例表头对照 | `field_baseline.json` |
 | `drift` | 周度漂移：两次 `summary.json` 比指标 | 退出码 0 / 1 / 2 |
 
@@ -95,8 +98,8 @@
 | ③ 结论与产物 | `aggregate` `export` `single` `proof` `lean` `policy` `admission` `field_baseline` `drift` `history` `diff` `toolchain` | 从明细到结论，再到可交付的静态产物 |
 | ④ 合规与 AI | `provenance` `explain` `eval` `aigc` `ui` | 确权/合规清单、解释层与护栏、解读评测 |
 
-`crates/core` 24,049 行；`crates/cli`（5,113 行）只解析参数与编排；
-`crates/api`（1,216 行）是只读查询服务；`crates/web`（40,929 行、108 个文件）是
+`crates/core` 25,224 行；`crates/cli`（5,495 行）只解析参数与编排；
+`crates/api`（1,216 行）是只读查询服务；`crates/web`（41,300 行、108 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
 无障碍全在这里。
 
@@ -124,8 +127,8 @@ Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为
 | 单数据集报告 | `reports` / `report-one` | `reports/*.md` | 详情页下载 |
 | AI 解读 | `explain` | `explanations.json` | 详情页 |
 | 数字护栏 | 内嵌 `guard` | `status: rejected` | 不合格的不展示 |
-| **确权预检卡** | `check` | `provenance.json` | 检查项页 `#/checks` 底部 |
-| **合规自查表** | `check` | `provenance.json` | 检查项页 `#/checks` 底部 |
+| **确权预检卡** | `check` / `provenance` | `provenance.json` | 检查项页 `#/checks` 底部 |
+| **合规自查表** | `check` / `provenance` | `provenance.json` | 检查项页 `#/checks` 底部 |
 | **独立字段基准** | `field-baseline` | `field_baseline.json` | **仅产物** |
 | **准入判定** | 内嵌 `admission` | `admission.json` | **仅产物** |
 | AI 解读评测 | `eval` | stdout / JSON | **仅命令行** |
@@ -141,17 +144,17 @@ Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为
 
 | 环节 | 状态 | 怎么核 |
 |---|---|---|
-| 产物生成（`check` 写 `provenance.json`） | 已有 | `ls out-<批次>/provenance.json` |
+| 产物生成（`check` / `provenance` 写 `provenance.json`） | 已有 | `ls out-<批次>/provenance.json`（`out-*` 不入库，只能本地核） |
 | 导出（`export --provenance` → `data.json` 的 `provenance` 键） | 已支持 | `assay export --help \| grep provenance` |
 | 前端渲染（`model.rs` + 检查项页底部） | 已接（两态实测） | `grep -n provenance crates/web/src/model.rs`；空态印「这批没生成清单」 |
-| 500 条批的清单 | **待生成** | 现有两份都是 1 条的测试批 |
+| 本批的清单 | **已入库**（随 2026-12-08 批） | 读入库产物 `web/data.json` 的 `provenance`：两张表各 7 项，文案里的分母是本批 24,397 条 |
 
 这条链现在整条通着：产物 → `export` → `data.json` → 页面两张表。
 `provenance` 缺了写 `null`，页面直说「这批没生成清单」——不让整块消失，
 消失会被读成「这批没有确权问题」。项、状态、依据链、免责声明全部原样照印，
 措辞只在 `provenance.rs` 写一次；它是批次级字段，不进索引行白名单、也不进 `light_row`。
-还剩一件事：用 500 条批重跑一次。因为证据 / 报告 / 证明 / 结论四者按哈希绑定
-（不变量 2），补一个产物必须整条链路一起重跑，不能只补 `provenance.json`。
+补这一步时不是只补 `provenance.json`：证据 / 报告 / 证明 / 结论四者按哈希绑定
+（不变量 2），得整条链路一起重跑——12-08 批那次重跑就是这么做的。
 
 ## 六、能力样例：确权预检卡与合规自查表
 
@@ -181,7 +184,7 @@ Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为
 ## 复核
 
 ```bash
-assay --help                      # 28 个子命令
+assay --help                      # 29 个子命令（`help` 不计）
 ls out-<批次>/                    # 一个批次的产物条目
 sed -n '/^gates :=/,+1p' Justfile # 门禁清单（唯一来源，别抄数字）
 grep -c '^pub mod' crates/core/src/lib.rs   # 34 个模块

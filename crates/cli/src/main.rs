@@ -13,10 +13,11 @@ mod serve;
 mod term;
 
 use assay_core::api::{CatalogSource, Client};
+use assay_core::csv_source::{CsvMapping, CsvMode, CsvSource};
 use assay_core::{
     fixture_source::FixtureSource, hzdata_source::HzdataSource, news_source::NewsSource,
 };
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use std::path::Path;
 
 /// 退出码语义表。`--help` 末尾原样打印，文档里说的是同一段。
@@ -83,6 +84,8 @@ pub(crate) enum Command {
         /// 不带时间戳时才需要放行，加完记得在 PR 里说清是哪一种。
         #[arg(long)]
         allow_thin_catalog: bool,
+        #[command(flatten)]
+        csv: CsvArgs,
     },
     /// 聚合测评结果，产出 summary.json / leaderboard.md
     Report,
@@ -95,6 +98,13 @@ pub(crate) enum Command {
         /// 只发一次请求自检端点 / 模型 / key / 代理，不跑批
         #[arg(long)]
         probe: bool,
+        /// 选择模型提供商（anthropic / openai / deepseek / openrouter / ollama / custom）。
+        ///
+        /// 只填默认端点 + 协议；`ASSAY_LLM_*` 环境变量与 YAML 仍最高优先（可覆盖 base）。
+        /// 不选则退回地址启发式，老配置不改坏。主管道（check/audit）不依赖 AI，
+        /// 不跑本命令也能出报告、证据、证明与数据集目录。
+        #[arg(long, value_name = "NAME")]
+        provider: Option<String>,
     },
     /// 证据包：落盘接口原始响应并算 SHA-256
     Evidence {
@@ -505,7 +515,58 @@ pub(crate) enum Command {
         /// 显式续跑（同 `audit --resume`）：默认拒绝在已有结果的目录上重跑。
         #[arg(long)]
         resume: bool,
+        #[command(flatten)]
+        csv: CsvArgs,
     },
+}
+
+/// `--csv` 一族参数，`audit` / `check` 共用（`#[command(flatten)]`）。
+///
+/// 为什么单拎一个 `--csv` 而不是只走 `--source csv:`：业务用户手上只有一份表格，
+/// 让他记 `csv:` 前缀与列名映射的语法是多余的门槛。`--csv your.csv` 是
+/// `--source csv:your.csv` 的简写，两者互斥；列映射（`--csv-*`）仅 catalog 生效。
+#[derive(Args, Debug)]
+pub(crate) struct CsvArgs {
+    /// 用自己的 CSV 跑同一套体检（整份 = 一个数据集，除非 --csv-mode catalog）。
+    #[arg(long, value_name = "PATH")]
+    csv: Option<String>,
+    /// CSV 语义：table（默认，整份一个数据集）/ catalog（每行一个数据集）。
+    #[arg(long, default_value = "table")]
+    csv_mode: String,
+    /// catalog 模式：数据集标识列名。
+    #[arg(long)]
+    csv_id: Option<String>,
+    /// catalog 模式：名称列名。
+    #[arg(long)]
+    csv_name: Option<String>,
+    /// catalog 模式：部门列名。
+    #[arg(long)]
+    csv_dept: Option<String>,
+    /// catalog 模式：最后更新时间列名（喂超期 / 停更检查）。
+    #[arg(long)]
+    csv_time: Option<String>,
+    /// catalog 模式：更新周期列名（喂停更检查）。
+    #[arg(long)]
+    csv_cycle: Option<String>,
+    /// 说明列名（两种模式都可指认 `description_len` 取哪一列）。
+    #[arg(long)]
+    csv_desc: Option<String>,
+}
+
+/// 解析 `--csv*` 后交给 `make_source_with_baseline` 的结构化选项。
+#[derive(Debug, Clone)]
+pub(crate) struct CsvOptions {
+    pub(crate) mode: CsvMode,
+    pub(crate) mapping: CsvMapping,
+}
+
+impl Default for CsvOptions {
+    fn default() -> Self {
+        Self {
+            mode: CsvMode::Table,
+            mapping: CsvMapping::default(),
+        }
+    }
 }
 
 /// 错误 → 退出码。**不再是「一律 1」**。
@@ -534,7 +595,66 @@ fn main() {
 /// 内核（audit/evidence/prove）只认 `&dyn CatalogSource`，所以这里是我们唯一
 /// 需要知道「有哪几种数据源」的地方——换平台时只动这一处。
 pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn CatalogSource>> {
-    make_source_with_baseline(source, None)
+    make_source_with_baseline(source, None, CsvOptions::default())
+}
+
+/// 把 `--csv*` 翻成「最终 source 规格 + 结构化选项」。
+///
+/// `--csv path` 与 `--source` 互斥（前者是 `--source csv:path` 的简写）；列映射
+/// / 模式只在 `--csv` 在场时有意义，单独给 `--csv-mode` / `--csv-*` 而无 `--csv`
+/// 直接报错——不默默忽略，否则用户会以为参数生效了。
+pub(crate) fn resolve_csv(
+    source: Option<String>,
+    csv: CsvArgs,
+) -> assay_core::Result<(Option<String>, CsvOptions)> {
+    let CsvArgs {
+        csv: csv_path,
+        csv_mode,
+        csv_id,
+        csv_name,
+        csv_dept,
+        csv_time,
+        csv_cycle,
+        csv_desc,
+    } = csv;
+    let mapping = CsvMapping {
+        id: csv_id,
+        name: csv_name,
+        dept: csv_dept,
+        time: csv_time,
+        cycle: csv_cycle,
+        desc: csv_desc,
+    };
+    let wants_csv = csv_path.is_some();
+    if !wants_csv {
+        let stray = csv_mode != "table"
+            || mapping.id.is_some()
+            || mapping.name.is_some()
+            || mapping.dept.is_some()
+            || mapping.time.is_some()
+            || mapping.cycle.is_some()
+            || mapping.desc.is_some();
+        if stray {
+            return Err(assay_core::Error::Other(
+                "--csv-mode / --csv-* 需与 --csv 同用（它们是 --csv 的修饰）".into(),
+            ));
+        }
+        return Ok((source, CsvOptions::default()));
+    }
+    if source.is_some() {
+        return Err(assay_core::Error::Other(
+            "--csv 与 --source 二选一：--csv 已是 --source csv:<path> 的简写".into(),
+        ));
+    }
+    let mode = CsvMode::parse(&csv_mode).ok_or_else(|| {
+        assay_core::Error::Other(format!(
+            "未知 --csv-mode '{csv_mode}'，可选：table / catalog"
+        ))
+    })?;
+    Ok((
+        Some(format!("csv:{}", csv_path.unwrap())),
+        CsvOptions { mode, mapping },
+    ))
 }
 
 /// 同 `make_source`，额外可选挂一份**外部字段清单**（CSV）。
@@ -545,6 +665,7 @@ pub(crate) fn make_source(source: Option<&str>) -> assay_core::Result<Box<dyn Ca
 pub(crate) fn make_source_with_baseline(
     source: Option<&str>,
     field_baseline: Option<&str>,
+    csv: CsvOptions,
 ) -> assay_core::Result<Box<dyn CatalogSource>> {
     match source {
         // `news:` 前缀读上游原样导出的条目数组（qunmind 的 PublicNewsItem 形状：
@@ -565,7 +686,18 @@ pub(crate) fn make_source_with_baseline(
                         None => Ok(Box::new(src)),
                     }
                 }
-                None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+                None => match s.strip_prefix("csv:") {
+                    // `csv:` 前缀走本地 CSV 适配器（业务侧直连）：模式与列映射
+                    // 由 `CsvOptions` 带入（`--csv` 简写会填好），裸 `--source csv:`
+                    // 则退回默认 table 模式、无映射。
+                    Some(path) => Ok(Box::new(CsvSource::open(
+                        Path::new(path),
+                        csv.mode,
+                        None,
+                        csv.mapping,
+                    )?)),
+                    None => Ok(Box::new(FixtureSource::open(Path::new(s))?)),
+                },
             },
         },
         None => Ok(Box::new(Client::new())),
@@ -644,6 +776,7 @@ mod tests {
                 id_file,
                 prove,
                 resume,
+                csv,
             } => {
                 assert!(id_file.is_none(), "默认不读 ID 文件");
                 assert_eq!(ruleset, "default");
@@ -654,6 +787,7 @@ mod tests {
                 assert!(field_baseline.is_none(), "默认不挂外部字段基准");
                 assert!(ids.is_empty(), "默认不限定 sourceCode");
                 assert!(!prove, "默认不跑 Lean");
+                assert!(csv.csv.is_none() && csv.csv_mode == "table", "默认不走 CSV");
             }
             _ => panic!("解析成了别的子命令"),
         }
@@ -684,6 +818,7 @@ mod tests {
                 id_file,
                 prove,
                 resume,
+                csv,
             } => {
                 assert!(id_file.is_none(), "不传就不读文件");
                 assert_eq!(ruleset, "hard-facts");
@@ -695,6 +830,7 @@ mod tests {
                 assert_eq!(field_baseline, None, "不传基准时不挂基准");
                 assert!(ids.is_empty());
                 assert!(!prove, "证明要显式加 --prove，默认不跑");
+                assert!(csv.csv.is_none(), "这一例没传 --csv");
             }
             _ => panic!("解析成了别的子命令"),
         }
@@ -715,6 +851,88 @@ mod tests {
             Command::Check { ids, .. } => assert_eq!(ids.len(), 2, "可重复传多个 sourceCode"),
             _ => panic!("解析成了别的子命令"),
         }
+    }
+
+    /// `--csv` 简写必须展开成 `csv:` source 规格 + 结构化选项；与 `--source` 互斥，
+    /// 列映射/模式单独出现而无 `--csv` 直接报错（不默默忽略）。
+    #[test]
+    fn resolve_csv_expands_shorthand_and_enforces_exclusivity() {
+        // 1) --csv + catalog 模式 + 列映射 → csv:<path> 与结构化选项。
+        let cli = Cli::try_parse_from([
+            "assay",
+            "check",
+            "--csv",
+            "/tmp/x.csv",
+            "--csv-mode",
+            "catalog",
+            "--csv-id",
+            "code",
+            "--csv-time",
+            "updated",
+        ])
+        .expect("--csv 应能解析");
+        let csv = match cli.command {
+            Command::Check { csv, .. } => csv,
+            _ => panic!("解析成了别的子命令"),
+        };
+        let (source, opts) = resolve_csv(None, csv).unwrap();
+        assert_eq!(source.as_deref(), Some("csv:/tmp/x.csv"));
+        assert_eq!(opts.mode, CsvMode::Catalog);
+        assert_eq!(opts.mapping.id.as_deref(), Some("code"));
+        assert_eq!(opts.mapping.time.as_deref(), Some("updated"));
+
+        // 2) --csv 与 --source 同时给 → 报错，二选一。
+        let cli = Cli::try_parse_from(["assay", "check", "--csv", "/tmp/x.csv"]).unwrap();
+        let csv = match cli.command {
+            Command::Check { csv, .. } => csv,
+            _ => unreachable!(),
+        };
+        let err = resolve_csv(Some("fixtures/a.json".into()), csv)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("二选一"), "报错要说清互斥: {err}");
+
+        // 3) 只给 --csv-mode 不给 --csv → 报错（修饰不能孤立）。
+        let cli = Cli::try_parse_from(["assay", "check", "--csv-mode", "catalog"]).unwrap();
+        let csv = match cli.command {
+            Command::Check { csv, .. } => csv,
+            _ => unreachable!(),
+        };
+        let err = resolve_csv(None, csv).unwrap_err().to_string();
+        assert!(err.contains("--csv 同用"), "孤立修饰要报错: {err}");
+
+        // 4) 未知 --csv-mode → 报错列出可选。
+        let cli = Cli::try_parse_from([
+            "assay",
+            "check",
+            "--csv",
+            "/tmp/x.csv",
+            "--csv-mode",
+            "json",
+        ])
+        .unwrap();
+        let csv = match cli.command {
+            Command::Check { csv, .. } => csv,
+            _ => unreachable!(),
+        };
+        let err = resolve_csv(None, csv).unwrap_err().to_string();
+        assert!(err.contains("table / catalog"), "未知模式要列出可选: {err}");
+    }
+
+    /// `csv:` 前缀必须走 CsvSource（与 news:/hzdata: 同层的显式分派）。
+    #[test]
+    fn make_source_csv_prefix_returns_csv_source() {
+        let p = temp_fixture("csvprefix", "a,b\n1,2\n3,4\n");
+        let spec = format!("csv:{}", p.to_str().unwrap());
+        let src = make_source(Some(&spec)).expect("csv: 前缀应走 CSV 适配器");
+        assert!(
+            src.platform().contains("csvprefix"),
+            "平台名取文件名: {}",
+            src.platform()
+        );
+        // 目录应恰有一条（Table 模式：整份 = 一个数据集）。
+        assert_eq!(src.catalog_all(1).unwrap().len(), 1);
+        let _ = std::fs::remove_file(&p);
     }
 
     /// --source 是赛后接真实业务的唯一入口，但 CLI 层此前零测试：

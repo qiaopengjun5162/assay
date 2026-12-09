@@ -123,6 +123,7 @@ EXCLUDED: dict[str, str] = {
     "evidence.rs": "落盘与哈希，IO 为主；由 verify-evidence 逐份重算守",
     "news_source.rs": "上游 JSON 形状适配，由 news-check / news-gate 端到端守",
     "fixture_source.rs": "测试夹具读取，本身不产出判定",
+    "csv_source.rs": "文件型源适配器（同 fixture_source）：CSV 解析/列映射不产判定，正确性由 raw_table 变异门禁 + source_contract 逐字节同源守（不变量 15）",
     "config.rs": "环境变量与端点配置，由 `just probe` 守",
     "explain.rs": "调用模型服务，变异体会卡在超时；由 guard 门禁守输出",
     "single.rs": "单数据集报告渲染，由 verify-reports 在产物层守",

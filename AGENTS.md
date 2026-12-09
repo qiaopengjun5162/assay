@@ -8,6 +8,7 @@
 
 新增或改动文件前先读：
 
+- `docs/README.md`（文档地图：四类状态、五条阅读路径）
 - `docs/START_HERE_ZH.md`（第一页：这是什么、做到哪了、还剩什么）
 - 本文件
 - `CLAUDE.md`
@@ -124,6 +125,11 @@
     这套 Hinnant 算法曾在两处逐字复刻，改一处不会编译报错，产物门禁也只看结果集合。
     `check-invariants` 的 `unique` 禁止第二份，闰年 / 世纪边界有往返测试，
     `days_between` 有迁移前 golden 值钉住行为。见 D60。
+15. **CSV 解析与快照编解码各只有一处实现**：业务侧 CSV 直连（`csv_source`）的
+    `parse_csv` 与存证快照的 `raw_table::encode` 各只有 `raw_table.rs` / `csv_source.rs`
+    一份；`fixture` / `news` / `csv` 三个本地源都复用同一份 `raw_table` 契约，
+    `rows_from_raw(preview_raw())` 必须与 `rows()` 逐字节相同（`source_contract` 守）。
+    再来一份 CSV 解析器或快照编码会让「证明的对象」与「存证的对象」悄悄分叉。
 
 ## 分层边界
 
@@ -162,7 +168,7 @@ just ui-geom                 # 布局几何：八视图 × 三档断点，与各
 just ui-zoom                 # 文字 200% 下不重叠、不溢出、不硬截
 just ui-theme                # 双主题矩阵：对比度 / 主题真生效 / 深色里没有浅色硬编码
 just ui-print                # 打印产出：五条纸面判据（要 poppler）
-just web-budget              # 首屏体积：wasm / css / data.json 的 gzip 传输体积
+just web-budget              # 首屏体积：wasm / css / data.json 的 gzip 传输体积；另断言 CSS 产物只有一份（构建期拼接静默跳过时体积看不出来，见 D119）
 ```
 
 `just check` 不包含 `just mutants`：它比其余门禁慢两个数量级，塞进去只会让人绕过整条闸门。

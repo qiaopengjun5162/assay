@@ -79,6 +79,29 @@ bash scripts/demo-onstage.sh 你的数据.json
 > 承诺多了、实际没给， assay 会正确报"字段对不上"——但那说明你的承诺写错了，不是数据有问题。
 > 没有独立承诺方时（比如样例列名是按条目内容动态生成的），就直接把实际给出的列当声明列，这时一致性检查恒为 0 是**正确结果**。详见 [REUSE.md](REUSE.md) 的口径决策。
 
+### 3.1.1 手上是 CSV？直接喂给 `check`，不必先转成 JSON
+
+如果你手上就是一张表（导出成 `.csv` 的清单、台账），不用照 3.1 先改成 JSON——`check` 能直接吃 CSV，跑的是同一套检查项，结论口径不变。二进制仍按 3.2 那一步下载，拿到 `assay` 再跑下面的命令。
+
+默认 `--csv-mode table`：把整份表当成**一个数据集**，表头那行就是它的"声明字段"，下面的行是样例。
+
+```bash
+# 整份 CSV = 一个数据集（表头当声明，数据行当样例）
+./assay --out out-csv check --csv fixtures/csv-table-demo.csv
+```
+
+如果你的 CSV 是**一行一个数据集**的目录（每行带编号、名称、更新时间、部门这些列），换成 catalog 模式，把列名一一指认给它：
+
+```bash
+# 每行 = 一个数据集：列映射喂时效性、完整性这些检查
+./assay --out out-csv check --csv fixtures/csv-catalog-demo.csv --csv-mode catalog \
+  --csv-id code --csv-name title --csv-time updated --csv-dept dept --csv-cycle cycle --csv-desc summary
+```
+
+`--csv-*` 的映射只在 catalog 模式生效，少给会直接报错——它不猜你的列名。跑完接着 `./assay export --out out-csv --dest out-csv/data.json`，就能像 3.4 那样在浏览器顶栏点「载入我的 data.json」看你这批结果：判定始终在本机，浏览器只换展示，**不上传**。
+
+> CSV 按 UTF-8 读（带 BOM 能容错）；非 UTF-8 或超大文件会明确报错，不会静默给你一个错结论。
+
 ### 3.2 下载工具并跑一遍
 
 到 [Releases](https://github.com/qiaopengjun5162/assay/releases/latest) 下载你平台的压缩包（macOS / Linux / Windows 五平台，每个带 `.sha256`），解压出 `assay` 二进制。

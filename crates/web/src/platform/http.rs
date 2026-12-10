@@ -366,12 +366,45 @@ where
     Err(last.unwrap_or(Failure::Cancelled))
 }
 
+/// 一次要发的请求：方法 + 地址 + 可选请求体。
+///
+/// 实时判定要发 POST（浙江平台的三个端点都是 POST，且要带 `Referer`——浏览器不许设
+/// 那个头，所以走代理）。请求体**原样发出**，不解析、不重排：存证侧发的就是
+/// `{"current":1,"size":10}` 这串字节，实时侧重排一次，两边拿到的就不是同一类响应。
+#[derive(Debug, Clone, Copy)]
+pub struct Wire<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    /// POST 的请求体；GET 为 `None`。
+    pub body: Option<&'a str>,
+}
+
+impl<'a> Wire<'a> {
+    #[must_use]
+    pub const fn get(url: &'a str) -> Self {
+        Self {
+            method: "GET",
+            url,
+            body: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn post(url: &'a str, body: &'a str) -> Self {
+        Self {
+            method: "POST",
+            url,
+            body: Some(body),
+        }
+    }
+}
+
 /// 取一次原始字节（不重试）。
 ///
 /// native 上没有 fetch，返回一句「发不出去」——`cargo test` 里 `get_*` 仍能编译、
 /// 仍走同一条归类链，只是必然以离线收口。
 #[cfg(not(target_arch = "wasm32"))]
-async fn once(_url: &str, _policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
+async fn once(_wire: Wire<'_>, _policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
     // native 上闹钟不会响，留一个空槽只是让两种目标的调用形状一致。
     let _timer = Timer::arm(_policy.timeout_ms, || {});
     if cancel.is_cancelled() {
@@ -382,7 +415,7 @@ async fn once(_url: &str, _policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, 
 
 /// 取一次原始字节（不重试）。
 #[cfg(target_arch = "wasm32")]
-async fn once(url: &str, policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
+async fn once(wire: Wire<'_>, policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
     if cancel.is_cancelled() {
         return Err(Failure::Cancelled);
     }
@@ -407,10 +440,31 @@ async fn once(url: &str, policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, Fa
         ctrl.abort();
     }
 
-    let sent = gloo_net::http::Request::get(url)
-        .abort_signal(Some(&ctrl.signal()))
-        .send()
-        .await;
+    // 顺序不能换：`abort_signal` 只在 `RequestBuilder` 上，而 `body()` 一调就把 builder
+    // 收成已经烘好 options 的 `Request`，之后再挂信号就晚了——超时会变成「没设闹钟」。
+    let builder = if wire.method == "POST" {
+        gloo_net::http::Request::post(wire.url).header("Content-Type", "application/json")
+    } else {
+        gloo_net::http::Request::get(wire.url)
+    }
+    .abort_signal(Some(&ctrl.signal()));
+
+    let sent = match wire.body {
+        // 请求体**原样发出**，不重排、不重新序列化：代理与上游看到的必须是存证那批
+        // 同一个 body，否则「实时拿到的字节」与「存证的字节」不是同一类东西。
+        Some(body) => match builder.body(body) {
+            Ok(req) => req.send().await,
+            Err(e) => {
+                return Err(classify_failure(
+                    cancel.is_cancelled(),
+                    timed_out.get(),
+                    policy.timeout_ms,
+                    Failure::Offline(format!("请求体发不出去：{e}")),
+                ))
+            }
+        },
+        None => builder.send().await,
+    };
     let resp = match sent {
         Ok(resp) => resp,
         Err(e) => {
@@ -437,8 +491,27 @@ async fn once(url: &str, policy: &Policy, cancel: &Cancel) -> Result<Vec<u8>, Fa
 }
 
 /// 取原始字节（带超时、退避重试与取消）。
+pub async fn send_bytes(
+    wire: Wire<'_>,
+    policy: Policy,
+    cancel: &Cancel,
+) -> Result<Vec<u8>, Failure> {
+    with_retry(policy, cancel, |_n| once(wire, &policy, cancel)).await
+}
+
+/// 取原始字节（GET）。
 pub async fn get_bytes(url: &str, policy: Policy, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
-    with_retry(policy, cancel, |_n| once(url, &policy, cancel)).await
+    send_bytes(Wire::get(url), policy, cancel).await
+}
+
+/// 取原始字节（POST，JSON 请求体原样发出）。
+pub async fn post_bytes(
+    url: &str,
+    body: &str,
+    policy: Policy,
+    cancel: &Cancel,
+) -> Result<Vec<u8>, Failure> {
+    send_bytes(Wire::post(url, body), policy, cancel).await
 }
 
 /// 取文本。
@@ -488,6 +561,15 @@ const _: () = {
     let _ = get_text;
     let _ = get_json::<serde_json::Value>;
     let _ = get_bytes;
+    let _ = post_bytes;
+    let _ = send_bytes;
+    let _ = Wire::get;
+    let _ = Wire::post;
+    // 三个字段同理：`Wire` 造得出来，但 `once` 的真实实现要等代理部署之后才读它们
+    // （浏览器不许设 `Referer`，实时链路得走代理）。字段不点名会被 clippy 判死代码，
+    // 而 native 的全量 clippy 只在本地 `just clippy` 跑（CI 只拿 web 的 wasm target）。
+    let wire = Wire::post("u", "b");
+    let _ = (wire.method, wire.url, wire.body);
     let _ = with_retry::<u8, fn(u32) -> std::future::Ready<Result<u8, Failure>>, _>;
 };
 

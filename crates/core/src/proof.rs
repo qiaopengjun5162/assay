@@ -9,7 +9,7 @@ use crate::lean::LeanRunner;
 use crate::model::{Dataset, ProofEntry};
 use crate::util::safe_id;
 use crate::{Error, Result};
-use sha2::{Digest, Sha256};
+use assay_judge::source::PREVIEW_SIZE;
 use std::fs;
 use std::path::Path;
 
@@ -568,39 +568,19 @@ fn load_rows(
             Err(_) => snapshot_broken = true,
         }
     }
-    match client.rows(&d.id, 10) {
+    match client.rows(&d.id, PREVIEW_SIZE) {
         Ok(rows) => Ok(rows),
         Err(_) if snapshot_broken => Err(SkipReason::UnreadableSnapshot),
         Err(_) => Err(SkipReason::FetchFailed),
     }
 }
 
-/// 与 Python `json.dumps(rows, ensure_ascii=False)` 同格式：分隔符带空格。
-fn python_json(rows: &[Vec<String>]) -> String {
-    let parts: Vec<String> = rows
-        .iter()
-        .map(|r| {
-            let cells: Vec<String> = r
-                .iter()
-                .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "\"\"".into()))
-                .collect();
-            format!("[{}]", cells.join(", "))
-        })
-        .collect();
-    format!("[{}]", parts.join(", "))
-}
-
-/// 证明命题里用的**样例指纹**：对解析后的表格做一次规范化序列化再哈希。
+/// 样例指纹：实现已搬进 `assay-judge::fingerprint`。
 ///
-/// 注意它和证据的 `sha256` 不是一回事：证据哈希算的是平台原始响应字节，
-/// 这里的指纹算的是从那些字节解析出来的表格。两者绑在一起才能证明
-/// 「证的是已落盘的那份 `preview.json`」——指纹能由证据文件重算出来，
-/// 就说明证明不是拿现场重抓的数据生成的（见 `AGENTS.md` 不变量 2）。
-pub fn fingerprint(rows: &[Vec<String>]) -> String {
-    let mut h = Sha256::new();
-    h.update(python_json(rows).as_bytes());
-    crate::evidence::hex(&h.finalize())
-}
+/// 实时模式要在浏览器里当场算它（现场抓的字节要和存证的 `preview.json` 对账），
+/// 而本 crate 带着 `ureq` 与 `std::thread`，编不到 wasm。这里只 re-export，
+/// `assay_core::proof::fingerprint` 的路径与行为一个都没变。见 D122。
+pub use assay_judge::fingerprint::fingerprint;
 
 /// 供 CLI 使用：`lean` 不在 PATH 时给出可操作的错误。
 pub fn require_lean() -> Result<()> {

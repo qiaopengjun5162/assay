@@ -6,6 +6,13 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+# 纯判定层：字段分类、阈值、问题分、样例表指纹、平台响应解析。实时模式要在浏览器里
+# 跑完整条判定链并与存证的 `proof.sha256` 对账，而 `assay-core` 带着 `ureq` 与
+# `std::thread` 编不到 `wasm32-unknown-unknown`；judge 只引 serde / serde_json /
+# sha2 / thiserror，体积增量已实测（D123 / D124）。
+# `scripts/check-architecture.py` 的 `ALLOWED_EDGES` 只放行这一条边——
+# 前端仍然**不许**依赖 core。
+assay-judge = { path = "../judge" }
 leptos = { version = "0.7", features = ["csr"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

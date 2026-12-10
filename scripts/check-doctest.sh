@@ -22,9 +22,16 @@ die() {
 }
 
 # 从 cargo 输出里数出「通过了几条示例」。
+# 多包时每个包各印一行 `test result:`，所以是**求和**，不是取最后一行——判定链拆进
+# assay-judge 之后文档示例跟着模块搬了家（core 2 条、judge 6 条），取最后一行会随包
+# 顺序在 2 与 6 之间跳，下限判定就成了掷骰子。
+# 没有任何 result 行时输出空串（而不是 0）：「解析不到」与「跑到 0 条」是两件事。
 # $1 输出文件
 count_passed() {
-  sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' "$1" | tail -1
+  local lines
+  lines="$(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' "$1")"
+  [[ -n "$lines" ]] || return 0
+  printf '%s\n' "$lines" | awk '{ n += $1 } END { printf "%d\n", n + 0 }'
 }
 
 # 判定一份 cargo 输出 + 退出码。抽成函数是为了 selftest 能喂假输出。
@@ -92,8 +99,25 @@ selftest() {
     echo "  ✓ 反例：数不出条数判红（解析失效不静默）"
   fi
 
+  # 反例四：多包各印一行，条数必须求和——只取最后一行会把 2 + 4 读成 4。
+  printf 'test result: ok. 2 passed; 0 failed\ntest result: ok. 4 passed; 0 failed\n' >"$tmp/sum-ok.txt"
+  if judge "$tmp/sum-ok.txt" 0 >/dev/null 2>&1; then
+    echo "  ✓ 正例：两个包 2 + 4 = 6 条（等于下限）"
+  else
+    echo "  ✗ 多包求和被误杀" >&2
+    rc=1
+  fi
+
+  printf 'test result: ok. 2 passed; 0 failed\ntest result: ok. 2 passed; 0 failed\n' >"$tmp/sum-low.txt"
+  if judge "$tmp/sum-low.txt" 0 >/dev/null 2>&1; then
+    echo "  ✗ 多包求和后仍低于下限却被判通过" >&2
+    rc=1
+  else
+    echo "  ✓ 反例：两个包 2 + 2 = 4 条判红"
+  fi
+
   if [[ "$rc" -eq 0 ]]; then
-    echo "自测通过：零集合、编译失败、格式漂移都会红。"
+    echo "自测通过：零集合、编译失败、格式漂移、多包漏加都会红。"
   fi
   return "$rc"
 }
@@ -108,5 +132,8 @@ out="$(mktemp)"
 trap "rm -f '$out'" EXIT
 
 echo "doctest（文档示例）"
-(cd "$ROOT" && cargo test --doc -p assay-core --all-features) >"$out" 2>&1
+# 两个包都要跑：判定链拆进 assay-judge 之后，文档示例跟着模块搬了家——core 只剩
+# 2 条、judge 有 6 条。只测 core 的话门禁会在 2 条上「通过」，而下限 6 存在的意义
+# 正是防这种近乎空的集合。
+(cd "$ROOT" && cargo test --doc -p assay-core -p assay-judge --all-features) >"$out" 2>&1
 judge "$out" $?

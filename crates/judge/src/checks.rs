@@ -148,7 +148,7 @@ fn lookup(s: &str) -> Option<CycleKind> {
 /// # 示例
 ///
 /// ```
-/// use assay_core::checks::{parse_cycle, CycleKind};
+/// use assay_judge::checks::{parse_cycle, CycleKind};
 ///
 /// assert_eq!(parse_cycle("每周"), CycleKind::Weekly);
 /// assert_eq!(parse_cycle(" 每周一次 "), CycleKind::Weekly); // 空白与「一次」都剥掉
@@ -181,7 +181,7 @@ pub fn parse_cycle(raw: &str) -> CycleKind {
 /// # 示例
 ///
 /// ```
-/// use assay_core::checks::is_stopped_cycle;
+/// use assay_judge::checks::is_stopped_cycle;
 ///
 /// assert!(is_stopped_cycle("999"));
 /// assert!(is_stopped_cycle("停止更新"));
@@ -303,7 +303,7 @@ impl ScoreRule {
 /// # 示例
 ///
 /// ```
-/// use assay_core::checks::fingerprint;
+/// use assay_judge::checks::fingerprint;
 ///
 /// let f = fingerprint();
 /// assert_eq!(f.len(), 16, "短指纹，够用且好念");
@@ -405,7 +405,7 @@ pub struct Facts<'a> {
     pub update_time: Option<&'a str>,
     /// 这一批的基准日。`None` 只出现在「根本没读目录」的构造里——
     /// 没有更新时间就没有滞后天数，两者同进同退。
-    pub base: Option<crate::aggregate::Ymd>,
+    pub base: Option<crate::util::Ymd>,
 }
 
 impl<'a> Facts<'a> {
@@ -424,7 +424,7 @@ impl<'a> Facts<'a> {
     pub fn with_catalog(
         d: &'a Dataset,
         update_time: Option<&'a str>,
-        base: crate::aggregate::Ymd,
+        base: crate::util::Ymd,
     ) -> Self {
         Self {
             d,
@@ -435,7 +435,7 @@ impl<'a> Facts<'a> {
 
     pub fn lag_days(&self) -> Option<i64> {
         match (self.update_time, self.base) {
-            (Some(t), Some(b)) => crate::aggregate::lag_days(t, b),
+            (Some(t), Some(b)) => crate::util::lag_days(t, b),
             _ => None,
         }
     }
@@ -479,7 +479,7 @@ impl<'a> Facts<'a> {
         if cycle.trim().is_empty() {
             return OverdueVerdict::Undecided(NoVerdict::NoCycle);
         }
-        let Some(limit) = crate::aggregate::cycle_threshold(&cycle) else {
+        let Some(limit) = crate::util::cycle_threshold(&cycle) else {
             // 分两件事：词表不认识这个写法（该补词），还是认得但没定阈值（该定阈值）。
             // 合成一个数就永远不知道该补哪一头。
             let reason = match parse_cycle(&cycle) {
@@ -897,6 +897,81 @@ where
     checks.into_iter().zip(hits).collect()
 }
 
+/// 一条判不了的检查项，带上「为什么判不了」。
+///
+/// 判不了有两种：① 输入压根没有（平台没给周期 / 没给更新时间）；② 输入有但算不出
+/// 结论（周期写法不在词表 / 认得但没定阈值）。不带原因的话，页面只能印「未判定」，
+/// 读者无从判断该补什么——这正是 [`NoVerdict`] 分五类而不兜一个「其他」的理由。
+///
+/// 刻意不 derive 比较：`Check` 本身没有 `Eq`，给它加一个就等于给整张登记表加约束。
+#[derive(Debug, Clone, Copy)]
+pub struct Undecidable {
+    pub check: &'static Check,
+    /// 判不了的原因。停更的缺口是「没给周期」，与逾期的 `NoCycle` 是同一件事，
+    /// 共用这个变体。
+    pub reason: Option<NoVerdict>,
+}
+
+/// 有时效输入（实时模式）时跑完整张检查表。
+///
+/// 与存证侧**同一个** [`fires_core`] 与同一套 [`Facts`]：实时只是换了时效输入的
+/// 来源（详情而不是目录分页）。三态分流住在这里，判定核心一个字没动——所以
+/// `lean/FiresSpec.lean` 的对账面不受影响（`PureFacts` 里的 `overdue` / `stopped`
+/// 仍是薄壳算好的 Bool）。
+///
+/// 「判不了」必须与「未命中」分开：拿不到结论时 `fires_core` 一定返回 false，而
+/// false 读起来是「查过，没问题」——把「没判」印成「未命中」等于替平台作保。
+///
+/// 返回 `(命中, 判不了)`，都按 [`ALL`] 的登记顺序。
+///
+/// 为什么这段编排必须住在本文件：[`Facts`] 的构造只允许在这里
+/// （`scripts/check-architecture.py` 的 `FACTS_HOME`）。在调用方手拼事实，
+/// 同一份数据会因代码分支不同得到不同结论，而且没有编译错误。
+#[must_use]
+pub fn fires_with_timing(
+    d: &Dataset,
+    update_time: Option<&str>,
+    base: crate::util::Ymd,
+) -> (Vec<&'static Check>, Vec<Undecidable>) {
+    // 名字里的 catalog 指 `update_time` 的出处；实时从详情拿同名字段，值与目录分页
+    // 逐字相同（2026-12-09 实测）。刻意不另开一个构造：两个几乎一样的 `Facts`
+    // 构造就是下一个分叉点，而分叉不会编译报错。
+    let f = Facts::with_catalog(d, update_time, base);
+    let pure = PureFacts::from_facts(&f);
+    let mut fired = Vec::new();
+    let mut undecidable = Vec::new();
+    for check in ALL {
+        match check.kind {
+            Kind::OverdueClaim => match f.overdue_verdict() {
+                OverdueVerdict::Overdue => fired.push(check),
+                OverdueVerdict::WithinCycle => {}
+                OverdueVerdict::Undecided(reason) => undecidable.push(Undecidable {
+                    check,
+                    reason: Some(reason),
+                }),
+            },
+            // 停更只吃 `Dataset` 的周期字符串，但「没给周期」不等于「查过没停更」：
+            // 空串在 `is_stopped_cycle` 里是 false，直接判就会印成「未命中」。
+            Kind::StoppedUpdate => {
+                if d.cycle_str().trim().is_empty() {
+                    undecidable.push(Undecidable {
+                        check,
+                        reason: Some(NoVerdict::NoCycle),
+                    });
+                } else if fires_core(check.kind, &pure) {
+                    fired.push(check);
+                }
+            }
+            _ => {
+                if fires_core(check.kind, &pure) {
+                    fired.push(check);
+                }
+            }
+        }
+    }
+    (fired, undecidable)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -904,7 +979,7 @@ mod tests {
 
     /// 测试里的基准日。原来它由 `aggregate::NOW_YMD` 这个常量偷偷补上，
     /// 现在必须显式给——这正是这次改动的目的：基准日属于某一批，不属于仓库。
-    const TEST_BASE: crate::aggregate::Ymd = (2026, 11, 14);
+    const TEST_BASE: crate::util::Ymd = (2026, 11, 14);
 
     fn ds(declared: usize, sample: usize) -> Dataset {
         Dataset {
@@ -914,6 +989,81 @@ mod tests {
             desc_len: 40,
             ..Default::default()
         }
+    }
+
+    /// 给了周期与更新时间：停更不命中、逾期在周期内不命中，两项都判得了。
+    #[test]
+    fn timing_makes_both_time_checks_decidable() {
+        let mut d = ds(2, 2);
+        d.update_cycle = Some(serde_json::json!("每月"));
+        let (fired, undecidable) = fires_with_timing(&d, Some("2026-11-01 00:00:00"), TEST_BASE);
+        let ids: Vec<&str> = fired.iter().map(|c| c.id).collect();
+        assert_eq!(
+            ids,
+            vec!["preview-header-only"],
+            "`ds` 的 has_preview=1 + 0 行必然命中只有表头；停更与逾期都不该命中"
+        );
+        assert!(undecidable.is_empty(), "两项都有输入，不该有判不了的");
+    }
+
+    /// 停更码下「逾期」判不了：平台既然标了停更，就没有周期阈值可谈。
+    ///
+    /// 存证侧同一套 `overdue_verdict` 给出同一个结论（`NoThreshold`），所以实时与
+    /// 存证在这条上不会分叉——判不了的是「周期」，不是「实时没读到」。
+    #[test]
+    fn a_stopped_cycle_makes_overdue_undecidable() {
+        let mut d = ds(2, 2);
+        d.update_cycle = Some(serde_json::json!("-1"));
+        let (fired, undecidable) = fires_with_timing(&d, Some("2026-11-01 00:00:00"), TEST_BASE);
+        assert!(fired.iter().any(|c| c.id == "stopped-update"));
+        assert_eq!(undecidable.len(), 1);
+        assert_eq!(undecidable[0].check.id, "overdue-claim");
+        assert_eq!(undecidable[0].reason, Some(NoVerdict::NoThreshold));
+    }
+
+    /// 没给周期 / 没给更新时间：必须进「判不了」并带原因，不能印成「未命中」。
+    #[test]
+    fn a_missing_input_is_undecidable_with_a_reason() {
+        let (fired, undecidable) = fires_with_timing(&ds(2, 2), None, TEST_BASE);
+        let ids: Vec<&str> = undecidable.iter().map(|u| u.check.id).collect();
+        assert_eq!(ids, vec!["stopped-update", "overdue-claim"]);
+        assert_eq!(undecidable[0].reason, Some(NoVerdict::NoCycle));
+        assert_eq!(undecidable[1].reason, Some(NoVerdict::NoUpdateTime));
+        for u in &undecidable {
+            assert!(
+                !fired.iter().any(|f| f.id == u.check.id),
+                "{} 判不了却又出现在命中列表里",
+                u.check.id
+            );
+        }
+    }
+
+    /// 周期写法不在词表里：输入有但算不出结论，判不了且原因是「该补词」——
+    /// 不是 `NoThreshold`（那个是「认得但没定阈值」，该定的是阈值而不是词）。
+    #[test]
+    fn an_unknown_cycle_writing_is_undecidable_not_within_cycle() {
+        let mut d = ds(2, 2);
+        d.update_cycle = Some(serde_json::json!("隔三差五"));
+        let (_, undecidable) = fires_with_timing(&d, Some("2026-11-01 00:00:00"), TEST_BASE);
+        assert_eq!(undecidable.len(), 1);
+        assert_eq!(undecidable[0].check.id, "overdue-claim");
+        assert_eq!(undecidable[0].reason, Some(NoVerdict::UnknownCycle));
+    }
+
+    /// 其余八项照常判。
+    ///
+    /// 断言的是**精确清单**而不是「命中数 + 判不了数 == 全表」：后者只在每项都命中
+    /// 时成立，而少判一项恰恰不会报错，只会安静地少一个命中——只有逐项对得上才
+    /// 抓得住。`ds(3, 2)` 的命中项由数据定：列数不一致（3 ≠ 2）与给了表头却没有
+    /// 数据行（`has_preview = 1`、`sample_rows = 0`）。
+    #[test]
+    fn the_rest_of_the_table_still_fires_with_timing() {
+        let mut d = ds(3, 2);
+        d.update_cycle = Some(serde_json::json!("每月"));
+        let (fired, undecidable) = fires_with_timing(&d, Some("2026-11-01 00:00:00"), TEST_BASE);
+        let ids: Vec<&str> = fired.iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec!["schema-count", "preview-header-only"]);
+        assert!(undecidable.is_empty(), "给了周期与更新时间，两项都判得了");
     }
 
     /// 表驱动：八种常见写法 + 停更码 + 空值 + 没见过的写法。
@@ -1285,8 +1435,8 @@ mod tests {
             assert_eq!(parse_cycle(a), parse_cycle(b), "{a} 与 {b} 应同语义");
             assert_ne!(parse_cycle(a), CycleKind::Unknown, "{a} 应在词表里");
             assert_eq!(
-                crate::aggregate::cycle_threshold(a),
-                crate::aggregate::cycle_threshold(b),
+                crate::util::cycle_threshold(a),
+                crate::util::cycle_threshold(b),
                 "{a} 与 {b} 的阈值不一致"
             );
         }

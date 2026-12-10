@@ -126,14 +126,27 @@ pub const ITEM_FIELDS: [&str; 24] = [
     "overdue",
 ];
 
+/// 把平台给的 `updateCycle` 字符串化。
+///
+/// **唯一实现**：[`Dataset::cycle_str`] 调它，实时对账比对存证行的 `updateCycle` 也调它。
+/// 两处各写一遍 `String` / `Number` / 其它 的三分支不会编译报错，只会让「平台两个接口
+/// 对周期说法不一」这件事被漏报或误报——而那正是实时对账要报的事。
+///
+/// 数字写法（浙江的 `1` / `7` / `30` / `365`）与字符串写法必须落进同一个字符串：目录给
+/// `7`、详情给 `"7"` 是同一个说法，判成「不一」等于我们自己造分叉。
+#[must_use]
+pub fn cycle_str_of(v: Option<&serde_json::Value>) -> String {
+    match v {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
 impl Dataset {
     /// 平台声明的更新周期（字符串化，便于和 STOPPED 集合比对）。
     pub fn cycle_str(&self) -> String {
-        match &self.update_cycle {
-            Some(serde_json::Value::String(s)) => s.clone(),
-            Some(serde_json::Value::Number(n)) => n.to_string(),
-            _ => String::new(),
-        }
+        cycle_str_of(self.update_cycle.as_ref())
     }
 }
 
@@ -372,5 +385,44 @@ mod tests {
             .map(|k| (*k).to_string())
             .collect();
         assert_eq!(got, want, "{s}");
+    }
+
+    /// 周期字符串化只有一处实现，且数字写法与字符串写法必须落进同一个字符串。
+    ///
+    /// 实时对账靠它比「目录给的 `updateCycle`」与「详情给的 `updateCycle`」：浙江的周期
+    /// 有时是数字（`7`）、有时是字符串（`"7"`），判成「说法不一」等于我们自己造分叉。
+    #[test]
+    fn cycle_str_of_treats_numbers_and_strings_alike() {
+        assert_eq!(cycle_str_of(Some(&serde_json::json!("每月"))), "每月");
+        assert_eq!(cycle_str_of(Some(&serde_json::json!(7))), "7");
+        assert_eq!(cycle_str_of(Some(&serde_json::json!("7"))), "7");
+        assert_eq!(cycle_str_of(None), "", "没给周期就是空串，不是「0」");
+        assert_eq!(
+            cycle_str_of(Some(&serde_json::Value::Null)),
+            "",
+            "Null 不是「没给」之外的另一种周期"
+        );
+        assert_eq!(
+            cycle_str_of(Some(&serde_json::json!(["每月"]))),
+            "",
+            "认不出的形状一律空串：猜一个周期会让停更判定凭空命中"
+        );
+    }
+
+    /// `Dataset::cycle_str` 必须是 `cycle_str_of` 的转发，不是第二份实现。
+    #[test]
+    fn dataset_cycle_str_delegates_to_the_one_implementation() {
+        for v in [
+            serde_json::json!("每月"),
+            serde_json::json!(365),
+            serde_json::json!(null),
+        ] {
+            let d = Dataset {
+                update_cycle: Some(v.clone()),
+                ..Default::default()
+            };
+            assert_eq!(d.cycle_str(), cycle_str_of(Some(&v)));
+        }
+        assert_eq!(Dataset::default().cycle_str(), "");
     }
 }

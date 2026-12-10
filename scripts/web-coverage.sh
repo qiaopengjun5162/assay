@@ -65,13 +65,23 @@ floor_of() { # 目录 → 地板（按目录可覆盖；缺省用 DEFAULT_FLOOR�
 
 # 只留本 crate 真实存在的源文件行，数列 8/9 必须是整数（Lines / MissedLines）。
 # 用 `crates/web/src/<路径>` 是否存在当筛子，比按路径前缀猜可靠。
-filter_table() { # 输入表 → 清洗后的表
+#
+# 报告里的文件名基准不是固定的：它取「这一轮被测文件们的公共前缀」。只测 assay-web
+# 时是 `charts/a11y.rs`；判定链拆进 `assay-judge` 并成为 web 的依赖之后，judge 的文件
+# 也进了报告，公共前缀退到 `crates/`，web 的行变成 `web/src/charts/a11y.rs`（换个版本
+# 还可能是 `crates/web/src/...`）。拿原样名字去拼 `crates/web/src/` 必然落空，整张表会
+# 被清空——而空表的报错是「测量没跑到」，指向错方向。所以先归一，再核存在。
+filter_table() { # 输入表 → 清洗后的表（文件名列已归一到 crates/web/src 下的相对路径）
   # 管道最后一圈 `read` 必然失败（EOF），`set -e` 会当场把脚本带走——
   # 不兜住的话，调用处拿不到任何判定结果，只在某些行序下发作。
   awk 'NR > 2 && $8 ~ /^[0-9]+$/ && $9 ~ /^[0-9]+$/' "$1" |
     while read -r line; do
       name="${line%%[[:space:]]*}"
-      [[ -f "crates/web/src/$name" ]] && printf '%s\n' "$line"
+      # `*web/src/` 不匹配时原样返回，所以老基准（`charts/a11y.rs`）照样能用；
+      # judge 的行（`judge/src/...`）不含 `web/src/`，落到存在性检查上被丢掉。
+      rel="${name#*web/src/}"
+      [[ -f "crates/web/src/$rel" ]] || continue
+      printf '%s%s\n' "$rel" "${line#"$name"}"
     done || true
 }
 
@@ -229,6 +239,38 @@ selftest() {
   else
     printf '  FAIL %-34s rc=%s（期望 1）\n' "单条地板抬到 100%，必须红" "$rc"
     sed 's/^/       /' "$log"
+    fails=$((fails + 1))
+  fi
+
+  # filter_table：路径基准归一。判定链拆进 judge 之后，llvm-cov 报告里 web 的行从
+  # `charts/a11y.rs` 变成 `web/src/charts/a11y.rs`——两种形状都必须认成 crates/web/src
+  # 下的文件，judge 的行必须被丢掉。归一后判定照旧绿。
+  echo "===== filter_table：路径基准归一 ====="
+  {
+    header
+    row "charts/bars.rs" 100 1
+    row "web/src/charts/line.rs" 100 1
+    row "crates/web/src/format/num.rs" 100 1
+    row "web/src/select/rank.rs" 100 1
+    row "judge/src/checks.rs" 100 1
+  } >"$WORK/prefix.txt"
+  filter_table "$WORK/prefix.txt" >"$WORK/prefix.table"
+  got="$(awk '{ printf "%s ", $1 }' "$WORK/prefix.table")"
+  want="charts/bars.rs charts/line.rs format/num.rs select/rank.rs "
+  if [[ "$got" == "$want" ]]; then
+    printf '  PASS %-34s %s\n' "两种基准都归一，judge 的行被丢" "$got"
+  else
+    printf '  FAIL %-34s\n       期望：%s\n       实际：%s\n' \
+      "两种基准都归一，judge 的行被丢" "$want" "$got"
+    fails=$((fails + 1))
+  fi
+  rc=0
+  judge "$WORK/prefix.table" >"$WORK/prefix.log" 2>&1 || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    printf '  PASS %-34s rc=%s\n' "归一后的表照常判绿" "$rc"
+  else
+    printf '  FAIL %-34s rc=%s（期望 0）\n' "归一后的表照常判绿" "$rc"
+    sed 's/^/       /' "$WORK/prefix.log"
     fails=$((fails + 1))
   fi
 

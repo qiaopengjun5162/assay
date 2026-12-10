@@ -1,6 +1,7 @@
 //! 前端数据模型：与 `web/data.json` 一一对应。
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// 页面能读的 `data.json` 格式版本。**必须与 `crates/core/src/export.rs` 的
 /// `DATA_FORMAT` 相等**。
@@ -18,7 +19,7 @@ pub struct Data {
     pub summary: Summary,
     #[serde(default)]
     pub datasets: Vec<Row>,
-    /// 检查项清单：由 `crates/core/src/checks.rs` 直接发布，前端不自己写文案。
+    /// 检查项清单：由 `crates/judge/src/checks.rs` 直接发布，前端不自己写文案。
     #[serde(default)]
     pub checks: Vec<CheckRow>,
     /// 批次的确权预检卡与合规自查表——`check` 写 `provenance.json`，`export` 原样转来。
@@ -30,6 +31,17 @@ pub struct Data {
     /// 跑批历史（`history/summary.json` 的镜像）。空数组 = 还没开始攒。
     #[serde(default)]
     pub history: Vec<HistoryPoint>,
+    /// **其它源**的跑批历史，按源名分组。
+    ///
+    /// 一份日志只记一个源（`core::history::append` 拒绝把两个源写进同一份日志：
+    /// 「两个源的数据画在同一条曲线上，涨跌没有意义」），所以多源对比靠的是
+    /// 多份日志而不是一份混装的。本批自己的源仍走 `history`，**不重复出现在这里**——
+    /// 同一批数字存两处，改一处忘另一处时两处会安静地不一致。
+    ///
+    /// 缺这个字段（老批次、只给了一份 `--history`）时多源对比退化成单源：
+    /// 下拉框里只有本批那几轮，页面照常工作。
+    #[serde(default)]
+    pub histories: BTreeMap<String, Vec<HistoryPoint>>,
     #[serde(default)]
     pub total: usize,
     #[serde(default)]
@@ -41,6 +53,34 @@ pub struct Data {
     /// 缺字段时页脚说「未标注」，不补默认值。
     #[serde(default)]
     pub source: Option<String>,
+}
+
+impl Data {
+    /// 本批曲线与其它源的曲线并成一张表，给多源对比用。
+    ///
+    /// 合并规则只有两条，都由「同一批数字只存一处」推出：
+    ///
+    /// 1. **本批优先**：`history` 里已有 `(源, 日期)` 相同的点时，`histories` 里那条
+    ///    丢掉。`history` 是导出时按本批口径过滤过的权威点，`histories` 是整份日志的
+    ///    原样镜像，两者撞车时听权威那份。
+    /// 2. **身份未知不猜**：老日志没有 `platform`（`None`），它证明不了自己是哪个源，
+    ///    所以既不并进任何源，也不与别的点合并——键里源名留空，自己就是一条。
+    ///
+    /// 结果不排序：顺序由调用方按需要定（对比页自己排），这里只管「有哪些点」。
+    pub fn all_history(&self) -> Vec<HistoryPoint> {
+        let key = |p: &HistoryPoint| (p.platform.clone(), p.date.clone());
+        let mut seen: std::collections::BTreeSet<(Option<String>, String)> =
+            self.history.iter().map(key).collect();
+        let mut out = self.history.clone();
+        for points in self.histories.values() {
+            for p in points {
+                if seen.insert(key(p)) {
+                    out.push(p.clone());
+                }
+            }
+        }
+        out
+    }
 }
 
 /// 一条检查项的公开定义。`hits` 是全量命中数（分母是 `Data::total`，不是榜单行数）。
@@ -126,6 +166,15 @@ pub struct ChecklistItem {
 pub struct HistoryPoint {
     #[serde(default)]
     pub date: String,
+    /// 这条点是**哪个源**的数据。
+    ///
+    /// 导出侧早就把它写进了 `data.json`（`core::history::Point::platform`），前端这个
+    /// 结构此前没有对应字段——serde 对未知字段静默丢弃，于是多源对比根本无从谈起：
+    /// 两批不同平台的点在前端看来只是「同一日期的两条」。
+    ///
+    /// `None` = 身份未知（老日志）。**不猜成当前批次，也不猜成别的源**。
+    #[serde(default)]
+    pub platform: Option<String>,
     #[serde(default)]
     pub audited: u64,
     #[serde(default)]
@@ -604,5 +653,75 @@ mod tests {
         assert_eq!(d.datasets[0].score, 42.5);
         assert_eq!(d.summary.audited, 4);
         assert_eq!(d.checks.len(), 1);
+    }
+
+    /// 多源曲线的合并：本批优先、身份未知不猜、缺字段退化成单源。
+    ///
+    /// 「本批优先」是防「同一批数字存两处」：导出侧的 `history` 是按本批口径过滤过的
+    /// 权威点，`histories` 是整份日志的原样镜像；两者撞车时若听镜像的，页面上会比出
+    /// 一个两边都没说过的数。
+    #[test]
+    fn all_history_merges_other_sources_without_duplicating_this_batch() {
+        let this = HistoryPoint {
+            date: "2026-11-14".into(),
+            platform: Some("浙江".into()),
+            audited: 100,
+            ..Default::default()
+        };
+        let mut d = Data {
+            history: vec![this.clone()],
+            ..Default::default()
+        };
+        // 缺 `histories`（老批次、只给了一份日志）时就是本批那几条。
+        assert_eq!(d.all_history(), vec![this.clone()], "缺字段时退化成单源");
+
+        // 其它源：一条撞车（同源同日，读数故意不同），一条新的，一条身份未知。
+        let clash = HistoryPoint {
+            audited: 999,
+            ..this.clone()
+        };
+        let other = HistoryPoint {
+            date: "2026-11-14".into(),
+            platform: Some("赛事".into()),
+            audited: 80,
+            ..Default::default()
+        };
+        let unknown = HistoryPoint {
+            date: "2026-11-14".into(),
+            platform: None,
+            audited: 7,
+            ..Default::default()
+        };
+        d.histories.insert("浙江".into(), vec![clash]);
+        d.histories
+            .insert("赛事".into(), vec![other.clone(), unknown.clone()]);
+
+        let all = d.all_history();
+        assert_eq!(all.len(), 3, "撞车的那条要丢：{all:?}");
+        assert_eq!(
+            all[0], this,
+            "本批那条排第一，读数是本批的（999 是镜像里的）"
+        );
+        assert!(all.contains(&other));
+        assert!(
+            all.contains(&unknown),
+            "身份未知的点自己算一条，不并进任何源"
+        );
+    }
+
+    /// `histories` 能从 JSON 读出来，键是源名。
+    #[test]
+    fn histories_deserialize_by_source_name() {
+        let d = parse_uploaded_data(
+            r#"{"datasets":[],"history":[{"date":"2026-11-14","platform":"浙江","audited":10}],
+                "histories":{"赛事":[{"date":"2026-11-14","platform":"赛事","audited":8}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(d.history.len(), 1);
+        assert_eq!(d.history[0].platform.as_deref(), Some("浙江"));
+        let hz = d.histories.get("赛事").expect("按源名分组");
+        assert_eq!(hz.len(), 1);
+        assert_eq!(hz[0].audited, 8);
+        assert_eq!(d.all_history().len(), 2);
     }
 }

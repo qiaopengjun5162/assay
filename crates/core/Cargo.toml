@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+# 纯判定层（字段分类 / 阈值 / 问题分 / 清单闭包 / 脱敏）。这个 crate 必须能编到
+# wasm32，所以它不引 ureq / tar / flate2；本 crate 整体 re-export 它的模块，
+# 所以 `assay_core::{checks, scoring, ...}` 的路径对下游一个都没变。
+assay-judge = { path = "../judge" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

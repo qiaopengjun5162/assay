@@ -36,14 +36,25 @@ from typing import Callable
 # ── 规则数据 ──────────────────────────────────────────────────
 
 #: 允许的内部依赖边。键是 crate 目录，值是它能依赖的 crate 目录集合。
+#:
+#: `judge` 是纯判定层（字段分类 / 阈值 / 问题分 / 清单闭包 / 脱敏），不引
+#: ureq / tar / flate2，所以能编到 `wasm32-unknown-unknown`——浏览器实时判定
+#: 要现场跑完整条判定链，而 `core` 带着阻塞式 HTTP 与 `std::thread`，编不进去。
+#: `core` 整体 re-export `judge` 的模块，所以下游路径一个都没变。
 ALLOWED_EDGES: dict[str, set[str]] = {
-    "crates/core": set(),
+    "crates/judge": set(),
+    "crates/core": {"crates/judge"},
     "crates/cli": {"crates/core"},
-    "crates/web": set(),
+    # 前端依赖 judge（纯判定子集）：实时模式要在浏览器里现场跑判定链与表格指纹，
+    # 前端另写一遍不会编译报错，只会让同一个平台在两条链上给出不同结论——
+    # 而产物门禁验的全是存证那一侧，验不到实时侧。
+    # 仍**不许**依赖 core（带 ureq / std::thread，编不到 wasm），见 check_web_independence。
+    "crates/web": {"crates/judge"},
     "crates/api": {"crates/core"},
 }
 
 #: 必须是纯函数的模块（文件名去扩展名），值与理由一起打印，红的时候人能看懂。
+#: 物理上住在 `crates/judge/src/`（`core` 只 re-export）。
 PURE_MODULES: dict[str, str] = {
     "matrix": "矩阵解析",
     "scoring": "字段分类与问题分（不变量 1）",
@@ -51,7 +62,26 @@ PURE_MODULES: dict[str, str] = {
     "util": "纯工具",
     "checks": "阈值与权重登记表（不变量 10）",
     "bundle": "产物清单与闭包判定（不变量 12）",
+    # 指纹搬进来是因为实时模式要在浏览器里当场算它（整响应字节不可复现，
+    # 实时与存证唯一可比的口径就是这张表，见 D122）。它引 `sha2` 与 `serde_json`，
+    # 两者都编得到 wasm；真正的风险是格式被改，所以纯度门禁之外还有 golden 测试。
+    "fingerprint": "样例表格指纹（不变量 2）",
+    # 平台响应 → 判定输入的纯解析。实时模式要在浏览器里解析同一份响应，与存证走
+    # 同一份实现——两套解析不会报错，只会让同一个平台在两条链上给出不同结论。
+    # 取数（根地址 / 端点 / Referer / User-Agent）刻意不搬：它们由
+    # `scripts/check-proxy-parity.py` 与代理白名单逐字对账，留在 `assay-core`。
+    "source": "源契约与跨平台纯函数（CatalogSource / DatasetMeta / 拼页 / 单元格口径）",
+    "zj": "浙江平台响应形状",
+    "hzdata": "赛事 hzdata 响应形状",
+    # 判定输入 → `Dataset` 的测量（空值率 / 整列全空 / 缺失与多余字段 / 声明来源优先级）。
+    # 搬进来是因为实时模式要在浏览器里对同一条数据算出同一份条目：前端另写一遍
+    # 不会编译报错，只会让同一个平台在两条链上给出不同结论，而产物门禁只看存证那一侧。
+    "measure": "样例表 → 判定字段（不变量 1 / 10 的同一份实现）",
 }
+
+#: 纯函数模块的源码目录。`core/src/util.rs` 只剩 `now_iso8601` 与
+#: `parallel_fill`（两者都上不了 wasm），但仍要在纯模块清单里被扫一遍。
+PURE_MODULE_DIRS = ("crates/judge/src", "crates/core/src")
 
 #: 纯函数模块里不允许出现的路径。匹配的是源码，不含注释与字符串。
 FORBIDDEN_IN_PURE = (
@@ -68,7 +98,7 @@ DEP_TABLES = {"dependencies", "dev-dependencies", "build-dependencies"}
 #: 判定事实的唯一构造入口所在文件。`fires_core` 只吃 `PureFacts`，而
 #: `PureFacts` 只能由 `Facts` 派生——所以 `Facts` 的构造必须收敛到这一处，
 #: 否则同一批数据在不同调用路径上会被喂进不同的事实习，结论不再由数据决定。
-FACTS_HOME = "crates/core/src/checks.rs"
+FACTS_HOME = "crates/judge/src/checks.rs"
 
 #: 已登记的只读消费点：它们只是调用唯一构造入口 `Facts::of`，把数据集原样
 #: 交给 `schema_mismatch` / `fires`，没有手拼任何字段。按「文件 + 去掉首尾
@@ -81,9 +111,7 @@ FACTS_REGISTERED_CALLS: dict[str, frozenset[str]] = {
             "if crate::checks::schema_mismatch(&crate::checks::Facts::of(i)) {",
         }
     ),
-    "crates/cli/src/commands.rs": frozenset(
-        {"let facts = checks::Facts::of(d);"}
-    ),
+    "crates/cli/src/commands.rs": frozenset({"let facts = checks::Facts::of(d);"}),
     # 唯一一条「没有基准日」的退路：整批都没有更新时间时才走这里，交出去的
     # 就是数据集本身，没有手拼任何字段。只要有更新时间就必走 `with_catalog`，
     # 而那条分支拿不到本批 `run.json` 会直接报错（不变量 4）。
@@ -101,7 +129,13 @@ FACTS_PATTERNS = (
 # 里面的代码归那个分支管，不算本仓库的边界。漏掉它会在主工作区跑门禁时把
 # 别人分支的越界代码算到自己头上——CI 全新 checkout 不受影响，只有本地会红。
 EXCLUDED_DIR_PARTS = {
-    "target", "dist", "vendor", ".workbuddy", ".git", "node_modules", ".worktrees",
+    "target",
+    "dist",
+    "vendor",
+    ".workbuddy",
+    ".git",
+    "node_modules",
+    ".worktrees",
 }
 
 Violation = tuple[str, str]  # (位置, 人话说明)
@@ -252,14 +286,24 @@ def _normalize(path: Path) -> str:
 def check_pure_modules(root: Path) -> list[Violation]:
     bad: list[Violation] = []
     for module, why in PURE_MODULES.items():
-        src = root / "crates/core/src" / f"{module}.rs"
-        if not src.exists():
-            bad.append((str(src), f"{why}：文件不在了，登记表该更新"))
+        # 每个纯模块在两个目录里最多各有一份：`judge` 是实现，`core` 可能是
+        # 留在本地的尾巴（`util` 就是这样）。两份都扫，缺了任何一份都不算红——
+        # 只在一个目录里找的话，`core/src/util.rs` 那个尾巴就没人守了。
+        found = [root / d / f"{module}.rs" for d in PURE_MODULE_DIRS]
+        found = [p for p in found if p.exists()]
+        if not found:
+            bad.append(
+                (
+                    f"crates/{{judge,core}}/src/{module}.rs",
+                    f"{why}：文件不在了，登记表该更新",
+                )
+            )
             continue
-        code = strip_comments(src.read_text(encoding="utf-8"))
-        for token in FORBIDDEN_IN_PURE:
-            if token in code:
-                bad.append((str(src.relative_to(root)), f"{why} 里出现了 {token}"))
+        for src in found:
+            code = strip_comments(src.read_text(encoding="utf-8"))
+            for token in FORBIDDEN_IN_PURE:
+                if token in code:
+                    bad.append((str(src.relative_to(root)), f"{why} 里出现了 {token}"))
     return bad
 
 
@@ -275,8 +319,9 @@ def check_web_independence(root: Path) -> list[Violation]:
                 bad.append(
                     (
                         str(rs.relative_to(root)),
-                        f"引用了 {token}：前端刻意不依赖 core，"
-                        "阈值请用 scripts/check-thresholds.sh 对齐两处文本",
+                        f"引用了 {token}：前端刻意不依赖 core"
+                        "（core 带 ureq / std::thread，编不到 wasm）。"
+                        "判定与阈值请从 assay-judge 取——ALLOWED_EDGES 只放行那一条边。",
                     )
                 )
     return bad
@@ -441,7 +486,9 @@ def check_facts_construction(root: Path) -> list[Violation]:
             for pattern, why in FACTS_PATTERNS:
                 if not pattern.search(code_line):
                     continue
-                original = src_lines[lineno - 1].strip() if lineno - 1 < len(src_lines) else ""
+                original = (
+                    src_lines[lineno - 1].strip() if lineno - 1 < len(src_lines) else ""
+                )
                 if original in allowed:
                     continue
                 bad.append(
@@ -475,11 +522,16 @@ def _fixture(root: Path) -> None:
     """一个边界成立的迷你仓库。"""
     _write(
         root / "Cargo.toml",
-        '[workspace]\nmembers = ["crates/core", "crates/web"]\n',
+        '[workspace]\nmembers = ["crates/judge", "crates/core", "crates/web"]\n',
+    )
+    _write(
+        root / "crates/judge/Cargo.toml",
+        '[package]\nname = "assay-judge"\nversion = "0.0.0"\n',
     )
     _write(
         root / "crates/core/Cargo.toml",
-        '[package]\nname = "assay-core"\nversion = "0.0.0"\n',
+        '[package]\nname = "assay-core"\nversion = "0.0.0"\n'
+        '[dependencies]\nassay-judge = { path = "../judge" }\n',
     )
     _write(
         root / "crates/cli/Cargo.toml",
@@ -495,17 +547,20 @@ def _fixture(root: Path) -> None:
         '[package]\nname = "assay-api"\nversion = "0.0.0"\n'
         '[dependencies]\nassay-core = { path = "../core" }\n',
     )
+    # 纯判定模块住在 judge；core 只 re-export（真实仓库里 core/src/util.rs 还留
+    # 了两个上不了 wasm 的函数，所以两个目录都摆一份，验证两处都被扫到）。
     for module in PURE_MODULES:
-        _write(root / f"crates/core/src/{module}.rs", "pub fn f() -> u8 { 1 }\n")
+        _write(root / f"crates/judge/src/{module}.rs", "pub fn f() -> u8 { 1 }\n")
+    _write(root / "crates/core/src/util.rs", "pub fn f() -> u8 { 1 }\n")
     # 注释里提到 ureq 是正当的：核心 crate 确实带网络依赖，文档要解释这件事。
     _write(
-        root / "crates/core/src/checks.rs",
+        root / "crates/judge/src/checks.rs",
         "//! core 带 ureq 等网络依赖，前端因此不共享本 crate。\n"
         "pub fn f() -> u8 { 1 }\n",
     )
     # 字符串字面量里的 `//` 不能被当成注释截断。
     _write(
-        root / "crates/core/src/scoring.rs",
+        root / "crates/judge/src/scoring.rs",
         'pub fn f() -> &\'static str { "https://example.com/x" }\n',
     )
     _write(root / "crates/web/src/app.rs", "pub fn view() -> u8 { 0 }\n")
@@ -560,9 +615,19 @@ def selftest() -> int:
         "依赖了 crates/core",
     )
     case(
+        "judge 反向依赖 core",
+        lambda r: _write(
+            r / "crates/judge/Cargo.toml",
+            '[package]\nname = "assay-judge"\nversion = "0.0.0"\n'
+            '[dependencies]\nassay-core = { path = "../core" }\n',
+        ),
+        True,
+        "依赖了 crates/core",
+    )
+    case(
         "纯函数模块读文件",
         lambda r: _write(
-            r / "crates/core/src/scoring.rs",
+            r / "crates/judge/src/scoring.rs",
             'pub fn f() -> String { std::fs::read_to_string("x").unwrap() }\n',
         ),
         True,
@@ -571,11 +636,20 @@ def selftest() -> int:
     case(
         "纯函数模块起子进程",
         lambda r: _write(
-            r / "crates/core/src/guard.rs",
+            r / "crates/judge/src/guard.rs",
             'pub fn f() { std::process::Command::new("lean"); }\n',
         ),
         True,
         "std::process",
+    )
+    case(
+        "core 里留下的纯模块尾巴读文件",
+        lambda r: _write(
+            r / "crates/core/src/util.rs",
+            'pub fn f() -> String { std::fs::read_to_string("x").unwrap() }\n',
+        ),
+        True,
+        "std::fs",
     )
     case(
         "前端直接引用 core 符号",
@@ -599,7 +673,7 @@ def selftest() -> int:
     case(
         "非 checks.rs 手拼 Facts 字面量",
         lambda r: _write(
-            r / "crates/core/src/scoring.rs",
+            r / "crates/judge/src/scoring.rs",
             "pub fn f(d: &D) -> F { Facts { d, update_time: None } }\n",
         ),
         True,
@@ -608,7 +682,7 @@ def selftest() -> int:
     case(
         "非 checks.rs 调用 Facts::of",
         lambda r: _write(
-            r / "crates/core/src/guard.rs",
+            r / "crates/judge/src/guard.rs",
             "pub fn f(d: &D) { let _ = crate::checks::Facts::of(d); }\n",
         ),
         True,
@@ -657,7 +731,9 @@ def selftest() -> int:
     if failures:
         print(f"\n自测失败：{failures} 个场景没有按预期反应", file=sys.stderr)
         return 1
-    print(f"自测通过：{len(scenarios)} 个场景（含 {len(scenarios) - 1} 种越界）都按预期反应")
+    print(
+        f"自测通过：{len(scenarios)} 个场景（含 {len(scenarios) - 1} 种越界）都按预期反应"
+    )
     return 0
 
 

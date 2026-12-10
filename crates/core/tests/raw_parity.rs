@@ -16,7 +16,7 @@
 //!
 //! ## 自证「改一个解析分支必须红」
 //!
-//! 临时把 `crates/core/src/raw_table.rs` 里 `encode` 的
+//! 临时把 `crates/judge/src/raw_table.rs` 里 `encode` 的
 //! `table.iter().skip(1)` 改成 `skip(2)`（快照丢掉第一条数据行），再跑
 //! `cargo nextest run -p assay-core --test raw_parity`：下面的
 //! `assert_eq!(direct, snapshot)` 会立刻红。改回来即绿。这条实验实际做过一次，

@@ -589,8 +589,9 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 10. **不要引入 Python 运行时依赖。** 仓库目标是全 Rust；脚本只允许 bash（`ci/`）。
 11. **前端只读。** WASM 只 GET `data.json`，不写、不调平台接口。
 12. **CI 不访问政府网站。** 只用 `fixtures/` 与单测。
-13. **新增 `crates/core/src/*.rs` 必须显式决定去留**：进 `.cargo/mutants.toml` 的
-    `examine_globs`，或在 `scripts/check-mutants.py` 的 `EXCLUDED` 里写理由（≥ 12 字，
+13. **新增 `crates/judge/src/*.rs` 与 `crates/core/src/*.rs` 必须显式决定去留**：进
+    `.cargo/mutants.toml` 的 `examine_globs`，或在 `scripts/check-mutants.py` 的 `EXCLUDED`
+    里写理由（≥ 12 字，
     要回答「漏掉这里会怎样」）。不决定就红——变异门禁守的是「测试集够不够硬」，
     新模块悄悄绕过它，等于给门禁开了个后门。2026-12-05 `ui.rs` 就是这么被拦下的。
 14. **`just check` 不是全部 CI。** `lint-docs`（markdownlint）、`mutants`、`coverage`
@@ -603,20 +604,20 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 接口 / 重试 / 编码 | `crates/core/src/api.rs` |
 | 体检逻辑 / 续跑 / 目录快照 | `crates/core/src/audit.rs` |
 | 两份产物对照 | `crates/core/src/diff.rs` |
-| 字段分类 / 评分 | `crates/core/src/scoring.rs` |
-| 空值统计 | `crates/core/src/matrix.rs` |
+| 字段分类 / 评分 | `crates/judge/src/scoring.rs` |
+| 空值统计 | `crates/judge/src/matrix.rs` |
 | Lean 文本 | `crates/core/src/lean.rs` |
 | 证明编排 / 调 lean | `crates/core/src/proof.rs` |
 | 证据包 / 哈希 | `crates/core/src/evidence.rs` |
 | 聚合 / 数据集目录 / 滞后天数 | `crates/core/src/aggregate.rs` |
-| 检查项（GB/T 36344 十项） | `crates/core/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
+| 检查项（GB/T 36344 十项） | `crates/judge/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
 | 正文数字的出处 | `scripts/check-claims.py`（标注就在 `docs/SUBMISSION.md` 正文里） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
 | 术语 / 中文写作门禁 | `scripts/check-terms.py`、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
 | 前端 JSON | `crates/core/src/export.rs` |
 | 单数据集报告 | `crates/core/src/single.rs` |
 | 解释层 / 重试 | `crates/core/src/explain.rs` |
-| 数字护栏 | `crates/core/src/guard.rs` |
+| 数字护栏 | `crates/judge/src/guard.rs` |
 | 周度漂移 / 阈值 | `crates/core/src/drift.rs`（口径见 `docs/audit/README.md`） |
 | 命令入口 | `crates/cli/src/main.rs` |
 | 前端视图 | `crates/web/src/app.rs` |

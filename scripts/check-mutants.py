@@ -13,7 +13,8 @@
    新代码没断言 → 新增的存活不在白名单里 → 红。
 3. **白名单不过期**：条目对应的变异体已经被杀死时必须删掉那行，
    否则清单会变成「历史上曾经允许过」的垃圾场。
-4. **取样范围没有漏洞**：`crates/core/src` 下每个文件都必须被显式决定
+4. **取样范围没有漏洞**：`crates/judge/src` 与 `crates/core/src` 下每个文件
+   都必须被显式决定
    ——要么在 `examine_globs` 里，要么在下面的 `EXCLUDED` 里写明理由。
    新增一个判定模块而不管它，门禁直接红。
    同时，**登记本身必须带理由**：只写文件名（或理由短到没有信息量）
@@ -297,7 +298,7 @@ def registration_reasons(root: Path, declared: list[str]) -> list[str]:
     problems: list[str] = []
 
     for name, reason in EXCLUDED.items():
-        p = reason_problem(f"crates/core/src/{name}", reason, "EXCLUDED")
+        p = reason_problem(f"EXCLUDED[{name}]", reason, "EXCLUDED")
         if p:
             problems.append(p)
 
@@ -360,16 +361,24 @@ def in_scope(root: Path) -> tuple[set[str], list[str]]:
     scoped = {Path(g).name for g in globs}
 
     problems: list[str] = []
-    actual = {p.name for p in (root / "crates/core/src").glob("*.rs")}
+    # 判定逻辑拆到 `crates/judge/src` 之后，“每个文件都必须有去留”要扫两个目录。
+    # 只扫 core 的话，judge 里新增的模块会没人管——而那里现在装的是阈值与评分。
+    actual = {
+        p.name
+        for d in ("crates/judge/src", "crates/core/src")
+        for p in (root / d).glob("*.rs")
+    }
     for name in sorted(actual - scoped - set(EXCLUDED)):
         problems.append(
-            f"crates/core/src/{name} 既不在 examine_globs 也不在 EXCLUDED："
+            f"{name}（judge/src 或 core/src）既不在 examine_globs 也不在 EXCLUDED："
             "新模块要不要进变异门禁必须显式决定"
         )
     for name in sorted(scoped & set(EXCLUDED)):
-        problems.append(f"crates/core/src/{name} 同时出现在 examine_globs 和 EXCLUDED")
+        problems.append(f"{name} 同时出现在 examine_globs 和 EXCLUDED")
     for name in sorted(scoped - actual):
-        problems.append(f"examine_globs 里的 {name} 不存在于 crates/core/src")
+        problems.append(
+            f"examine_globs 里的 {name} 不存在于 crates/judge/src 或 crates/core/src"
+        )
 
     # 去留决定有了，还必须写清「为什么」。没有理由的登记 = 默认放行。
     problems.extend(registration_reasons(root, globs))
@@ -688,7 +697,9 @@ def selftest() -> int:
             dup = [f for f in FLAGS if cmd.count(f) > 1]
             if dup:
                 failures += 1
-                print(f"  FAIL 参数重复：{label} 里 {dup} 出现了不止一次 → {' '.join(cmd)}")
+                print(
+                    f"  FAIL 参数重复：{label} 里 {dup} 出现了不止一次 → {' '.join(cmd)}"
+                )
                 continue
             if got == str(MIN_TEST_TIMEOUT) and shard_ok:
                 print(f"  OK   超时下限（{label}：--minimum-test-timeout {got}）")
@@ -733,7 +744,6 @@ def mutants_cmd(
     if jobs:
         cmd += ["--jobs", jobs]
     return cmd
-
 
 
 def shard_cmd(k: int, n: int, jobs: str) -> list[str]:

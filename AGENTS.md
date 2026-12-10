@@ -31,9 +31,11 @@
 
 | 路径 | 是什么 | 改它的风险 |
 |---|---|---|
-| `crates/core/` | 判定链：取数、哈希、`scoring`、`checks`、证据 | 口径唯一实现，改动要配额对与 D 条目 |
+| `crates/judge/` | 纯判定层：`scoring` / `checks` / `matrix` / `guard` / `bundle` / `raw_table` / `redact` / `policy` / `admission` + 纯 `util` | 不碰 IO，所以能编到 wasm；口径唯一实现，改动要配额对与 D 条目 |
+| `crates/core/` | 取数、哈希、证据、聚合、导出；整体 re-export `judge` 的模块 | 下游路径 `assay_core::{checks, scoring, …}` 不变，但物理文件在 judge——搜代码要搜两个目录 |
 | `crates/cli/` | 参数解析与编排 | 只解析与调用，业务落 core |
 | `crates/api/` | 只读查询后端 | 依赖 core，反向不成立 |
+| `proxy/` | Cloudflare Workers 字节透传代理：补浏览器发不出的 `Referer` / `User-Agent` + 加 CORS | **不许碰字节**（不变量 16）；白名单与两个适配器逐字对齐（`check-proxy-parity` 守） |
 | `crates/web/src/charts`、`select`、`format`、`util` 类 | 前端纯函数层 | 必须 native 可单测，不碰 DOM |
 | `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只 GET 静态文件；字段同步 `export.rs`/`model.rs` |
 | `crates/web/style/` | 按所有权拆开的样式表 | 只用自己的文件；颜色与间距一律 token |
@@ -87,6 +89,8 @@
    唯一定义在 `evidence.rs::EVIDENCE_SPLIT`；浏览器重算、复制命令、线上终检三份副本
    由 `check-evidence-marker` 守逐字一致，见 D57。
 4. **基准日取自本批 `run.json`，不是仓库常量**：读 `capturedAt`，保证同一批重跑结论逐字相同；换批次基准日跟着换，不读系统时间，也不退回写死的常量。见 D101。
+   本条只管**存证批次**。实时侧没有批次，基准日是读者点「实时核验」那一天的本地日期
+   （`platform::clock::today`，全站唯一读系统日期处，判定链不读时钟），见 D127。
 5. **报告、证明、证据同一选择口径**（`has_preview == 1` + `score` 降序 + 截前 N）。
    唯一实现是 `scoring::pick_top`，证据 / 报告 / 证明 / AI 解读四处调用它，
    `check-invariants` 的 `unique` 禁止再写第二遍筛选。**报告集合 == 证据集合**（500/500）；
@@ -130,15 +134,26 @@
     一份；`fixture` / `news` / `csv` 三个本地源都复用同一份 `raw_table` 契约，
     `rows_from_raw(preview_raw())` 必须与 `rows()` 逐字节相同（`source_contract` 守）。
     再来一份 CSV 解析器或快照编码会让「证明的对象」与「存证的对象」悄悄分叉。
+16. **实时取数代理不碰字节**：`proxy/src/index.js` 只做字节透传——不解析、不重序列化、
+    不缓存、不解码路径。浏览器现场算哈希的对象正是它转过来的那串字节，代理碰过一次，
+    实时算的哈希就没有意义。禁项（`JSON.parse` / `JSON.stringify` / `.json()` /
+    `.text()` / `decodeURIComponent` / `caches.`）由 `check-proxy-parity` 扫，注释里
+    的出现不算；它同时核代理与两个适配器的根地址 / `Referer` / `User-Agent` / 路径
+    白名单逐字一致。见 D122。
 
 ## 分层边界
 
 > 由 `just check-arch` 机器核对（`scripts/check-architecture.py`）。
 > 它能证明的是「边界没被越过」，不能证明「分层设计得好」。
 
-- 纯判定模块（`matrix` / `scoring` / `guard` / `util` / `checks`）不 import 文件、进程、网络、
-  环境变量与标准 IO——同样输入必须给同样答案。`lean` 不在这份清单里：它要起 `lean`
-  子进程，那是它的职责；除此之外它也不读盘。
+- 纯判定模块（`matrix` / `scoring` / `guard` / `util` / `checks` / `bundle`）不 import 文件、
+  进程、网络、环境变量与标准 IO——同样输入必须给同样答案。`lean` 不在这份清单里：它要起
+  `lean` 子进程，那是它的职责；除此之外它也不读盘。
+- `crates/judge` 不依赖任何内部 crate；`core` / `web` 依赖它，反向不成立。它存在的理由是
+  浏览器：实时模式下页面要现场跑完整条判定链，而 `core` 带着 `ureq`（阻塞式 HTTP）与
+  `std::thread`（`parallel_fill`），两者都编不到 `wasm32-unknown-unknown`。
+  `core/src/util.rs` 只剩 `now_iso8601`（`SystemTime::now()` 在 wasm 上 panic）与
+  `parallel_fill`（wasm 没线程），其余纯函数全在 `judge::util` 并 re-export 回来。
 - IO 通过 `CatalogSource` trait 与显式路径参数注入，CI 用 `tests/pipeline.rs` 的假平台。
 - `crates/cli/src/main.rs` 只解析参数、编排调用；业务逻辑落在 core。
 - `crates/web` 只 GET 静态文件。新增前端字段时同步 `export.rs` 与 `model.rs`。

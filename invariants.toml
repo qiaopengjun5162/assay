@@ -26,7 +26,7 @@ id = 1
 title = "字段分类只有一处实现"
 kind = "auto"
 gates = ["test"]
-witness = ["crates/core/src/scoring.rs"]
+witness = ["crates/judge/src/scoring.rs"]
 unique = ["fn classify("]
 
 [[invariant]]
@@ -35,9 +35,13 @@ title = "证明对象 = 存证对象"
 kind = "auto"
 gates = ["test"]
 witness = [
-  "crates/core/src/proof.rs::fingerprint",
+  "crates/judge/src/fingerprint.rs::fingerprint",
   "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
 ]
+# 序列化格式（逗号 + 空格，Python `json.dumps` 的形状）只允许一份实现。
+# 再来一份不会让任何编译或现有测试红，只会让「实时算的指纹」与「存证的指纹」
+# 静默分叉，而分叉的表现是证明与证据对不上——排查起来像数据问题。见 D122。
+unique = ["fn python_json("]
 
 [[invariant]]
 id = 3
@@ -60,6 +64,11 @@ gates = ["test"]
 witness = ["crates/core/src/aggregate.rs"]
 # 读基准日只有 `base_date_of` 一处：同一批必须拿到同一天，但不同批可以不同天。
 # 反例测试钉住三件事：跨批跟着变、同批逐字可复现、缺基准日直接拒绝而不是猜。
+#
+# 边界：本条只管**存证批次**。实时侧没有批次，基准日是读者点击那一天的本地日期
+# （`crates/web/src/platform/clock.rs::today`），判定链不读时钟——基准日由调用方传进去。
+# 所以 `unique` 只守 `base_date_of`；`clock.rs` 复用 `civil_from_days`（不变量 14），
+# 不写第二份公历算法。见 D127。
 unique = ["fn base_date_of"]
 
 [[invariant]]
@@ -70,7 +79,7 @@ kind = "auto"
 # 选择规则只有 scoring::pick_top 一份，四处调用；unique 禁止再写第二遍筛选。
 gates = ["verify-reports", "test"]
 witness = [
-  "crates/core/src/scoring.rs::pick_top",
+  "crates/judge/src/scoring.rs::pick_top",
   "crates/core/src/evidence.rs::capture_top",
   "crates/core/src/single.rs::verify_reports",
   "crates/core/src/single.rs::render_top_with_evidence",
@@ -91,7 +100,7 @@ why = """
 查不到「有人把空值率的口径悄悄解释成准确性」。判据本身会给出虚假的安全感。
 """
 review = """
-改页面的六维体检、改 `checks.rs` 的维度文案、改解读 prompt 时人工核对：
+改页面的六维体检、改 `judge/src/checks.rs` 的维度文案、改解读 prompt 时人工核对：
 准确性一栏只能是「不评价」，不能有分数，也不能用措辞暗示「准确」。
 """
 
@@ -131,7 +140,7 @@ id = 10
 title = "阈值与权重只在 `checks.rs` 出现一次"
 kind = "auto"
 gates = ["check-thresholds"]
-witness = ["scripts/check-thresholds.sh", "crates/core/src/checks.rs"]
+witness = ["scripts/check-thresholds.sh", "crates/judge/src/checks.rs"]
 
 [[invariant]]
 id = 11
@@ -148,7 +157,7 @@ id = 12
 title = "发布产物与清单一一对应"
 kind = "auto"
 gates = ["verify-bundle"]
-witness = ["crates/core/src/bundle.rs::check", "web/manifest.json"]
+witness = ["crates/judge/src/bundle.rs::check", "web/manifest.json"]
 
 [[invariant]]
 id = 13
@@ -158,7 +167,7 @@ kind = "auto"
 # 它看不见。前端 report_path 是规则副本，改 core 时它不会编译失败。
 gates = ["check-safe-id"]
 witness = [
-  "crates/core/src/util.rs::safe_id",
+  "crates/judge/src/util.rs::safe_id",
   "crates/web/src/model.rs::report_path",
   "scripts/check-safe-id.sh",
 ]
@@ -173,9 +182,9 @@ kind = "auto"
 # 两份逐字相同的实现不会编译报错，产物门禁也只看结果集合，看不出算法分叉。
 gates = ["test"]
 witness = [
-  "crates/core/src/util.rs::days_from_civil",
+  "crates/judge/src/util.rs::days_from_civil",
   "crates/core/src/aggregate.rs::days_between",
-  "crates/core/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
+  "crates/judge/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
   "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
 ]
 # Hinnant 算法的特征行，全仓只允许出现一次。
@@ -190,8 +199,19 @@ kind = "auto"
 # source_contract 逐源核 rows 与 rows_from_raw(preview_raw) 是否同源。
 gates = ["test"]
 witness = [
-  "crates/core/src/raw_table.rs::encode",
+  "crates/judge/src/raw_table.rs::encode",
   "crates/core/src/csv_source.rs::parse_csv",
   "crates/core/tests/source_contract.rs::csv_table_case",
 ]
 unique = ["fn parse_csv(", "pub fn encode(table:"]
+
+[[invariant]]
+id = 16
+title = "实时取数代理不碰字节"
+kind = "auto"
+# 浏览器现场算哈希的对象正是代理转过来的字节；代理解析或重序列化一次，实时哈希与
+# 存证哈希就再也对不上。禁项扫描跳过注释——源码里满是「不解析 JSON」这类句子，
+# 扫到它们等于让门禁天天误报。同一道门禁还核代理与两个适配器的根地址 / Referer /
+# User-Agent / 路径白名单是否逐字一致（漂移了不会报错，只会静默给出不可比的字节）。
+gates = ["check-proxy-parity"]
+witness = ["proxy/src/index.js", "scripts/check-proxy-parity.py"]

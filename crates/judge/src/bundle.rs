@@ -145,7 +145,7 @@ pub fn digest_of(entries: &[Entry]) -> String {
         h.update(e.sha256.as_bytes());
         h.update(b"\n");
     }
-    crate::evidence::hex(&h.finalize())
+    crate::util::hex(&h.finalize())
 }
 
 /// 由路径与内容构造一条登记项。
@@ -155,7 +155,7 @@ pub fn digest_of(entries: &[Entry]) -> String {
 pub fn entry(path: &str, bytes: &[u8]) -> Entry {
     Entry {
         path: normalize_path(path),
-        sha256: crate::evidence::hex(&Sha256::digest(bytes)),
+        sha256: crate::util::hex(&Sha256::digest(bytes)),
         bytes: bytes.len() as u64,
     }
 }
@@ -279,9 +279,9 @@ mod tests {
         // 固定一个手算过的期望值。这条挡的是「把 \t 或 \n 去掉」这类变异——
         // 没有分隔符时不同组合会拼出同一串，聚合哈希就失去区分力。
         let one = build(vec![entry_of("a", "x"), entry_of("b", "y")]);
-        let sha_a = crate::evidence::hex(&Sha256::digest(b"x"));
-        let sha_b = crate::evidence::hex(&Sha256::digest(b"y"));
-        let expect = crate::evidence::hex(&Sha256::digest(
+        let sha_a = crate::util::hex(&Sha256::digest(b"x"));
+        let sha_b = crate::util::hex(&Sha256::digest(b"y"));
+        let expect = crate::util::hex(&Sha256::digest(
             format!("a\t{sha_a}\nb\t{sha_b}\n").as_bytes(),
         ));
         assert_eq!(one.digest, expect);

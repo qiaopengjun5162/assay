@@ -11,6 +11,7 @@ pub mod depts;
 pub mod detail;
 pub mod detail_evidence;
 pub mod detail_explain;
+pub mod detail_live;
 pub mod detail_schema;
 pub mod notfound;
 pub mod proof;

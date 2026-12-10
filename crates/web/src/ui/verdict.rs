@@ -25,6 +25,15 @@ pub const SCOPE_NOTE: &str = text::SCOPE_NOTE;
 /// 证据入口的按钮文案。结论必须带一条能当场复核的链接，不能只给一句话。
 pub const EVIDENCE_ACTION: &str = text::EVIDENCE_ACTION;
 
+/// 存证轨的徽标：这一段的数字都落过盘、算过哈希、能逐字节复核。
+///
+/// 与实时面板的「实时·未存证」是一对：同一页上两条轨各带各的，读者才分得清哪句
+/// 能拿去复核。
+pub const STORED_BADGE: &str = text::STORED_BADGE;
+
+/// 「可复核」凭什么：原始响应在证据里、算过 SHA-256、报告印的是同一份哈希。
+pub const STORED_NOTE: &str = text::STORED_NOTE;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +62,9 @@ mod tests {
                 ("NOT_MEASURED", NOT_MEASURED),
                 ("SCOPE_NOTE", SCOPE_NOTE),
                 ("EVIDENCE_ACTION", EVIDENCE_ACTION),
+                // 双轨标注也印在结论卡上，同样不许带评价词。
+                ("STORED_BADGE", STORED_BADGE),
+                ("STORED_NOTE", STORED_NOTE),
             ] {
                 assert!(
                     !value.contains(banned),

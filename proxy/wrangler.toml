@@ -1,0 +1,20 @@
+# 数验 Assay · 实时取数代理的 wrangler 配置。
+#
+# 部署（要 Cloudflare 账号，agent 不代做）：
+#   cd proxy && npx wrangler deploy
+# 本地试：
+#   cd proxy && npx wrangler dev --port 8787
+#
+# 为什么 `compatibility_date` 不用最新：它决定运行时按哪一版行为执行，
+# 写「未来」的日期 wrangler 会拒绝；而这里用到的只有 `fetch` / `Headers` /
+# `Response` 这些基础 API，旧日期一律可用。行为要变时由人显式往前推。
+
+name = "assay-live-proxy"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+[vars]
+# 允许的页面来源，逗号分隔。留空时代码退回同一组默认值
+# （见 src/index.js 的 DEFAULT_ORIGINS）——两处要一起改，
+# `scripts/check-proxy-parity.py` 会核它们一致。
+ALLOWED_ORIGINS = "https://qiaopengjun5162.github.io,http://localhost:8080,http://127.0.0.1:8080"

@@ -26,7 +26,7 @@
 
 ## 涉及模块
 
-例如 `crates/core/src/scoring.rs`、`crates/web/src/app.rs`、`docs/`。
+例如 `crates/judge/src/scoring.rs`、`crates/web/src/app.rs`、`docs/`。
 
 ## 验证命令
 

@@ -2,7 +2,9 @@
 //!
 //! 这是第三个 [`CatalogSource`] 实现，和浙江开放平台、本地 fixture 平级：
 //! 内核（`audit` / `evidence` / `proof`）不认识这个平台的任何字段，
-//! 平台形状的知识全部收在本文件里。换源只改 `--source`，尺子不动。
+//! 平台形状的知识收在 [`assay_judge::hzdata`]——判定搬进 judge 之后 wasm 侧要的
+//! 是同一份解析，留在这里就会有两份。本文件只管 HTTP 取数与转发。
+//! 换源只改 `--source`，尺子不动。
 //!
 //! ## 两个入口，共用一套解析
 //!
@@ -28,6 +30,16 @@
 use crate::api::{CatalogSource, DatasetMeta, DeclaredOrigin};
 use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
+use assay_judge::hzdata::{meta_from_detail, parse_catalog_page};
+use assay_judge::source::assemble_catalog_pages;
+
+/// 样例原始响应 → 表格行，原样转出 judge 的那一份。
+///
+/// `field-baseline` 要拿**与判定同一套**的解析器去读证据里的 `preview.json`
+/// （注释见 `cmd_field_baseline`：「走与判定同一个 preview_rows」）。判定已经搬进
+/// [`assay_judge`]，所以这里转出而不是让 CLI 单独依赖 judge——多一个直接依赖就多一处
+/// 「版本对得上」要人守。
+pub use assay_judge::hzdata::preview_rows;
 use serde_json::Value;
 use std::io::Read;
 use std::time::Duration;
@@ -192,132 +204,9 @@ impl CatalogSource for HzdataSource {
     }
 }
 
-/// 目录页解析（纯函数）。分页字段缺失按 0，单条形状不对就跳过，
-/// 不把整页 100 条一起丢掉——平台脏数据是常态。
-fn parse_catalog_page(v: &Value) -> (usize, usize, Vec<CatalogRecord>) {
-    let total = v["total"].as_u64().unwrap_or(0) as usize;
-    let pages = v["pages"].as_u64().unwrap_or(0) as usize;
-    let recs: Vec<CatalogRecord> = v["records"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|r| {
-                    let id = r["sourceCode"].as_str()?;
-                    Some(CatalogRecord {
-                        id: id.to_string(),
-                        source_name: r["title"].as_str().unwrap_or("").to_string(),
-                        private_dept: r["provider"].as_str().map(str::to_string),
-                        open_type: r["openType"].as_str().map(str::to_string),
-                        // 目录里的 updateCycle 原样透传（含 "-1" 表示不更新），
-                        // 停更判断交给规则层，不在适配器里擅自解释。
-                        update_cycle: r["updateCycle"].as_str().map(str::to_string),
-                        data_size: None,
-                        area_type: r["areaType"].as_str().map(str::to_string),
-                        // 目录没有最后更新时间字段（抓取时间在详情里），
-                        // 这里留空，超期检查在该源上自然跳过，不拿 crawlTime 冒充。
-                        update_time: None,
-                        region_id: r["regionName"].as_str().map(str::to_string),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    (total, pages, recs)
-}
-
-/// 缺页即整批作废（纯函数，单测可构造「第 2 页没抓到」）。
-fn assemble_catalog_pages(
-    slots: Vec<Option<Vec<CatalogRecord>>>,
-    declared_total: usize,
-) -> Result<Vec<CatalogRecord>> {
-    let missing: Vec<usize> = slots
-        .iter()
-        .enumerate()
-        .filter_map(|(i, slot)| slot.is_none().then_some(i + 1))
-        .collect();
-    if !missing.is_empty() {
-        return Err(Error::Other(format!(
-            "目录缺 {} 页（第 {} 页）：整批作废，别拿这份目录跑体检",
-            missing.len(),
-            missing
-                .iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join("、")
-        )));
-    }
-    let mut out = Vec::with_capacity(declared_total);
-    for recs in slots.into_iter().flatten() {
-        out.extend(recs);
-    }
-    Ok(out)
-}
-
-/// 详情响应 → 归一化元信息（纯函数）。
-///
-/// 接口没有独立 `columnList`，声明字段取样例表头（边界见模块文档）。
-/// 说明字数取 `metadata.description`，与其余源口径一致。
-fn meta_from_detail(v: &Value) -> DatasetMeta {
-    let data = &v["resource"]["preview"]["result"]["data"];
-    let columns: Vec<String> = data
-        .as_array()
-        .and_then(|a| a.first())
-        .map(|header| {
-            header
-                .as_array()
-                .map(|cells| cells.iter().map(cell_string).collect())
-                .unwrap_or_default()
-        })
-        .unwrap_or_default();
-    DatasetMeta {
-        columns,
-        has_preview: data.as_array().is_some_and(|a| !a.is_empty()),
-        description_len: v["metadata"]["description"]
-            .as_str()
-            .unwrap_or("")
-            .chars()
-            .count(),
-    }
-}
-
-/// 详情响应 → 样例表格，第一行是表头（纯函数，与浙江 `preview_rows` 同契约）。
-pub fn preview_rows(v: &Value) -> Vec<Vec<String>> {
-    v["resource"]["preview"]["result"]["data"]
-        .as_array()
-        .map(|rows| {
-            rows.iter()
-                .map(|r| {
-                    r.as_array()
-                        .map(|cells| cells.iter().map(cell_string).collect())
-                        .unwrap_or_default()
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn cell_string(c: &Value) -> String {
-    match c {
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 真实接口返回形状的精简样本（字段齐全 + 一条脏记录）。
-    const CATALOG: &str = r#"{
-        "success": true, "page": 1, "size": 100, "total": 23897, "pages": 239,
-        "records": [
-            {"sourceCode":"S330000TAB0220210528000532","title":"数字政府-出口通关时长信息",
-             "provider":"省政府机构/省政府办公厅","openType":"B","updateCycle":"-1",
-             "regionName":"浙江省","dataCount":122,"crawlStatus":"success"},
-            {"crawlStatus":"failed"}
-        ]
-    }"#;
 
     const DETAIL: &str = r#"{
         "success": true, "sourceCode": "S330000TAB0220210528000532",
@@ -331,30 +220,6 @@ mod tests {
             ]}}
         }
     }"#;
-
-    #[test]
-    fn catalog_page_maps_real_shape_and_skips_dirty_record() {
-        let v: Value = serde_json::from_str(CATALOG).unwrap();
-        let (total, pages, recs) = parse_catalog_page(&v);
-        assert_eq!((total, pages), (23897, 239));
-        assert_eq!(recs.len(), 1, "缺 sourceCode 的脏记录跳过，不整页作废");
-        assert_eq!(recs[0].id, "S330000TAB0220210528000532");
-        assert_eq!(recs[0].source_name, "数字政府-出口通关时长信息");
-        assert_eq!(
-            recs[0].private_dept.as_deref(),
-            Some("省政府机构/省政府办公厅")
-        );
-        assert_eq!(recs[0].open_type.as_deref(), Some("B"));
-        assert_eq!(recs[0].update_cycle.as_deref(), Some("-1"));
-        assert_eq!(recs[0].region_id.as_deref(), Some("浙江省"));
-        assert_eq!(recs[0].update_time, None, "不拿 crawlTime 冒充更新时间");
-    }
-
-    #[test]
-    fn catalog_page_tolerates_missing_pagination() {
-        let (total, pages, recs) = parse_catalog_page(&serde_json::json!({}));
-        assert_eq!((total, pages, recs.len()), (0, 0, 0));
-    }
 
     #[test]
     fn declared_fields_only_present_when_baseline_attached() {
@@ -384,37 +249,6 @@ mod tests {
             DeclaredOrigin::SampleHeader,
             "origin 描述的是回退路径，不随基准变化"
         );
-    }
-
-    #[test]
-    fn missing_page_voids_the_whole_catalog() {
-        let one = vec![CatalogRecord {
-            id: "x".into(),
-            ..Default::default()
-        }];
-        let err = assemble_catalog_pages(vec![Some(one.clone()), None, Some(one.clone())], 3)
-            .unwrap_err();
-        assert!(err.to_string().contains("第 2 页"));
-        assert!(assemble_catalog_pages(vec![Some(one)], 1).is_ok());
-    }
-
-    #[test]
-    fn detail_rows_keep_header_and_every_data_row() {
-        let v: Value = serde_json::from_str(DETAIL).unwrap();
-        let table = preview_rows(&v);
-        assert_eq!(table.len(), 4, "表头 1 行 + 数据 3 行");
-        assert_eq!(table[0].len(), 6);
-        assert_eq!(table[3][2], "", "空值保留成空串，供空值率统计");
-    }
-
-    #[test]
-    fn meta_uses_sample_header_and_description_len() {
-        let v: Value = serde_json::from_str(DETAIL).unwrap();
-        let m = meta_from_detail(&v);
-        assert_eq!(m.columns.len(), 6);
-        assert_eq!(m.columns[0], "序号");
-        assert!(m.has_preview);
-        assert_eq!(m.description_len, 6, "『一段说明文字』共 6 字");
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub fn ruleset_fingerprint(ruleset: RuleSet) -> String {
         h.update(c.rule.as_str().as_bytes());
         h.update(b"\x1e");
     }
-    crate::evidence::hex(&h.finalize())
+    crate::util::hex(&h.finalize())
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

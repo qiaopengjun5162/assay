@@ -8,10 +8,11 @@
 //! 只落 items 不落目录快照，是新环境跑 `report` 时时效性整块为空的原因。
 //! 不落 `run.json`，是页头日期只能写死、然后和证据里的 `fetchedAt` 对不上的原因。
 
-use crate::api::{CatalogSource, DeclaredOrigin};
-use crate::matrix;
+use crate::api::CatalogSource;
 use crate::model::{CatalogRecord, Dataset};
 use crate::{Error, Result};
+use assay_judge::measure;
+use assay_judge::source::PREVIEW_SIZE;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
@@ -685,34 +686,6 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     })
 }
 
-/// 声明从哪来：外部目录 > 详情接口 > 样例表头。
-///
-/// 返回 `(字段清单, 来源)`，调用方只负责把来源写进产物。做成纯函数是为了能
-/// 直接断言优先级——藏在 `audit_one` 里的 `match` 只有跑网络才验得到。
-///
-/// 三条规则：
-/// 1. 外部目录给了非空清单 → 这是独立基准，最可信，用它；
-/// 2. 否则退回详情接口的 `meta.columns`，来源照实标（浙江是 `detail`，
-///    赛事接口是 `sample-header`——后者是重言式，产物必须能自证）；
-/// 3. 适配器把「回退来源」报成 `catalog-csv` 是自相矛盾：回退路径根本拿不到
-///    外部目录。这时按**最弱**的一条算（`sample-header`），宁可低估对照强度，
-///    也不许给自己贴一个没发生过的独立基准。
-#[must_use]
-pub fn pick_declaration(
-    baseline: Option<Vec<String>>,
-    fallback: &[String],
-    fallback_origin: DeclaredOrigin,
-) -> (Vec<String>, DeclaredOrigin) {
-    if let Some(fields) = baseline.filter(|f| !f.is_empty()) {
-        return (fields, DeclaredOrigin::CatalogCsv);
-    }
-    let origin = match fallback_origin {
-        DeclaredOrigin::CatalogCsv => DeclaredOrigin::SampleHeader,
-        other => other,
-    };
-    (fallback.to_vec(), origin)
-}
-
 /// `run.json` 的格式版本。改产物字段含义时 +1，别复用旧号。
 pub const RUN_SCHEMA: &str = "assay-run/v1";
 
@@ -721,17 +694,7 @@ fn audit_one(
     index: usize,
     client: &dyn CatalogSource,
 ) -> (Dataset, Option<FailKind>) {
-    let mut d = Dataset {
-        i: Some(index),
-        id: rec.id.clone(),
-        name: rec.source_name.clone(),
-        dept: rec.private_dept.clone(),
-        open_type: rec.open_type.clone(),
-        update_cycle: rec.update_cycle.clone().map(serde_json::Value::String),
-        data_size: rec.data_size.clone(),
-        area_type: rec.area_type.clone(),
-        ..Default::default()
-    };
+    let mut d = measure::base_from_record(rec, Some(index));
 
     let meta = match client.meta(&rec.id) {
         Ok(m) => m,
@@ -740,18 +703,15 @@ fn audit_one(
             return (d, Some(FailKind::of_error(&e)));
         }
     };
-    // 三处都可能给「声明」，优先级写死在一处：外部目录 > 详情接口 > 样例表头。
-    // 不写死就会随调用顺序变——同一批数据前后两次跑出不同的 declaredSource，
-    // 而那个字段正是读者判断「有没有得比」的唯一依据。
-    let (cols, origin) = pick_declaration(
+    // 三处都可能给「声明」，优先级写死在一处（`measure::pick_declaration`）：
+    // 外部目录 > 详情接口 > 样例表头。不写死就会随调用顺序变——同一批数据前后
+    // 两次跑出不同的 declaredSource，而那个字段正是读者判断「有没有得比」的唯一依据。
+    let (cols, origin) = measure::pick_declaration(
         client.declared_fields(&rec.id),
         &meta.columns,
         client.declared_origin(),
     );
-    d.declared_source = Some(origin.as_str().to_string());
-    d.declared_cols = cols.len();
-    d.has_preview = if meta.has_preview { 1 } else { 0 };
-    d.desc_len = meta.description_len;
+    measure::apply_meta(&mut d, &meta, &cols, origin);
 
     // 平台标志只记不判：`has_preview` 忠实保留「平台怎么说」（前端据此区分
     // 平台接口与实拿数据），但「有没有样例」必须看实际能不能取到数据行。
@@ -760,47 +720,20 @@ fn audit_one(
     // 样例覆盖率假性暴跌触发跑批不可信。需求 §4.5 本来就要求「标志 == 1
     // **且**预览返回表头」两个条件，旧代码在第一个条件不满足时就提前返回，
     // 等于把 AND 实现成了短路。这里补上被漏掉的第二次探测。
-    let table = match client.rows(&rec.id, 10) {
+    let table = match client.rows(&rec.id, PREVIEW_SIZE) {
         Ok(t) => t,
         Err(e) => {
             d.preview_error = Some(e.to_string());
             return (d, Some(FailKind::of_error(&e)));
         }
     };
-    if table.is_empty() {
-        return (d, Some(FailKind::Empty));
+    // 「表为空 / 表头一列都没有」是失败（整批要能看出跑不完）；「只有表头」是事实，
+    // 读者需要看到它，而不是让它悄悄把整批变成「跑不完」。三种结局由
+    // `measure_table` 分，判据只有那一处（实时模式在浏览器里走的是同一份）。
+    match measure::measure_table(&mut d, &cols, &table) {
+        measure::TableOutcome::Nothing => (d, Some(FailKind::Empty)),
+        measure::TableOutcome::HeaderOnly | measure::TableOutcome::WithRows => (d, None),
     }
-    let header = &table[0];
-    let body = &table[1..];
-    let ncols = header.len();
-    d.sample_cols = ncols;
-    d.sample_rows = body.len();
-    if ncols == 0 {
-        // 表头都没有，等于什么都没给
-        return (d, Some(FailKind::Empty));
-    }
-    // 只有表头没有数据行不算失败：那是 `preview-header-only` 这条**事实**，
-    // 读者需要看到它，而不是让它悄悄把整批变成「跑不完」。
-    if body.is_empty() {
-        return (d, None);
-    }
-    d.empty_rate = matrix::empty_rate(body, ncols);
-    d.all_empty_cols = matrix::all_empty_columns(body, ncols);
-
-    // 保持声明顺序 / 表头顺序，和旧版产物的数组顺序一致
-    let declared: BTreeSet<&str> = cols.iter().map(|s| s.as_str()).collect();
-    let actual: BTreeSet<&str> = header.iter().map(|s| s.as_str()).collect();
-    d.missing_fields = cols
-        .iter()
-        .filter(|c| !actual.contains(c.as_str()))
-        .cloned()
-        .collect();
-    d.extra_fields = header
-        .iter()
-        .filter(|h| !declared.contains(h.as_str()))
-        .cloned()
-        .collect();
-    (d, None)
 }
 
 /// 读回 items.jsonl；**坏行报错，不跳过**。
@@ -842,7 +775,7 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::DatasetMeta;
+    use crate::api::{DatasetMeta, DeclaredOrigin};
 
     // ---- T038：目录 0 条不落产物 ----
 
@@ -1201,60 +1134,6 @@ mod tests {
         let f = crate::testtmp::TmpFile::new("items-empty", "items.jsonl");
         f.write_str("\n\n");
         assert!(read_items(f.to_str().unwrap()).unwrap().is_empty());
-    }
-
-    /// 三处同时有值必须取外部目录——它是唯一独立基准。
-    #[test]
-    fn catalog_wins_over_detail_and_sample() {
-        let (cols, origin) = pick_declaration(
-            Some(vec!["序号".into(), "名称".into()]),
-            &["序号".into(), "名称".into(), "备注".into()],
-            DeclaredOrigin::Detail,
-        );
-        assert_eq!(origin, DeclaredOrigin::CatalogCsv);
-        assert_eq!(cols, vec!["序号", "名称"], "必须用目录那份，不许merge");
-
-        // 详情接口也是独立声明，但优先级低于外部目录。
-        let (_, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::Detail);
-        assert_eq!(origin, DeclaredOrigin::Detail);
-    }
-
-    /// 缺一级降一级：没有目录清单就用详情，两者都没有才落到样例表头。
-    #[test]
-    fn missing_a_level_drops_a_level() {
-        let (cols, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::Detail);
-        assert_eq!(
-            (cols, origin),
-            (vec!["序号".to_string()], DeclaredOrigin::Detail)
-        );
-
-        let (cols, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::SampleHeader);
-        assert_eq!(cols, vec!["序号"]);
-        assert_eq!(origin, DeclaredOrigin::SampleHeader);
-    }
-
-    /// 空清单等于没有声明：不能因为 `Some(vec![])` 就宣布拿到了独立基准。
-    #[test]
-    fn an_empty_baseline_is_no_baseline() {
-        let (cols, origin) =
-            pick_declaration(Some(vec![]), &["序号".into()], DeclaredOrigin::Detail);
-        assert_eq!(cols, vec!["序号"]);
-        assert_eq!(
-            origin,
-            DeclaredOrigin::Detail,
-            "空清单被当成独立基准，schema 对照会被读成有效"
-        );
-    }
-
-    /// 适配器把回退来源报成 `catalog-csv` 属于自相矛盾，按最弱的算。
-    #[test]
-    fn a_fallback_claiming_to_be_a_catalog_is_downgraded() {
-        let (_, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::CatalogCsv);
-        assert_eq!(
-            origin,
-            DeclaredOrigin::SampleHeader,
-            "回退路径不可能拿到外部目录，报 catalog-csv 必须降级"
-        );
     }
 
     /// 一个只会回固定答案的桩：用来把优先级钉在 `audit_one` 这个真实入口上。

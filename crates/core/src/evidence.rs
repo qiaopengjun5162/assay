@@ -7,6 +7,18 @@ use crate::api::CatalogSource;
 use crate::model::{Dataset, EvidenceEntry, SealRanges};
 use crate::util::{now_iso8601, safe_id};
 use crate::Result;
+// 样例请求的条数。存证、证明与浏览器里的实时判定必须用同一个数，否则三方拿到的
+// 不是同一张表，指纹对不上。实现在 `assay-judge::source`，这里 re-export 保持
+// `crate::evidence::PREVIEW_SIZE` 的路径不变。
+pub use assay_judge::source::PREVIEW_SIZE;
+
+/// 哈希的十六进制编码。实现在 `assay-judge::util`，这里 re-export。
+///
+/// `crate::evidence::hex` 的既有调用点（`single.rs` / `proof.rs`）一个都不用改。
+/// 同一个概念只留一份实现：`pack.rs` 里曾有一份私有副本，写的不是同一套写法
+/// （`push_str(&format!)` 而非 `write!`），输出一样所以没人发现——但「大小写」
+/// 「位数」这类细节一旦分叉，只有当产物哈希真的对不上时才看得见。
+pub use crate::util::hex;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
@@ -146,9 +158,6 @@ pub fn capture_top(
     })
 }
 
-/// 样例请求的大小。抓取与「复现命令」必须用同一个数，所以只写一处。
-const PREVIEW_SIZE: usize = 10;
-
 fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<EvidenceEntry> {
     // 先要出处，再落盘、再取字节：适配器交代不了「这条从哪个请求来」就不该存证。
     // 存一份只有哈希、没有出处的证据，等于让人对着一个数猜它是怎么来的（D79）。
@@ -232,15 +241,6 @@ fn write_pair(folder: &Path, detail: &[u8], preview: &[u8], same: bool) -> Resul
         fs::write(&ppath, preview)?;
     }
     Ok(())
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write;
-        let _ = write!(s, "{b:02x}");
-    }
-    s
 }
 
 /// 一份证据的复核结论。

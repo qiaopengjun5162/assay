@@ -36,7 +36,7 @@
 | `crates/core/` | 取数、哈希、证据、聚合、导出；整体 re-export `judge` 的模块 | 下游路径 `assay_core::{checks, scoring, …}` 不变，但物理文件在 judge——搜代码要搜两个目录 |
 | `crates/cli/` | 参数解析与编排 | 只解析与调用，业务落 core |
 | `crates/api/` | 只读查询后端 | 依赖 core，反向不成立 |
-| `crates/gates/` | 构建期与文档门禁工具（从 `scripts/` 迁走的 Python） | 不依赖 core；改的是产物生成步骤，字节变了就是换结论 |
+| `crates/gates/` | 构建期钩子与边界门禁（从 `scripts/` 迁走的 Python） | 不依赖 core；改的是产物生成步骤，字节变了就是换结论 |
 | `proxy/` | Cloudflare Workers 字节透传代理：补浏览器发不出的 `Referer` / `User-Agent` + 加 CORS | **不许碰字节**（不变量 16）；白名单与两个适配器逐字对齐（`check-proxy-parity` 守） |
 | `crates/web/src/charts`、`select`、`format`、`util` 类 | 前端纯函数层 | 必须 native 可单测，不碰 DOM |
 | `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只 GET 静态文件；字段同步 `export.rs`/`model.rs` |
@@ -144,21 +144,24 @@
     白名单逐字一致。见 D123。
 17. **门禁与构建期步骤用 Rust，迁移必须逐字节对账**：`scripts/` 与 `crates/web/Trunk.toml` 里的
     Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
-    `check-web-platform` 两道前端边界扫描，见 D129 与其后续条目；拼接本身的动机见 D119）。
+    `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界，见 D129 与其后续
+    D130 / D131；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
     日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`check-headline.py`
     判的都是 grep 字符串。没对账就动，「换语言」和「换行为」会混成一次提交，红的时候不知道改哪半。
-    **对账必须造一棵有命中的树**：真实树上这两道边界门禁都是零命中，「两边都绿」对两个都写错的
+    **对账必须造一棵有命中的树**：这三道边界门禁在真实树上都是零命中，「两边都绿」对两个都写错的
     实现同样成立——只有注入样本后再比完整报告（行号、规则分组序、建议文案）才看得出分叉。
-    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 与这两道边界门禁成立**：
-    `just check` 里还有二十个 Python 文件，因此对外文案只许写「`just web` 不再需要 python3」，
+    架构那道不引 `toml` crate：读 `Cargo.toml` 走 `crates/gates/src/toml_min.rs`，它只支持所需子集，
+    读到没实现的写法一律退 2。扩展它要同时补单测——解析漏一种写法，方向检查只会少几条边，不会报错。
+    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 与这三道边界门禁成立**：
+    `just check` 里还有十九个 Python 文件（8,177 行），因此对外文案只许写「`just web` 不再需要 python3」，
     不许写「仓库已无 Python 依赖」。
 
 ## 分层边界
 
-> 由 `just check-arch` 机器核对（`scripts/check-architecture.py`）。
+> 由 `just check-arch` 机器核对（`crates/gates/src/arch.rs`）。
 > 它能证明的是「边界没被越过」，不能证明「分层设计得好」。
 
 - 纯判定模块（`matrix` / `scoring` / `guard` / `util` / `checks` / `bundle`）不 import 文件、

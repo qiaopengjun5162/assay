@@ -12,11 +12,13 @@
 //!
 //! 这里不放判定口径：字段分类、阈值、榜单选择仍只有 `crates/core` 一份实现。
 
+mod arch;
 mod boundary;
 mod css;
 mod layers;
 mod strip;
 mod sw;
+mod toml_min;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,12 +33,14 @@ const USAGE: &str = "\
   assay-gates css-concat [--stage <dist 目录>] [--style <样式目录>] [--out <输出文件>] [--prune <清理目录>]
   assay-gates check-web-layers [--root <仓库根>] [--selftest] [--facts]
   assay-gates check-web-platform [--root <仓库根>] [--selftest] [--facts]
+  assay-gates check-architecture [--root <仓库根>] [--selftest] [--facts]
 
 前两个是 trunk 的 post_build 钩子（`crates/web/Trunk.toml`），不带参数即可：
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-后两个是 `just check` 里的前端边界门禁，不带参数时以 cwd 为仓库根扫 `crates/web/src`。
+后三个是 `just check` 里的边界门禁：两道扫前端文本（layers / boundary），
+一道扫 crate 依赖方向与判定入口（architecture）。不带参数时以 cwd 为仓库根。
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
 各规则观测量），给「换语言而结论不变」这件事一个比退出码更强的对账面。
 
@@ -59,6 +63,7 @@ fn run(argv: &[String]) -> u8 {
         "css-concat" => css::cli(&argv[2..]),
         "check-web-layers" => layers::cli(&argv[2..]),
         "check-web-platform" => boundary::cli(&argv[2..]),
+        "check-architecture" => arch::cli(&argv[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0

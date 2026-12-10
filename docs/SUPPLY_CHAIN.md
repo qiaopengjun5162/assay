@@ -166,7 +166,7 @@ print("total", sum(c.values()))
 
 | 配置项 | 位置 | 现值 | 为什么这么设 | 复核 |
 |---|---|---|---|---|
-| `ignore` | `deny.toml:149` | `false` | 不豁免未发布的工作区 crate；本仓库 4 个 crate 都按正常许可证检查，避免「自研代码不查」的口子 | `cargo deny check licenses` |
+| `ignore` | `deny.toml:149` | `false` | 不豁免未发布的工作区 crate；本仓库 6 个 crate 都按正常许可证检查，避免「自研代码不查」的口子 | `cargo deny check licenses` |
 | `registries` | `deny.toml:153-155` | `[]`（空） | 没有私有 registry；不写不存在的地址，免得读者以为有内部源 | 直接读 `deny.toml:153-155` |
 
 ### 1.6 `[bans]` 禁用与重复

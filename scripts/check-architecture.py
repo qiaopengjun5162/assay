@@ -51,6 +51,10 @@ ALLOWED_EDGES: dict[str, set[str]] = {
     # 仍**不许**依赖 core（带 ureq / std::thread，编不到 wasm），见 check_web_independence。
     "crates/web": {"crates/judge"},
     "crates/api": {"crates/core"},
+    # 门禁与构建期工具（D12 的兑现位）。**不许依赖 core**：它判的是仓库自身的文档与
+    # 产物，一旦能 import 判定链，「口径只有一处实现」就会被第二个消费方稀释——
+    # 真要读口径，读产物（summary.json / data.json），别读源码里的常量。
+    "crates/gates": set(),
 }
 
 #: 必须是纯函数的模块（文件名去扩展名），值与理由一起打印，红的时候人能看懂。

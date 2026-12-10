@@ -89,6 +89,11 @@ if [[ "$mode" == "run" ]]; then
   # 五个 crate 全量跑：少了 -p assay-web 就量不到 web 的纯逻辑模块，
   # web 的地板会永远停在 0 而看不出来；少了 -p assay-judge 就量不到搬到那里的
   # 判定逻辑（阈值、评分、日期算法）——那正是覆盖率地板最该盯的部分。
+  #
+  # `-p assay-gates` 刻意不在这里：这几个地板量的是产品判定链，而 gates 是构建期
+  # 工具，它的正确性由「迁移前后产物字节相同」这条实测守（基线数字在
+  # crates/gates/src/css.rs 顶部）。把它并进地板，等于让一次工具改动的覆盖率
+  # 波动去动产品口径的数——那是拿错尺子换成绩。
   if command -v cargo-nextest >/dev/null 2>&1; then
     cargo llvm-cov nextest -p assay-judge -p assay-core -p assay -p assay-api -p assay-web --all-features --no-report
   else

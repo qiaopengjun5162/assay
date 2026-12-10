@@ -132,8 +132,10 @@ clippy-wasm:
 # 「本地过了」就成了假信号（api 的 9 条曾经只在 CI 跑）。
 # `assay-judge` 在这份清单里：判定逻辑搬到它里面之后，core 的单测仍然调它，
 # 但 judge 自己的 165 条（util 的公历往返 / hex 编码 / 阈值词表）只在这个包里。
+# `-p assay-gates` 同理：它的单测守着 trunk 构建钩子（sw 指纹 / CSS 拼接），
+# 漏掉就等于「改坏钩子只在 CI 才发现」，而那两条钩子每次 `just web` 都要跑。
 test:
-    cargo nextest run -p assay-judge -p assay-core -p assay -p assay-api -p assay-web --all-features
+    cargo nextest run -p assay-judge -p assay-core -p assay -p assay-api -p assay-web -p assay-gates --all-features
 
 # 测试 + 覆盖率（带地板；CI 的 coverage job 跑同一条命令）
 coverage:

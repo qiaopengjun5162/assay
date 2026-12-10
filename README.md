@@ -100,10 +100,10 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
    逐条对账出 6,400 条结论，另有 18 条阈值边界（7 / 10 / 45 / 400 / 90 / 365 天，
    恰好等于 / 多一天 / 少一天）钉住「>」的唯一实现。**边界：证的是这批数据结论与
    规则规格，不是整个软件正确。**
-2. **全 Rust，一条工具链走到底。** core / judge / cli / api / web 五个 crate 共 78,291 行、173 个文件，
-   其中前端 43,740 行、**五个里最大的一个**（111 个模块：视图、图表、虚拟列表、无障碍全在里面），
+2. **全 Rust，一条工具链走到底。** judge / core / cli / api / web / gates 六个 crate 共 79,246 行、176 个文件，
+   其中前端 43,746 行、**六个里最大的一个**（111 个模块：视图、图表、虚拟列表、无障碍全在里面），
    而它是 Leptos 编译的 WASM——没有一行 TypeScript、没有 `node_modules`；
-   1,589 条测试（`cargo nextest list --workspace --all-targets` 实数）、60 条门禁（`Justfile` 的 `gates` 实数）、
+   1,608 条测试（`cargo nextest list --workspace --all-targets` 实数）、60 条门禁（`Justfile` 的 `gates` 实数）、
    零 `unsafe`（2 条例外都是 `#[allow(dead_code)]`，登记后要答「为什么必须例外」三问）。
 3. **成本可核算。** GitHub Pages 静态托管，0 元/月；数据库和 LLM 都是可选项，不配
    `ASSAY_LLM_KEY` 也能完整跑批；没有按次计费的环节，断网也能演示。
@@ -199,7 +199,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 | 前端 | 完成：Leptos + WASM，数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 批次对比八视图，刷新可直达，手机可直接看 |
 | 工程门禁 | 完成：fmt(Rust+TOML) / clippy / nextest / cargo-deny / lean / 密钥扫描 / 文档 lint |
 | 周度巡检 | 完成：每周一全量体检，指标漂移自动开 PR（基线 + 报告），并往 `history/summary.json` 追加一条指标 |
-| 语言构成 | Rust 全量（CLI / 库 / WASM 前端），Python 已移除；线上为 WASM 版 |
+| 语言构成 | Rust 全量（CLI / 库 / WASM 前端 / 构建钩子）；线上为 WASM 版。仓库内仍有 Python 写的文档类门禁，正在逐批搬进 `crates/gates` |
 
 ## 快速开始
 
@@ -290,11 +290,13 @@ just pack 2026-12-08 $(git rev-parse --short HEAD) "$(git config user.email)"
 
 ```
 assay/
-├── Cargo.toml               # workspace：core / cli / api / web
+├── Cargo.toml               # workspace：judge / core / cli / api / web / gates
 ├── Justfile                 # 唯一入口，本地与 CI 跑同一套命令
 ├── crates/
-│   ├── core/                # 库：34 个模块，按四层组织（见图）
-│   │   ├── ① 纯判定（无 IO）   checks / scoring / matrix / guard / bundle / util
+│   ├── judge/               # 纯判定层（无 IO）：16 个模块 checks / scoring / matrix /
+│   │                        #   guard / bundle / util / measure / raw_table，零内部依赖
+│   ├── core/                # 库：25 个模块，按四层组织（见图），re-export judge
+│   │   ├── ① 纯判定（无 IO）   已搬进 `judge/`，core 侧 re-export
 │   │   ├── ② 采集与存证       api(trait) / hzdata·news·fixture_source / audit /
 │   │   │                      evidence / redact / pack / raw_table / model / config
 │   │   ├── ③ 结论与产物       aggregate / export / single / proof·lean / policy /
@@ -302,7 +304,8 @@ assay/
 │   │   └── ④ 合规与 AI        provenance / explain / eval / aigc / ui
 │   ├── cli/                 # 二进制 assay（audit/proof/verify/policy/eval/kit…）
 │   ├── api/                 # 只读查询（axum + sqlx/Postgres），依赖 core
-│   └── web/                 # Leptos + WASM 前端（trunk 打包），零内部依赖
+│   ├── web/                 # Leptos + WASM 前端（trunk 打包），零内部依赖
+│   └── gates/               # 构建期钩子（CSS 拼接 / sw 指纹注入），谁都不依赖
 ├── web/                     # 数据产物：data.json / policy.json / evidence/ / reports/ / TopProofs.lean
 ├── data/                    # 聚合结果快照（可离线核对）
 ├── fixtures/                # 黄金文件（CI 用，不联网）

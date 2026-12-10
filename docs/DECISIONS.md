@@ -132,6 +132,7 @@
 | D126 | 实时判定接进前端：web 依赖 judge、live 纯函数层、详情页首屏面板；wasm 余量只剩 19,454 B | 有效 |
 | D127 | 多源对比：选择键带源名、`histories` 按源分组、跨源只给方向不给好坏；wasm 余量 8,436 B | 有效 |
 | D128 | 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B | 有效 |
+| D129 | 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -4120,3 +4121,82 @@ SVG 里，换批次或并进一个碰代码的 PR 之后，漏改任何一处都
 - 门禁自己也被考：`check-headline-selftest` 断言五类破坏都抓得住，`gate-negative` 再补两条
   真文件用例（改错一个定理数、剥掉一处放行标注）。新加门禁若不带负向用例，
   只是把「没人核」换成「有个绿勾没人信」。
+
+## D129 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账
+
+**背景**：`crates/web/Trunk.toml` 里有两段 `stage = "post_build"`、`command = "python3"`
+的钩子，代码直接写在 TOML 的 `-c '''…'''` 里：一段给 `sw.js` 注入构建指纹（缓存名里
+那 12 位号），一段调 `scripts/concat-css.py` 拼 CSS 并清理子文件。于是 `just web`
+依赖仓库外的 python3 ≥ 3.10——破的不是抽象原则，是「装一套 Rust 工具链就能构建前端」
+这句对外承诺。另外两处实测毛病：
+
+- 旧 CSS 钩子在 `scripts/concat-css.py` 找不到时打印「跳过 CSS 拼接」然后
+  `sys.exit(0)`：产物退回拼接前的 68 份、首屏退回 67 个请求，构建仍是绿的。这条
+  兜底正是 D119 立「CSS 产物只允许一份」判据要抓的东西，却写在被抓的那段钩子里。
+- 两段内联 python 没有单测：占位符没被替换、暂存目录读不到、`@import` 的四种写法
+  少认一种，都要等产物错了才发现。而 `crates/web/src/platform/sw.rs` 的单测是逐字
+  钉住那段 python 文本的（断言里有 `(stage / "sw.js")`），实现一动它必红——
+  **文本即契约**，这是跨语言移植最容易撞的那条。
+
+**决定**：新建 workspace 成员 `assay-gates`（`publish = false`，949 行 / 3 个文件 /
+19 条单测），两个子命令 `sw-fingerprint` 与 `css-concat`；两段钩子改成
+`cargo run -q -p assay-gates -- <子命令>`；`scripts/concat-css.py` 删除，清理逻辑并入
+`css-concat`。
+
+| 取舍 | 决定 | 为什么 |
+|---|---|---|
+| 落点 | 独立 crate，不放 `crates/cli` | cli 是产品入口，gates 是构建期工具；混在一起后「这条命令用户能用吗」每次都要重新查 |
+| 依赖 | 只用 workspace 已有的 `sha2`，不引 `clap` | 钩子每次 `just web` 都要跑，依赖树越大意味着越多次编译；参数只有三四个，`parse(argv, allowed)` 手写几十行 |
+| 参数 | 拒位置参数与未知参数，退出码 0/1/2 | 「参数名拼错 → 静默按默认路径跑」会把产物写进别的目录而构建仍绿 |
+| 阶段目录 | 读 `TRUNK_STAGING_DIR`，空串按未设置回退 `dist` | 与迁移前逐字一致；写 `dist` 会被 trunk 下一次「applying new distribution」盖掉 |
+| 遍历顺序 | `walk_sorted()` 按 `components()` 排序 | 对齐 python `sorted(rglob("*"))`；文件系统返回顺序不参与哈希，两边顺序不同就会得到另一个号 |
+| 日志文案 | 两行逐字照搬 | 有人 grep 它；「换语言」不该顺手换对外契约 |
+| 钩子顺序 | 先指纹后拼接，照搬迁移前 | 换顺序会得到另一个缓存号——那是刻意的缓存失效，不属于「换语言」这一步 |
+
+**对账做法**（是一条可重跑的判据，不是这里抄的一次数字）：把主干那两段 python 钩子
+连同 `scripts/concat-css.py` 放回工作树跑一次 `just web` 留基线，换回本分支的钩子再跑
+一次，比整棵 `crates/web/dist` 的逐文件 sha256 清单。产物字节相同才算「只换了语言」，
+日志文案相同才算「没换对外契约」。
+
+**实测**（2026-12-10，已含 D122–D128 的树）：
+
+| 项 | python 钩子 | Rust 钩子 |
+|---|---|---|
+| 缓存版本 | `d4a1fa90d9a2` | `d4a1fa90d9a2` |
+| `dist/style/main.css` | 278,513 B / `cc9580227e1b0886…` | 同左 |
+| `dist/sw.js` | 7,654 B / `438a09252d2d2f48…` | 同左 |
+| 两行日志 | 「拼接完成：68 个源文件 → main.css（278,513 字节）」+「清理 67 个已拼接的子样式文件」 | 同左 |
+| 整棵 `dist` | 1,513 个文件，清单聚合 sha256 `c8a24bc733372726…` | 逐文件 diff 无差异 |
+
+断网复测：死代理（`HTTPS_PROXY=http://127.0.0.1:9`）+ `trunk build --release --offline`
+照常跑完，两个钩子照常输出，缓存版本仍是同一个号——钩子搬进 `cargo run` 之后没有引入
+任何联网步骤，这是「每次构建都要多跑一个 cargo」这个方案唯一的真实风险。
+
+**为什么不是「留着内联 python，只补测试」**：写在 TOML 字符串里的 python 不能单测、
+不进 clippy、不进 `just mutants`，改它时连语法错都要等到构建才看得见。
+
+**被否掉的方案**：① 搬进 `crates/cli`——见上表；② 用 `clap` 定义参数——为三四个参数
+拉进一整棵依赖树，而这棵树在 cli 里已经是另一份；③ 保留 `scripts/concat-css.py`、
+只让 Rust 去调 python——依赖没消除，只是换了个调用方；④ 把「找不到脚本就跳过」的
+兜底一起搬过来——那条兜底是本次要修的 bug，照搬等于把静默回退移植进 Rust；
+⑤ 把 web 侧那条断言改成 `include_str!("../../gates/src/sw.rs")`——会造出一条
+`Cargo.toml` 里看不见、`check-arch` 也不扫的隐式依赖边，最终改成「web 只钉钩子接上了，
+行为细节由 `crates/gates/src/sw.rs` 自己的单测钉」。
+
+**影响与边界**：
+
+- `just web` 不再需要仓库外的解释器。**D12 目前只对这一条链成立**：`just check` 里还有
+  二十来个 Python 门禁（21 个被跟踪的 `.py`、9,341 行），`scripts/` 与 `Justfile` 合起来
+  73 个文件里出现 283 处 `python3`（其中 `python3 xxx.py` 80 处），所以对外只许写
+  「`just web` 不再需要 python3」，不许写「仓库已无 Python 依赖」——后者是一句会自己烂掉
+  的承诺。
+- 接线清单：workspace `members`、`check-architecture.py` 的 `ALLOWED_EDGES`
+  （`gates` 不依赖任何内部 crate）、`Justfile` 的 `test`、CI 与 release 的 `-p` 清单、
+  `web-budget.sh` 的失败提示语、`check-headline.py` 把 `gates` 计入真源与
+  「合计行数 == 各 crate 之和」。`coverage.sh` 刻意不把 `assay-gates` 并进那组地板——
+  那两个数量的是产品判定链，把构建工具混进去会稀释它。
+- 登记为不变量 17（`invariants.toml`）：门禁与构建期步骤用 Rust，迁移必须逐字节对账。
+  自动门禁三道：`test`（gates 的 19 条）、`check-arch`（依赖方向）、`web-budget`
+  （`css-count == 1`，拦「钩子被删」与「静默回到旧口径」）。
+- 不覆盖的部分：`Trunk.toml` 里 `[build]` / `[serve]` 那几段仍是 trunk 的领域；
+  `crates/web/sw.js` 依然是 JS——service worker 只能是 JS，这是平台约束，不是没搬完。

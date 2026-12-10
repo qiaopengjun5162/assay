@@ -231,6 +231,10 @@ def facts(root: pathlib.Path = ROOT) -> dict:
         "files_web": per.get("web", (0, 0))[1],
         "loc_judge": per.get("judge", (0, 0))[0],
         "files_judge": per.get("judge", (0, 0))[1],
+        # 构建期钩子那一个 crate 也在「全 Rust」那个数里：它不进产品运行链，
+        # 但进「仓库里有多少 Rust」——把它排除在外就是把刚搬完的那一步从口径里抹掉。
+        "loc_gates": per.get("gates", (0, 0))[0],
+        "files_gates": per.get("gates", (0, 0))[1],
         "mods_core": len(re.findall(r"^pub mod ", _read(root, "crates/core/src/lib.rs"), re.M)),
         # 与 `loc_judge` 同口径：crate 名单是现场发现的，没有 judge 就是 0，
         # 而不是去读一个不存在的文件报环境错误（自测的假树里就没有 judge）。
@@ -271,7 +275,7 @@ ANCHORS = [
     ("README.md", rf"列数不一致 \*\*(?P<mm_count4>{NUM})\*\* \+ 字段集合对不上 \*\*(?P<mm_field3>{NUM})\*\*"),
     ("README.md", rf"所以合在一处报、不单列一个更好看的数，这次 (?P<mm_naming3>{NUM}) 条"),
     ("README.md", rf"数据层 (?P<theorems>{NUM}) 条定理"),
-    ("README.md", rf"五个 crate 共 (?P<loc>{NUM}) 行、(?P<files>{NUM}) 个文件"),
+    ("README.md", rf"六个 crate 共 (?P<loc>{NUM}) 行、(?P<files>{NUM}) 个文件"),
     ("README.md", rf"其中前端 (?P<loc_web>{NUM}) 行"),
     ("README.md", rf"(?P<tests>{NUM}) 条测试"),
     ("README.md", rf"(?P<gates>{NUM}) 条门禁"),
@@ -288,10 +292,12 @@ ANCHORS = [
     ("README.md", rf"前端数据（(?P<data_rows>{NUM}) 条明细）"),
     # --- docs/highlights.md：亮点页 ---
     ("docs/highlights.md", rf"### 数据层：(?P<theorems4>{NUM}) 条定理"),
+    ("docs/highlights.md", rf"\| `judge` \| (?P<loc_judge>{NUM}) \|"),
     ("docs/highlights.md", rf"\| `core` \| (?P<loc_core>{NUM}) \| (?P<mods_core3>{NUM}) 个模块"),
     ("docs/highlights.md", rf"\| `cli` \| (?P<loc_cli>{NUM}) \|"),
     ("docs/highlights.md", rf"\| `api` \| (?P<loc_api>{NUM}) \|"),
     ("docs/highlights.md", rf"\| `web` \| (?P<loc_web2>{NUM}) \|"),
+    ("docs/highlights.md", rf"\| `gates` \| (?P<loc_gates>{NUM}) \|"),
     ("docs/highlights.md", rf"合计 \*\*(?P<loc2>{NUM}) 行、(?P<files2>{NUM}) 个文件\*\*"),
     ("docs/highlights.md", rf"\*\*(?P<tests2>{NUM}) 条测试、(?P<gates2>{NUM}) 条门禁\*\*"),
     ("docs/highlights.md", rf"(?P<audited9>{NUM}) 条目录跑批 \+ (?P<evidence3>{NUM}) 份证据重算"),
@@ -303,8 +309,9 @@ ANCHORS = [
     ("docs/highlights.md", rf"——(?P<audited10>{NUM}) 条目录全景 \+ (?P<evidence4>{NUM}) 条样例级深检"),
     # --- docs/highlights.svg：亮点图（文字埋在 <text> 里，锚点靠相邻的句子）---
     ("docs/highlights.svg", rf">(?P<loc5>{NUM})</text>\s*<text[^>]*>行 Rust · (?P<files4>{NUM}) 个文件"),
-    ("docs/highlights.svg", rf"core (?P<loc_core3>{NUM}) · cli (?P<loc_cli3>{NUM}) · "
-     rf"api (?P<loc_api3>{NUM}) · web (?P<loc_web4>{NUM})"),
+    ("docs/highlights.svg", rf"judge (?P<loc_judge>{NUM}) · core (?P<loc_core3>{NUM}) · "
+     rf"cli (?P<loc_cli3>{NUM}) · api (?P<loc_api3>{NUM}) · web (?P<loc_web4>{NUM}) · "
+     rf"gates (?P<loc_gates>{NUM})"),
     ("docs/highlights.svg", rf"最大的一个（(?P<loc_web5>{NUM}) 行）"),
     ("docs/highlights.svg", rf"(?P<tests5>{NUM}) 条测试 · (?P<gates3>{NUM}) 条门禁兜底"),
     ("docs/highlights.svg", rf"(?P<files5>{NUM}) 个文件、(?P<tests6>{NUM}) 条测试、(?P<gates4>{NUM}) 条门禁、"),
@@ -333,7 +340,8 @@ ANCHORS = [
     ("docs/BOUNDARIES_ZH.md", rf"`stoppedUpdate` (?P<stopped4>{NUM})、"),
     ("docs/BOUNDARIES_ZH.md", rf"`claimedCycleOverdue` (?P<overdue3>{NUM})、`noDescription` (?P<no_desc3>{NUM})"),
     # --- docs/CAPABILITIES_ZH.md：能力清单 ---
-    ("docs/CAPABILITIES_ZH.md", rf"`crates/judge`（(?P<loc_judge>{NUM}) 行）"),
+    ("docs/CAPABILITIES_ZH.md", rf"`crates/judge`（(?P<loc_judge2>{NUM}) 行）"),
+    ("docs/CAPABILITIES_ZH.md", rf"`crates/gates`（(?P<loc_gates2>{NUM}) 行）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/core` (?P<loc_core2>{NUM}) 行"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/cli`（(?P<loc_cli2>{NUM}) 行）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/api`（(?P<loc_api2>{NUM}) 行）"),
@@ -430,6 +438,8 @@ GROUP_ALIAS = {
     "loc_core3": "loc_core", "loc_core4": "loc_core",
     "loc_cli3": "loc_cli", "loc_cli4": "loc_cli",
     "loc_api3": "loc_api",
+    "loc_judge2": "loc_judge",
+    "loc_gates2": "loc_gates",
     "loc_web4": "loc_web", "loc_web5": "loc_web", "loc_web6": "loc_web",
     "mods_core2": "mods_core", "mods_core3": "mods_core",
     "mods_core4": "mods_core", "mods_core5": "mods_core",
@@ -464,9 +474,9 @@ GLOBALS = [
 RETIRED = {
     "audited": ["24,322", "24,395", "24,049"],
     "theorems": ["9,714", "10,731"],
-    "tests": ["1,484", "1,494", "1,440"],
-    "loc": ["73,235", "71,307"],
-    "loc_web": ["41,300", "40,929"],
+    "tests": ["1,484", "1,494", "1,440", "1,589"],
+    "loc": ["73,235", "71,307", "78,291"],
+    "loc_web": ["41,300", "40,929", "43,740"],
     "loc_core": ["25,224"],
     "loc_cli": ["5,495"],
 }
@@ -489,7 +499,12 @@ def invariants(F: dict):
         (
             "合计行数 == 各 crate 之和",
             F["loc"]
-            == F["loc_core"] + F["loc_cli"] + F["loc_api"] + F["loc_web"] + F["loc_judge"],
+            == F["loc_core"]
+            + F["loc_cli"]
+            + F["loc_api"]
+            + F["loc_web"]
+            + F["loc_judge"]
+            + F["loc_gates"],
         ),
     ]
 

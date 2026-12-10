@@ -47,18 +47,20 @@
 
 ## ② 全 Rust 实现：一条工具链走到底
 
-### 四个 crate，前后端同语言
+### 六个 crate，前后端同语言
 
 | crate | 行数 | 职责 |
 |---|---|---|
+| `judge` | 7,538 | 16 个模块，纯判定层（无 IO），零内部依赖 |
 | `core` | 20,035 | 25 个模块，业务逻辑与确定性哈希 |
 | `cli` | 5,762 | 只解析参数 + 编排 |
 | `api` | 1,216 | Axum 只读查询（可选） |
-| `web` | 43,740 | Leptos → WASM 静态前端（111 个文件） |
+| `web` | 43,746 | Leptos → WASM 静态前端（111 个文件） |
+| `gates` | 949 | 构建期钩子（CSS 拼接 / sw 指纹），替掉内联 python3 |
 
-合计 **78,291 行、173 个文件**（`find crates -name '*.rs'`）。
+合计 **79,246 行、176 个文件**（`find crates -name '*.rs'`）。
 
-前端是四个 crate 里**最大的一个**：视图、图表、虚拟列表、无障碍都在这里，
+前端是六个 crate 里**最大的一个**：视图、图表、虚拟列表、无障碍都在这里，
 而它是 Leptos 编译成的 WASM：**没有一行 TypeScript，也没有 `node_modules`**。
 
 ### 产品侧零运行时依赖
@@ -85,7 +87,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 
 ### 工程规模
 
-**1,589 条测试、60 条门禁**，一条 `just check` 本地跑完，与 CI 完全同构。
+**1,608 条测试、60 条门禁**，一条 `just check` 本地跑完，与 CI 完全同构。
 
 ---
 
@@ -115,7 +117,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 > 我们做的是数据体检工具，但真正的亮点是三件事。
 > 第一，结论是**证明出来的**：10,767 条定理过 Lean 4 内核，改一位数字就编译失败；
 > 规则本身还和一份独立规格做了 6,400 条对账，不靠我们自己说对。
-> 第二，**全 Rust**：前端是 Leptos 编译的 WASM，78,291 行、1,589 条测试、零 unsafe，
+> 第二，**全 Rust**：前端是 Leptos 编译的 WASM，79,246 行、1,608 条测试、零 unsafe，
 > 不需要 Node 和 Python。
 > 第三，**成本是 0**：静态托管，没有服务器、没有数据库，断网都能演示。
 > 当然边界也清楚：证的是这批结论和规则规格，不是整个软件正确。
@@ -126,7 +128,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
   哈希钉住时点，定理钉住推导，两条链都绕开模型——这是可复核的底线。
 - **为什么全 Rust 不是炫技**：判定层要求纯函数、无 IO，Rust 的类型与所有权让
   「这段代码有没有副作用」在编译期就能约束；换成动态语言，只能靠约定和 review。
-  前端同语言意味着不需要两套工具链，`just check` 一条命令覆盖四个 crate。
+  前端同语言意味着不需要两套工具链，`just check` 一条命令覆盖六个 crate。
 - **为什么成本能是 0**：因为架构上就没有需要常驻的东西——没有服务、没有库、
   没有队列。产物是静态文件，验证在读者浏览器里完成。
 
@@ -137,9 +139,9 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 ```bash
 grep -c '^theorem' web/TopProofs.lean          # 10,767
 just check-rule-parity                          # 640 × 10 = 6,400 条结论
-find crates -name '*.rs' | wc -l                # 173
-find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 78,291
-cargo nextest list --workspace --all-targets | grep -c '::'   # 1,589（用例数，`just test` 跑的就是这批）
+find crates -name '*.rs' | wc -l                # 176
+find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 79,246
+cargo nextest list --workspace --all-targets | grep -c '::'   # 1,608（用例数，`just test` 跑的就是这批）
 grep -vE '^\s*#|^\s*$' scripts/unsafe-allow-registry.txt | wc -l  # 2（均 dead_code）
 ls -la target/release/assay                      # 3.7 MB
 just serve                                       # 断网打开页面

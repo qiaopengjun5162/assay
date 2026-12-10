@@ -215,3 +215,19 @@ kind = "auto"
 # User-Agent / 路径白名单是否逐字一致（漂移了不会报错，只会静默给出不可比的字节）。
 gates = ["check-proxy-parity"]
 witness = ["proxy/src/index.js", "scripts/check-proxy-parity.py"]
+
+[[invariant]]
+id = 17
+title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
+kind = "auto"
+# 对账不是口号：css.rs / sw.rs 顶部钉着迁移前的实测值，assay-gates 的单测钉住行为，
+# web-budget 按「css 计数 == 1」拦住「钩子被删」与「静默回到旧口径」。
+# 指纹算法只允许一份：搬第二步骤时若顺手抄一份，两个号会各自稳当地变，没人报错。
+gates = ["test", "check-arch", "web-budget"]
+witness = [
+  "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
+  "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
+  "crates/web/Trunk.toml",
+  "scripts/web-budget.sh",
+]
+unique = ["fn build_id("]

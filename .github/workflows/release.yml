@@ -51,10 +51,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy（零容忍）
-        run: cargo clippy -p assay-judge -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
+        run: cargo clippy -p assay-judge -p assay-core -p assay -p assay-api -p assay-gates --all-targets --all-features -- -D warnings
 
       - name: Test（nextest）
-        run: cargo nextest run -p assay-judge -p assay-core -p assay -p assay-api -p assay-web --all-features
+        run: cargo nextest run -p assay-judge -p assay-core -p assay -p assay-api -p assay-web -p assay-gates --all-features
 
       - name: 产物门禁（证据 + 报告哈希）
         run: |

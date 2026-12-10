@@ -23,6 +23,7 @@
 - `.githooks/commit-msg` + `scripts/install-git-hooks.sh`：Conventional Commits 检查
 - `_typos.toml`：拼写检查豁免
 - `docs/ENGINEERING_LESSONS_ZH.md`：工程经验库
+- `docs/PYTHON_PORT_PLAN_ZH.md`：Python → Rust 的移植排期（批次顺序与逐批对账方法）
 - `docs/bugfix/`：回归事故记录（一条事故一份，含根因与防复发，索引在 `README.md`）
 
 ## 仓库地图
@@ -35,6 +36,7 @@
 | `crates/core/` | 取数、哈希、证据、聚合、导出；整体 re-export `judge` 的模块 | 下游路径 `assay_core::{checks, scoring, …}` 不变，但物理文件在 judge——搜代码要搜两个目录 |
 | `crates/cli/` | 参数解析与编排 | 只解析与调用，业务落 core |
 | `crates/api/` | 只读查询后端 | 依赖 core，反向不成立 |
+| `crates/gates/` | 构建期与文档门禁工具（从 `scripts/` 迁走的 Python） | 不依赖 core；改的是产物生成步骤，字节变了就是换结论 |
 | `proxy/` | Cloudflare Workers 字节透传代理：补浏览器发不出的 `Referer` / `User-Agent` + 加 CORS | **不许碰字节**（不变量 16）；白名单与两个适配器逐字对齐（`check-proxy-parity` 守） |
 | `crates/web/src/charts`、`select`、`format`、`util` 类 | 前端纯函数层 | 必须 native 可单测，不碰 DOM |
 | `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只 GET 静态文件；字段同步 `export.rs`/`model.rs` |
@@ -140,6 +142,16 @@
     `.text()` / `decodeURIComponent` / `caches.`）由 `check-proxy-parity` 扫，注释里
     的出现不算；它同时核代理与两个适配器的根地址 / `Referer` / `User-Agent` / 路径
     白名单逐字一致。见 D123。
+17. **门禁与构建期步骤用 Rust，迁移必须逐字节对账**：`scripts/` 与 `crates/web/Trunk.toml` 里的
+    Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接，见 D129；拼接本身的动机见 D119）。
+    批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
+    不要自己重新排一遍优先级。
+    每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
+    日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`check-headline.py`
+    判的都是 grep 字符串。没对账就动，「换语言」和「换行为」会混成一次提交，红的时候不知道改哪半。
+    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 成立**：`just check` 里还有
+    二十来个 Python 门禁，因此对外文案只许写「`just web` 不再需要 python3」，不许写「仓库已无
+    Python 依赖」。
 
 ## 分层边界
 
@@ -159,11 +171,14 @@
 - `crates/web` 只 GET 静态文件。新增前端字段时同步 `export.rs` 与 `model.rs`。
 - `crates/api` 依赖 core，反向不成立。它对外**只读**；唯一的写路径是 `ingest` CLI，
   不监听端口——写库只需要一个人，查询才需要服务。
+- `crates/gates` 谁都不依赖（只用 workspace 已有的 `sha2`）。它是构建期工具，要看口径就读
+  产物（`summary.json` / `data.json`），不许 import `core` 里的常量——一旦能 import，
+  「口径只有一处实现」就会被第二个消费方稀释。
 
 ## 常用验证
 
 ```bash
-just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
+just check            # fmt + clippy（整个 workspace，`--all-targets --all-features`）+ 全量单测（judge/core/cli/api/web/gates 六个 crate）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
 just check-main       # 合入后核验：main 顶端那个提交有没有跑完且结论 success 的 ci push run（要 gh + 网络，不进 just check）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）

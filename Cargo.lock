@@ -134,6 +134,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "assay-gates"
+version = "0.2.28"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
 name = "assay-judge"
 version = "0.2.28"
 dependencies = [

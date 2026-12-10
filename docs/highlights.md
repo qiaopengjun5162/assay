@@ -56,9 +56,9 @@
 | `cli` | 5,762 | 只解析参数 + 编排 |
 | `api` | 1,216 | Axum 只读查询（可选） |
 | `web` | 43,746 | Leptos → WASM 静态前端（111 个文件） |
-| `gates` | 949 | 构建期钩子（CSS 拼接 / sw 指纹），替掉内联 python3 |
+| `gates` | 2,309 | 构建与门禁期四个子命令：CSS 拼接 / sw 指纹 / 两道前端边界扫描 |
 
-合计 **79,246 行、176 个文件**（`find crates -name '*.rs'`）。
+合计 **80,606 行、179 个文件**（`find crates -name '*.rs'`）。
 
 前端是六个 crate 里**最大的一个**：视图、图表、虚拟列表、无障碍都在这里，
 而它是 Leptos 编译成的 WASM：**没有一行 TypeScript，也没有 `node_modules`**。
@@ -87,7 +87,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 
 ### 工程规模
 
-**1,608 条测试、60 条门禁**，一条 `just check` 本地跑完，与 CI 完全同构。
+**1,618 条测试、60 条门禁**，一条 `just check` 本地跑完，与 CI 完全同构。
 
 ---
 
@@ -117,7 +117,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 > 我们做的是数据体检工具，但真正的亮点是三件事。
 > 第一，结论是**证明出来的**：10,767 条定理过 Lean 4 内核，改一位数字就编译失败；
 > 规则本身还和一份独立规格做了 6,400 条对账，不靠我们自己说对。
-> 第二，**全 Rust**：前端是 Leptos 编译的 WASM，79,246 行、1,608 条测试、零 unsafe，
+> 第二，**全 Rust**：前端是 Leptos 编译的 WASM，80,606 行、1,618 条测试、零 unsafe，
 > 不需要 Node 和 Python。
 > 第三，**成本是 0**：静态托管，没有服务器、没有数据库，断网都能演示。
 > 当然边界也清楚：证的是这批结论和规则规格，不是整个软件正确。
@@ -139,9 +139,9 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 ```bash
 grep -c '^theorem' web/TopProofs.lean          # 10,767
 just check-rule-parity                          # 640 × 10 = 6,400 条结论
-find crates -name '*.rs' | wc -l                # 176
-find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 79,246
-cargo nextest list --workspace --all-targets | grep -c '::'   # 1,608（用例数，`just test` 跑的就是这批）
+find crates -name '*.rs' | wc -l                # 179
+find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 80,606
+cargo nextest list --workspace --all-targets | grep -c '::'   # 1,618（用例数，`just test` 跑的就是这批）
 grep -vE '^\s*#|^\s*$' scripts/unsafe-allow-registry.txt | wc -l  # 2（均 dead_code）
 ls -la target/release/assay                      # 3.7 MB
 just serve                                       # 断网打开页面

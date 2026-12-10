@@ -143,15 +143,18 @@
     的出现不算；它同时核代理与两个适配器的根地址 / `Referer` / `User-Agent` / 路径
     白名单逐字一致。见 D123。
 17. **门禁与构建期步骤用 Rust，迁移必须逐字节对账**：`scripts/` 与 `crates/web/Trunk.toml` 里的
-    Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接，见 D129；拼接本身的动机见 D119）。
+    Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
+    `check-web-platform` 两道前端边界扫描，见 D129 与其后续条目；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
     日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`check-headline.py`
     判的都是 grep 字符串。没对账就动，「换语言」和「换行为」会混成一次提交，红的时候不知道改哪半。
-    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 成立**：`just check` 里还有
-    二十来个 Python 门禁，因此对外文案只许写「`just web` 不再需要 python3」，不许写「仓库已无
-    Python 依赖」。
+    **对账必须造一棵有命中的树**：真实树上这两道边界门禁都是零命中，「两边都绿」对两个都写错的
+    实现同样成立——只有注入样本后再比完整报告（行号、规则分组序、建议文案）才看得出分叉。
+    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 与这两道边界门禁成立**：
+    `just check` 里还有二十个 Python 文件，因此对外文案只许写「`just web` 不再需要 python3」，
+    不许写「仓库已无 Python 依赖」。
 
 ## 分层边界
 

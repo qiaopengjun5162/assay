@@ -97,17 +97,20 @@ check-arch:
     ./scripts/check-architecture.sh
 
 # 前端分层：views 不许碰 web_sys / charts 与 format 不许碰 Leptos / ui 不许反向依赖 views。
-# 当前 views 有 4 处已知越界，按文件冻结计数（W005 收口后才清零，见 W073）。
+# 迁自 scripts/check-web-layers.py（D129 的第一批后续，见 docs/PYTHON_PORT_PLAN_ZH.md）。
+# 基线已清空：业务层再出现任何一处 web_sys 都当场红，报错里点名是哪个文件。
 check-web-layers:
-    python3 scripts/check-web-layers.py --selftest
-    python3 scripts/check-web-layers.py
+    cargo run -q -p assay-gates -- check-web-layers --selftest
+    cargo run -q -p assay-gates -- check-web-layers
 
 # 平台边界零容忍：platform/ 之外出现 web_sys、或裸摸 window / document 就红，并给该搬去的
 # platform 出口。与 check-web-layers 分工：那边是分层基线（计数 / Leptos / 反向依赖），
-# 这边是入口唯一性（连 `use web_sys::…` 之后的裸调用一起挡）。分工写在脚本头。
+# 这边是入口唯一性（连 `use web_sys::…` 之后的裸调用一起挡）。分工写在 boundary.rs 顶部。
+# 两者共用同一份注释/字符串剥离（crates/gates/src/strip.rs）——两道门禁对同一个文件
+# 给出不同答案，比一道都不给更坏。迁自 scripts/check-web-platform.sh 的内联 python。
 check-web-platform:
-    bash scripts/check-web-platform.sh --selftest
-    bash scripts/check-web-platform.sh
+    cargo run -q -p assay-gates -- check-web-platform --selftest
+    cargo run -q -p assay-gates -- check-web-platform
 
 # 变异测试：往源码里塞微小错误，考测试集抓不抓得住（覆盖率看不出这个）。
 # 不进 check：约 11 分钟，比其余门禁慢两个数量级；CI 有独立 job 必须跑。

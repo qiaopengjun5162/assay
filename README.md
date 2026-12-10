@@ -100,10 +100,10 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
    逐条对账出 6,400 条结论，另有 18 条阈值边界（7 / 10 / 45 / 400 / 90 / 365 天，
    恰好等于 / 多一天 / 少一天）钉住「>」的唯一实现。**边界：证的是这批数据结论与
    规则规格，不是整个软件正确。**
-2. **全 Rust，一条工具链走到底。** judge / core / cli / api / web / gates 六个 crate 共 79,246 行、176 个文件，
+2. **全 Rust，一条工具链走到底。** judge / core / cli / api / web / gates 六个 crate 共 80,606 行、179 个文件，
    其中前端 43,746 行、**六个里最大的一个**（111 个模块：视图、图表、虚拟列表、无障碍全在里面），
    而它是 Leptos 编译的 WASM——没有一行 TypeScript、没有 `node_modules`；
-   1,608 条测试（`cargo nextest list --workspace --all-targets` 实数）、60 条门禁（`Justfile` 的 `gates` 实数）、
+   1,618 条测试（`cargo nextest list --workspace --all-targets` 实数）、60 条门禁（`Justfile` 的 `gates` 实数）、
    零 `unsafe`（2 条例外都是 `#[allow(dead_code)]`，登记后要答「为什么必须例外」三问）。
 3. **成本可核算。** GitHub Pages 静态托管，0 元/月；数据库和 LLM 都是可选项，不配
    `ASSAY_LLM_KEY` 也能完整跑批；没有按次计费的环节，断网也能演示。

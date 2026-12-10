@@ -151,18 +151,24 @@ registry_names() { registry_rows | cut -d'|' -f1; }
 registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }'; }
 
 # 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本叫 check-architecture）。
-# 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" ["og-check"]="og-render" )
+# 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py / .rs。
+# 两道前端边界门禁已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了
+# （layers.rs / boundary.rs）：不登这两条别名，下面「登记为 selftest 的必须真有
+# --selftest」会去指一个已删掉的 .py，报的是「找不到脚本」而不是「门禁没自测」——
+# 两种红的含义不同，别把它们混成一个。
+declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" )
 
 script_of() {
   local gate="$1"
   local base="${SCRIPT_ALIAS[$gate]:-$gate}"
-  local ext
-  for ext in sh py; do
-    if [[ -f "$ROOT/scripts/$base.$ext" ]]; then
-      printf '%s\n' "$ROOT/scripts/$base.$ext"
-      return 0
-    fi
+  local ext dir
+  for dir in "$ROOT/scripts" "$ROOT/crates/gates/src"; do
+    for ext in sh py rs; do
+      if [[ -f "$dir/$base.$ext" ]]; then
+        printf '%s\n' "$dir/$base.$ext"
+        return 0
+      fi
+    done
   done
   printf '%s\n' "$ROOT/scripts/$base.sh"
 }

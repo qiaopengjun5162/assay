@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 const ENTRY: &str = "main.css";
 
 pub fn cli(argv: &[String]) -> u8 {
-    let parsed = match crate::parse(argv, &["stage", "style", "out", "prune"]) {
+    let parsed = match crate::parse(argv, &["stage", "style", "out", "prune"], &[]) {
         Ok(p) => p,
         Err(err) => {
             eprintln!(
@@ -361,11 +361,11 @@ fn thousands(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Scratch;
+    use crate::TempDir;
 
     #[test]
     fn inlines_imports_in_order_with_provenance_markers() {
-        let s = Scratch::new("css-order");
+        let s = TempDir::new("css-order");
         s.write(
             "main.css",
             "/* 入口 */\n@import \"base/reset.css\";\n@import tokens/color.css;\n",
@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn adds_a_blank_line_only_after_a_nested_import_file() {
-        let s = Scratch::new("css-blank");
+        let s = TempDir::new("css-blank");
         s.write("main.css", "@import mid.css;\n");
         s.write("mid.css", "@import leaf.css;\n.mid{}\n");
         s.write("leaf.css", ".leaf{}\n");
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn repeated_import_is_included_once() {
-        let s = Scratch::new("css-dup");
+        let s = TempDir::new("css-dup");
         s.write("main.css", "@import a.css;\n@import b.css;\n");
         s.write("a.css", "@import shared.css;\n.a{}\n");
         s.write("b.css", "@import shared.css;\n.b{}\n");
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn import_is_dropped_and_missing_target_only_warns() {
-        let s = Scratch::new("css-missing");
+        let s = TempDir::new("css-missing");
         s.write(
             "main.css",
             "@import gone.css;\n@import here.css;\n.tail{}\n",
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn prune_removes_children_but_keeps_the_entry_and_refuses_source_tree() {
-        let s = Scratch::new("css-prune");
+        let s = TempDir::new("css-prune");
         s.write("style/main.css", "@import a.css;\n");
         s.write("style/a.css", ".a{}\n");
         s.write("style/deep/b.css", ".b{}\n");
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn missing_entry_fails_with_the_ported_message() {
-        let s = Scratch::new("css-noentry");
+        let s = TempDir::new("css-noentry");
         s.write("other.css", ".a{}\n");
         let err = resolve_and_concat(&s.path).expect_err("缺入口应失败");
         assert!(err.starts_with("找不到入口文件："), "消息变了: {err}");

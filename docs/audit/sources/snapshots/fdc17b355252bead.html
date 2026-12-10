@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>联播 | 我国启动首批可信数据空间试点-国家数据局</title>
+    <meta name="SiteName" content="国家数据局">
+    <meta name="SiteDomain" content="www.nda.gov.cn">
+    <meta name="SiteIDCode" content="bm90000001">
+    <meta name="ColumnName" content="媒体声音">
+    <meta name="ColumnType"content="">
+    <meta name="ArticleTitle" content="联播 | 我国启动首批可信数据空间试点">
+    <meta name="PubDate" content="2025.07.17">
+    <meta name="ContentSource" content="央视新闻">
+    <meta name="Keywords" content="">
+    <meta name="Author"content="">
+    <meta name="Description" content="">
+    <link rel="shortcut icon" href="/sjj/res/images/favicon.ico" type="/image/x-icon">
+    <link href="/sjj/res/css/alert.css" rel="stylesheet" type="text/css">
+    <link href="/sjj/res/css/common.css" rel="stylesheet" type="text/css">
+    <link href="/sjj/res/css/other.css" rel="stylesheet" type="text/css">
+    <script src="/sjj/res/js/jquery.min.js"></script>
+    <script src="/sjj/res/js/uaredirect.js"></script>
+    <script>
+        uaredirect(window.location.href);
+        $(window).on('orientationchange', function () {
+            var orientation = window.orientation;
+            if (orientation === 0 || orientation === 180) {
+                location.replace(location.href.replace("pc", "mobile"));
+
+            } else {
+                location.replace(location.href.replace("mobile", "pc"));
+            }
+        })
+    </script>
+</head>
+
+<body>
+    <div class="bg">
+    <script src="/sjj/js/portalTop/list/index_pc.js"></script>
+    <div class="container">
+        <div class="path">
+                    <a href="/sjj/index_pc.html">首页</a>
+                        &nbsp;&gt;&nbsp;
+                    <a href="/sjj/swdt/list/index_pc_1.html">新闻动态</a>
+                        &nbsp;&gt;&nbsp;
+                    <a href="/sjj/swdt/mtsy/list/index_pc_1.html">媒体声音</a>
+        </div>
+        <div class="detail">
+            <h1>联播 | 我国启动首批可信数据空间试点</h1>
+            <ul class="shezhi">
+                <li>2025.07.17</li>
+                <li class="source">来源：央视新闻</li>
+                <li class="print" onclick="forPrintEventListenerFn('beforeprint')">[ 打印 ]</li>
+            </ul>
+            <div class="article">
+                <div style="text-align: center;"><video controls="controls" loop="loop" width="480" height="400" autoplay="autoplay"><source src="/sjj/swdt/mtsy/0717/ff808081-96b466bd-0198-18406929-0fa7.mp4"></video><br>
+</div>
+<div style="text-align: center;"><span style="font-size: 9pt;">（总台央视记者 刘柏煊 李唐）</span></div>
+
+              <div class="filelist">
+        <dl>
+            <dt>附件：</dt>
+            <dd>
+                           </dd>
+        </dl>
+    </div>
+            </div>
+        </div>
+    </div>
+    <p class="clr"></p>
+
+
+    <script src="/sjj/js/footer/list/index_pc.js"></script>
+    <script src="/sjj/js/floatright/list/index_pc.js"></script>
+                    </div>
+    <script src="/sjj/res/js/alert.js"></script>
+    <script src="/sjj/res/js/common.js"></script>
+                      <script src="/sjj/res/js/forPrintJS.js"></script>
+    <script>
+       if($('.shezhi .source').text().length <=3){
+        $('.shezhi .source').hide()
+       }
+
+      if($('.filelist dd a').length>0){
+        $('.filelist').show()
+       }else{
+        $('.filelist').hide()
+       }
+
+    function getZntj() {
+        var historyList = window.localStorage.getItem('historyList');
+        if (historyList != null && historyList != ""){
+            historyList += ",";
+            historyList += "ff808081-96b465bf-0198-18408d53-1055";
+        }else{
+            historyList = "ff808081-96b465bf-0198-18408d53-1055";
+        }
+        window.localStorage.setItem("historyList", historyList);
+       var category="";
+                 category += "2c99e457-8fc4af83-018f-e1dfb7ab-0036/";
+                 category += "ff808081-9227479f-0192-2d240044-03aa/";
+
+        var param={};
+        param["doc_id"] = "ff808081-96b465bf-0198-18408d53-1055";
+        param["recent_ids"] = historyList.split(",");
+        param["category_id"] = category;
+        var queryParam={
+            "cmd": "recommend",
+            "params": param,
+        }
+
+         $.post({
+            url: getWay_url+"/admin/ams-service/openApi/open/sjj/3/qdtj/qdtj",
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            data: JSON.stringify(queryParam),
+            success: function (response) {
+
+ 
+            },
+            error: function (error) {
+                $('.zwxxkg-result').html('<div class="unloading">正在紧急处理中，请您稍后再试。</div>');
+                $('.page,.searchtop,.search-tiaojian').hide();
+               
+            },
+        });
+    }
+
+//getZntj();
+
+    </script>
+</body>
+
+</html>

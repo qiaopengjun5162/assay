@@ -188,7 +188,13 @@ witness = [
   "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
 ]
 # Hinnant 算法的特征行，全仓只允许出现一次。
-unique = ["let doy = (153 * mp + 2) / 5 + d - 1;"]
+# 第二条钉的是不随括号写法变化的那一行：只钉第一条时，把 `+ d - 1` 写成 `+ (d - 1)`
+# 就能绕过它——crates/web/src/ui/timeline.rs 里曾经真有一份这样的副本（2026-12-10 删掉，
+# 改调 assay_judge 的那一份）。
+unique = [
+  "let doy = (153 * mp + 2) / 5 + d - 1;",
+  "let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;",
+]
 
 [[invariant]]
 id = 15

@@ -503,6 +503,12 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 1. ~~第二个平台~~ **已完成（改走赛事受限数据接口）**：原定上海，2026-11-18 实测被挡——
    `data.sh.gov.cn` 的 `/`、`/api/`、`/api/search` 全部 **HTTP 412** + 混淆 JS（瑞数类
    动态防护）；江苏 403/504；山东、北京的目录页是服务端渲染 HTML。
+   **2026-12-10 复测纠正**：上面那句「全部 412」错在两处——`/api/`、`/api/search` 是当时
+   **猜的路径**，真实前缀是 `/interface/idmp-api/gateway/...`；而且**目录接口不在瑞数范围内**，
+   `es-search` curl 裸请求即可（10,768 条 / 1,077 页）。被挡的只是页面 HTML 与 `/zq/` 下的
+   详情与样例行：浏览器过挑战后字段定义（`open_list_fields`）与样例行（接口 `sample_data`、
+   产品 `data_set_senior_preview`）都拿得到，但每次挑战的字节都不同，**样例级数据可行、
+   存证不可行**。见 `docs/audit/shanghai-open-data-2026-12-10.md` 与 D25。
    赛期改用赛事受限数据接口（hzdata），已落地成 `crates/core/src/hzdata_source.rs`：
    目录 23,897 条 / 239 页全量枚举，详情一次给 `metadata` + `preview` 样例，30 条深检
    跑出 671 条定理 PASS。接入只新增一个文件，`audit` / `aggregate` / `export` 零改动

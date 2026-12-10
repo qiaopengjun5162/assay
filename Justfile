@@ -280,7 +280,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -410,6 +410,12 @@ check-terms-selftest:
 # 只查相对链接与锚点；外链、代码块内、行内反引号内都不算。
 check-links:
     python3 scripts/check-links.py
+
+# 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。
+# 不联网（只核已落盘的东西自洽），所以能进 gates；抓取要联网，由
+# `python3 scripts/fetch-audit-sources.py` 负责，不进门禁。
+check-audit-sources:
+    python3 scripts/check-audit-sources.py
 
 # 中文写作的三条字面规则（千分位 / 单位空格 / 全半角标点），见 docs/WRITING_STYLE_ZH.md。
 # 先自测（三条抓得住、代码与 ID 不误伤），再扫全仓 40 份文档。

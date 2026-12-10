@@ -54,6 +54,8 @@ BUDGET_S: dict[str, int] = {
     "check-invariants-selftest": 10,
     "check-style-selftest": 10,
     "check-style": 10,
+    # 读 24 个快照（约 791 KB）并扫 27 份笔记里的 URL：实测亚秒级，给 10s 下限。
+    "check-audit-sources": 10,
     "check-help-docs-selftest": 10,
     "check-help-docs": 10,
     "check-terms-selftest": 10,

@@ -12,7 +12,14 @@
 # 退出码：0 = 九个状态 violations 均为 0；非 0 = 有违规或扫描没跑完。
 set -euo pipefail
 
-PORT="${PORT:-8098}"
+# 端口默认随机取一个空闲的（与 ui-geom / ui-theme / ui-zoom / verify-ui 同一手法）。
+#
+# 原来写死 8098，2026-12-09 踩过：前一天遗留的一个孤儿 `python3 -m http.server 8098`
+# 占着端口，本脚本的服务器绑不上就静默退出，而就绪检查只看 curl 的退出码（**404 也是
+# 0**），于是它对着别人的服务器「就绪」了，接着 18 档扫描全部去取一份不存在的
+# `_a11y.html`，报出 18 条假红（dom_bytes=1、「渲染出未替换的占位符」）。判据读的是
+# 页面，页面压根没加载。显式给了 PORT 时仍要过下面那道就绪检查。
+PORT="${PORT:-$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')}"
 DIST="$(cd "$(dirname "$0")/.." && pwd)/crates/web/dist"
 AXE_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/assay-axe"
 AXE_VER="4.10.2"
@@ -237,16 +244,35 @@ HTML
 
 cleanup() {
   rm -f "$DIST/_a11y.html" "$DIST/_axe.min.js"
-  [ -n "${SRV_PID:-}" ] && kill "$SRV_PID" 2>/dev/null || true
+  if [ -n "${domf:-}" ]; then rm -f "$domf"; fi
+  if [ -n "${probef:-}" ]; then rm -f "$probef"; fi
+  if [ -n "${SRV_PID:-}" ]; then kill "$SRV_PID" 2>/dev/null || true; fi
+  return 0
 }
 trap cleanup EXIT
 
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$DIST" >/dev/null 2>&1 &
 SRV_PID=$!
+
+# 就绪要同时成立两件事：自己那个服务器进程还活着，且探针页真的取到了。
+# `-f` 让 4xx/5xx 变成非零——只看退出码会把「别人的服务器回了 404」当成就绪（见上面
+# PORT 那段）。起不来就按**环境错误**退出 2，不接着扫：扫不到页面时报出来的「违规」
+# 与页面无关，混进判据里只会让人去改页面。
+ready=0
 for _ in $(seq 40); do
-  curl -s --max-time 2 -o /dev/null "http://127.0.0.1:$PORT/_a11y.html" && break
+  if kill -0 "$SRV_PID" 2>/dev/null \
+     && curl -sf --max-time 2 -o /dev/null "http://127.0.0.1:$PORT/_a11y.html"; then
+    ready=1
+    break
+  fi
   sleep 0.25
 done
+if [ "$ready" -ne 1 ]; then
+  echo "环境错误：127.0.0.1:$PORT 上没有本脚本的服务器（端口被占，或服务器起不来）。" >&2
+  echo "  占用者：$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | tail -n +2 || true)" >&2
+  echo "  换端口重跑：PORT=<空闲端口> just a11y；或先结束那个进程。" >&2
+  exit 2
+fi
 
 fail=0
 
@@ -257,7 +283,9 @@ fail=0
 # stray_placeholders=0。判据读文件，字节再多也不会破管；正则原样不动。
 domf="$(mktemp)"
 probef="$(mktemp)"
-trap 'rm -f "$domf" "$probef"' EXIT
+# 这里**不要再** `trap ... EXIT`：第二个 trap 会覆盖 `cleanup`，于是服务器没人杀、
+# 注入进 dist 的 `_a11y.html` / `_axe.min.js` 没人删——正是它留下孤儿进程占住 8098、
+# 让下一轮整场扫描对着别人的服务器跑的原因。两个临时文件交给 `cleanup` 一起收。
 
 # 负向自测：先证明这套扫描抓得住一个已知违规，再相信它对九个状态说出的 0。
 # 不加这一关，「violations=0」既可能是页面没问题，也可能是 axe 压根没跑起来。

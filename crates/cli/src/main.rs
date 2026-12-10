@@ -145,6 +145,13 @@ pub(crate) enum Command {
         /// 「本周已记下第一条：滞后 > 90 天 13,665 个」压在 2,781 条数据上方。
         #[arg(long)]
         history: Option<String>,
+        /// **其它源**的跑批历史日志，一源一份，可重复给。
+        ///
+        /// 嵌进 `data.json` 的 `histories`，供多源对比页并排。本批自己的源仍走
+        /// `--history`（同一批数字不存两处）；与本批同源、或读不到源名的日志会被跳过
+        /// 并提示，不猜。
+        #[arg(long)]
+        other_history: Vec<String>,
         /// 确权卡与合规自查表（`provenance.json`），默认 `<out>/provenance.json`。
         ///
         /// 读到了就嵌进 `data.json` 的 `provenance`，前端在检查项页底部原样印出来。

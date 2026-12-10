@@ -13,6 +13,10 @@
 //!    字节完全一致——这样「包的哈希」本身也能当指纹用。
 
 use crate::{Error, Result};
+// 哈希的十六进制编码只有 `assay-judge::util::hex` 一份实现。本文件原先有一份
+// 私有副本（`push_str(&format!)` 写法），输出逐字相同所以从未被发现——删掉它，
+// 否则「大小写 / 位数」这类细节分叉时，只有产物哈希对不上才看得见。
+use crate::util::hex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -614,7 +618,7 @@ Get-Content MANIFEST.sha256 | ForEach-Object {{
 ```
 
 不装我们的程序也能算：口径逐条写在 `docs/BOUNDARIES_ZH.md`（算什么 / 不算什么）
-与 `crates/core/src/checks.rs`（阈值与权重）里，`run.json` 的 `engine.checks`
+与 `crates/judge/src/checks.rs`（阈值与权重）里，`run.json` 的 `engine.checks`
 是那张表的指纹——你算出来再取一次指纹，就知道是不是同一套规则。
 
 ## 范围声明
@@ -662,15 +666,7 @@ fn sha256_file(path: &Path) -> Result<(String, u64)> {
     Ok((hex(&h.finalize()), total))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
-}
-
-/// 包内路径一律 `/`：Windows 上 `Path::display()` 会给 `\`，解压到 Unix 就是一堆
+/// 包内路径一律 `/`：Windows 上 `Path::display()` 会给 `\`，解压到 Unix 就是一 堆
 /// 名字带反斜杠的平铺文件。
 fn slash(p: &Path) -> String {
     p.components()

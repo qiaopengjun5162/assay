@@ -125,6 +125,13 @@
 | D119 | 样式在构建期拼成一份：源树仍是任务图的工地，产物只许一个文件 | 有效 |
 | D120 | 产品化走「先内核（A）后 SaaS（B）」：扩用户靠可复核 + 易接入，不破「不评准确性 / 无账号后端」 | 有效 |
 | D121 | 对外文档的头条数进门禁：「现在有多少」必须等于当前产物实测 | 有效 |
+| D122 | 拆出 `crates/judge` 纯判定 crate：实时判定要现场跑判定链，而 core 编不到 wasm | 有效 |
+| D123 | 实时取数走字节透传代理；实时与存证只比「表格指纹」，不比整响应哈希 | 有效 |
+| D124 | 平台响应解析搬进 judge 并按源分模块；实时只接「详情 + 样例」，不接目录分页 | 有效 |
+| D125 | 判定输入 → `Dataset` 的测量搬进 judge；集合比较改线性扫省 3,898 B gzip | 有效 |
+| D126 | 实时判定接进前端：web 依赖 judge、live 纯函数层、详情页首屏面板；wasm 余量只剩 19,454 B | 有效 |
+| D127 | 多源对比：选择键带源名、`histories` 按源分组、跨源只给方向不给好坏；wasm 余量 8,436 B | 有效 |
+| D128 | 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -3547,6 +3554,521 @@ core 依赖。B 的账（wasm 体积、账号数据库、准确性暗示）都�
 首屏资源一直归 `web-budget` 管；D102 指的那个缺口按「条数进 `web-budget`、
 请求数不进性能基准」关掉。拼接只发生在产物侧，`just check-web-layers`、
 任务图的文件所有权、`just check-arch` 都不受影响。
+
+## D122 拆出 `crates/judge` 纯判定 crate：实时判定要现场跑判定链，而 core 编不到 wasm
+
+**背景**：产品要从「时点冻结的静态站」转向「数据源一更新、页面就跟着更新」。方向
+定的是浏览器现场抓取 + 现场跑完整条判定链（实时批次），CI 定期跑正式存证批次。
+实测把「浏览器直连」这条路堵死了：现有四个数据源**全部**过不了 CORS——hzdata 的
+GET 200 但没有 `Access-Control-Allow-Origin`，OPTIONS 预检直接 501；浙江平台 302
+跳转同样无 CORS 头，而且 `api.rs` 发的是 `Referer`（浏览器 forbidden header，脚本
+设不了）加 POST，两重阻断。所以取数必须走代理，判定必须留在浏览器里跑。
+
+而判定链全在 `assay-core` 里，`core` 带着 `ureq`（阻塞式 HTTP）、`tar` / `flate2`，
+`util::parallel_fill` 用 `std::thread`、`util::now_iso8601` 用 `SystemTime::now()`
+（wasm 上 panic）——整包编不到 `wasm32-unknown-unknown`。不拆的话，实时模式只剩
+「代理取数 + 展示」，判定仍由 CI 跑，页面就只是个转述者，「实时」名不副实。
+
+**决定**：拆出 `crates/judge`，装全部「同样输入必须给同样答案」的代码——
+`scoring` / `checks` / `matrix` / `guard` / `bundle` / `raw_table` / `redact` /
+`policy` / `admission` / `model` 与纯 `util`（11 个模块，5,992 行）。`core` 整体
+re-export 它的模块与 `Error` / `Result`，所以 `assay_core::{checks, scoring, …}`
+的路径对 `cli` / `api` 一个都没变；`core/src/util.rs` 只留 `now_iso8601` 与
+`parallel_fill`，其余纯函数 re-export 自 `judge::util`。`judge` 不引
+ureq / tar / flate2，依赖只有 serde / serde_json / sha2 / thiserror。
+
+**实测**（`wasm-size` profile，2026-12-09）：
+
+| 探针 | raw | gzip |
+|---|---|---|
+| 基线（serde + serde_json + sha2，不含 judge） | 81,141 B | 31,911 B |
+| 判定链（+ judge 的 model/scoring/checks/util/raw_table/matrix） | 189,848 B | 77,107 B |
+| **净增量** | **108,707 B** | **45,196 B** |
+
+现有 `crates/web/dist` 产物 gzip 712,551 B，预算 786,432 B（768 KiB），余量
+73,881 B。接线判定链后余量 **28,685 B**。这个数是**上界**：探针把 judge 整条链
+都拉进了一个 cdylib，真实接线时 web 已有的 serde_json 反序列化与 sha2 会与 judge
+共用，LTO 跨 crate 联合优化会再剪掉一部分。
+
+**被否掉的方案**：① 浏览器直连数据源——见背景，CORS 实测全灭；② 不拆 judge、
+只做代理 + 展示——页面变成转述者，判定仍只在 CI，实时模式退化成「换个时点的静态站」；
+③ 把 `core` 整体编到 wasm——`ureq` / `tar` / `flate2` / `std::thread` 全部编不过去，
+不是体积问题是可行性问题。
+
+**边界**：本条只授权拆分与 `web` 依赖 `judge`（纯判定子集）的例外，**不授权**
+「web 依赖 core」——`check_web_independence` 仍然拦 `assay_core` 符号。
+`just check-arch` 的 `ALLOWED_EDGES` 新增 `crates/judge: set()` 与
+`crates/core: {crates/judge}`，纯模块扫描改成两个目录都扫（`core/src/util.rs` 那个
+尾巴仍要被守）；`FACTS_HOME` 跟着搬到 `crates/judge/src/checks.rs`。
+变异门禁的 `test_package` 加 `assay-judge`——只留 `assay-core` 的话，judge 自己那
+165 条单测覆盖的变异体会全部存活并把门禁判红。`just test` / CI / coverage 三处
+都要显式加 `-p assay-judge`，漏一处那 165 条就永远不跑。
+覆盖率实测 judge **99.34%**（3,203 行漏 21 行），地板定 95；core 搬走判定逻辑后
+91.82%，地板 82 不变。
+
+**留给下一轮**：接线那 8 个已写完但从未挂进视图的组件（6,214 行）也要涨 wasm，
+28,685 B 余量大概率不够——接线前必须先量它们各自的增量，不能一次全接。
+
+**后续修订（2026-12-09）**：`proof::fingerprint` 搬进本 crate（见 D123）后，判定链
+探针再涨 raw 3,267 B / gzip 1,065 B，余量降到约 **27,620 B**。量法：按本条的模块
+集合（model / scoring / checks / util / raw_table / matrix）重建一个 cdylib 探针，
+在 `wasm-size` 档编两次——不带指纹 raw 152,397 B / gzip 66,709 B，带指纹
+raw 155,664 B / gzip 67,774 B。两次产物里 `probe_fp` 符号的出现次数是 0 与 2，
+差值确实来自指纹而不是别的。基线里已经有 sha2（`checks::fingerprint()`）与
+serde_json（`raw_table`），所以这个增量里没有依赖首次进场的量。
+**绝对值不可与上表直接比**：原探针的调用集合没有留档，重建的这份只覆盖到
+66,709 B（比上表的 77,107 B 少），可比的是增量本身。
+
+## D123 实时取数走字节透传代理；实时与存证只比「表格指纹」，不比整响应哈希
+
+**背景**：实时模式要现场取数，而浏览器发不出 `Referer` 与 `User-Agent`（forbidden
+header，脚本设不了），两个上游也都不回 CORS 头（实测见 D122）。所以取数必须经过
+一个代理。而代理一旦碰过字节，「实时算的哈希」与「存证的哈希」就不再是同一类东西
+——这正是本条要防的事：它不会报错，代理照样 200、页面照样出图，只是两边悄悄不可比。
+
+**决定**：`proxy/`（Cloudflare Workers，`wrangler.toml` + `src/index.js`）只做三件事：
+字节透传（请求体 `request.body` 原样转发、响应体 `upstream.body` 原样返回）、代设
+`Referer` / `User-Agent` / `Content-Type`、补 CORS 头。刻意不做四件事：不缓存
+（`Cache-Control: no-store` + `cf.cacheTtl = 0`）、不重试、不做判定（判定链在
+`crates/judge`，跑在浏览器里）、不做开放转发（两张路径白名单，之外一律 404）。
+请求头固定 `Accept-Encoding: identity`——Workers 的 `fetch` 默认会协商压缩并自动解压，
+而存证侧 `ureq` 不设这个头，存的是未压缩字节。路径用 `url.pathname` 原样取，**不许**
+`decodeURIComponent`：`api::enc` 编出的 `%2B` / `%2F` / `%3D` 必须原样到上游，
+解一次 `%2F` 还会顺手绕过白名单里的 `[^\/]+`。
+
+**实测**（2026-12-09，对同一 id `05azA69gM5LYZEhkgZlOYA==` 直连上游各发两次，
+与已存证的那批逐字节比对）：
+
+| 响应 | 长度 | live-1 | live-2 | 存证 | 差异 |
+|---|---|---|---|---|---|
+| `detail.json` | 20,233 B | `dc6ff034…` | `610687d0…` | `e27f02f2…` | 三份只在 offset 1705 差 1 字节 |
+| `preview.json` | 2,422 B | `47430252…` | `47430252…` | `41d62e64…` | 两次现场逐字节相同；与存证也只差 offset 1705 |
+
+那 1 字节是**访问计数**：preview 里是 `result.sourceInfo.visitsCount`，detail 里是
+`result` 下的 `visitsCount`；`sourceInfo` 另有 `dataCount` / `downloadCount` /
+`invokeCount`。存证那批的值是 25，本轮发完几次请求后是 29——**计数被我们自己的请求
+推高了**。500 份存证 `preview.json` 全部带这些字段（500/500），所以这不是个别样例
+的怪形状，是整批的口径问题。
+
+表格指纹（`proof::fingerprint`，也就是产物 `web/data.json` 里
+`datasets[].proof.sha256` 印的那个）三份完全一致：
+`a8960342e9df3ac86e857a8aa50744dc46fccdd73a57c48b7776d14d66005286`（表头 + 5 行样例）。
+判定链读的 `result.data` 逐字节稳定，会动的只有元信息里的计数。
+
+由此得到两条硬约束：
+
+1. **整响应字节不可复现**。页面上任何「实时算的 SHA-256 等于存证的 SHA-256」都是
+   假的；实时批次只能标「本次请求的字节，未落盘」。
+2. **实时与存证可比的是表格指纹**。指纹能由存证的 `preview.json` 重算出来
+   （`artifact_parity` 的 `shipped_proof_fingerprint_matches_evidence_bytes` 就在核
+   这件事），现场抓的字节也能算，两边对上就说明「判定的是同一张表」。
+
+**被否掉的方案**：① 浏览器直连数据源——CORS 实测全灭，见 D122；② 代理里做判定或
+重序列化——判定链搬进 wasm 就是为了留在浏览器，代理越薄，「哈希是谁算的」越没有
+歧义；③ 代理缓存——实时语义要求每次都取最新，缓存等于把旧数据端给用户、还让人以为
+是新的；④ 用 `raw_table::encode` 的哈希当对比口径——那是快照编解码（`news` /
+`fixture` 源）的格式，与产物里印的 `proof.sha256` 不是同一个口径，混用只会多出
+第三个「指纹」；⑤ `workers-rs`——为几十行透传引入一条新构建链。
+
+**边界**：白名单与 `crates/core/src/api.rs`、`crates/core/src/hzdata_source.rs` 的
+`BASE` / 端点 / `Referer` / `User-Agent` 逐字对齐，由 `scripts/check-proxy-parity.py`
+机核（进 `just check`，不变量 16）。**代理本身尚未部署**，所以浏览器里的实时链路仍
+没有端到端实测，`wrangler deploy` 之后要补一次真机走查。
+
+**后续修订（2026-12-09）**：取数段补了本地运行时实测，当场抓到对账门禁看不见的 bug。
+`check-proxy-parity.py` 对的是**源码**：正则字面量与 Rust 端点列表逐字相同。它验不到
+「拼上 base 之后还能不能匹配」。用 Node 当 Workers 运行时起本地代理实测时抓到：白名单
+拿拼了 `/dopServer` 的 `upstreamPath` 去测 `cfg.paths`，而正则按**不含 base** 的端点
+字面量写——浙江三个端点**永远 404**（hz 因 `base` 是空串侥幸没事，所以只在浙江显形）。
+修法是白名单改测客户端给的 `rest`：正则字面量一个没动，与门禁 `MUST_REJECT` 里
+「`/dopServer/dataCatalog/dataQueryPage` 必须被拒」是同一个判据。
+
+| 实测项 | 判据 | 结果 |
+|---|---|---|
+| 字节透传 | 经代理 vs 直连上游的 SHA-256 逐字比 | 一致 |
+| 实时语义头 | `X-Assay-Upstream-Status` / `X-Assay-Upstream` / `Cache-Control: no-store` | 全对 |
+| CORS 白名单 | 白名单内拿得到 `ACAO`、白名单外拿不到 | 内外都对 |
+| 方法与路径 | `OPTIONS` 就地 204 / hz 只收 GET → 405 / 白名单外 404 | 全对 |
+| 浙江三个端点 | 目录分页 + 详情 + 样例（id 含 `+` `=`，按 `zj::enc` 编码） | 200 + JSON |
+| 编码保真 | `a%2Fb` 到上游仍是**一个**路径段（解码会让 `[^/]+` 失效） | 是 |
+
+实测入口是 `just proxy-check`（`scripts/proxy-local-check.mjs`，当前 15 条）。**不进
+`just check`**：要打两个真实上游，对方抖一下整条就红，塞进闸门只会让人绕过它；改完
+`proxy/src/index.js` 或 `live.rs` 的取数计划后手动跑一次。门禁侧另加一条禁项
+（`.test(upstreamPath)`）与一组自测样本防复发——只禁这一种写法，写得更绕（先赋给别的
+变量再测）它抓不到，那种只能靠运行时实测。
+
+本地实测要打一个补丁才跑得起来：Node 的 fetch 对 ReadableStream body 要求
+`duplex: "half"`，Workers 不要求。不补就会看到代理把浙江 POST 归成 502
+（「RequestInit: duplex option is required when sending a body」）——**那是本地运行时
+差异，不是上游不可达**，别把它读成「浙江取不到」。
+
+**还没验的**：浏览器端到端（wasm 里 `live::fetch` → 判定 → 面板渲染）。本地实测盖的是
+「代理把字节原样送到」，盖不到「页面拿到之后判得对不对」。
+
+**已落地（2026-12-09）**：`fingerprint` 与它依赖的 `python_json` 已搬进
+`crates/judge/src/fingerprint.rs`；`core` 只 re-export，所以
+`assay_core::proof::fingerprint` 的路径与行为一个都没变，`artifact_parity` 零改动通过。
+`invariants.toml` 不变量 2 的 witness 改指向新位置，并加 `unique = ["fn python_json("]`
+——序列化格式只许一份实现，第二份不会让任何编译或现有测试红，只会让实时与存证静默分叉。
+`PURE_MODULES` 登记为第 7 个纯判定模块（`check-arch` 现在扫 7 个）。搬的时候要认准三个
+同名不同义的东西：`judge::checks::fingerprint()` 是规则表指纹，`web::verify::fingerprint()`
+是截断显示，`cli` 里那个 `fingerprint(key)` 是 key 掩码，都不是这个。体积代价见 D122 的
+后续修订（gzip +1,065 B）。
+
+## D124 平台响应解析搬进 judge 并按源分模块；实时只接「详情 + 样例」，不接目录分页
+
+**背景**：实时模式要在浏览器里把平台响应解析成判定输入，而这段解析原先全在
+`assay-core`（`api.rs` 与 `hzdata_source.rs`），core 编不到 wasm。绕开的写法只有两种，
+两种都不能要：让代理做解析（代理越厚，「哈希是谁算的」越有歧义，见 D123）；或者在
+前端另写一份解析——**两套解析不会报错**，只会让同一个平台在两条链上给出不同结论，
+而平台改字段名的那天，分叉的表现是「实时与存证对不上」，排查起来像数据问题。
+
+搬的时候顺手发现三处重复，性质各不相同：
+
+| 符号 | 原来在哪 | 性质 |
+|---|---|---|
+| `assemble_catalog_pages` | `api.rs`、`hzdata_source.rs` | **逐字相同的两份**，各改各的不报错 |
+| 单元格 → 字符串的 `match` | `api::preview_rows` 内联、`hzdata::cell_string` | **逐字相同的两份**，它决定空值率 |
+| `parse_catalog_page` / `preview_rows` | 两个源各一份 | **同名不同义**：字段路径与记录形状完全不同 |
+
+**决定**：`crates/judge` 新增三个模块——`source`（跨平台契约：`DatasetMeta` /
+`DeclaredOrigin` / `CatalogSource` trait，以及合并后的 `assemble_catalog_pages` 与
+`cell_string`）、`zj`（浙江形状）、`hzdata`（赛事形状）。`core::api` 只 re-export，
+所以 `assay_core::api::{CatalogSource, DatasetMeta, DeclaredOrigin, enc, preview_rows}`
+的路径一个都没变，`tests/{pipeline,raw_parity,source_contract}.rs` 零改动通过。
+`PURE_MODULES` 登记到 10 个（`check-arch` 现在扫 10 个）。
+
+**取数刻意不搬**：根地址、端点、`Referer`、`User-Agent`、重试留在 `core`——它们由
+`scripts/check-proxy-parity.py` 与代理白名单逐字对账（不变量 16），搬走那道门禁就失去
+比对对象了。搬完该门禁与 `--selftest`（13 组）仍绿。
+
+**实测**（`wasm-size` 档，基线 = 判定链 + 指纹，raw 155,381 B / gzip 67,582 B）：
+
+| 接线范围 | raw | gzip | Δgzip |
+|---|---|---|---|
+| `+ source` | 159,555 B | 69,036 B | +1,454 B |
+| `+ hzdata`（含目录分页） | 176,101 B | 73,307 B | +5,725 B |
+| `+ zj`（含目录分页） | 195,353 B | 80,123 B | +12,541 B |
+| `+ 三个模块全接` | 202,638 B | 82,177 B | +14,595 B |
+| **`+ 实时真实范围`** | 176,837 B | 73,874 B | **+6,292 B** |
+
+「实时真实范围」= 详情 + 样例 + id 编码 + `cell_string`，**不含目录分页**。差出来的
+8,303 B gzip 几乎全在 `zj::parse_catalog_page`：它是唯一一处把 `CatalogRecord` 的
+`Deserialize` 实例（`serde_json::from_value`）拉进 wasm 的地方，而浏览器按 id 取单条、
+榜单来自已发布的 `data.json`，根本不拼目录页。
+
+**余量**：D122 的 28,685 B 扣掉指纹 1,065 B（见 D122 后续修订）再扣本条的 6,292 B，
+剩约 **21,328 B** 给那 8 个未接线的组件（6,214 行）。仍然紧，但比「全接」多出 8,303 B。
+
+**被否掉的方案**：① 前端另写一份解析——见背景，两套解析是静默分叉；② 代理里解析——
+见 D123；③ 把 `zj::parse_catalog_page` 改成手拼字段以省体积——**口径会变**：
+`from_value` 对形状不对的记录是整条跳过（`"id": 123` 就算脏），手拼容易把它变成
+「字段留空」，于是脏数据从「跳过」变成「算一条」，空值率与问题分跟着变。它不进实时
+接线，体积上没有任何理由去动它。
+
+**边界**：`source::CatalogSource` 有两个实现方——`assay-core` 里用 `ureq` 的
+`Client` / `HzdataSource`（存证批次），以及日后浏览器里用 `gloo-net` 走代理的那一个
+（实时批次）。两边实现同一个契约、解析走同一份纯函数，所以「实时判的」与「存证判的」
+不可能是两张表。本条只搬解析与契约，**不授权**前端依赖 `assay-core`——
+`check_web_independence` 仍然拦 `assay_core` 符号。
+
+## D125 判定输入 → `Dataset` 的测量搬进 judge；集合比较改线性扫省 3,898 B gzip
+
+**背景**：D124 把「平台响应 → 判定输入」搬进了 `assay-judge`，但从判定输入到
+`Dataset` 那一段——空值率、整列全空、缺失与多余字段、声明来源优先级——还留在
+`assay-core::audit::audit_one` 里，夹在两次取数之间。实时模式要在浏览器里对同一条
+数据现场算出同一份条目：前端另写一遍不会编译报错，只会让同一个平台在「实时」与
+「存证」两条链上给出不同的结论，而产物门禁只看存证那一侧，实时那一侧错了没人知道。
+这与不变量 1（字段分类只有一处实现）、不变量 10（阈值与权重只在 `checks.rs` 出现一次）
+是同一条道理，只是对象换成了「怎么把表量成判定字段」。
+
+**决定**：`crates/judge` 新增 `measure` 模块，四个纯函数：
+
+| 函数 | 原来在哪 | 作用 |
+|---|---|---|
+| `pick_declaration` | `audit.rs`（pub） | 声明来源优先级：外部目录 > 详情接口 > 样例表头 |
+| `base_from_record` | `audit_one` 内联的 `Dataset { .. }` | 目录记录 → 条目骨架 |
+| `apply_meta` | `audit_one` 内联的四行赋值 | 元信息 → `declaredSource` / `declaredCols` / `hasPreview` / `descLen` |
+| `measure_table` | `audit_one` 后半截 | 样例表 → 列数、行数、空值率、整列全空、缺失与多余字段 |
+
+`measure_table` 返回 `TableOutcome` 三态（`Nothing` / `HeaderOnly` / `WithRows`），
+把原来散在 `audit_one` 里的四个 `return` 收成一处判据：表为空或表头一列都没有是失败，
+只有表头是**事实**不是失败。
+
+**取数与失败归类刻意不搬**：`client.meta` / `client.rows` 两次取数、`FailKind`
+（`Network` / `Shape` / `Empty`）、`detail_error` / `preview_error` 留在 `core`——
+它们要 `ureq`，编不到 wasm。`audit_one` 现在只剩取数与归类，判定字段全由 `measure` 填。
+
+**测试迁移**：core 343 → 322（-4，`pick_declaration` 的四条搬走）、judge 188 → 204
+（+16 = 优先级 4 + 骨架 2 + 元信息 2 + 样例表 8）。`PURE_MODULES` 登记到 11 个。
+
+**实测**（`wasm-size` 档，同一探针三档）：
+
+| 档位 | raw | gzip | Δgzip |
+|---|---|---|---|
+| 判定链 + 指纹 | 98,041 B | 46,382 B | — |
+| `+ live`（浙江/赛事详情 + 样例 + id 编码 + 单元格口径） | 137,976 B | 61,870 B | +15,488 B |
+| `+ measure`（`BTreeSet` 版） | 154,286 B | 67,624 B | +5,754 B |
+| **`+ measure`（线性扫版，采用）** | **143,043 B** | **63,726 B** | **+1,856 B** |
+
+注意：本表的「判定链 + 指纹」档只接 `classify` / `score` / `Facts::of` / `fires` /
+`fingerprint`，与 D124 表里那一档（raw 155,381 B）**接线范围不同**，所以两表的绝对值
+不可比，只有同一探针内的 Δ 可比。探针是 `target/` 下的临时 crate，量完即删，这些数字
+没有门禁复核；精确余量要等前端接线后以 `just web-budget` 实测为准。
+
+**为什么把 `BTreeSet` 换成线性扫**：`measure_table` 原样照搬了 `audit_one` 的两个
+`BTreeSet<&str>`（只用于 `contains`）。列数是几十的量级，`O(n²)` 不可测；而
+`BTreeSet` 会把节点分配、迭代器与 drop glue 一起拉进 wasm——实测 raw +11,243 B /
+gzip **+3,898 B**，占 `measure` 增量的 68%。两者都是「是不是成员」这一件事：
+集合去重与否不影响 `contains` 的结果，输出顺序也仍按源顺序（声明顺序 / 表头顺序），
+所以**口径逐字不变**，16 条测试（含 `duplicate_declared_names_are_compared_as_a_set`）
+全绿。存证侧走的是同一份 `measure`，所以不是「两套实现」，是同一套实现换了种写法。
+
+**被否掉的方案**：① 前端另写一份测量——见背景，静默分叉；② 把测量留在 `core`、
+让实时模式只做「解析 + 指纹对账」不做判定——那实时就没有判定结论可展示，
+「用户那边更新了我这边自动更新」就只剩「表格变了」，看不出变在哪；③ 为了省体积把
+`matrix::empty_rate` 手写一遍——那是第二份空值口径，不变量 1 明令禁止。
+
+**边界**：`measure` 只吃已经拿到的 `DatasetMeta` 与 `Vec<Vec<String>>`，不碰任何 IO。
+它不决定「取哪几条」「失败怎么记」——那是 `audit` 的编排。实时模式用它的方式与
+存证完全一样：同一个 `CatalogRecord` + 同一份 `meta` + 同一张表，出来的 `Dataset`
+逐字段相同。
+
+## D126 实时判定接进前端：web 依赖 judge、live 纯函数层、详情页首屏面板；wasm 余量只剩 19,454 B
+
+**背景**：D122–D125 把判定链、平台解析、测量与表格指纹都搬进了 `assay-judge`，但
+那条链在 wasm 里**没有调用者**——`just clippy-wasm` 报 27 项 dead_code。判定链不能
+靠「以后再接」活着：没接线的代码证明不了它编得过、跑得通，而 `#![allow(dead_code)]`
+只是把「这段是死的」写进树里（AGENTS.md：被否掉的实验不留树）。搬完不接线，对
+「那边更新了我这边自动更新」这件事等于没做。
+
+**决定**：
+
+| 改动 | 内容 |
+|---|---|
+| 依赖边 | `crates/web` 依赖 `assay-judge`；`check-architecture.py` 的 `ALLOWED_EDGES` 只放行这一条，仍禁 `core`（带 `ureq` / `std::thread`，编不到 wasm） |
+| 阈值 | `web/src/constants.rs` 从「副本」改成 `pub use assay_judge::checks::{DESC_MIN, EMPTY_RATE_HIGH}`；`check-thresholds.sh` 语义翻转——从「两份文本相等」改成「web 侧不许出现第二份字面量」 |
+| `live.rs` | 纯函数层：取原始字节 → 解析 → 判定 → 指纹 → 与存证对账（`Reconcile` 四态：一致 / 无对照 / 表格变了 / 判定分叉）。24 条测试 native 可跑 |
+| `http.rs` | 新增 POST 原始字节，请求体**原样发出**、不重排（不变量 3） |
+| `detail_live.rs` | 面板挂在详情页**结论段内**，不新增第八段 |
+| `checks.rs` | 新增 `fires_without_catalog` / `decidable_without_catalog` |
+| `source.rs` | `PREVIEW_SIZE` 收口：存证（`audit` / `evidence`）、证明（`proof`）、实时（`live`）引同一个常量，`live.rs` 有断言钉住 `== 10` |
+
+三条不许破的规矩（写在 `detail_live.rs` 的模块文档里）：
+
+1. **不新增第八段**。`Section::ALL` 固定七段，`every_section_id_appears_exactly_once_and_takes_focus` 断言 `tabindex="-1"` 计数 == 7、`class="dim-ev"` 计数 == 5；面板自己开一段会让七段的直链与 `verify-ui` 一起红。
+2. **「实时·未存证」徽标必须跟着结论一起出现**。实时结论没有落盘、没有哈希、没法复核；少印一次，读者就会拿它当凭据引。
+3. **判不了的项印「实时未判定」，不印「未命中」**。按 id 取单条拿不到目录分页，逾期与停更两项缺的是输入；`fires_core` 拿不到输入时返回 `false`，而 `false` 读起来是「查过，没问题」——把「没判」印成「未命中」等于替平台作保。
+
+**为什么把编排搬进 judge，而不是给门禁登记放行**：`check-architecture.py` 有
+`FACTS_REGISTERED_CALLS` 登记制，登记一下 web 调 `Facts::of` 就能绿。没有走那条路：
+在调用方手拼事实，同一份数据会因代码分支不同得到不同结论，而且没有编译错误。把
+「没有目录输入时整张表怎么跑」写成 `checks::fires_without_catalog`，判定链就多一处
+唯一实现，而不是多一处豁免。judge 侧 2 条测试钉**精确清单**（`ds(3, 2)` 命中
+`schema-count` 与 `preview-header-only`，判不了的恰好是 `stopped-update` 与
+`overdue-claim`），不断言「命中数 + 判不了数 == 全表」——后者只在每项都命中时成立，
+而少判一项恰恰不会报错，只会安静地少一个命中。
+
+**实时代理地址必须印在页面上**：地址两个来源，地址栏 `?proxy=https://…` 优先于
+构建期 `ASSAY_PROXY_BASE`（`option_env!`）。印出来是因为「实时」这个说法依赖一台
+第三方服务器：读者有权知道这次是向谁取的，带 `?proxy=` 的链接也能让别人换一台代理
+复算。
+
+**实测**（`just web-budget`，`wasm-size` 档）：
+
+| 项 | 实测 gzip | 预算 | 余量 |
+|---|---|---|---|
+| wasm | 767,433 B | 786,432 B | **18,999 B（97%）** |
+| css（一份） | 90,979 B | 114,688 B | 23,709 B |
+| data.json | 240,607 B | 327,680 B | 87,073 B |
+
+接线前 wasm gzip 712,551 B → 接线后 766,978 B，**+54,427 B**（接线前的数是本分支
+加 UI 之前跑同一条命令量的；只有当前这一档有门禁复核）。比 D124 / D125 探针预测的
+判定链增量（约 9.2 KB gzip）大得多，差出的部分不在判定链里：`PreviewTable` 此前
+未接线（被 LTO 剥掉，文件末尾挂着 `const _` 标记），现在进产物；`http.rs` 的 POST
+分支与失败归类、`copy::live` 文案、`fired` / `undecidable` 带整条 `Check`（页面要印
+人话标题）都是探针没量的。本表数字已含双轨标注（见下方「后续修订」）：v6f 接线后
+是 766,978 B，双轨标注的两条文案与一枚徽标再加 455 B。
+
+**余量只剩 19,454 B，这是多源对比视图的硬约束**：D124 估那 8 个未接线组件（6,214 行）
+要约 21,328 B gzip，已经不够。接之前必须先做体积取舍（分片、砍组件、或把不在首屏的
+组件改成按需加载），不能先接了再看。
+
+**门禁复验**（全部 rc=0）：judge 207 / core 322 / web 919 测试、`cargo fmt`、
+`just clippy-wasm`（27 项 dead_code 全消）、`check-architecture`（11 个纯判定模块 +
+`Facts` 构造入口）、`check-thresholds`、`check-web-layers`、`check-web-platform`
+（110 文件）、`check-invariants`（16 条：自动 14 + 人工 2）、`check-proxy-parity`。
+
+**被否掉的方案**：① `#![allow(dead_code)]` 豁免 live 层——见背景；② 给门禁登记
+`FACTS_REGISTERED_CALLS` 放行 web 调 `Facts::of`——登记等于承认第二处拼事实；
+③ 新开第八段放实时面板——七段是信息架构，而且首屏就该能回答「现在还一样吗」；
+④ 判不了的项印「未命中」——见规矩 3；⑤ 认不出平台名就默认浙江——拿错源去请求会
+拿到一个「看起来正常」的响应，所以认不出就不给按钮；⑥ 代理地址只走构建期环境变量
+——换一台代理要重新构建，且读者无从知道这次是向谁取的。
+
+**边界**：本条只授权「浏览器现场算一条并与存证对账」，**不授权**实时结论进证据、
+报告或证明——它没有落盘、没有哈希。代理尚未部署（D123），所以实时代理地址目前只能靠
+`?proxy=` 指到本地 shim；部署之后要补一次线上真机走查。`live::fetch` 在 native 上必然
+以「发不出去」收口，不会假装成功。四条真浏览器门禁
+（`verify-ui` / `a11y` / `ui-shots` / `ui-geom`）不在 `just check` 里，首屏多了面板
+之后要手动补跑；`ui-geom` 基线若需 `--update`，要在提交说明里写清为什么变。
+
+**后续修订（2026-12-09）**：浏览器端到端实测跑通，并抓到四处门禁看不见的问题。
+`just live-e2e`（`scripts/live-e2e-check.sh` + `scripts/live-e2e-shim.mjs`）：真浏览器
+打开详情页点「实时核验」，自动挑两个空闲端口、起代理 shim 与站点服务、用完清探针页。
+当前 9 条判据，实测通过。**不进 `just check`**：要联网、要 Chrome、要两个空闲端口。
+体积：本段的 `reconcile` 条件与 `proxy_note` 文案改完后 `just web-budget` 实测 wasm gzip
+778,184 B、余量 8,248 B（D127 记的 8,436 B 扣掉这 188 B；之后 v10 降到 780,887 B、
+余量 5,545 B，见 D128）。`web-budget.sh` 只判预算内，
+文档里的余量数字没有门禁核对，靠人工同步。
+
+| 抓到的问题 | 现象 | 处置 |
+|---|---|---|
+| 代理白名单拿拼了 base 的路径去测 | 浙江三个端点永远 404，对账门禁全绿 | 已修，见 D123 的后续修订 |
+| `?proxy=` 的位置语义说不清 | 文案写「地址栏加 `?proxy=`」，照着写成 `?proxy=…#/detail/x` 读不到（`hash_query_string` 读的是 hash 里那截），页面只印「还没有配置实时代理地址」，不报错 | 文案与文档注释写清「在 `#` 之后」，并给出 `#/detail/abc?proxy=https://x` 的例子 |
+| `reconcile` 把口径差报成分叉 | 一条 `stopped` 的数据：实时 8 分、存证 9 分，面板印「这是我们自己的分叉」，可分叉的是「实时没读到 `updateCycle`」 | 存证命中实时判不了的项（`stopped` / `overdue`）时不再比 `score`；两侧口径相同时照比，权重改了仍抓得住 |
+| `source_from_label` 的注释把历史写法写成产物现状 | 注释说 `web/data.json` 的 `source` 中间多一个空格，实测当前产物不带（整个产物里没有任何夹空格的平台名） | 注释改成「标签是人写的、格式不保证，所以容忍空白」并点名当前产物不带空格；行为不变，测试照旧覆盖容忍空白 |
+
+写死端口会踩到本机已有的服务（实测时 8080 上是 `assay serve --dir .workbuddy/dist-demo`，
+curl 拿到 404，一度以为是自己探针页写错），所以两个端口都是动态挑的；站点端口不在
+`DEFAULT_ORIGINS` 里，shim 靠 `ALLOWED_ORIGINS` 收下它。
+
+**还没做的（已由 D128 决定）**：D126 曾把停更与逾期整项列为「实时判不了」，理由是
+「按 id 取单条拿不到目录分页」。**这个前提与平台实际不符**：详情响应
+`result.dopSourceInfo` 里就有 `updateCycle`（`-1`）与 `updateTime`
+（`2025-06-09 11:01:04`），与存证侧逐字相同，只是 `judge::zj` 的详情解析没读它们。
+口径怎么改（基准日、对账比什么、判不了清单）由 **D128** 决定，本段作废。
+
+**后续修订（双轨标注）**：实时面板印「实时·未存证」之后，结论段自己必须印对称的
+那一枚，否则读者只有一半信息——要么把整页当成「现场算的」不再去点证据，要么把实时
+结论当凭据引。所以结论段加 `verdict::STORED_BADGE`（「已存证·可复核」）与
+`verdict::STORED_NOTE`（「原始响应留在证据里并算过 SHA-256，报告里印的是同一份哈希，
+可以逐字节复核」），实时面板加 `live::TRACK_NOTE`（「上面那段结论已存证、可复核；
+这里现场算的不入存证，再取一次就可能变」）。`ui/verdict.rs` 逐条 re-export，并把两条
+新常量纳入「评价性措辞」扫描。测试断的是**两枚徽标同页且都在结论段里**；`.chip` 的
+命中数在 `ui-geom-diff.py` 里是 `DIAGNOSTIC_ONLY`、`.chip` 又在 `width_free` 清单里，
+所以加徽标不动几何基线（实测三档仍一致）。体积 +455 B gzip，余量 19,454 → 18,999 B。
+
+**后续修订（a11y 门禁自身的两个缺陷）**：第一次跑 `just a11y` 整轮 18 档全红
+（`dom_bytes=1`、「渲染出未替换的占位符」），而 `verify-ui` / `ui-geom` / `ui-zoom` /
+`ui-theme` / `ui-print` 在同一份 dist 上全绿。根因不在页面：① 端口写死 8098（其余
+浏览器门禁都随机取空闲端口），而就绪检查用 `curl -s`——**404 也是退出码 0**——于是
+端口被一个前一天遗留的孤儿 `python3 -m http.server` 占着时，它对着别人的服务器
+「就绪」，18 档全去取一份不存在的 `_a11y.html`；② 第二个 `trap ... EXIT` **覆盖**了
+`cleanup`，于是每次跑都泄漏一个服务器进程，还把 `_a11y.html` / `_axe.min.js` 留在
+`dist` 里——那个孤儿进程正是这么来的。修法：端口默认随机取空闲的；就绪要同时满足
+「自己那个服务器进程还活着」与「`curl -f` 取到探针页」，不满足按**环境错误**退出 2
+并指名占用者；只留一个 trap。修完实测：`--selftest` 与全量均绿（九个状态 × 亮暗
+violations=0），跑完无进程泄漏、`dist` 无残留；人为占住端口时按预期退出 2。
+
+## D127 多源对比：选择键带源名、`histories` 按源分组、跨源只给方向不给好坏；wasm 余量 8,436 B
+
+**背景**：要把第二个源接进来并排看，现有三处挡路，且每一处都不报错：① 前端
+`model::HistoryPoint` 没有 `platform` 字段，serde 对未知字段**静默丢弃**——导出侧早就
+写进去的源名在前端眼里不存在，两个不同平台的点只是「同一日期的两条」；② 一份历史日志
+只记一个源（`history::append` 拒绝把两个源写进同一份日志），多源只能靠多份日志，而
+导出只有一个 `--history`；③ 对比页的选择键是日期，`find` 认第一条，两个源同一批日期
+会撞成一条，读者看到的是「两批选的是同一批」。
+
+**决定**：
+
+| 改动 | 内容 |
+|---|---|
+| `model.rs` | `HistoryPoint.platform`（`None` = 身份未知，不猜）；`Data.histories: BTreeMap<String, Vec<HistoryPoint>>`；`all_history()` 两条规则：本批优先、身份未知不并入任何源 |
+| `compare.rs` | 选择键 = `源名@日期`，身份未知时**就是日期**；`choice_labels` 给下拉框带源名的文本；跨源时结论列只印方向 |
+| `export.rs` | `ExportOptions.other_history_paths`；取舍收进纯函数 `group_other_sources`（判定与打印分开，`ui::progress` 走 stdout 用例抓不到）；`data.json` 与 `index.json` 同形加 `histories` |
+| CLI | `--other-history` 可重复，一源一份 |
+
+四条跳过规则，都只跳过并说清、不猜：读不出源名的老日志、与本批同源的日志（同一批数字
+不存两处）、日志里混进别的源的记录（逐条排除并报数）、同一个源给了两份日志（后者覆盖
+前者并说清）。空日志既不嵌也不提示——「没有源标注」这句话在空文件上是假话。
+
+跨源与同源是两套读法：同源比「隔了一段时间变了多少」，结论列可以印「变好了 / 变坏了」；
+跨源比「同一套阈值下两个平台差多少」，没有前后关系，所以只印升 / 降 / 持平，表后补一段
+说明为什么这一列不给好坏。
+
+**实测**：单测 web 927 / core 330（导出侧 +8 条）/ cli 73 全绿；`clippy`（core / cli /
+judge / api 与 wasm）、`check-thresholds`、`check-invariants`（自动 14 + 人工 2）、
+`check-arch`、`check-web-layers`、`check-web-platform` 全绿；真浏览器门禁 `ui-geom`
+三档一致（144 条尺寸、0 跳过）、`verify-ui` 41 条、`verify-ui-keys`、`ui-zoom`、
+`ui-theme`、`ui-print`、`a11y`（九状态 × 亮暗 violations=0）全绿。体积：wasm gzip
+767,433 → 777,996 B（+10,563 B），余量 18,999 → 8,436 B（预算 786,432 B 的 98%）；
+css 与 data.json 未变。
+
+**被否掉的方案**：① 把两个源塞进一份日志——`history::append` 已经拒绝，两个源的计数
+画在同一条曲线上，涨跌是两种东西相减；② 身份未知时键也带 `@` 前缀（`@2026-11-14`）——
+`verify-ui` 当场报 7 条红：已经发出去的 `#/compare?a=2026-11-14&b=2026-11-21` 全部
+失效，而失效方式不报错、只安静退回缺省两批，读者只会以为链接坏了；③ 跨源仍印「变好了 /
+变坏了」——两个平台没有先后，印好坏等于替读者下结论；④ 抬 `WASM_BUDGET`——预算的作用
+就是逼人先量再接（D124），这一轮增量已量到并写进标题；⑤ 在实时侧做多源——实时结论
+不入存证（D126），横向对比要的是可复核的同一口径，那条链给不了。
+
+**边界**：本条只补能力，**不跑第二源批次**。现有产物仍只有浙江一个源，`histories` 缺
+字段时多源对比退化成单源、页面逐字不变（`ui-geom` 三档一致即证据）；hzdata 是赛事受限
+开放数据，公开展示需另行确认。`histories` 只进 `data.json` 与 `index.json`，不进证据、
+报告、证明——它是别家日志的镜像，不是本批的存证对象。跨源差值不是评分：两个平台的数据
+集构成不同，同一套阈值下的计数差只说明「读数不同」。后续接线前仍要先量体积（D124），
+余量只剩 8,436 B（v10 实测已降到 5,545 B，见 D128）。
+
+## D128 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B
+
+**背景**：D126 把停更与逾期整项列为「实时判不了」，前提是「按 id 取单条拿不到目录
+分页」。2026-12-09 实测这个前提不成立：浙江详情响应的 `result.dopSourceInfo` 里就有
+`updateCycle`（实测 `-1`）与 `updateTime`（实测 `2025-06-09 11:01:04`），与目录分页
+逐字相同，只是 `judge::zj` 的详情解析没读它们；hzdata 详情有 `metadata.updateCycle`，
+没有更新时间，只有抓取痕迹。留着不补的代价有两处，都不报错：① 面板上「实时未判定」
+长期挂着两项，而它印在「未命中」旁边，读者读成「这两项没问题」；② 为了不让口径差
+被报成「我们自己的分叉」，`reconcile` 加了「存证命中实时判不了的项时不比 `score`」的
+豁免——豁免留着，权重改动造成的分叉就再也抓不住。
+
+**决定**：
+
+| 改动 | 内容 |
+|---|---|
+| `judge::source::Timing` | `update_cycle` / `update_time` 两个 `Option<String>`，**不并进 `DatasetMeta`**：那份结构有约 15 处逐字构造，四个本地源压根不提供时效字段，加字段等于逼每个构造点多写一个 `None` |
+| `zj::timing_from_zj` | 读 `result.dopSourceInfo` 的 `updateCycle` / `updateTime` |
+| `hzdata::timing_from_detail` | 读 `metadata.updateCycle`；`update_time` **恒 `None`**——拿抓取时间冒充更新时间，等于把「我们什么时候取的」说成「平台什么时候更新的」 |
+| `judge::checks` | 新增 `Undecidable { check, reason }` 与 `fires_with_timing(d, update_time, base)`，返回「命中」与「判不了（带原因）」两张清单；**删除** `fires_without_catalog` / `decidable_without_catalog`，判定链只留一条入口 |
+| 三态分流放编排层 | `fires_core` / `PureFacts` / `lean/FiresSpec.lean` 一字未动。`PureFacts` 的 `overdue` / `stopped` 是薄壳算好的 Bool，动它等于动 6,400 条结论与 18 条阈值边界 |
+| 基准日 | 实时取**读者点这一下的当天**（`platform::clock::today`：wasm 走 `js_sys::Date` 本地时区，native 取 UTC）；存证仍取本批 `run.json` 的 `capturedAt`，不变量 4 一条不改 |
+| `reconcile` | 撤掉 `score` 豁免，无条件比；新增比 `updateCycle`（过 `judge::model::cycle_str_of`）与 `stopped`；**仍不比** `lagDays` / `overdue` / `updateTime` |
+| 面板 | 印两个基准日、平台详情给的周期与最后更新时间、判不了项的**原因**（`NoVerdict::reason_zh`，前端不写第二张原因表） |
+
+**为什么不沿用存证的 `capturedAt`**：沿用会把滞后天数算小，实时给出比存证**更宽松**
+的结论，而面板上没有任何地方能让人发现。「实时」这个词的全部价值就是比存证新，拿
+旧基准日换来的「两侧同口径」是假的同口径。代价是两侧 `lagDays` / `overdue` 本来就
+可能不同，所以对账不比它们；`updateTime` 也不比——它只在两侧都有时才有意义，而
+hzdata 详情恒缺，条件分支漏一侧就会安静地少报或误报。
+
+**为什么周期要进 `Dataset`**：`scoring::score` 与停更判定读的都是 `d.cycle_str()`，
+不进等于凭空少判一项、分数与存证不可比。`cycle_str_of` 是唯一实现：目录给数字 `7`、
+详情给字符串 `"7"` 是同一个说法，两处各写一遍三分支不会编译报错，只会让「平台两个
+接口对周期说法不一」这件事被漏报或误报——而那正是实时对账要报的事。
+
+**实测**：`just live-e2e` RESULT=PASS(9)。面板全文印出实时基准日 `2026-12-09`、存证
+基准日 `2026-12-08`、平台周期 `-1`、最后更新时间 `2025-06-09 11:01:04`、命中「平台
+自己标了停更」、判不了只剩「周期认得但没定阈值」，实时 9.0 分且 `reconcile` 判
+`Same`——正是 D126 后续修订里报「实时 8 分、存证 9 分」假分叉的那条数据。judge 214 /
+web 934 测试全绿；`cargo fmt`、`clippy`、`clippy-wasm`、`check-arch`、
+`check-web-layers`、`check-thresholds`、`check-invariants`（自动 14 + 人工 2）、
+`check-policy`、`check-unsafe`、`check-rule-parity`（6,400 + 18 条逐条一致）全绿。
+体积：wasm gzip 778,184 → 780,887 B（+2,703 B），余量 8,248 → **5,545 B**（预算
+786,432 B 的 99%）。
+
+**被否掉的方案**：① 沿用存证 `capturedAt` 当实时基准日——见上；② 给 `DatasetMeta`
+加时效字段——四个本地源不提供，构造点全要补 `None`；③ 保留 `fires_without_catalog`
+另开一条新函数——两条入口迟早分叉，判不了的清单要维护两遍；④ 保留 `score` 豁免
+——豁免的初衷（两侧口径差）已消除，留着就等于对权重改动关闭告警；⑤ 把 `updateTime`
+纳入对账——见上；⑥ 拿 hzdata 的抓取时间当更新时间——把我们的取数时刻说成平台的
+更新时刻。
+
+**边界**：实时结论仍不入存证（D126 未变）。不变量 4 **未破**：它管的是存证批次的
+基准日，那条链（`aggregate::base_date_of`）一字未动；实时侧没有批次，基准日来自点击
+当天。`platform::clock::today` 是全站唯一读系统日期的地方，判定链（`live::judge`）
+**不读时钟**——基准日由调用方传进去，同一份响应配同一个基准日结论逐字相同，native 上
+也能单测。native 分支取 UTC，页面永远走 wasm 的本地时区分支。余量只剩 5,545 B，下一
+次接线前仍要先量体积（D124）。
 
 ## D121 对外文档的头条数进门禁：「现在有多少」必须等于当前产物实测
 

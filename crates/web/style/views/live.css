@@ -1,0 +1,63 @@
+/* 实时核验面板（详情页结论段内）。
+ *
+ * 归本文件所有。颜色与间距一律走 token：不写死色值，深色主题才不会翻车
+ * （`ui-theme` 门禁扫「深色里的浅色硬编码」），间距改一处也不会只肥这一块。
+ *
+ * 四态的颜色各用各的 token，理由与 `components/verify.css` 相同：红只给
+ * 「判定分叉」——只有它意味着我们自己算错了；表格变了是上游的事，用黄；
+ * 没有对照物用灰，不占红的信号。
+ */
+.live {
+  margin: var(--p-10) 0 0;
+}
+.live-note {
+  margin: var(--p-10) 0 0;
+}
+
+/* 代理地址可能很长（带路径与查询串），任意位置断行，别把首屏撑出横向滚动。 */
+.live-proxy {
+  overflow-wrap: anywhere;
+}
+
+/* 取数失败：句子已经写好了，这里只给颜色。 */
+.live-bad {
+  color: var(--bad);
+}
+
+.live-result {
+  margin: var(--p-10) 0 0;
+}
+.live-head {
+  margin: 0 0 var(--p-6);
+}
+
+/* 四态结论句。颜色跟着语义走，文字本身已经把话说全——不靠颜色单独表意。 */
+.live-verdict {
+  margin: 0 0 var(--p-6);
+}
+.live-verdict.ok {
+  color: var(--ok);
+}
+.live-verdict.warn {
+  color: var(--warn);
+}
+.live-verdict.bad {
+  color: var(--bad);
+}
+.live-verdict.na {
+  color: var(--muted);
+}
+
+/* 指纹是 64 个十六进制字符：等宽 + 任意位置断行，窄屏下不撑破面板。 */
+.live-fp {
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--p-6);
+}
+
+.live-list {
+  margin: 0 0 var(--p-10);
+  padding-left: var(--s-4);
+}
+.live-list li {
+  margin: 0 0 var(--p-2);
+}

@@ -59,15 +59,20 @@
 # `-0.00` 断言逼出新变异体） → 18 键（等价变异 5、只能靠超时 8、待补 5）。
 # 上面两处「18 条 / 18 键」是 2026-12-06 那一轮的事实，别改它们：改历史会让
 # 「清单是怎么长到今天的」这条线断掉，下一个人就没法判断哪条是旧的、哪条是新的。
-crates/core/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：只有 `s` 恰好等于尾巴本身（`更新` / `一次`，长度 2）时才有分歧，此时变异体把 `trimmed` 削成空串、`lookup("")` 与 `lookup("更新")` 同为 None，结局都是 Unknown；词表里没有长度正好 2 且以这两个尾巴结尾的键。（同一条只登记一次：旧条目说「两个 tail 都是 6 字节」，那只是同一判定的另一半。）⚠ 该前提已由 `cycle_table_has_no_key_equal_to_a_strippable_tail` 钉成断言：将来若把 `更新` 这类两字写法加进 `CYCLE_TABLE`，测试会当场红，这条要重新判，不能沿用
+# 2026-12-10（PR #402，判定链搬进 `assay-judge`）：`guard.rs` 的 `+= with -=` 实测**已被杀死**
+# （`i -= 1` 让下标回退而不是前进，测试当场红），删掉那一行 → 17 键。
+# 同一轮有两条**未登记**存活（`source.rs` 的默认 `api_label` / `declared_fields`），
+# 按裁决口径补断言而不是登记：前者会写进 `evidence.json` 的 `api` 字段（产物谎报来源），
+# 后者从 `None` 变 `Some(vec![])` 会让「声明」变空、schema 对照从重言式变成全部不一致。
+# 补完后本轮存活 20 条 / 17 键（`guard` 的 `+= with *=` 三处与 `drift` 两处各归一键）。
+crates/judge/src/checks.rs: replace > with >= in parse_cycle  # 等价变异：只有 `s` 恰好等于尾巴本身（`更新` / `一次`，长度 2）时才有分歧，此时变异体把 `trimmed` 削成空串、`lookup("")` 与 `lookup("更新")` 同为 None，结局都是 Unknown；词表里没有长度正好 2 且以这两个尾巴结尾的键。（同一条只登记一次：旧条目说「两个 tail 都是 6 字节」，那只是同一判定的另一半。）⚠ 该前提已由 `cycle_table_has_no_key_equal_to_a_strippable_tail` 钉成断言：将来若把 `更新` 这类两字写法加进 `CYCLE_TABLE`，测试会当场红，这条要重新判，不能沿用
 crates/core/src/drift.rs: replace > with >= in compare  # 等价变异：`audited` 是 `Option<u64>`，计数非负；`b == 0` 时右侧乘积恒为 0.0、`c < 0.0` 永假，两种写法都不告警。⚠ 2026-12-06 两轮判定里它一轮 Caught 一轮 MISSED（同一代码），判「过期」前先确认不是这种来回摆；2026-12-07 对 `drift.rs` 定向实跑 108 个变异体，仅此 1 条存活，等价性已复确认
-crates/core/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
-crates/core/src/guard.rs: replace + with - in extract  # 等价变异：`i - 1` 恒指向刚消费掉的数字，分支进入后 raw 与原文一致
-crates/core/src/guard.rs: replace += with *= in extract  # 只能靠超时：同上（三处 `i += 1` 归一成同一条键）
-crates/core/src/guard.rs: replace += with -= in extract  # 只能靠超时：同上
-crates/core/src/guard.rs: replace < with == in extract  # 只能靠超时：同上
-crates/core/src/guard.rs: replace < with > in extract  # 只能靠超时：同上
-crates/core/src/guard.rs: replace || with && in extract  # 只能靠超时：同上
+crates/judge/src/guard.rs: delete ! in extract  # 只能靠超时：变异破坏循环推进，测试只能挂起而不是失败
+crates/judge/src/guard.rs: replace + with - in extract  # 等价变异：`i - 1` 恒指向刚消费掉的数字，分支进入后 raw 与原文一致
+crates/judge/src/guard.rs: replace += with *= in extract  # 只能靠超时：同上（三处 `i += 1` 归一成同一条键）
+crates/judge/src/guard.rs: replace < with == in extract  # 只能靠超时：同上
+crates/judge/src/guard.rs: replace < with > in extract  # 只能靠超时：同上
+crates/judge/src/guard.rs: replace || with && in extract  # 只能靠超时：同上
 crates/core/src/history.rs: replace > with >= in merge  # 等价变异：len == MAX_POINTS 时 drop = 0，drain 是空操作
 crates/core/src/proof.rs: replace && with || in prove_top_with  # 只能靠超时：`while taken.iter().any(|(s, id)| *s == stem && *id != d.id)` 的 `&&` 改成 `||` 后，已有条目恒满足 `*s != stem`，循环不再前进，测试只能挂起
 crates/core/src/proof.rs: replace == with != in prove_top_with  # 只能靠超时：同一处 `*s == stem` 改反，第一次入表后条件永真，循环不前进
@@ -81,4 +86,4 @@ crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, "xyzzy
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (false, String::new())  # 待补：同上
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (true, "xyzzy".into())  # 待补：同上
 crates/core/src/proof.rs: replace run_lean -> (bool, String) with (true, String::new())  # 待补：同上
-crates/core/src/policy.rs: replace > with >= in render  # 等价变异：上一行 `if b == a { continue; }` 已排掉相等，`a > b` 与 `a >= b` 在进入方向判断时不可能再相等；两条分支的措辞都由同一个布尔决定，结局逐字相同
+crates/judge/src/policy.rs: replace > with >= in render  # 等价变异：上一行 `if b == a { continue; }` 已排掉相等，`a > b` 与 `a >= b` 在进入方向判断时不可能再相等；两条分支的措辞都由同一个布尔决定，结局逐字相同

@@ -12,9 +12,9 @@
   4. 每项都有可执行验收；受外部条件阻塞的必须写清卡在哪
 
 用法：
-  python3 scripts/task-graph.py --check    # 校验 + 文档是否过期（CI/just 用这个）
+  python3 scripts/task-graph.py --check    # 校验 + 两份文档是否过期（CI/just 用这个）
   python3 scripts/task-graph.py --sync     # 重写生成块（任务图文档 + 第一页的进度）
-  python3 scripts/task-graph.py --status   # 只看进度与阻塞
+  python3 scripts/task-graph.py --status   # 只看进度与阻塞（图不合法时退出 1）
   python3 scripts/task-graph.py --md       # 只打印生成块
 
 退出码：0 通过；1 有校验失败或文档过期；2 环境/参数问题。
@@ -558,6 +558,14 @@ def main(argv: list[str]) -> int:
 
     s = stats(doc["tasks"], wave)
     if "--status" in args:
+        # `--status` 也必须先过校验：图本身不合法时（ID 缺号、依赖成环、同波撞文件、
+        # 任务数不是 100）算出来的「完成 N / M」没有意义——分母都不对，报绿等于
+        # 给错数字背书。原来这一支不看 `errors` 直接 return 0。
+        if errors:
+            print("任务图不合法，下面的进度不可信：", file=sys.stderr)
+            for e in errors:
+                print(f"  ✗ {e}", file=sys.stderr)
+            return 1
         print(
             f"任务 {s['total']}：完成 {s['done']}（{s['pct']}%），待办 {s['todo']}，"
             f"受阻 {s['external']}"

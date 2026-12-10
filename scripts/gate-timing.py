@@ -64,6 +64,13 @@ BUDGET_S: dict[str, int] = {
     "check-headline-selftest": 10,
     "check-headline": 10,
     "task-graph": 10,
+    # 前端那张 100 项任务图：同一套静态自检，外加第一页的进度块比对。实测 < 1s。
+    "task-graph-web": 10,
+    # 代理白名单与两个 Rust 适配器逐字对账 + 13 组自测样本，纯读文件；装了 node
+    # 再加一次 `node --check`。实测 < 2s。
+    "check-proxy-parity": 10,
+    # 只读 Justfile 与 ARCHITECTURE 的一节，纯集合比对。实测 < 0.1s。
+    "check-gate-doc": 10,
     "check-links": 10,
     "offline-selftest": 10,
     "clean-out-selftest": 10,

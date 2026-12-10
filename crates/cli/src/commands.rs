@@ -862,6 +862,7 @@ fn cmd_export(_source: Option<String>, out: String, command: Command) -> assay_c
         shards,
         snapshot_date,
         history,
+        other_history,
         provenance,
     } = command
     else {
@@ -870,6 +871,8 @@ fn cmd_export(_source: Option<String>, out: String, command: Command) -> assay_c
 
     // 历史日志跟着产物目录走：默认 `<out>/history/summary.json`。
     let history_path = history.unwrap_or_else(|| format!("{out}/history/summary.json"));
+    // 其它源的日志没有缺省值：给一份就嵌一份，不给就只导本批。
+    let other_refs: Vec<&str> = other_history.iter().map(String::as_str).collect();
     // 确权卡同理：默认跟着这一批的产物目录，不从 CWD 借。
     let provenance_path = provenance.unwrap_or_else(|| format!("{out}/provenance.json"));
     let reports_dir = Path::new(&dest).parent().map(|p| p.join("reports"));
@@ -893,6 +896,7 @@ fn cmd_export(_source: Option<String>, out: String, command: Command) -> assay_c
         limit,
         snapshot_date: snapshot_date.as_deref(),
         history_path: Some(&history_path),
+        other_history_paths: &other_refs,
         shards: split.then_some(shards),
     })?;
     println!(

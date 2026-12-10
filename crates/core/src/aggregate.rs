@@ -10,8 +10,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-/// 日期三元组（年, 月, 日）。基准日与更新时间都走这一个类型。
-pub type Ymd = (i64, i64, i64);
+// 日期三元组（`Ymd`）、周期阈值、滞后天数等纯函数都在 `assay-judge::util`，
+// 这里 re-export 回来——`crate::aggregate::Ymd` / `::lag_days` / `::cycle_threshold`
+// 的既有调用点（含本文件的 `base_date_of`）一个都不用改。
+pub use crate::util::{cycle_threshold, days_between, lag_days, parse_update_time, Ymd, BAD_CYCLE};
 
 /// 这一批的基准日：**跑批那一刻**，来自 `run.json` 的 `capturedAt`。
 ///
@@ -45,93 +47,6 @@ pub fn base_date_of(run_json_path: &str) -> Result<Ymd> {
              不能当基准日。滞后天数宁可不给，也不能对着一个猜出来的日期算。"
         ))
     })
-}
-
-/// 声称的更新频率 → 允许的最大滞后天数。
-///
-/// # 示例
-///
-/// ```
-/// use assay_core::aggregate::cycle_threshold;
-///
-/// assert_eq!(cycle_threshold("1"), Some(7));      // 日更：允许滞后 7 天
-/// assert_eq!(cycle_threshold("365"), Some(400));  // 年更：400 天
-/// assert_eq!(cycle_threshold("每年"), Some(400)); // 中文写法同一个阈值
-/// assert_eq!(cycle_threshold("按日"), Some(7));   // 非数字写法，走语义层
-/// assert_eq!(cycle_threshold("每季"), None);      // 没定阈值 → 不判逾期，不猜
-/// assert_eq!(cycle_threshold("存档"), None);      // 认不出的写法 → 不猜
-/// ```
-pub const BAD_CYCLE: [(&str, i64); 5] =
-    [("1", 7), ("7", 10), ("30", 45), ("365", 400), ("每年", 400)];
-
-pub fn cycle_threshold(cycle: &str) -> Option<i64> {
-    // 第一层：字面量直查。浙江的数字编码（`1` / `7` / `30` / `365`）在这里命中，
-    // 冻结产物的判定**逐条不变**——这一层不能撤，撤了 11,020 条会立刻从
-    // 「能判」变成「判不了」，而报告不会报错，只会静默变空白。
-    if let Some((_, days)) = BAD_CYCLE.iter().find(|(c, _)| *c == cycle) {
-        return Some(*days);
-    }
-    // 第二层：语义查表。新平台的写法（「按日 / 按月 / 按年 / 按周」）在
-    // `checks::CYCLE_TABLE` 的语义层与既有阈值对齐——阈值只定义一次，不按平台复制。
-    // 认不出的写法仍是 `None`（`kind_threshold` 对 Unknown 返回 None），不猜。
-    crate::checks::kind_threshold(crate::checks::parse_cycle(cycle))
-}
-
-/// 两个日期之间的天数（a - b），按公历计算，不引入时间库。
-///
-/// # 示例
-///
-/// ```
-/// use assay_core::aggregate::days_between;
-///
-/// assert_eq!(days_between((2026, 12, 5), (2026, 11, 14)), 21);
-/// assert_eq!(days_between((2024, 3, 1), (2024, 2, 28)), 2); // 闰年二月
-/// ```
-///
-/// 公历→纪元日只有 `util::days_from_civil` 一份实现（不变量 14）。这里原先
-/// 逐字复刻了一遍：两边都在生产路径上（这边算滞后天数，那边算当前时间），
-/// 却没有测试或门禁比较它们——改一处漏一处，滞后天数会安静地偏掉。见 D60。
-pub fn days_between(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
-    crate::util::days_from_civil(a.0, a.1, a.2) - crate::util::days_from_civil(b.0, b.1, b.2)
-}
-
-/// 解析 `2025-06-09 08:27:49`（也接受只有日期）。
-pub fn parse_update_time(s: &str) -> Option<(i64, i64, i64)> {
-    if s.len() < 10 {
-        return None;
-    }
-    let y: i64 = s.get(0..4)?.parse().ok()?;
-    let m: i64 = s.get(5..7)?.parse().ok()?;
-    let d: i64 = s.get(8..10)?.parse().ok()?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    // 时分秒也要合法：平台上存在 09:70:21 这种脏时间戳，
-    // Python 的 strptime 会拒绝，Rust 这边必须同样拒绝，否则统计会多算一条。
-    if let Some(t) = s.get(11..19) {
-        let hh: u32 = t.get(0..2)?.parse().ok()?;
-        let mm: u32 = t.get(3..5)?.parse().ok()?;
-        let ss: u32 = t.get(6..8)?.parse().ok()?;
-        if hh > 23 || mm > 59 || ss > 59 {
-            return None;
-        }
-    }
-    Some((y, m, d))
-}
-
-/// 与 Python `(datetime(基准日) - dt).days` 同口径：
-/// 基准是当天 00:00，带时分秒的时间戳会少算一天（向下取整）。
-///
-/// `base` 是这一批的基准日，由 [`base_date_of`] 从 `run.json` 读出来。
-/// 它不再是一个写死的常量：常量会让「12-05 抓的批次按 11-14 算」这种错
-/// 安静地算出负数。
-pub fn lag_days(update_time: &str, base: Ymd) -> Option<i64> {
-    let dt = parse_update_time(update_time)?;
-    let has_time = update_time
-        .get(11..19)
-        .map(|t| t != "00:00:00")
-        .unwrap_or(false);
-    Some(days_between(base, dt) - i64::from(has_time))
 }
 
 pub fn load_catalog(path: &str) -> Result<Vec<CatalogRecord>> {

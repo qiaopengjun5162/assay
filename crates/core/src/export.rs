@@ -47,6 +47,15 @@ pub struct ExportOptions<'a> {
     /// 前端据此画曲线。只**读**不写：追加由 `assay history` 负责，
     /// 让「导出」保持纯读，副作用只在一个地方发生。
     pub history_path: Option<&'a str>,
+    /// **其它源**的跑批历史日志，一源一份。
+    ///
+    /// 给了就按源名分组嵌进 `data.json` 的 `histories`，供多源对比页并排。本批自己的
+    /// 源仍走 [`Self::history_path`]——同一批数字不存两处：两处都在时改一处忘另一处，
+    /// 页面上会比出一个两边都没说过的数。
+    ///
+    /// 一份日志只记一个源（`history::append` 拒绝把两个源写进同一份日志），所以多源靠
+    /// 多份日志。读不到源名的日志（老日志）与本批同源的日志都会被跳过并提示，不猜。
+    pub other_history_paths: &'a [&'a str],
     /// `Some(n)` 时额外产出 `index.json` + `shards/NN.json`（**全量，不受 limit 影响**）。
     ///
     /// 起因：单文件 `data.json` 是全量加载的，一周涨 723KB，52 周就是 37MB。
@@ -204,6 +213,18 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         }
         None => Vec::new(),
     };
+    // 其它源的曲线：按源名分组，供多源对比页并排。取舍在 `group_other_sources` 里
+    // 判，这里只负责读盘与打印——与上面 `history` 同一个分工：判定与打印分开，
+    // 「跳过了谁、为什么」才能被测试断言（`ui::progress` 走 stdout，用例抓不到）。
+    let other_logs: Vec<(String, Vec<crate::history::Point>)> = opts
+        .other_history_paths
+        .iter()
+        .map(|p| crate::history::read_log(p).map(|pts| (p.to_string(), pts)))
+        .collect::<Result<Vec<_>>>()?;
+    let other = group_other_sources(&other_logs, origin.0.as_deref());
+    for msg in &other.notices {
+        crate::ui::progress(format_args!("{msg}"));
+    }
     let out = json!({
         "format": DATA_FORMAT,
         "generatedAt": snapshot_date,
@@ -214,6 +235,7 @@ pub fn export(opts: &ExportOptions<'_>) -> Result<ExportOutcome> {
         "checks": checks_json,
         "provenance": provenance,
         "history": history_json,
+        "histories": other.grouped,
         "datasets": rows.iter().take(opts.limit).collect::<Vec<_>>(),
         "total": total,
     });
@@ -409,6 +431,83 @@ fn keep_only_this_batch(
     }
 }
 
+/// 其它源曲线的取舍结果：分好组的点 + 该说清的话。
+///
+/// 与 [`BatchHistory`] 同一个理由：判定与打印分开，「排除了几条」「为什么整份跳过」
+/// 才能被测试断言——`ui::progress` 走 stdout，用例抓不到。
+struct OtherHistories {
+    grouped: std::collections::BTreeMap<String, Vec<crate::history::Point>>,
+    notices: Vec<String>,
+}
+
+/// 把**其它源**的日志按源名分组。
+///
+/// 一份日志只记一个源（`history::append` 拒绝把两个源写进同一份日志），所以多源靠
+/// 多份日志。这里把「读进来的一堆日志」收成「源名 → 那条曲线」，四条规矩：
+///
+/// - 读不出源名（老日志）→ 整份不嵌。「不知道是谁的」不能挂到任何一个源名下，
+///   那是用版面替它背书。
+/// - 与本批同源 → 整份不嵌。本批的曲线走 `history`，同一批数字不存两处：两处都在时
+///   改一处忘另一处，页面上会比出一个两边都没说过的数。
+/// - 日志里混进别的源的记录 → 逐条排除并报数（正常不会发生，除非手改过日志）。
+/// - 同一个源给了两份日志 → 后一份覆盖前一份并说清。静默取一份等于让读者以为
+///   这就是全部。
+///
+/// 空日志（文件还没建、或那个源还没跑过批）既不嵌也不提示：里面一个点都没有，
+/// 「没有源标注」这句话在空文件上是假话。
+///
+/// `current` 是本批的源名，`None` = 本批自己也没标注——那时**不**把日志判成同源：
+/// 「本批不知道是谁」推不出「日志是本批的」。
+fn group_other_sources(
+    logs: &[(String, Vec<crate::history::Point>)],
+    current: Option<&str>,
+) -> OtherHistories {
+    let current = current.map(str::trim).filter(|s| !s.is_empty());
+    let mut grouped = std::collections::BTreeMap::new();
+    let mut notices = Vec::new();
+    for (path, points) in logs {
+        if points.is_empty() {
+            continue;
+        }
+        let Some(platform) = crate::history::log_platform(points)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            notices.push(format!(
+                "⚠ 警告：历史日志 {path} 里没有源标注，不嵌进 data.json 的 histories——无法证明它们是哪个源的。"
+            ));
+            continue;
+        };
+        if current == Some(platform) {
+            notices.push(format!(
+                "⚠ 警告：历史日志 {path} 记的是「{platform}」，与本批同源，已跳过——本批的曲线走 history，不重复存。"
+            ));
+            continue;
+        }
+        let before = points.len();
+        let kept: Vec<_> = points
+            .iter()
+            .filter(|p| p.platform.as_deref().map(str::trim) == Some(platform))
+            .cloned()
+            .collect();
+        if kept.len() != before {
+            notices.push(format!(
+                "⚠ 警告：历史日志 {path} 里 {} 条记录不属于「{platform}」，已排除。",
+                before - kept.len()
+            ));
+        }
+        if kept.is_empty() {
+            continue;
+        }
+        if grouped.insert(platform.to_string(), kept).is_some() {
+            notices.push(format!(
+                "⚠ 警告：有两份日志都记着「{platform}」，后一份覆盖了前一份——同一个源的两份日志不该同时给。"
+            ));
+        }
+    }
+    OtherHistories { grouped, notices }
+}
+
 /// 「这批是哪来的」：`(source, api)`，两项都可能拿不到。
 ///
 /// 只认这次跑批的 `run.json`——它是「这批怎么跑出来的」唯一记录。
@@ -509,6 +608,7 @@ fn write_split(rows: &[Value], full: &Value, out_path: &str, shards: usize) -> R
         "summary": full["summary"],
         "checks": full["checks"],
         "history": full["history"],
+        "histories": full["histories"],
         "total": full["total"],
         "shards": { "count": shards, "dir": "shards" },
         "datasets": index_rows_out,
@@ -732,6 +832,7 @@ mod tests {
             limit: 5,
             snapshot_date: None,
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap();
@@ -765,6 +866,7 @@ mod tests {
             limit: 5,
             snapshot_date: None,
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap();
@@ -912,6 +1014,7 @@ mod tests {
             limit: 5,
             snapshot_date: None,
             history_path: None,
+            other_history_paths: &[],
             shards: Some(4),
         })
         .unwrap();
@@ -1024,6 +1127,7 @@ mod tests {
                 limit: 5,
                 snapshot_date: Some("2026-12-05"),
                 history_path: None,
+                other_history_paths: &[],
                 shards: None,
             })
             .unwrap();
@@ -1064,6 +1168,7 @@ mod tests {
             limit: 5,
             snapshot_date: Some("2026-12-05"),
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap_err();
@@ -1181,6 +1286,7 @@ mod tests {
                 limit: 5,
                 snapshot_date: Some("2026-12-05"),
                 history_path: Some(log_path),
+                other_history_paths: &[],
                 shards: None,
             })
             .unwrap();
@@ -1329,6 +1435,7 @@ mod tests {
             limit: 5,
             snapshot_date: Some("2026-01-02"),
             history_path: None,
+            other_history_paths: &[],
             shards: Some(2),
         })
         .unwrap();
@@ -1424,6 +1531,7 @@ mod tests {
             limit: 10,
             snapshot_date: Some("2026-01-02"),
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap();
@@ -1578,6 +1686,7 @@ mod tests {
             limit: 5,
             snapshot_date: None,
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap_err();
@@ -1653,6 +1762,7 @@ mod tests {
             limit: 5,
             snapshot_date: Some("2026-11-20"),
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap();
@@ -1727,6 +1837,7 @@ mod tests {
             limit: 10,
             snapshot_date: Some("2026-11-20"),
             history_path: None,
+            other_history_paths: &[],
             shards: None,
         })
         .unwrap();
@@ -1827,6 +1938,7 @@ mod tests {
             limit: 5,
             snapshot_date: Some("2026-11-20"),
             history_path: None,
+            other_history_paths: &[],
             shards: Some(0),
         })
         .unwrap();
@@ -1834,5 +1946,239 @@ mod tests {
         assert_eq!(outcome.shards_written, 0, "0 片就是不分片");
         assert!(!dir.join("index.json").exists(), "不该写出分片索引");
         assert!(out_path.exists(), "主文件仍要写出来");
+    }
+
+    // ── 多源曲线（`histories`）─────────────────────────────────────────────
+    //
+    // 一份日志只记一个源，所以多源靠多份日志。这里钉的是「谁进得来、谁进不来、
+    // 不进的那份有没有说清为什么」——判定走 `group_other_sources` 的返回值，
+    // 不用去 grep 终端。
+
+    fn hpoint(date: &str, platform: Option<&str>) -> crate::history::Point {
+        crate::history::Point {
+            date: date.into(),
+            platform: platform.map(str::to_string),
+            audited: 100,
+            with_preview: 90,
+            lag_over90: 10,
+            mismatch: 1,
+            all_empty: 2,
+            stopped: 3,
+            empty_over30: 4,
+        }
+    }
+
+    fn hlog(
+        path: &str,
+        points: Vec<crate::history::Point>,
+    ) -> (String, Vec<crate::history::Point>) {
+        (path.to_string(), points)
+    }
+
+    #[test]
+    fn other_logs_group_by_source_name() {
+        let logs = vec![
+            hlog("a.json", vec![hpoint("2026-11-14", Some("甲平台"))]),
+            hlog(
+                "b.json",
+                vec![
+                    hpoint("2026-11-14", Some("乙平台")),
+                    hpoint("2026-11-21", Some("乙平台")),
+                ],
+            ),
+        ];
+        let out = group_other_sources(&logs, Some("本批源"));
+        assert_eq!(out.grouped.len(), 2, "两个源就是两个键：{:?}", out.grouped);
+        assert_eq!(out.grouped["甲平台"].len(), 1);
+        assert_eq!(out.grouped["乙平台"].len(), 2, "同一个源的两轮要在一起");
+        assert!(
+            out.notices.is_empty(),
+            "一切正常就不该说话：{:?}",
+            out.notices
+        );
+    }
+
+    /// 本批自己的源走 `history`，不能同时出现在 `histories` 里。
+    ///
+    /// 同一批数字存两处，改一处忘另一处时页面上会比出一个两边都没说过的数。
+    #[test]
+    fn a_log_for_this_batch_is_skipped_and_says_why() {
+        let logs = vec![hlog(
+            "own.json",
+            vec![hpoint("2026-11-14", Some("浙江省公共数据开放平台"))],
+        )];
+        let out = group_other_sources(&logs, Some("浙江省公共数据开放平台"));
+        assert!(out.grouped.is_empty(), "同源的不能嵌第二次");
+        assert_eq!(out.notices.len(), 1);
+        assert!(
+            out.notices[0].contains("与本批同源"),
+            "要说清为什么跳过：{}",
+            out.notices[0]
+        );
+    }
+
+    /// 老日志读不出源名：不能挂到任何一个源名下。
+    #[test]
+    fn a_log_without_a_source_is_skipped_and_says_why() {
+        let logs = vec![hlog("legacy.json", vec![hpoint("2026-11-14", None)])];
+        let out = group_other_sources(&logs, Some("浙江省公共数据开放平台"));
+        assert!(out.grouped.is_empty(), "身份未知的不能猜成任何一个源");
+        assert_eq!(out.notices.len(), 1);
+        assert!(
+            out.notices[0].contains("没有源标注"),
+            "要说清为什么跳过：{}",
+            out.notices[0]
+        );
+    }
+
+    /// 空日志（那个源还没跑过批）不该报「没有源标注」：里面一个点都没有，
+    /// 这句话在空文件上是假话。
+    #[test]
+    fn an_empty_log_is_silent() {
+        let out = group_other_sources(&[hlog("never-ran.json", vec![])], Some("本批源"));
+        assert!(out.grouped.is_empty());
+        assert!(
+            out.notices.is_empty(),
+            "空文件没什么可说的：{:?}",
+            out.notices
+        );
+    }
+
+    /// 同一个源给了两份日志：后一份覆盖前一份，并说清。
+    ///
+    /// 静默取一份等于让读者以为这就是全部。
+    #[test]
+    fn two_logs_for_one_source_keep_the_last_and_say_so() {
+        let logs = vec![
+            hlog("first.json", vec![hpoint("2026-11-07", Some("甲平台"))]),
+            hlog("second.json", vec![hpoint("2026-11-14", Some("甲平台"))]),
+        ];
+        let out = group_other_sources(&logs, Some("本批源"));
+        assert_eq!(out.grouped.len(), 1, "一个源只能有一条曲线");
+        assert_eq!(out.grouped["甲平台"][0].date, "2026-11-14", "取后一份");
+        assert!(
+            out.notices.iter().any(|m| m.contains("后一份覆盖了前一份")),
+            "覆盖要说出来：{:?}",
+            out.notices
+        );
+    }
+
+    /// 日志里混进别的源的记录（手改过）：逐条排除并报数。
+    ///
+    /// 报数写错（`before - kept.len()` 写成 `before + kept.len()`）时页面旁边
+    /// 那句话会被当成结论，所以这个数要有测试钉住。
+    #[test]
+    fn points_from_another_source_inside_one_log_are_dropped() {
+        let logs = vec![hlog(
+            "mixed.json",
+            vec![
+                hpoint("2026-11-07", Some("甲平台")),
+                hpoint("2026-11-14", Some("甲平台")),
+                hpoint("2026-11-21", Some("乙平台")),
+            ],
+        )];
+        let out = group_other_sources(&logs, Some("本批源"));
+        assert_eq!(
+            out.grouped["甲平台"].len(),
+            2,
+            "乙平台那条不能留在甲平台名下"
+        );
+        assert!(
+            out.notices.iter().any(|m| m.contains("1 条记录不属于")),
+            "排除了几条要报准：{:?}",
+            out.notices
+        );
+    }
+
+    /// 本批自己没源标注时，不能把所有日志都当成「本批的」而跳过。
+    ///
+    /// 「本批不知道是谁」推不出「日志是本批的」。
+    #[test]
+    fn an_unlabeled_batch_does_not_treat_logs_as_its_own() {
+        let logs = vec![hlog("a.json", vec![hpoint("2026-11-14", Some("甲平台"))])];
+        let out = group_other_sources(&logs, None);
+        assert_eq!(out.grouped.len(), 1, "本批没标注不等于日志都同源");
+        assert!(out.notices.is_empty(), "{:?}", out.notices);
+    }
+
+    /// 端到端：`data.json` 与 `index.json` 的 `histories` 同形，同源日志不进。
+    #[test]
+    fn export_writes_other_sources_under_histories() {
+        let dir = crate::testtmp::TmpDir::new("export-histories");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"capturedAt":"2026-11-14T00:00:00+08:00","platform":"浙江省公共数据开放平台"}"#,
+        )
+        .unwrap();
+        let items_path = dir.join("items.jsonl");
+        let d = Dataset {
+            id: "id/0".into(),
+            name: "数据集 0".into(),
+            has_preview: 1,
+            ..Default::default()
+        };
+        fs::write(
+            &items_path,
+            format!("{}\n", serde_json::to_string(&d).unwrap()),
+        )
+        .unwrap();
+        let summary_path = dir.join("summary.json");
+        fs::write(&summary_path, r#"{"audited":1}"#).unwrap();
+
+        let own = dir.join("own.json");
+        crate::history::write_log(
+            own.to_str().unwrap(),
+            &[hpoint("2026-11-14", Some("浙江省公共数据开放平台"))],
+        )
+        .unwrap();
+        let hz = dir.join("hz.json");
+        crate::history::write_log(
+            hz.to_str().unwrap(),
+            &[hpoint("2026-11-14", Some("赛事受限开放数据（hzdata）"))],
+        )
+        .unwrap();
+        // 又一份浙江日志：与本批同源，必须被跳过。
+        let dup = dir.join("dup.json");
+        crate::history::write_log(
+            dup.to_str().unwrap(),
+            &[hpoint("2026-11-07", Some("浙江省公共数据开放平台"))],
+        )
+        .unwrap();
+
+        let out_path = dir.join("data.json");
+        export(&ExportOptions {
+            items_path: items_path.to_str().unwrap(),
+            summary_path: summary_path.to_str().unwrap(),
+            proofs_path: None,
+            catalog_path: None,
+            evidence_path: None,
+            explanations_path: None,
+            provenance_path: None,
+            reports_dir: None,
+            out_path: out_path.to_str().unwrap(),
+            limit: 5,
+            snapshot_date: None,
+            history_path: Some(own.to_str().unwrap()),
+            other_history_paths: &[hz.to_str().unwrap(), dup.to_str().unwrap()],
+            shards: Some(2),
+        })
+        .unwrap();
+
+        let data: Value = serde_json::from_slice(&fs::read(&out_path).unwrap()).unwrap();
+        assert_eq!(data["history"].as_array().unwrap().len(), 1, "本批曲线照旧");
+        let h = &data["histories"];
+        assert_eq!(
+            h.as_object().unwrap().len(),
+            1,
+            "同源那份不能进 histories：{h}"
+        );
+        assert_eq!(h["赛事受限开放数据（hzdata）"][0]["date"], "2026-11-14");
+
+        let index: Value =
+            serde_json::from_slice(&fs::read(dir.join("index.json")).unwrap()).unwrap();
+        assert_eq!(
+            index["histories"], data["histories"],
+            "两个产物要同形：前端读哪个都不该看到两份不一样的"
+        );
     }
 }

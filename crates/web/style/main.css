@@ -62,6 +62,7 @@
 @import "./views/schema.css";
 @import "./views/evidence.css";
 @import "./views/explain.css";
+@import "./views/live.css";
 @import "./views/proof.css";
 @import "./views/proof-links.css";
 @import "./views/dept.css";

@@ -28,6 +28,11 @@
 #   上一轮（同日早）实测：core 91.7~91.9 / cli 40.2~43.5 / api 48.68 / web 36.94。
 #   cli 与 web 涨得多，是因为这轮把历史曲线推导、AIGC 标识、英文表头脱敏都补了测试。
 #
+#   依据 2026-12-05 第二轮实测（补完 aigc / charts / redact 的测试之后）：
+#   core  92.36%  cli  54.94%  api  56.43%  web  46.43%
+#
+#   judge  地板 95  （实测 99.34%，3,203 行只漏 21 行；2026-12-09 拆分时定的。
+#                  它的 6 个模块全是从 core 搬过去的，搬家前后覆盖率几乎没变。）
 #   core  地板 82  （一半 46.2，82 能抓住腰斩）
 #   cli   地板 32  （一半 27.5，32 能抓住腰斩）
 #   api   地板 50  （一半 28.2；2026-12-05 从 40 抬到 50——实测 56.43，留 6 点余量。
@@ -49,9 +54,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # 汇总线（历史沿用，作用域写在下面注释里，不再依赖 TOTAL 行）。
-FLOOR_CORE_CLI="${COVERAGE_FLOOR:-74}"        # 逻辑主体 core+cli
-FLOOR_ALL="${COVERAGE_FLOOR_ALL:-72}"         # core+cli+api（不含 web）
+FLOOR_CORE_CLI="${COVERAGE_FLOOR:-74}"        # 逻辑主体 judge+core+cli
+FLOOR_ALL="${COVERAGE_FLOOR_ALL:-72}"         # judge+core+cli+api（不含 web）
 # 分 crate 地板（依据：2026-12-05 实测值，见文件头）。
+# judge 的地板按拆分后的实测定：99.34%（3,203 行只漏 21 行）。抬到 95 是留 4 点
+# 余量——它是纯判定层，一行未覆盖就是一个可能安静给错数的分支。
+FLOOR_JUDGE="${COVERAGE_FLOOR_JUDGE:-95}"
 FLOOR_CORE="${COVERAGE_FLOOR_CORE:-82}"
 FLOOR_CLI="${COVERAGE_FLOOR_CLI:-32}"
 FLOOR_API="${COVERAGE_FLOOR_API:-50}"
@@ -78,12 +86,13 @@ if [[ "$mode" == "run" ]]; then
   # 清掉上一轮的 profraw。cargo llvm-cov 的 report 会把目录下所有 profraw
   # 合并进来，历史残留（比如改名前的旧二进制）会把路径和数字同时搞脏。
   cargo llvm-cov clean --workspace
-  # 四个 crate 全量跑：少了 -p assay-web 就量不到 web 的纯逻辑模块，
-  # web 的地板会永远停在 0 而看不出来。
+  # 五个 crate 全量跑：少了 -p assay-web 就量不到 web 的纯逻辑模块，
+  # web 的地板会永远停在 0 而看不出来；少了 -p assay-judge 就量不到搬到那里的
+  # 判定逻辑（阈值、评分、日期算法）——那正是覆盖率地板最该盯的部分。
   if command -v cargo-nextest >/dev/null 2>&1; then
-    cargo llvm-cov nextest -p assay-core -p assay -p assay-api -p assay-web --all-features --no-report
+    cargo llvm-cov nextest -p assay-judge -p assay-core -p assay -p assay-api -p assay-web --all-features --no-report
   else
-    cargo llvm-cov --no-report --no-fail-fast -p assay-core -p assay -p assay-api -p assay-web
+    cargo llvm-cov --no-report --no-fail-fast -p assay-judge -p assay-core -p assay -p assay-api -p assay-web
   fi
 fi
 
@@ -120,8 +129,9 @@ gate() { # pct floor label
   }'
 }
 
-read -r CC_PCT CC_LINES CC_MISSED   <<<"$(scope '^(core|cli)/')"
-read -r ALL_PCT ALL_LINES ALL_MISSED <<<"$(scope '^(core|cli|api)/')"
+read -r CC_PCT CC_LINES CC_MISSED   <<<"$(scope '^(judge|core|cli)/')"
+read -r ALL_PCT ALL_LINES ALL_MISSED <<<"$(scope '^(judge|core|cli|api)/')"
+read -r JUDGE_PCT JUDGE_LINES JUDGE_MISSED <<<"$(scope '^judge/')"
 read -r CORE_PCT CORE_LINES CORE_MISSED <<<"$(scope '^core/')"
 read -r CLI_PCT  CLI_LINES  CLI_MISSED  <<<"$(scope '^cli/')"
 read -r API_PCT  API_LINES  API_MISSED  <<<"$(scope '^api/')"
@@ -129,14 +139,15 @@ read -r WEB_PCT  WEB_LINES  WEB_MISSED  <<<"$(scope '^web/')"
 
 echo
 echo "── 分 crate 行覆盖 ──────────────────"
+printf 'judge %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$JUDGE_PCT" "$JUDGE_LINES" "$JUDGE_MISSED" "$FLOOR_JUDGE"
 printf 'core  %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$CORE_PCT" "$CORE_LINES" "$CORE_MISSED" "$FLOOR_CORE"
 printf 'cli   %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$CLI_PCT"  "$CLI_LINES"  "$CLI_MISSED"  "$FLOOR_CLI"
 printf 'api   %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$API_PCT"  "$API_LINES"  "$API_MISSED"  "$FLOOR_API"
 printf 'web   %6.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' "$WEB_PCT"  "$WEB_LINES"  "$WEB_MISSED"  "$FLOOR_WEB"
 echo "── 汇总（对照）──────────────────────"
-printf '逻辑主体（core+cli）： %.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
+printf '逻辑主体（judge+core+cli）： %.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
   "$CC_PCT" "$CC_LINES" "$CC_MISSED" "$FLOOR_CORE_CLI"
-printf '全量（core+cli+api，不含 web）：%.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
+printf '全量（judge+core+cli+api，不含 web）：%.2f%%（%d 行，未覆盖 %d）地板 %s%%\n' \
   "$ALL_PCT" "$ALL_LINES" "$ALL_MISSED" "$FLOOR_ALL"
 
 # selftest：把四条 crate 地板临时抬到 100%，逐条确认都会红。
@@ -146,7 +157,7 @@ if [[ "$selftest" == "1" ]]; then
   echo
   echo "===== 负向自测：地板临时抬到 100% ====="
   missing=0
-  for pair in "core:$CORE_LINES" "cli:$CLI_LINES" "api:$API_LINES" "web:$WEB_LINES"; do
+  for pair in "judge:$JUDGE_LINES" "core:$CORE_LINES" "cli:$CLI_LINES" "api:$API_LINES" "web:$WEB_LINES"; do
     name="${pair%%:*}" lines="${pair##*:}"
     if [[ "$lines" -le 0 ]]; then
       echo "  ❌ $name 没有测到任何行（Lines=$lines），自测无意义" >&2
@@ -160,7 +171,8 @@ if [[ "$selftest" == "1" ]]; then
   # 逐条跑：每条都必须返回失败。任何一条在 100% 地板下通过 = 覆盖率真的 100%
   # （不可能）或判定逻辑坏了，两种都该让自测红。
   leaked=0
-  gate "$CORE_PCT" 100 "core" || leaked=1
+  gate "$JUDGE_PCT" 100 "judge" || leaked=1
+  gate "$CORE_PCT" 100 "core"  || leaked=1
   gate "$CLI_PCT" 100 "cli"   || leaked=1
   gate "$API_PCT" 100 "api"   || leaked=1
   gate "$WEB_PCT" 100 "web"   || leaked=1
@@ -168,11 +180,12 @@ if [[ "$selftest" == "1" ]]; then
     echo "❌ 负向自测失败：地板抬到 100% 后仍有 crate 通过。" >&2
     exit 1
   fi
-  echo "✅ 负向自测：地板抬到 100% 时 core/cli/api/web 全部判红，门禁不是橡皮图章。"
+  echo "✅ 负向自测：地板抬到 100% 时 judge/core/cli/api/web 全部判红，门禁不是橡皮图章。"
   exit 0
 fi
 
 fail=0
+gate "$JUDGE_PCT" "$FLOOR_JUDGE" "judge" || fail=1
 gate "$CORE_PCT" "$FLOOR_CORE" "core" || fail=1
 gate "$CLI_PCT"  "$FLOOR_CLI"  "cli"  || fail=1
 gate "$API_PCT"  "$FLOOR_API"  "api"  || fail=1

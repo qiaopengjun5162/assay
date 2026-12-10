@@ -26,7 +26,7 @@ from pathlib import Path
 
 # (人话名字, 相对路径, 函数定位正则)。
 SOURCES = [
-    ("core 权威定义", "crates/core/src/util.rs", r"pub fn safe_id\("),
+    ("core 权威定义", "crates/judge/src/util.rs", r"pub fn safe_id\("),
     ("前端报告路径", "crates/web/src/model.rs", r"pub fn report_path\(&self\)"),
 ]
 
@@ -115,7 +115,7 @@ WEB_FIXTURE = '''    pub fn report_path(&self) -> String {
 '''
 
 FIXTURE = {
-    "crates/core/src/util.rs": CORE_FIXTURE,
+    "crates/judge/src/util.rs": CORE_FIXTURE,
     "crates/web/src/model.rs": WEB_FIXTURE,
 }
 
@@ -152,7 +152,7 @@ def selftest() -> int:
         (
             "core 改了截断长度",
             {},
-            {"crates/core/src/util.rs": CORE_FIXTURE.replace(".take(64)", ".take(128)")},
+            {"crates/judge/src/util.rs": CORE_FIXTURE.replace(".take(64)", ".take(128)")},
             1,
         ),
         (

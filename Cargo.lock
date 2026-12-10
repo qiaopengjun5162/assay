@@ -123,6 +123,7 @@ dependencies = [
 name = "assay-core"
 version = "0.2.28"
 dependencies = [
+ "assay-judge",
  "flate2",
  "serde",
  "serde_json",
@@ -133,9 +134,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "assay-judge"
+version = "0.2.28"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.12",
+]
+
+[[package]]
 name = "assay-web"
 version = "0.2.28"
 dependencies = [
+ "assay-judge",
  "console_error_panic_hook",
  "flate2",
  "gloo-net",

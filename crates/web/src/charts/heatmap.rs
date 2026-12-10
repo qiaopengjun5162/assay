@@ -26,7 +26,7 @@ pub const LEVELS: u8 = 5;
 
 /// 一格能是多少种「问题类型」。
 ///
-/// 与 `crates/core/src/checks.rs` 的十张检查表一一对应。前端刻意不依赖 core
+/// 与 `crates/judge/src/checks.rs` 的十张检 查表一一对应。前端刻意不依赖 core
 /// （core 带网络依赖，拉进 wasm 会撑大产物），所以 id 与短名在这里持一份：
 /// 单测拿 `include_str!` 把 id 逐条和 core 的登记表对账，写错一个字母就红。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -474,11 +474,11 @@ mod tests {
     /// 只会让那一列永远空着。
     #[test]
     fn every_issue_is_registered_in_core() {
-        let registry = include_str!("../../../core/src/checks.rs");
+        let registry = include_str!("../../../judge/src/checks.rs");
         for issue in Issue::ALL {
             assert!(
                 registry.contains(&format!("id: \"{}\"", issue.id())),
-                "热力图列 {} 不在 crates/core/src/checks.rs 里注册过",
+                "热力图列 {} 不在 crates/judge/src/checks.rs 里注册过",
                 issue.id()
             );
         }

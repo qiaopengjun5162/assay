@@ -100,10 +100,10 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
    逐条对账出 6,400 条结论，另有 18 条阈值边界（7 / 10 / 45 / 400 / 90 / 365 天，
    恰好等于 / 多一天 / 少一天）钉住「>」的唯一实现。**边界：证的是这批数据结论与
    规则规格，不是整个软件正确。**
-2. **全 Rust，一条工具链走到底。** core / cli / api / web 四个 crate 共 74,549 行、163 个文件，
-   其中前端 41,326 行、**四个里最大的一个**（108 个模块：视图、图表、虚拟列表、无障碍全在里面），
+2. **全 Rust，一条工具链走到底。** core / judge / cli / api / web 五个 crate 共 78,291 行、173 个文件，
+   其中前端 43,740 行、**五个里最大的一个**（111 个模块：视图、图表、虚拟列表、无障碍全在里面），
    而它是 Leptos 编译的 WASM——没有一行 TypeScript、没有 `node_modules`；
-   1,504 条测试（`cargo nextest list --workspace --all-targets` 实数）、57 条门禁（`Justfile` 的 `gates` 实数）、
+   1,589 条测试（`cargo nextest list --workspace --all-targets` 实数）、60 条门禁（`Justfile` 的 `gates` 实数）、
    零 `unsafe`（2 条例外都是 `#[allow(dead_code)]`，登记后要答「为什么必须例外」三问）。
 3. **成本可核算。** GitHub Pages 静态托管，0 元/月；数据库和 LLM 都是可选项，不配
    `ASSAY_LLM_KEY` 也能完整跑批；没有按次计费的环节，断网也能演示。
@@ -115,7 +115,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 
 ![数验 Assay 能力全景：五条主线、三层可见性、可见性缺口](docs/capabilities.svg)
 
-页面只露出 8 个视图，但仓库里有 35 个 core 模块、29 个 CLI 子命令、一次跑批留下 15 类产物。
+页面只露出 8 个视图，但仓库里有 25 个 core 模块、29 个 CLI 子命令、一次跑批留下 15 类产物。
 图里逐列对齐「命令 / 产物 / 页面」三种形态，并把**实现了但页面上看不到的**单独列出来
 （独立字段基准、准入判定——目前只在 `field_baseline.json` / `admission.json` 这类产物里）。
 确权预检卡与合规自查表已接到检查项页底部：`check` 写 `provenance.json`，
@@ -123,7 +123,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 不让整块消失——消失会被读成「这批没有确权问题」。
 
 逐条说明与重取命令见 [docs/CAPABILITIES_ZH.md](docs/CAPABILITIES_ZH.md)
-（29 个命令分五组、35 个模块分四层、可见性对齐表、确权卡与合规表的真实措辞）。
+（29 个命令分五组、25 个模块分四层、可见性对齐表、确权卡与合规表的真实措辞）。
 
 ## 边界（写在最前面，避免误解）
 

@@ -14,10 +14,11 @@
   2. 依赖必须存在、不许自指、不许成环；波次由依赖算出，不手写
   3. 同一波次内 `files` 两两不相交（这才是「可并行」的硬条件）
   4. 每项都有可执行验收；`frozen` 里的产物路径不许被任何任务认领
+  5. 第一页那段前端进度是生成块：手改数字、整块换成手写都红
 
 用法：
-  python3 scripts/web-task-graph.py --check    # 校验 + 文档是否过期
-  python3 scripts/web-task-graph.py --sync     # 重写生成块
+  python3 scripts/web-task-graph.py --check    # 校验 + 两份文档是否过期
+  python3 scripts/web-task-graph.py --sync     # 重写两份生成块
   python3 scripts/web-task-graph.py --status   # 只看进度与波次
   python3 scripts/web-task-graph.py --md       # 只打印生成块
 
@@ -37,6 +38,14 @@ GRAPH = ROOT / "tasks" / "web_task_graph.json"
 DOC = ROOT / "docs" / "WEB_TASK_GRAPH_100.md"
 BEGIN = "<!-- WEBTASKGRAPH:BEGIN 由 scripts/web-task-graph.py 生成，别手改这一段 -->"
 END = "<!-- WEBTASKGRAPH:END -->"
+
+#: 第一页（`docs/START_HERE_ZH.md`）里那段前端进度。
+#: 它原先是**手写的**「当前 100 / 100，剩 0 项」，真值却是 91 / 100、剩 9 项 doing。
+#: `--check` 只比对 `docs/WEB_TASK_GRAPH_100.md` 的生成块，手写那行不在任何门禁的
+#: 视野里——`just check` 一路绿着，第一页给读者的却是错数字。见 docs/bugfix/010。
+FIRST = ROOT / "docs" / "START_HERE_ZH.md"
+FBEGIN = "<!-- WEBPROGRESS:BEGIN 由 scripts/web-task-graph.py --sync 生成，别手改 -->"
+FEND = "<!-- WEBPROGRESS:END -->"
 
 EXPECTED = 100
 ID_RE = __import__("re").compile(r"^W\d{3}$")
@@ -145,7 +154,9 @@ def validate(g: dict) -> list[dict]:
             errors.append(f"{tid} 必须声明 files（一个任务只碰自己那块）")
             continue
         for f in files:
-            if f not in ROOT_FILES and not any(f == p or f.startswith(p) for p in ALLOWED_PREFIXES):
+            if f not in ROOT_FILES and not any(
+                f == p or f.startswith(p) for p in ALLOWED_PREFIXES
+            ):
                 errors.append(f"{tid} 的路径越界：{f}")
             for fr in frozen:
                 if f == fr or f.startswith(fr.rstrip("/") + "/"):
@@ -287,14 +298,50 @@ def render(tasks: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+def progress_block(tasks: list[dict]) -> str:
+    """第一页那段前端进度。
+
+    口径与 `--status` 同源（同一次 `validate` 的结果），不另算一套——两处各自维护的
+    进度迟早会一个把 doing 算进待办、一个不算，然后没人知道该信哪个。
+
+    为什么必须生成而不是手写：手抄的「100 / 100，剩 0 项」在真值是 91 / 100 时
+    照常写在那里，而没有任何门禁核它。`PROGRESS.md` 已经用「本表不抄百分比」躲过
+    同一个坑，这一行漏了。
+    """
+    done = sum(1 for t in tasks if t["status"] == "done")
+    doing = sum(1 for t in tasks if t["status"] == "doing")
+    todo = sum(1 for t in tasks if t["status"] == "todo")
+    left = [t["id"] for t in tasks if t["status"] != "done"]
+    depth = max(t["_wave"] for t in tasks)
+
+    line = (
+        f"前端进度：**完成 {done} / {len(tasks)}**，进行中 {doing}，待办 {todo}；"
+        f"波次深度 {depth}。未完成的 {len(left)} 项 —— {' '.join(left) if left else '无'}。"
+    )
+    return f"{FBEGIN}\n{line}\n{FEND}\n"
+
+
+def swap(text: str, begin: str, end: str, block: str, label: str) -> str:
+    """把 text 里的 [begin, end] 整段换成 block；缺标记就报给调用方。"""
+    i, j = text.find(begin), text.find(end)
+    if i < 0 or j < 0 or j < i:
+        raise SystemExit(f"{label} 里缺少标记：{begin}")
+    return text[:i] + block + text[j + len(end) + 1 :]
+
+
 def doc_with_block(block: str) -> str:
     if not DOC.is_file():
         raise SystemExit(f"找不到文档：{DOC}（先建叙事部分与两个标记）")
     text = DOC.read_text(encoding="utf-8")
-    i, j = text.find(BEGIN), text.find(END)
-    if i < 0 or j < 0 or j < i:
-        raise SystemExit("文档里缺少 WEBTASKGRAPH 标记")
-    return text[:i] + block + text[j + len(END) + 1 :]
+    return swap(text, BEGIN, END, block, f"{DOC.relative_to(ROOT)}")
+
+
+def first_with_block(block: str) -> str | None:
+    """第一页不存在则返回 None（不把它当失败：没有第一页的 checkout 不该红）。"""
+    if not FIRST.is_file():
+        return None
+    text = FIRST.read_text(encoding="utf-8")
+    return swap(text, FBEGIN, FEND, block, f"{FIRST.relative_to(ROOT)}")
 
 
 def main() -> int:
@@ -313,6 +360,7 @@ def main() -> int:
         return 1
 
     block = render(tasks)
+    fblock = progress_block(tasks)
 
     if args.md:
         print(block, end="")
@@ -321,6 +369,12 @@ def main() -> int:
     if args.sync:
         DOC.write_text(doc_with_block(block), encoding="utf-8")
         print(f"已重写 {DOC.relative_to(ROOT)}")
+        want_first = first_with_block(fblock)
+        if want_first is None:
+            print(f"⚠ 没有 {FIRST.relative_to(ROOT)}，跳过（--check 也不核它）")
+        else:
+            FIRST.write_text(want_first, encoding="utf-8")
+            print(f"已重写 {FIRST.relative_to(ROOT)}")
         return 0
 
     if args.status:
@@ -341,6 +395,21 @@ def main() -> int:
         return 1
     if DOC.read_text(encoding="utf-8") != want:
         print("文档过期：跑 python3 scripts/web-task-graph.py --sync", file=sys.stderr)
+        return 1
+    # 第一页的前端进度：缺标记 = 红（有人把生成块换成了手写），过期 = 红（手抄错一位）。
+    # 两种都要红：008 当时记的是「第 16 行不给它的完成数」，而现在那里有一行手写的
+    # 「100 / 100，剩 0 项」——没有门禁的时候，手写数字就是这样长出来的。
+    try:
+        want_first = first_with_block(fblock)
+    except SystemExit as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    if want_first is not None and FIRST.read_text(encoding="utf-8") != want_first:
+        print(
+            f"{FIRST.relative_to(ROOT)} 的前端进度块已过期："
+            "跑 python3 scripts/web-task-graph.py --sync",
+            file=sys.stderr,
+        )
         return 1
     print(f"任务图一致：{len(tasks)} 项，波次深度 {max(t['_wave'] for t in tasks)}")
     return 0

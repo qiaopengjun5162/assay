@@ -64,6 +64,22 @@ jobs:
       - name: 任务图自检
         run: python3 scripts/task-graph.py --check
 
+      # 前端那张 100 项任务图：与后端同一套静态自检，外加第一页的进度块比对。
+      # 两张图分开算——只跑后端那张，前端那 9 项 doing 就会被手写成「全绿」而没人知道。
+      - name: 前端任务图自检
+        run: python3 scripts/web-task-graph.py --check
+
+      # 实时取数代理的白名单必须与两个 Rust 适配器逐字一致。漂移不会报错：
+      # 代理照样 200、页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类
+      # 东西。见 D123。
+      - name: 代理白名单对账
+        run: python3 scripts/check-proxy-parity.py
+
+      # ARCHITECTURE 第 5a 节那张「门禁全表」是读者找门的唯一入口，它已经手写漂移过
+      # 两轮。纯读文件、亚秒级，所以和任务图放同一个 job。
+      - name: 门禁全表与 gates 对账
+        run: python3 scripts/check-gate-doc.py
+
       # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
       # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。
       - name: 文档死链与选项漂移
@@ -115,10 +131,10 @@ jobs:
         run: ./scripts/build-wasm-offline.sh --selftest
 
       - name: Clippy（零容忍）
-        run: cargo clippy -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
+        run: cargo clippy -p assay-judge -p assay-core -p assay -p assay-api --all-targets --all-features -- -D warnings
 
       - name: Test（nextest，含 web 复核命令纯函数）
-        run: cargo nextest run -p assay-core -p assay -p assay-api -p assay-web --all-features
+        run: cargo nextest run -p assay-judge -p assay-core -p assay -p assay-api -p assay-web --all-features
 
       - name: 依赖审计（许可证 + 漏洞）
         run: cargo deny check
@@ -233,7 +249,7 @@ jobs:
           key: msrv
 
       - name: 最低支持版本检查
-        run: cargo +1.88.0 check --locked -p assay-core -p assay -p assay-api --all-features
+        run: cargo +1.88.0 check --locked -p assay-judge -p assay-core -p assay -p assay-api --all-features
 
   # 地板存在的意义：让「能自动验证的那部分」不会悄悄烂掉。
   # 一次测量出两个数、两个地板：逻辑主体（core+cli）76.88% → 74，
@@ -376,7 +392,8 @@ jobs:
           # 前端（`crates/web/**` 与它导出的 `web/**`）不参与这一判据。
           #
           # 理由不是「前端不重要」，是**它改不动 core 的变异结论**：变异测试跑的是
-          # `cargo mutants -p assay-core`，而依赖方向是 web → core、core 从不依赖 web
+          # `cargo mutants -p assay-core -p assay-judge`，而依赖方向是 web → core、
+          # core 从不依赖 web
           # （`just check-arch` 守着这条边界）。样式、组件、文案、前端路由改一万行，
           # 也改变不了任何一个 core 变异体是被杀死还是存活。
           #

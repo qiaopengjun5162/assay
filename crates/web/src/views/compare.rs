@@ -291,33 +291,91 @@ impl Missing {
     }
 }
 
-/// 按日期找一批。同一日期重复出现时认第一条（历史不该重复，重复也不该让页面出错）。
-fn find<'a>(points: &'a [HistoryPoint], date: &str) -> Option<&'a HistoryPoint> {
-    points.iter().find(|p| p.date == date)
+/// 一条点的选择键：身份已知时是 `源名@日期`，身份未知时**就是日期**。
+///
+/// 日期在后、源名在前。**不做字符串反解**：`find` 是拿每个点现算的键去比，所以源名里
+/// 就算有 `@` 也不会把键撕开。
+///
+/// 为什么带源名：两个源同一批日期是常态（都是同一天跑的），只用日期时它们在下拉框里
+/// 长得一模一样、`find` 还会认错成同一条。
+///
+/// 为什么未知时**不带** `@`：老日志（`platform` 为 `None`）的键必须是 `2026-11-14`
+/// 本身，与多源之前的口径逐字相同。已经有读者把 `#/compare?a=2026-11-14&b=2026-11-21`
+/// 这样的链接发出去了，加一个多源能力不该把它们全废掉——被废掉的链接不会报错，
+/// 只会安静地退回缺省两批，读者以为链接坏了。空白源名在导出侧与 `log_platform` 里
+/// 已经归成未知，所以不会出现 `""@日期` 与 `日期` 撞车。
+pub(crate) fn key_of(p: &HistoryPoint) -> String {
+    match p.platform.as_deref() {
+        Some(src) => format!("{src}@{}", p.date),
+        None => p.date.clone(),
+    }
 }
 
-/// 三段状态判定。**纯函数**：历史、两个日期进，状态出，不碰 DOM。
+/// 下拉框里显示的文本：`源名 · 日期`。
+///
+/// 源名未知时写「未标注源」——不猜成当前批次，也不留空（空着会被读成「这条没有源」）。
+pub(crate) fn label_of(p: &HistoryPoint) -> String {
+    format!(
+        "{} · {}",
+        p.platform.as_deref().unwrap_or("未标注源"),
+        p.date
+    )
+}
+
+/// 两批是否跨源。
+///
+/// 跨源与同源是两套读法：同源比的是「隔了一段时间变了多少」，跨源比的是「同一套阈值下
+/// 两个平台差多少」——后者没有前后关系，所以结论列不能印「变好了 / 变坏了」。
+pub(crate) fn is_cross(pa: &HistoryPoint, pb: &HistoryPoint) -> bool {
+    pa.platform != pb.platform
+}
+
+/// 按选择键找一条。同一键重复出现时认第一条（历史不该重复，重复也不该让页面出错）。
+fn find<'a>(points: &'a [HistoryPoint], key: &str) -> Option<&'a HistoryPoint> {
+    points.iter().find(|p| key_of(p) == key)
+}
+
+/// 三段状态判定。**纯函数**：历史、两个键进，状态出，不碰 DOM。
 pub(crate) fn resolve(points: &[HistoryPoint], a: &str, b: &str) -> Pair {
     let (fa, fb) = (find(points, a), find(points, b));
     match (fa, fb) {
         (None, None) => Pair::Missing(Missing::Both),
         (None, Some(_)) => Pair::Missing(Missing::A),
         (Some(_), None) => Pair::Missing(Missing::B),
-        (Some(x), Some(y)) if x.date == y.date => Pair::SameBatch(x.clone()),
+        (Some(x), Some(y)) if key_of(x) == key_of(y) => Pair::SameBatch(x.clone()),
         (Some(x), Some(y)) => Pair::Ready(x.clone(), y.clone()),
     }
 }
 
-/// 可选批次：按日期倒序（最新在前），同一日期只留一条。
+/// 候选项排序：日期倒序（最新在前），同一日期按源名升序，同一键只留一条。
 ///
-/// 倒序是因为读者最常比的是最近两批；去重在排序之后做，把重复日期收成一条，
-/// 免得下拉框里出现两个一模一样的选项。
+/// 倒序的是日期不是源名：同日期下源名的顺序若也跟着倒，下拉框里两个源的先后会随排序
+/// 写法的变化摇摆，读者每次打开看到的顺序不一样。
+fn ordered(points: &[HistoryPoint]) -> Vec<&HistoryPoint> {
+    let mut kept: Vec<&HistoryPoint> = points.iter().collect();
+    kept.sort_by(|x, y| {
+        y.date
+            .cmp(&x.date)
+            .then_with(|| x.platform.cmp(&y.platform))
+    });
+    kept.dedup_by(|x, y| key_of(x) == key_of(y));
+    kept
+}
+
+/// 可选批次的键，与 [`ordered`] 同序。
 pub(crate) fn choices(points: &[HistoryPoint]) -> Vec<String> {
-    let mut dates: Vec<String> = points.iter().map(|p| p.date.clone()).collect();
-    dates.sort_unstable();
-    dates.reverse();
-    dates.dedup();
-    dates
+    ordered(points).into_iter().map(key_of).collect()
+}
+
+/// 可选批次的 `(键, 显示文本)`，与 [`choices`] 同序。
+///
+/// 下拉框两个都要：值是键（写进地址栏），文本要带源名（否则两个源同一日期的选项分不
+/// 开）。分成两个函数是为了让 [`choices`] 的既有调用方与单测不必知道文本长什么样。
+pub(crate) fn choice_labels(points: &[HistoryPoint]) -> Vec<(String, String)> {
+    ordered(points)
+        .into_iter()
+        .map(|p| (key_of(p), label_of(p)))
+        .collect()
 }
 
 /// 初值：先认地址栏，认不上就退回「最近两批」。
@@ -369,9 +427,15 @@ fn missing_note(missing: Missing, have: usize) -> String {
 
 /// 并排表。`same` 为真时差值列照印（全是 0），但列题说明这是同一个数减自己。
 ///
-/// `pa` 是 A（较早），`pb` 是 B（较晚）。七行由 `METRICS` 决定，这里不写死行。
-fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool) -> AnyView {
+/// `pa` 是 A（被减数），`pb` 是 B（减数）。七行由 `METRICS` 决定，这里不写死行。
+///
+/// `cross` 为真时两批不是同一个源：结论列换成中性的方向词，表头跟着改成「方向」，
+/// 并在表后说清为什么——「变好了」要的是同一批数据隔一段时间再量一次，跨源没有前后
+/// 关系，印上去就是编。
+fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool, cross: bool) -> AnyView {
     let zero_base = pa.audited == 0 || pb.audited == 0;
+    // 源名先落成 owned：`cross.then(|| view! {…})` 的闭包要 'static，借用活不到那里。
+    let (src_a, src_b) = (src_of(&pa).to_string(), src_of(&pb).to_string());
     let rows = METRICS
         .iter()
         .map(|m| {
@@ -406,10 +470,23 @@ fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool) -> AnyView {
                         {change}
                     </td>
                     <td class="c-verdict">
-                        <span class=format!("cmp-verdict {}", v.class())>
-                            <span class="cmp-mark" aria-hidden="true">{v.mark()}</span>
-                            {v.word()}
-                        </span>
+                        {if cross {
+                            view! {
+                                <span class="cmp-verdict v-same">
+                                    <span class="cmp-mark" aria-hidden="true">{dir.symbol()}</span>
+                                    {dir.word()}
+                                </span>
+                            }
+                            .into_any()
+                        } else {
+                            view! {
+                                <span class=format!("cmp-verdict {}", v.class())>
+                                    <span class="cmp-mark" aria-hidden="true">{v.mark()}</span>
+                                    {v.word()}
+                                </span>
+                            }
+                            .into_any()
+                        }}
                     </td>
                 </tr>
             }
@@ -422,6 +499,12 @@ fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool) -> AnyView {
                 <caption>
                     {same.then_some("同一批：")}
                     "A 批 " <b>{pa.date.clone()}</b> " 对 B 批 " <b>{pb.date.clone()}</b>
+                    // 跨源才补源名：同源时两列本来就是同一个平台，写出来只是噪音。
+                    {cross.then(|| view! {
+                        <span class="cmp-src">
+                            "（A：" {src_a.clone()} "；B：" {src_b.clone()} "）"
+                        </span>
+                    })}
                 </caption>
                 <thead>
                     <tr>
@@ -429,7 +512,7 @@ fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool) -> AnyView {
                         <th scope="col" class="c-num">"A 批"</th>
                         <th scope="col" class="c-num">"B 批"</th>
                         <th scope="col">"差值（B − A）"</th>
-                        <th scope="col">"结论"</th>
+                        <th scope="col">{if cross { "方向" } else { "结论" }}</th>
                     </tr>
                 </thead>
                 <tbody>{rows}</tbody>
@@ -445,14 +528,53 @@ fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool) -> AnyView {
                 "但和「确实一条都没有」不是一个意思，差值会显得特别大。"
             </p>
         })}
+        {cross.then(|| view! {
+            <p class="hint cmp-warn" role="note">
+                "这两批不是同一个源的前后两轮：差值是两个平台在同一套阈值下的读数差，"
+                "不代表谁比谁好。所以这一列只给方向（升 / 降 / 持平），不给「变好了 / 变坏了」"
+                "——后者要的是同一批数据隔一段时间再量一次。"
+            </p>
+        })}
     }
     .into_any()
 }
 
+/// 源名的显示文本。未知写「未标注源」：老日志没有这个字段，猜成当前批次就是把两批
+/// 不同平台的数据说成同一个源。
+fn src_of(p: &HistoryPoint) -> &str {
+    p.platform.as_deref().unwrap_or("未标注源")
+}
+
+/// A 端选样器的标签。同源时带「较早」，跨源时去掉——两个平台没有先后。
+fn label_a(cross: bool) -> &'static str {
+    if cross {
+        "批次 A（作被减数）"
+    } else {
+        "批次 A（较早，作被减数）"
+    }
+}
+
+/// B 端选样器的标签。理由同 [`label_a`]。
+fn label_b(cross: bool) -> &'static str {
+    if cross {
+        "批次 B（作减数）"
+    } else {
+        "批次 B（较晚，作减数）"
+    }
+}
+
+/// 当前选择是否跨源：两端都找得到，且不同源。
+fn picks_are_cross(points: &[HistoryPoint], a: &str, b: &str) -> bool {
+    match resolve(points, a, b) {
+        Pair::Ready(pa, pb) => is_cross(&pa, &pb),
+        _ => false,
+    }
+}
+
 /// 视图。`route` 只用于面包屑；选择状态活在这一层，地址栏是它唯一的初值来源。
 pub(crate) fn compare_view(points: Vec<HistoryPoint>, route: RwSignal<Route>) -> impl IntoView {
-    let dates = choices(&points);
-    let (init_a, init_b) = initial(&hash_query_string(), &dates);
+    let keys = choices(&points);
+    let (init_a, init_b) = initial(&hash_query_string(), &keys);
     let a = RwSignal::new(init_a.unwrap_or_default());
     let b = RwSignal::new(init_b.unwrap_or_default());
 
@@ -464,17 +586,16 @@ pub(crate) fn compare_view(points: Vec<HistoryPoint>, route: RwSignal<Route>) ->
         ]);
     };
 
-    let have = dates.len();
-    let options = dates.clone();
+    let have = keys.len();
+    let options = choice_labels(&points);
     let option_view = move |sig: RwSignal<String>| {
         options
             .clone()
             .into_iter()
-            .map(|d| {
-                let sel = d.clone();
-                let shown = d.clone();
+            .map(|(key, shown)| {
+                let sel = key.clone();
                 view! {
-                    <option value=d.clone() selected=move || sig.get() == sel>{shown}</option>
+                    <option value=key.clone() selected=move || sig.get() == sel>{shown}</option>
                 }
             })
             .collect_view()
@@ -498,7 +619,10 @@ pub(crate) fn compare_view(points: Vec<HistoryPoint>, route: RwSignal<Route>) ->
 
             <div class="cmp-picks">
                 <label class="cmp-pickwrap" for="cmp-a">
-                    <span class="cmp-picklabel">"批次 A（较早，作被减数）"</span>
+                    <span class="cmp-picklabel">{
+                        let pts = points.clone();
+                        move || label_a(picks_are_cross(&pts, &a.get(), &b.get()))
+                    }</span>
                     <select id="cmp-a" class="cmp-pick" prop:value=move || a.get()
                         on:change=move |e| {
                             a.set(event_target_value(&e));
@@ -506,7 +630,10 @@ pub(crate) fn compare_view(points: Vec<HistoryPoint>, route: RwSignal<Route>) ->
                         }>{opts_a}</select>
                 </label>
                 <label class="cmp-pickwrap" for="cmp-b">
-                    <span class="cmp-picklabel">"批次 B（较晚，作减数）"</span>
+                    <span class="cmp-picklabel">{
+                        let pts = points.clone();
+                        move || label_b(picks_are_cross(&pts, &a.get(), &b.get()))
+                    }</span>
                     <select id="cmp-b" class="cmp-pick" prop:value=move || b.get()
                         on:change=move |e| {
                             b.set(event_target_value(&e));
@@ -536,11 +663,14 @@ pub(crate) fn compare_view(points: Vec<HistoryPoint>, route: RwSignal<Route>) ->
                             <h2>"两批是同一批"</h2>
                             <p>{same_batch_note(&p.date)}</p>
                         </section>
-                        {cmp_table(p.clone(), p, true)}
+                        {cmp_table(p.clone(), p, true, false)}
                     }
                     .into_any()
                 }
-                Pair::Ready(pa, pb) => view! { {cmp_table(pa, pb, false)} }.into_any(),
+                Pair::Ready(pa, pb) => {
+                    let cross = is_cross(&pa, &pb);
+                    view! { {cmp_table(pa, pb, false, cross)} }.into_any()
+                }
             }}
         </div>
     }
@@ -554,6 +684,10 @@ const _: () = {
     let _ = fmt_pct;
     let _ = pct_change;
     let _ = choices;
+    let _ = choice_labels;
+    let _ = key_of;
+    let _ = label_of;
+    let _ = is_cross;
     let _ = resolve;
     let _ = href_for;
     let _ = METRICS.len();
@@ -572,6 +706,14 @@ mod tests {
             lag_over90: lag,
             mismatch,
             ..Default::default()
+        }
+    }
+
+    /// 带源名的点。`point` 的源名是 `None`（身份未知），多源对比的判据要靠这一条。
+    fn src_point(src: &str, date: &str, audited: u64, lag: u64, mismatch: u64) -> HistoryPoint {
+        HistoryPoint {
+            platform: Some(src.to_string()),
+            ..point(date, audited, lag, mismatch)
         }
     }
 
@@ -706,7 +848,8 @@ mod tests {
             point("2026-11-14", 100, 5, 1),
             point("2026-11-21", 90, 3, 0),
         ];
-        match resolve(&pts, "2026-11-14", "2026-11-14") {
+        let k = key_of(&pts[0]);
+        match resolve(&pts, &k, &k) {
             Pair::SameBatch(p) => assert_eq!(p.date, "2026-11-14"),
             other => panic!("同批应落 SameBatch，实际 {other:?}"),
         }
@@ -715,14 +858,16 @@ mod tests {
     /// 缺批要说是缺哪一边，两端都缺另算一档。
     #[test]
     fn missing_names_the_side() {
-        let pts = [point("2026-11-21", 90, 3, 0)];
-        assert_eq!(resolve(&pts, "", "2026-11-21"), Pair::Missing(Missing::A));
-        assert_eq!(resolve(&pts, "2026-11-21", ""), Pair::Missing(Missing::B));
+        let only = point("2026-11-21", 90, 3, 0);
+        let k = key_of(&only);
+        let pts = [only];
+        assert_eq!(resolve(&pts, "", &k), Pair::Missing(Missing::A));
+        assert_eq!(resolve(&pts, &k, ""), Pair::Missing(Missing::B));
         assert_eq!(resolve(&pts, "", ""), Pair::Missing(Missing::Both));
         assert_eq!(
-            resolve(&pts, "2026-01-01", "2026-11-21"),
+            resolve(&pts, "2026-01-01", &k),
             Pair::Missing(Missing::A),
-            "地址里的日期对不上，也算缺这一端"
+            "地址里的键对不上，也算缺这一端"
         );
         assert_eq!(Missing::A.title(), "缺 A 批");
         assert_eq!(Missing::Both.title(), "A、B 两批都没有");
@@ -749,7 +894,7 @@ mod tests {
         assert!(n.contains("选样器"), "{n}");
     }
 
-    /// 候选项倒序去重：最新的在最前，同一日期只留一条。
+    /// 候选项倒序去重：最新的在最前，同一键只留一条。
     #[test]
     fn choices_are_newest_first_and_deduped() {
         let pts = [
@@ -758,7 +903,122 @@ mod tests {
             point("2026-11-14", 1, 0, 0),
             point("2026-11-14", 1, 0, 0),
         ];
-        assert_eq!(choices(&pts), ["2026-11-21", "2026-11-14", "2026-11-07"]);
+        assert_eq!(
+            choices(&pts),
+            ["2026-11-21", "2026-11-14", "2026-11-07"],
+            "这些点都没标源：键就是日期，与多源之前的口径逐字相同"
+        );
+    }
+
+    /// 两个源同一批日期必须能分开选。
+    ///
+    /// 这是多源对比存在的理由：只用日期做键时，它们会撞成一条（`find` 认第一条），
+    /// 读者看到的是「两批选的是同一批」——而它们根本不是同一个平台。
+    #[test]
+    fn two_sources_on_the_same_date_stay_two_choices() {
+        let pts = [
+            src_point("浙江", "2026-11-14", 100, 5, 1),
+            src_point("赛事", "2026-11-14", 80, 2, 0),
+        ];
+        let ks = choices(&pts);
+        assert_eq!(ks.len(), 2, "同日期的两个源要各占一个选项：{ks:?}");
+        assert_ne!(ks[0], ks[1]);
+        match resolve(&pts, &ks[0], &ks[1]) {
+            Pair::Ready(pa, pb) => {
+                assert_eq!(pa.platform.as_deref(), Some("浙江"));
+                assert_eq!(pb.platform.as_deref(), Some("赛事"));
+            }
+            other => panic!("跨源应落 Ready，实际 {other:?}"),
+        }
+    }
+
+    /// 跨源判定只看源名：同源（即使日期不同）不是跨源，源名不同（即使日期相同）是。
+    #[test]
+    fn cross_means_different_platforms() {
+        let zj = src_point("浙江", "2026-11-14", 100, 5, 1);
+        let zj_later = src_point("浙江", "2026-11-21", 100, 5, 1);
+        let hz = src_point("赛事", "2026-11-14", 100, 5, 1);
+        assert!(!is_cross(&zj, &zj_later), "同源隔一周不算跨源");
+        assert!(is_cross(&zj, &hz), "同日期不同源算跨源");
+        // 身份未知与有源名：不能当成同一个源（未知不猜成谁）。
+        let unknown = point("2026-11-14", 100, 5, 1);
+        assert!(is_cross(&unknown, &zj), "身份未知的点不能冒充有源名的点");
+        assert!(
+            !is_cross(&unknown, &unknown),
+            "两个都未知也不是跨源——它们可能是同一批"
+        );
+    }
+
+    /// 键与显示文本的形状：键是 `源@日期`（未知时就是日期），文本是 `源 · 日期`
+    /// （未知时写「未标注源」，不猜也不留空）。
+    #[test]
+    fn key_and_label_carry_the_source() {
+        let zj = src_point("浙江", "2026-11-14", 1, 0, 0);
+        assert_eq!(key_of(&zj), "浙江@2026-11-14");
+        assert_eq!(label_of(&zj), "浙江 · 2026-11-14");
+        let unknown = point("2026-11-14", 1, 0, 0);
+        assert_eq!(
+            key_of(&unknown),
+            "2026-11-14",
+            "未知时键必须与多源之前逐字相同：老分享链接靠它活着"
+        );
+        assert_eq!(label_of(&unknown), "未标注源 · 2026-11-14");
+    }
+
+    /// `choice_labels` 与 `choices` 同序：下拉框的值与文本不能错位。
+    #[test]
+    fn labels_line_up_with_keys() {
+        let pts = [
+            src_point("赛事", "2026-11-14", 1, 0, 0),
+            src_point("浙江", "2026-11-21", 1, 0, 0),
+            src_point("浙江", "2026-11-14", 1, 0, 0),
+            // 身份未知：键就是日期，不带 `@`。这一行不是凑数——它钉住「未知源也能进
+            // 下拉框，且键与多源之前逐字相同」，少一个点这条测试就只验了带源那一半。
+            point("2026-11-07", 1, 0, 0),
+        ];
+        let ks = choices(&pts);
+        let ls = choice_labels(&pts);
+        assert_eq!(ls.len(), ks.len());
+        for (i, (k, shown)) in ls.iter().enumerate() {
+            assert_eq!(k, &ks[i], "第 {i} 项的键错位");
+            // 标签里必须看得出是哪个源：身份已知时是源名，未知时是「未标注源」。
+            // 不能写成 `split_once('@').expect(..)`——未知源的键里没有 `@`，
+            // 那样会 panic 而不是报出哪一项错了。
+            let src = k.split_once('@').map_or("未标注源", |(s, _)| s);
+            assert!(
+                shown.contains(src),
+                "第 {i} 项的标签「{shown}」里没有源名「{src}」"
+            );
+        }
+        // 日期倒序；同日期按源名升序——倒序的只有日期。
+        // 升序是字节序不是拼音序：`浙`（U+6D59）在 `赛`（U+8D5B）前面。写法固定，
+        // 读者每次打开看到的顺序都一样；要换成拼音序得另写一个比较器，不能靠这里猜。
+        assert_eq!(ls[0].1, "浙江 · 2026-11-21");
+        assert_eq!(ls[1].1, "浙江 · 2026-11-14");
+        assert_eq!(ls[2].1, "赛事 · 2026-11-14");
+        assert_eq!(ls[3].1, "未标注源 · 2026-11-07");
+    }
+
+    /// 跨源时选样器标签去掉「较早 / 较晚」：两个平台没有先后。
+    #[test]
+    fn cross_source_labels_drop_the_time_word() {
+        assert_eq!(label_a(false), "批次 A（较早，作被减数）");
+        assert_eq!(label_b(false), "批次 B（较晚，作减数）");
+        assert_eq!(label_a(true), "批次 A（作被减数）");
+        assert_eq!(label_b(true), "批次 B（作减数）");
+    }
+
+    /// 当前选择是否跨源：两端都找得到且不同源才算，缺批与同批都不算。
+    #[test]
+    fn picks_are_cross_only_when_both_resolve_to_different_sources() {
+        let pts = [
+            src_point("浙江", "2026-11-14", 1, 0, 0),
+            src_point("赛事", "2026-11-14", 1, 0, 0),
+        ];
+        let (zj, hz) = (key_of(&pts[0]), key_of(&pts[1]));
+        assert!(picks_are_cross(&pts, &zj, &hz));
+        assert!(!picks_are_cross(&pts, &zj, &zj), "同批不是跨源");
+        assert!(!picks_are_cross(&pts, &zj, "2026-01-01"), "缺一端不是跨源");
     }
 
     /// 缺省是最近两批，且 A 较早、B 较晚——方向读作「后来的减之前的」。
@@ -818,6 +1078,7 @@ mod tests {
     fn table_directions_follow_the_data() {
         let a = HistoryPoint {
             date: "2026-11-14".into(),
+            platform: None,
             audited: 100,
             with_preview: 50,
             lag_over90: 10,
@@ -828,6 +1089,7 @@ mod tests {
         };
         let b = HistoryPoint {
             date: "2026-11-21".into(),
+            platform: None,
             audited: 120,
             with_preview: 40,
             lag_over90: 12,

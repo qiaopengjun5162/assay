@@ -1,0 +1,19 @@
+[package]
+name = "assay-judge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# 纯判定层：只留能编译到 wasm 的依赖。
+# 刻意不引 ureq（阻塞式 HTTP）、tar / flate2（打包）——它们留在 assay-core。
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

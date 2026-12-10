@@ -130,8 +130,10 @@ clippy-wasm:
 # 单元 + 集成测试（含 web 的复核命令纯函数；它 native 可跑，不必等 wasm）
 # 必须与 CI 的 `rust` job 同集合：漏掉 `-p assay-api` 时本地 123 绿、CI 132 绿，
 # 「本地过了」就成了假信号（api 的 9 条曾经只在 CI 跑）。
+# `assay-judge` 在这份清单里：判定逻辑搬到它里面之后，core 的单测仍然调它，
+# 但 judge 自己的 165 条（util 的公历往返 / hex 编码 / 阈值词表）只在这个包里。
 test:
-    cargo nextest run -p assay-core -p assay -p assay-api -p assay-web --all-features
+    cargo nextest run -p assay-judge -p assay-core -p assay -p assay-api -p assay-web --all-features
 
 # 测试 + 覆盖率（带地板；CI 的 coverage job 跑同一条命令）
 coverage:
@@ -270,7 +272,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -283,9 +285,10 @@ check:
     python3 scripts/gate-timing.py {{gates}}
     echo "全部通过"
 
-# 跨平台子集：macOS / Linux / WSL 都能跑的那 36 道，一条命令过一遍。
+# 跨平台子集：macOS / Linux / WSL 都能跑的那部分门禁，一条命令过一遍。
 # 清单外的每一道都写了跳过理由（`bash scripts/check-local.sh --list`）；
 # 新增门禁不给归类，这条命令会直接红——不会悄悄少跑一道。
+# 道数别在这行抄：它随 gates 变，由 --list 现算（抄过一次，已经过期过）。
 check-local *ARGS:
     bash scripts/check-local.sh {{ARGS}}
 
@@ -330,10 +333,49 @@ task-graph:
     python3 scripts/task-graph.py --check
 
 # 前端 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
-# 与 task-graph 分开：这张图管 crates/web 的展示改造，校验的是计划不是代码，
-# 所以**故意不进 `just check`**——把它塞进每次提交的门禁只会让人绕过整条闸门。
+# 与 task-graph 同构。
+# 原先**故意不进 `just check`**，理由写的是「塞进每次提交的门禁只会让人绕过整条闸门」——
+# 那条理由属于 `just mutants`（慢两个数量级），这里不成立：本配方不联网不编译、亚秒级。
+# 而不进闸门的代价是实测出来的：`docs/START_HERE_ZH.md` 里那行前端进度「100 / 100，
+# 剩 0 项」是手写的，真值 91 / 100、剩 9 项 doing，`just check` 却一路绿着。
+# 现在第一页的前端进度已改成生成块（手改数字、整块换成手写都会红）。见 docs/bugfix/010。
 task-graph-web:
     python3 scripts/web-task-graph.py --check
+
+# 实时取数代理（proxy/）与两个 Rust 适配器逐字对账：根地址 / Referer / User-Agent /
+# 路径白名单双向，并扫「代理碰过字节」的禁项（JSON.parse / .json() / .text() /
+# decodeURIComponent / caches）。不联网不编译，亚秒级。
+# 为什么需要：代理与存证是同一种请求的两个出口，漂移了不会报错——代理照样 200、
+# 页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类东西。见 D123。
+check-proxy-parity:
+    python3 scripts/check-proxy-parity.py
+
+# 代理**运行时**实测：Node 当 Workers 运行时，起本地代理打两个真实上游，逐条判
+# 字节透传（SHA-256 逐字比）、X-Assay-* 头、no-store、CORS 白名单内外、OPTIONS 就地
+# 204、405、白名单外 404、浙江三个端点（含编码保真：%2F 不解码）。
+# 为什么不进 gates：要联网且依赖两个上游的可用性，对方抖一下整条就红；塞进闸门只会
+# 让人绕过它。改完 proxy/src/index.js 或 live.rs 的取数计划后手动跑一次。
+# 为什么需要：check-proxy-parity 只对账源码。2026-12-09 就是这么漏的——白名单拿拼了
+# `/dopServer` 的 upstreamPath 去测，浙江三个端点永远 404，而对账门禁全绿。见 D123。
+proxy-check:
+    node scripts/proxy-local-check.mjs
+
+# 实时链路的**浏览器端到端**实测：真浏览器打开详情页点「实时核验」，判「真的取到数 +
+# 判完 + 印出与存证的指纹对账」。自动挑两个空闲端口、起代理 shim 与站点服务、用完清探针页。
+# 为什么不进 gates：要联网（两个真实上游）、要 Chrome、要两个空闲端口。
+# 为什么需要：取数段有 `just proxy-check`，判定链有 native 单测，但 wasm 里
+# `live::fetch` → 判定 → 面板渲染这条链只有真浏览器能验。2026-12-09 首次实测就抓到
+# 代理白名单（浙江永远 404）与 `?proxy=` 位置语义两处门禁看不见的问题。见 D126。
+live-e2e:
+    bash scripts/live-e2e-check.sh
+
+# ARCHITECTURE 第 5a 节的「门禁全表」必须与上面 gates 逐名一致：标题项数、正文项数、
+# 表格第二列的名字集合（双向）。不联网不编译，亚秒级。
+# 为什么需要：那张表已经手写漂移了两轮（`check-policy` / `check-main-selftest` 早就进了
+# gates，表里却没有；标题停在 54 项）。漂移不会让任何门禁红，只会让读者按表去找一道
+# 不存在的门。
+check-gate-doc:
+    python3 scripts/check-gate-doc.py
 
 # 提交前判重：这些路径主干是不是已经有了。全部已有 → 退出 1（停手）。
 # 要 fetch，所以不进 `just check`；只在「准备提交」这一刻手动跑一次：

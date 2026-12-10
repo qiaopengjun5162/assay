@@ -32,6 +32,7 @@ ALLOW=(
   check-readme-selftest check-readme
   check-cli-json-selftest check-cli-json check-terms-selftest check-terms
   check-claims-selftest check-claims
+  check-headline-selftest check-headline
   merge-guard-selftest check-main-selftest check-pr-target
 )
 

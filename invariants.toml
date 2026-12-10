@@ -40,7 +40,7 @@ witness = [
 ]
 # 序列化格式（逗号 + 空格，Python `json.dumps` 的形状）只允许一份实现。
 # 再来一份不会让任何编译或现有测试红，只会让「实时算的指纹」与「存证的指纹」
-# 静默分叉，而分叉的表现是证明与证据对不上——排查起来像数据问题。见 D122。
+# 静默分叉，而分叉的表现是证明与证据对不上——排查起来像数据问题。见 D123。
 unique = ["fn python_json("]
 
 [[invariant]]
@@ -68,7 +68,7 @@ witness = ["crates/core/src/aggregate.rs"]
 # 边界：本条只管**存证批次**。实时侧没有批次，基准日是读者点击那一天的本地日期
 # （`crates/web/src/platform/clock.rs::today`），判定链不读时钟——基准日由调用方传进去。
 # 所以 `unique` 只守 `base_date_of`；`clock.rs` 复用 `civil_from_days`（不变量 14），
-# 不写第二份公历算法。见 D127。
+# 不写第二份公历算法。见 D128。
 unique = ["fn base_date_of"]
 
 [[invariant]]

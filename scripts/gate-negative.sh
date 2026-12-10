@@ -88,6 +88,8 @@ GATES=(
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
   "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"
   "check-claims|local|真材料里把一个数字改错一位，并删掉一条标注"
+  "check-headline-selftest|self|即 check-headline.py --selftest：改错数 / 删锚点 / 空理由 / 等式破坏 / 缺产物五类反例"
+  "check-headline|local|真 README 里添一句写错的定理数；删掉 ARCHITECTURE 的 headline-ok，旧值必须回红"
   "check-doctest-selftest|self|即 check-doctest.sh --selftest（零集合 / 编译失败 / 格式漂移）"
   "check-doctest|local|真源码里把一条示例的断言改错"
   "verify-package-selftest|self|审计包自验的四类反例"
@@ -617,7 +619,31 @@ PY
   run_expect claim-no-marker 1 "没有标注" -- python3 scripts/check-claims.py
   restore docs/SUBMISSION.md
 
-  # ⑮ 真源码里的文档示例：改错一条断言，示例必须跑不过
+  # ⑮ 头条数：真 README 里新增一句写错的定理数（验通用单位词层在真文件上接了线），
+  #    再把 ARCHITECTURE 里那句「2026-11-18 实测」的放行标注拆掉（验旧值回红）。
+  LOCAL_CASES+=("check-headline")
+  protect README.md
+  printf '\n本批共 9,999 条定理。\n' >> README.md
+  run_expect headline-wrong-number 1 "theorems" -- python3 scripts/check-headline.py
+  restore README.md
+
+  protect docs/ARCHITECTURE.md
+  python3 - <<'PY' || { bad headline-marker-gone "样本没造出来：没找到 headline-ok 标注"; exit 1; }
+import pathlib
+import re
+
+p = pathlib.Path("docs/ARCHITECTURE.md")
+t = p.read_text(encoding="utf-8")
+# 剥掉标注本体、理由文字一起消失，留下那句 24,322——正是「忘写放行」的样子。
+t2, n = re.subn(r"<!--headline-ok:[^>]*-->", "", t, count=1)
+if n != 1:
+    raise SystemExit("没找到 headline-ok 标注，样本不成立")
+p.write_text(t2, encoding="utf-8")
+PY
+  run_expect headline-marker-gone 1 "旧值" -- python3 scripts/check-headline.py
+  restore docs/ARCHITECTURE.md
+
+  # ⑯ 真源码里的文档示例：改错一条断言，示例必须跑不过
   LOCAL_CASES+=("check-doctest")
   protect crates/judge/src/checks.rs
   python3 - <<'PY'

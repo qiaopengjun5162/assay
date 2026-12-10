@@ -3,7 +3,7 @@
 //! 为什么搬到这里：实时模式要在浏览器里当场算它——页面现场抓到的字节要和存证的
 //! `preview.json` 对账，而它原先住在 `assay-core` 的 `proof.rs`，`core` 带着 `ureq`
 //! 与 `std::thread`，编不到 `wasm32-unknown-unknown`。判定链已经搬进本 crate，
-//! 指纹是判定链的输出之一，必须跟着走（见 D122）。
+//! 指纹是判定链的输出之一，必须跟着走（见 D123）。
 //!
 //! 格式是**历史包袱，一个字符都不能改**：`proofs.json` 与 `web/data.json` 里已经
 //! 印着按这个格式算出来的哈希（见 `docs/ARCHITECTURE.md` 第 5 节第 4 条）。它是
@@ -40,7 +40,7 @@ pub fn python_json(rows: &[Vec<String>]) -> String {
 /// 就说明证明不是拿现场重抓的数据生成的（见 `AGENTS.md` 不变量 2）。
 ///
 /// 实时模式里它是**唯一可对账的口径**：上游响应里的访问计数会被我们自己的请求
-/// 推高，整响应字节不可复现（见 D122），能逐字节对上的只有这张表。
+/// 推高，整响应字节不可复现（见 D123），能逐字节对上的只有这张表。
 pub fn fingerprint(rows: &[Vec<String>]) -> String {
     let mut h = Sha256::new();
     h.update(python_json(rows).as_bytes());

@@ -90,7 +90,7 @@
    由 `check-evidence-marker` 守逐字一致，见 D57。
 4. **基准日取自本批 `run.json`，不是仓库常量**：读 `capturedAt`，保证同一批重跑结论逐字相同；换批次基准日跟着换，不读系统时间，也不退回写死的常量。见 D101。
    本条只管**存证批次**。实时侧没有批次，基准日是读者点「实时核验」那一天的本地日期
-   （`platform::clock::today`，全站唯一读系统日期处，判定链不读时钟），见 D127。
+   （`platform::clock::today`，全站唯一读系统日期处，判定链不读时钟），见 D128。
 5. **报告、证明、证据同一选择口径**（`has_preview == 1` + `score` 降序 + 截前 N）。
    唯一实现是 `scoring::pick_top`，证据 / 报告 / 证明 / AI 解读四处调用它，
    `check-invariants` 的 `unique` 禁止再写第二遍筛选。**报告集合 == 证据集合**（500/500）；
@@ -139,7 +139,7 @@
     实时算的哈希就没有意义。禁项（`JSON.parse` / `JSON.stringify` / `.json()` /
     `.text()` / `decodeURIComponent` / `caches.`）由 `check-proxy-parity` 扫，注释里
     的出现不算；它同时核代理与两个适配器的根地址 / `Referer` / `User-Agent` / 路径
-    白名单逐字一致。见 D122。
+    白名单逐字一致。见 D123。
 
 ## 分层边界
 
@@ -163,10 +163,11 @@
 ## 常用验证
 
 ```bash
-just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
+just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
 just check-main       # 合入后核验：main 顶端那个提交有没有跑完且结论 success 的 ci push run（要 gh + 网络，不进 just check）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
+just check-headline    # 对外文档的头条数与工程规模必须等于当前产物实测；真源当场算，脚本里不写死真值（与 check-claims 的分工见 Justfile 注释）
 just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则 + 18 条阈值边界）
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
 just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改

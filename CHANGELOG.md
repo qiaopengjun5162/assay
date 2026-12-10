@@ -3,6 +3,20 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.28](https://github.com/qiaopengjun5162/assay/compare/v0.2.27...v0.2.28) (2026-12-09)
+
+
+### Features
+
+* **gates:** 新增 check-headline —— 对外文档的头条数必须等于当前产物实测 ([#394](https://github.com/qiaopengjun5162/assay/issues/394)) ([e0b4c30](https://github.com/qiaopengjun5162/assay/commit/e0b4c3023dd7d885b0fa436283dc3ad3b07aad40))
+* **product:** CSV 直连 + AI Provider 选择器 + 前端引导（D119 先 A 后 B） ([#392](https://github.com/qiaopengjun5162/assay/issues/392)) ([cdedfd9](https://github.com/qiaopengjun5162/assay/commit/cdedfd97bc39edfcf06db8684453c704593a2954))
+* **web:** CSS 产物只一份进门禁，D119 记构建期拼接已落地 ([#391](https://github.com/qiaopengjun5162/assay/issues/391)) ([98b878f](https://github.com/qiaopengjun5162/assay/commit/98b878f91703724fbe72f6af6b0ac8fca599087f))
+
+
+### Bug Fixes
+
+* **mutants:** 登记 csv_source.rs 到 EXCLUDED，补上变异门禁的取样范围决定 ([7685295](https://github.com/qiaopengjun5162/assay/commit/7685295e08406e77554e8961e6367ccf54c24877))
+
 ## [0.2.27](https://github.com/qiaopengjun5162/assay/compare/v0.2.26...v0.2.27) (2026-12-08)
 
 

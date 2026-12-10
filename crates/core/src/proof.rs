@@ -579,7 +579,7 @@ fn load_rows(
 ///
 /// 实时模式要在浏览器里当场算它（现场抓的字节要和存证的 `preview.json` 对账），
 /// 而本 crate 带着 `ureq` 与 `std::thread`，编不到 wasm。这里只 re-export，
-/// `assay_core::proof::fingerprint` 的路径与行为一个都没变。见 D122。
+/// `assay_core::proof::fingerprint` 的路径与行为一个都没变。见 D123。
 pub use assay_judge::fingerprint::fingerprint;
 
 /// 供 CLI 使用：`lean` 不在 PATH 时给出可操作的错误。

@@ -118,7 +118,7 @@ pub fn measure_table(d: &mut Dataset, declared: &[String], table: &[Vec<String>]
 
     // 保持声明顺序 / 表头顺序，和旧版产物的数组顺序一致。
     // 成员判定用线性扫而不是 `BTreeSet`：列数是几十的量级，`O(n²)` 不可测，
-    // 而 `BTreeSet` 会把节点分配、迭代器与 drop glue 一起拉进 wasm（实测体积见 D124）。
+    // 而 `BTreeSet` 会把节点分配、迭代器与 drop glue 一起拉进 wasm（实测体积见 D125）。
     // 两者都是「是不是成员」这一件事，语义逐字相同——去重与否不影响 `contains`。
     let has = |needle: &str, hay: &[String]| hay.iter().any(|h| h.as_str() == needle);
     d.missing_fields = declared

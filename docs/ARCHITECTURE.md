@@ -71,11 +71,11 @@
 ```
 
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
-内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D121。
+内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
-两者是同一种请求的两个出口，所以白名单与请求头必须逐字一致（见 3.14 与 D122）。
+两者是同一种请求的两个出口，所以白名单与请求头必须逐字一致（见 3.14 与 D123）。
 
 ## 2. 数据流
 
@@ -122,7 +122,7 @@ audit.rs ──► out/items.jsonl            每条 = 一个 Dataset
 
 与存证批次只差两处：字节不落盘、哈希不进门禁。所以页面必须能一眼分清「实时·未存证」
 与「已存证·可复核」——整响应哈希不可复现（上游的访问计数会动），能对账的只有表格指纹。
-见 D122。
+见 D123。
 
 ## 3. 模块契约
 
@@ -430,7 +430,7 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
 - **一份日志只记一个源**：`append` 拒绝把另一个源的点写进来（两个源的计数画在同一条
   曲线上，涨跌是两种东西相减）。多源靠多份日志：`export --other-history` 可重复，按源名
   分组嵌进 `data.json` / `index.json` 的 `histories`；与本批同源或读不出源名的日志整份
-  跳过并说清，不猜。见 D126。
+  跳过并说清，不猜。见 D127。
 
 ### 3.11 `crates/web`
 
@@ -482,7 +482,7 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   **就是日期**——与多源之前的口径逐字相同，已发出去的分享链接不会被废掉。对比页吃
   `Data::all_history()`（本批 `history` 加其它源的 `histories`，本批优先、身份未知不并入
   任何源），不新增口径；跨源时结论列只给方向（升 / 降 / 持平），不给好坏——两个平台没有
-  先后。见 D126。
+  先后。见 D127。
 - 分页的页数、区间、页码条是 `crates/web/src/pager.rs` 里的纯函数，native 可测
   （`just test` 覆盖 web）。三处列表共用同一套：榜单 500 条、部门索引 2,500 个、证明索引
   498 条。行号用**全局名次**，页码信号提升到根组件——从详情页返回时视图会重建，信号留在
@@ -598,13 +598,13 @@ GET /v1/datasets/{ext_id}/history
 | `wrangler.toml` | 部署配置与 `ALLOWED_ORIGINS` | 允许来源与 JS 的 `DEFAULT_ORIGINS` 必须同一份 |
 
 - **为什么需要它**：浏览器发不出 `Referer` 与 `User-Agent`（forbidden header），两个
-  上游也都不回 CORS 头（实测见 D121）。没有它，实时模式只能当转述者。
+  上游也都不回 CORS 头（实测见 D122）。没有它，实时模式只能当转述者。
 - **路径白名单**：`/zj/<浙江平台路径>` 与 `/hz/<hzdata 路径>`，两张表之外一律 404——
   开放转发等于把 Worker 变成任意 HTTP 出口。
 - **字节纪律**：请求体 `request.body` 原样转发、响应体 `upstream.body` 原样返回；
   `Accept-Encoding: identity`（Workers 默认会协商压缩并自动解压，而存证的是未压缩
   字节）；路径用 `url.pathname` 原样取，**不许** `decodeURIComponent`——`api::enc` 编出
-  的 `%2B` / `%2F` / `%3D` 必须原样到上游。见不变量 16 与 D122。
+  的 `%2B` / `%2F` / `%3D` 必须原样到上游。见不变量 16 与 D123。
 - **可比口径**：整响应字节**不可复现**（上游的 `visitsCount` 会被我们自己的请求推高），
   实时与存证可比的是**表格指纹** `proof::fingerprint`。页面上不许出现「实时算的 SHA-256
   等于存证的 SHA-256」。
@@ -637,13 +637,13 @@ GET /v1/datasets/{ext_id}/history
 | `dist/assay-audit-<日期>.tar.gz` | pack | 交付给买方 / 评审 | **可重现：同输入字节一致**，含 `MANIFEST.sha256` |
 | `dist/assay-audit-<日期>.tar.gz.asc` | pack `--sign` | 与包一起交付 | detached 签名（包外）；缺它就只有「没被改」这一层 |
 
-**为什么要有 `--split`（2026-11-18 实测）**：全量 24,322 条下，`data.json` 只带 500 条
-（732 KB）；全量索引 `index.json` 是 **7.3 MB**（每行 276 字节），详情分片合计 **12 MB**。
+**为什么要有 `--split`（2026-11-18 实测，那一批全量 24,322 条，当前批次是 24,397 条<!--headline-ok: 本段体积与条数都是 2026-11-18 那一批的实测，不是当前批次-->）：
+`data.json` 只带 500 条（732 KB）；全量索引 `index.json` 是 **7.3 MB**（每行 276 字节），详情分片合计 **12 MB**。
 共用一份单文件意味着首屏要拉 19 MB，分层后首屏只拉索引（gzip 后约 1.5 MB），
 详情按片 500 KB 懒加载。
 
 **证明分片为什么不取代合并入口（T022）**：`proofs/<safe_id>.lean` 让人只挑一个
-数据集单独 `lean` 一遍，不必先啃 5,000 条定理的合并文件。但它不能成为唯一的交付
+数据集单独 `lean` 一遍，不必先啃 10,767 条定理的合并文件。但它不能成为唯一的交付
 形式——「这批证了什么」必须有一个**单文件**能回答，否则「证了 498 个」就退化成
 「目录里有 498 个文件，你自己数」。于是两条约束同时成立：
 
@@ -726,9 +726,9 @@ GET /v1/datasets/{ext_id}/history
 9. **基线只在漂移 PR 合并时前进**：`baseline/summary.json` 代表「上次人工确认过的常态」。
    跑批被判不可信（退出码 2）时绝不写基线——脏数据一进对照系，之后所有漂移判断全废。
 
-## 5a. 门禁全表（`just check` 58 项）
+## 5a. 门禁全表（`just check` 60 项）
 
-`just check` 是提交前唯一一条闸门，58 项逐项计时，判红只认退出码。下面的分组只是
+`just check` 是提交前唯一一条闸门，60 项逐项计时，判红只认退出码。下面的分组只是
 阅读顺序，不是权重——任何一项红都相等地红。这张表由 `scripts/check-gate-doc.py`
 与 Justfile 的 `gates` 变量逐名对账（项数与名单都核），手改即红。
 
@@ -737,7 +737,7 @@ GET /v1/datasets/{ext_id}/history
 | 格式与静态 | `fmt-check` `clippy` `typos` `check-thresholds` `check-policy` `check-evidence-marker` `check-safe-id` `check-proxy-parity` `check-doc-facts` `check-decisions-selftest` `check-decisions` `check-invariants` `check-arch` `check-web-layers` `check-web-platform` `check-unsafe` `check-pr-target` | 编译期能守的规矩：口径单点、不变量登记、分层与平台边界、代理白名单与适配器逐字对齐、例外登记、PR base |
 | 测试与覆盖 | `test` `web-coverage` `web-budget` `check-doctest-selftest` `check-doctest` `check-rule-parity` | 单元与集成、纯函数覆盖地板、首屏体积、文档示例、规则规格对账 |
 | 产物与证据 | `deny` `verify-evidence` `verify-reports` `verify-bundle` `og-check` `proofs` | 依赖许可、哈希与报告、清单缺失 / 孤儿 / 被改、分享卡、定理 |
-| 计划与文档 | `gate-negative` `task-graph` `task-graph-web` `check-gate-doc` `check-links` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-main-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `verify-package-selftest` | 门禁自己的负向自测、两张任务图、本表与 gates 的对账、死链、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字 |
+| 计划与文档 | `gate-negative` `task-graph` `check-gate-doc` `task-graph-web` `check-links` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `check-headline-selftest` `check-headline` `verify-package-selftest` | 门禁自己的负向自测、两张任务图、本表与 gates 的对账、死链、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字、对外文档的头条数 |
 | 离线与浏览器 | `offline-selftest` `wasm-offline-selftest` `verify-ui` `verify-ui-keys` `ui-geom` `ui-theme` `ui-zoom` `ui-print` | 断网可用、41 条真实入口、纯键盘、三档几何、双主题、200% 缩放、纸面判据 |
 
 末端七项读 `crates/web/dist`（六道浏览器门禁与 `web-budget`），没构建过会退 2 并让你

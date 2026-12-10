@@ -272,7 +272,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -315,6 +315,18 @@ check-claims:
 check-claims-selftest:
     python3 scripts/check-claims.py --selftest
 
+# 头条数机核：README / 亮点页 / 边界表 / 三张 SVG 里那些「现在有多少」的数，
+# 必须等于当前产物的实测值。真源当场算（web/data.json、TopProofs.lean、Justfile
+# 的 gates、crates/**.rs……），脚本里不写死任何真值。口径见脚本顶部注释。
+# 与 check-claims 的分工：那份管「提交材料每个数字有没有出处」，这份管
+# 「对外文档的数字有没有跟上当前批次」——后者是换批次与并进代码 PR 后必漏的那类。
+check-headline:
+    python3 scripts/check-headline.py
+
+# 负向自测：改错数会红、删整句锚点会红、空理由不放行、等式破坏会红、缺产物报环境。
+check-headline-selftest:
+    python3 scripts/check-headline.py --selftest
+
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。
 task-graph:
@@ -334,7 +346,7 @@ task-graph-web:
 # 路径白名单双向，并扫「代理碰过字节」的禁项（JSON.parse / .json() / .text() /
 # decodeURIComponent / caches）。不联网不编译，亚秒级。
 # 为什么需要：代理与存证是同一种请求的两个出口，漂移了不会报错——代理照样 200、
-# 页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类东西。见 D122。
+# 页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类东西。见 D123。
 check-proxy-parity:
     python3 scripts/check-proxy-parity.py
 
@@ -344,7 +356,7 @@ check-proxy-parity:
 # 为什么不进 gates：要联网且依赖两个上游的可用性，对方抖一下整条就红；塞进闸门只会
 # 让人绕过它。改完 proxy/src/index.js 或 live.rs 的取数计划后手动跑一次。
 # 为什么需要：check-proxy-parity 只对账源码。2026-12-09 就是这么漏的——白名单拿拼了
-# `/dopServer` 的 upstreamPath 去测，浙江三个端点永远 404，而对账门禁全绿。见 D122。
+# `/dopServer` 的 upstreamPath 去测，浙江三个端点永远 404，而对账门禁全绿。见 D123。
 proxy-check:
     node scripts/proxy-local-check.mjs
 
@@ -353,7 +365,7 @@ proxy-check:
 # 为什么不进 gates：要联网（两个真实上游）、要 Chrome、要两个空闲端口。
 # 为什么需要：取数段有 `just proxy-check`，判定链有 native 单测，但 wasm 里
 # `live::fetch` → 判定 → 面板渲染这条链只有真浏览器能验。2026-12-09 首次实测就抓到
-# 代理白名单（浙江永远 404）与 `?proxy=` 位置语义两处门禁看不见的问题。见 D125。
+# 代理白名单（浙江永远 404）与 `?proxy=` 位置语义两处门禁看不见的问题。见 D126。
 live-e2e:
     bash scripts/live-e2e-check.sh
 
@@ -484,7 +496,7 @@ check-cli-json-selftest:
 bench *ARGS:
     bash scripts/bench-local.sh {{ARGS}}
 
-# 无障碍复查（axe-core + WCAG 2.1 A/AA，七个视图）
+# 无障碍复查（axe-core + WCAG 2.1 A/AA，八个视图）
 # 不进 `check`（本地全量门禁只跑不依赖浏览器的部分），但 **CI 的 wasm job 会跑**。
 # 改前端结构（地标 / 标题层级 / 表单控件）之后本地也跑一次，别等 CI 告诉你。
 a11y *ARGS:
@@ -510,13 +522,13 @@ wasm-offline *ARGS:
 wasm-offline-selftest:
     ./scripts/build-wasm-offline.sh --selftest
 
-# 390px 窄屏回归：七个视图逐页截图并断言无横向溢出（溢出退出 1）。
+# 390px 窄屏回归：八个视图逐页截图并断言无横向溢出（溢出退出 1）。
 # 不进 `check`（要浏览器），但 **CI 的 wasm job 会跑**。跑前先 `just web`。
 # --selftest 是门禁负向自测：造一个 2000px 宽的页面，证明它真的会红。
 ui-shots *ARGS:
     bash scripts/ui-shots.sh {{ARGS}}
 
-# 200% 文字：七视图 × 两模式（字号 ×2 / 视口折半 + 2 倍像素比），判重叠、横向溢出、
+# 200% 文字：八视图 × 两模式（字号 ×2 / 视口折半 + 2 倍像素比），判重叠、横向溢出、
 # 文字被截。前两道视觉门都假定字号是 15px，字放大一倍后容器写死的高度、并排挤着的
 # 标题与数字、ellipsis 兜着的长串才是出事的地方。进 `check`（实测 20s）。跑前先 `just web`；
 # --selftest 给三条判据各造一个假例（固定高度截断 / 负外边距重叠 / 不换行溢出），
@@ -538,7 +550,7 @@ ui-theme *ARGS:
 ui-print *ARGS:
     bash scripts/ui-print.sh {{ARGS}}
 
-# 桌面布局几何回归：1280px 视口把七个视图关键元素的盒模型量成数字，与基线逐项比。
+# 桌面布局几何回归：1280px 视口把八个视图关键元素的盒模型量成数字，与基线逐项比。
 # 进 `check`（三档合计实测 27s，要浏览器 + 构建好的 dist），CI 的 wasm job 也跑。
 # 跑前先 `just web`。
 # 它管 `ui-shots` 看不见的那一类：不溢出、不报错、截图「看着差不多」，

@@ -60,6 +60,9 @@ BUDGET_S: dict[str, int] = {
     "check-terms": 10,
     "check-claims-selftest": 10,
     "check-claims": 10,
+    # 真源当场算（扫 crates/**.rs 与 web/ 产物）：实测 0.28s / 0.08s，统一给 10s 下限。
+    "check-headline-selftest": 10,
+    "check-headline": 10,
     "task-graph": 10,
     # 前端那张 100 项任务图：同一套静态自检，外加第一页的进度块比对。实测 < 1s。
     "task-graph-web": 10,

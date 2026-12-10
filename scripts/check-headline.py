@@ -232,6 +232,13 @@ def facts(root: pathlib.Path = ROOT) -> dict:
         "loc_judge": per.get("judge", (0, 0))[0],
         "files_judge": per.get("judge", (0, 0))[1],
         "mods_core": len(re.findall(r"^pub mod ", _read(root, "crates/core/src/lib.rs"), re.M)),
+        # 与 `loc_judge` 同口径：crate 名单是现场发现的，没有 judge 就是 0，
+        # 而不是去读一个不存在的文件报环境错误（自测的假树里就没有 judge）。
+        "mods_judge": (
+            len(re.findall(r"^pub mod ", _read(root, "crates/judge/src/lib.rs"), re.M))
+            if "judge" in per
+            else 0
+        ),
         "cli_cmds": cli_command_count(root),
         "views": view_count(root),
         "hz_catalog": int(_json(root, "docs/ARTIFACT_FACTS.json")["catalogTotal"]),
@@ -326,6 +333,7 @@ ANCHORS = [
     ("docs/BOUNDARIES_ZH.md", rf"`stoppedUpdate` (?P<stopped4>{NUM})、"),
     ("docs/BOUNDARIES_ZH.md", rf"`claimedCycleOverdue` (?P<overdue3>{NUM})、`noDescription` (?P<no_desc3>{NUM})"),
     # --- docs/CAPABILITIES_ZH.md：能力清单 ---
+    ("docs/CAPABILITIES_ZH.md", rf"`crates/judge`（(?P<loc_judge>{NUM}) 行）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/core` (?P<loc_core2>{NUM}) 行"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/cli`（(?P<loc_cli2>{NUM}) 行）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/api`（(?P<loc_api2>{NUM}) 行）"),
@@ -333,10 +341,11 @@ ANCHORS = [
     ("docs/CAPABILITIES_ZH.md", rf"命令行：(?P<cli_cmds3>{NUM}) 个子命令"),
     ("docs/CAPABILITIES_ZH.md", rf"# (?P<cli_cmds4>{NUM}) 个子命令"),
     ("docs/CAPABILITIES_ZH.md", rf"本批 (?P<audited14>{NUM}) 条"),
-    ("docs/CAPABILITIES_ZH.md", rf"站点只露出 (?P<views2>{NUM}) 个视图，而仓库里有 (?P<mods_core4>{NUM}) 个模块、"
-     rf"(?P<cli_cmds5>{NUM}) 个命令"),
-    ("docs/CAPABILITIES_ZH.md", rf"## 三、核心模块：(?P<mods_core5>{NUM}) 个（按四层）"),
+    ("docs/CAPABILITIES_ZH.md", rf"站点只露出 (?P<views2>{NUM}) 个视图，而仓库里有 (?P<mods_core4>{NUM}) 个 core 模块、"
+     rf"(?P<mods_judge2>{NUM}) 个 judge 模块、(?P<cli_cmds5>{NUM}) 个命令"),
+    ("docs/CAPABILITIES_ZH.md", rf"## 三、核心模块：core (?P<mods_core5>{NUM}) 个、judge"),
     ("docs/CAPABILITIES_ZH.md", rf"pub mod' crates/core/src/lib\.rs\s+# (?P<mods_core6>{NUM}) 个模块"),
+    ("docs/CAPABILITIES_ZH.md", rf"pub mod' crates/judge/src/lib\.rs\s+# (?P<mods_judge>{NUM}) 个模块"),
     # --- docs/architecture-modules.svg ---
     ("docs/architecture-modules.svg", rf"crates/core · (?P<loc_core4>{NUM}) 行 · (?P<mods_core7>{NUM}) 个模块"),
     ("docs/architecture-modules.svg", rf"crates/cli · (?P<loc_cli4>{NUM}) 行"),
@@ -425,6 +434,7 @@ GROUP_ALIAS = {
     "mods_core2": "mods_core", "mods_core3": "mods_core",
     "mods_core4": "mods_core", "mods_core5": "mods_core",
     "mods_core6": "mods_core", "mods_core7": "mods_core",
+    "mods_judge2": "mods_judge",
     "views2": "views",
     "cli_cmds2": "cli_cmds", "cli_cmds3": "cli_cmds", "cli_cmds4": "cli_cmds",
     "cli_cmds5": "cli_cmds",

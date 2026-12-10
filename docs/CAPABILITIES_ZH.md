@@ -1,6 +1,6 @@
 # 能力全景：实现了什么，在哪能看到
 
-> 为什么有这份文档：站点只露出 8 个视图，而仓库里有 25 个模块、29 个命令、
+> 为什么有这份文档：站点只露出 8 个视图，而仓库里有 25 个 core 模块、16 个 judge 模块、29 个命令、
 > 一批 15 个产物条目。这三层不是同一件事——有的能力只在命令行，有的只在产物文件里。
 > 这份文档把「实现 → 入口 → 怎么验」对齐，避免两种失真：
 > 把没做的说成做了，把做了的说成没做。
@@ -89,15 +89,17 @@
 | `serve` | 本地静态服务（替代 `python -m http.server`） | `127.0.0.1:8080` |
 | `completions` | 生成 shell 补全 | stdout |
 
-## 三、核心模块：25 个（按四层）
+## 三、核心模块：core 25 个、judge 16 个（按五层）
 
 | 层 | 模块 | 说明 |
 |---|---|---|
-| ① 纯判定（禁 IO） | `checks` `scoring` `matrix` `guard` `bundle` `util` | 同样输入必给同样答案；`just check-arch` 逐条扫符号 |
-| ② 采集与存证 | `api` `hzdata_source` `news_source` `fixture_source` `audit` `evidence` `redact` `pack` `raw_table` `model` `config` | 三源同接口；证据只存原始字节；PII 在落盘前脱敏 |
-| ③ 结论与产物 | `aggregate` `export` `single` `proof` `lean` `policy` `admission` `field_baseline` `drift` `history` `diff` `toolchain` | 从明细到结论，再到可交付的静态产物 |
-| ④ 合规与 AI | `provenance` `explain` `eval` `aigc` `ui` | 确权/合规清单、解释层与护栏、解读评测 |
+| ① 纯判定（`assay-judge`，禁 IO、编得到 wasm） | `checks` `scoring` `matrix` `guard` `bundle` `util` `admission` `policy` `measure` `fingerprint` | 同样输入必给同样答案；`just check-arch` 逐条扫符号 |
+| ② 平台解析与判定输入（`assay-judge`） | `source` `zj` `hzdata` `model` `raw_table` `redact` | 平台响应 → `Dataset`；快照编解码与 PII 脱敏 |
+| ③ 采集与存证（`assay-core`） | `api` `hzdata_source` `news_source` `fixture_source` `csv_source` `audit` `evidence` `pack` `config` `util` | 三源同接口；证据只存原始字节 |
+| ④ 结论与产物（`assay-core`） | `aggregate` `export` `single` `proof` `lean` `field_baseline` `drift` `history` `diff` `toolchain` | 从明细到结论，再到可交付的静态产物 |
+| ⑤ 合规与 AI（`assay-core`） | `provenance` `explain` `eval` `aigc` `ui` | 确权/合规清单、解释层与护栏、解读评测 |
 
+`crates/judge`（7,511 行）是纯判定层，不 import 文件、进程、网络与环境变量，编得到 wasm；
 `crates/core` 20,035 行；`crates/cli`（5,762 行）只解析参数与编排；
 `crates/api`（1,216 行）是只读查询服务；`crates/web`（43,740 行、111 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
@@ -188,5 +190,6 @@ assay --help                      # 29 个子命令（`help` 不计）
 ls out-<批次>/                    # 一个批次的产物条目
 sed -n '/^gates :=/,+1p' Justfile # 门禁清单（唯一来源，别抄数字）
 grep -c '^pub mod' crates/core/src/lib.rs   # 25 个模块
+grep -c '^pub mod' crates/judge/src/lib.rs  # 16 个模块
 grep -rn 'Route::' crates/web/src/state/router.rs | head   # 页面路由
 ```

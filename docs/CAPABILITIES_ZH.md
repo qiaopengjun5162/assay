@@ -101,7 +101,7 @@
 
 `crates/judge`（7,538 行）是纯判定层，不 import 文件、进程、网络与环境变量，编得到 wasm；
 `crates/core` 20,035 行；`crates/cli`（5,762 行）只解析参数与编排；
-`crates/api`（1,216 行）是只读查询服务；`crates/web`（43,746 行、111 个文件）是
+`crates/api`（1,216 行）是只读查询服务；`crates/web`（43,755 行、111 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
 无障碍全在这里；`crates/gates`（6,133 行）是构建与门禁期的六个子命令：前端
 post_build 的两段钩子（CSS 拼接、service worker 指纹）与 `just check` 的四道

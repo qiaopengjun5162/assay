@@ -89,6 +89,14 @@ jobs:
           python3 scripts/check-links.py
           python3 scripts/check-help-docs.py
 
+      # 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。纯读文件、亚秒级。
+      # 漏登记一个来源不会有任何报错——笔记照常写、别的门禁照常绿，只有复核方去点
+      # 那个 URL 时才发现凭据不在。先自测（七类破坏都要红），再核真树。
+      - name: 政策来源凭据
+        run: |
+          python3 scripts/check-audit-sources.py --selftest
+          python3 scripts/check-audit-sources.py
+
       # README 的三条命令是陌生人第一次接触的全部。这条会真的执行其中能离线跑的，
       # 其余逐条列出 SKIP 理由——不静默跳过，也不把「0 条通过」当通过。
       - name: README 命令实跑

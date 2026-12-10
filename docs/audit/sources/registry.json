@@ -1,0 +1,106 @@
+{
+    "schema": "assay-audit-sources/v1",
+    "about": [
+        "docs/audit/ 里每篇调研笔记引用的**一手来源**登记表。",
+        "",
+        "这份表是人工维护的**选择**，不是自动提取的结果：笔记里的 URL 有 51 个，其中只有 28 个",
+        "是可以抓取的政策原文来源。剩下 23 个是平台接口、内网地址、隧道示例、内部飞书文档、",
+        "本项目自己的站点、动态榜单页、视频页、公众号文章页与数据平台页面——无脑全抓会把 `127.0.0.1:8765` 和 `catalogDataPreview/<同上` 这种",
+        "占位符当成来源。所以「抓什么」必须有人签字，「抓到了什么」才由脚本产出。",
+        "",
+        "分工：这里只写**该抓哪些 URL** 与**哪些 URL 豁免、为什么**；抓取结果（HTTP 状态、",
+        "content-type、字节数、SHA-256、快照路径）由 `scripts/fetch-audit-sources.py` 写进",
+        "`manifest.json`。真值不在这个文件里，也不在脚本里——脚本当场算。",
+        "",
+        "与不变量的关系：快照钉的是**抓取时点的原始响应字节**，与不变量 3「哈希只算原始字节」",
+        "同一条口径。它不是数据集体检的证据包（那在 `web/evidence/`，受 `verify-bundle` 管），",
+        "而是调研笔记的凭据——「我们读到的是哪一版原文」。",
+        "",
+        "快照**不可覆盖**：重抓发现同一 URL 的字节变了，脚本报错停下，不静默写新版本。",
+        "网站改版不是错误，但「凭据悄悄换了一版」是——那正是这份表要防的事。"
+    ],
+    "fetch": [
+        "https://www.ce.cn/cysc/newmain/yc/jsxw/202507/t20250717_2411538.shtml",
+        "https://www.gov.cn/zhengce//202411/content_6989064.htm",
+        "https://www.gov.cn/zhengce/zhengceku/202411/P020250105293637969784.pdf",
+        "https://www.nda.gov.cn/sjj/swdt/mtsy/0717/20250717195900434310206_pc.html",
+        "https://www.nda.gov.cn/sjj/swdt/mtsy/1125/20241125094617793258063_pc.html",
+        "https://www.nda.gov.cn/sjj/swdt/mtsy/1125/20241125094900216201523_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzg/1103/20251103193423466344130_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0113/20260113101740585471283_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0115/20260115170341659736314_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0119/20260119090956496597471_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0120/20260120173512028965424_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0122/20260122184841288955353_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0123/20260123211347316394985_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/0830/20240830193007408340601_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/1111/20251111202015026919665_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/1113/20251113163353833059710_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/1114/20251114164509713862344_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/1118/20251118112749884990482_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/1119/20251119142834994996513_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/sjzy/1120/20251120145615308479478_pc.html",
+        "https://www.nda.gov.cn/sjj/ywpd/szkjyjcss/1126/20251126150948216723826_pc.html",
+        "https://www.nda.gov.cn/sjj/zwgk/tzgg/0613/20250613202723101895576_pc.html",
+        "https://www.nda.gov.cn/sjj/zwgk/tzgg/0716/20250716205501357780564_pc.html",
+        "https://www.nda.gov.cn/sjj/zwgk/zjjd/1206/20241206152818928349710_pc.html",
+        "http://ifopendata.cn/static/report/%E6%95%B0%E6%9E%97c_2026.pdf",
+        "http://ifopendata.cn/static/report/%E6%95%B0%E6%9E%97p_2026.pdf",
+        "https://data.sh.gov.cn/assets/data/%E4%B8%8A%E6%B5%B7%E5%B8%82%E5%85%AC%E5%85%B1%E6%95%B0%E6%8D%AE%E5%BC%80%E6%94%BE%E5%B9%B3%E5%8F%B0%E6%93%8D%E4%BD%9C%E6%8C%87%E5%8D%9720250527V3.0.0.pdf",
+        "https://data.sh.gov.cn/assets/data/%E6%8E%A5%E5%8F%A3%E8%B0%83%E7%94%A8%E6%8C%87%E5%8D%97V2025.pdf"
+    ],
+    "exempt": [
+        {
+            "match": "https://data.zjzwfw.gov.cn/",
+            "reason": "浙江开放平台的接口地址，笔记里是端点说明与带占位符的模板（catalogDataPreview/<同上、catalogDetail/<资源ID），不是政策原文来源。平台接口的存证由 web/evidence/ 那条链负责，不在这里重复。"
+        },
+        {
+            "match": "https://dibj.cn/",
+            "reason": "数智北京创新中心的目录接口（POST /portal/api/common/calling/page），是数据平台接口而不是政策原文来源；平台接口的存证由 web/evidence/ 那条链负责，不在这里重复。2026-12-10 实测的结论是不接入（样例只有 2 行、16.85% 的条目连字段名都没有、89% 的带样例条目没有出处地址），因此也不抓快照；实测结论记在 docs/DECISIONS.md 的 D25。"
+        },
+        {
+            "match": "https://www.ifopendata.cn/",
+            "reason": "开放数林指数网的榜单页与 77 个 detail 页。指数与排名是服务端渲染进 HTML 的 Highcharts 字面量，年度更新时字节必然变，抓快照会反复撞「快照不可覆盖」；要钉住的那一版原文是 2026 年报告 PDF，已登记在 fetch。"
+        },
+        {
+            "match": "https://www.hzcsds.com/",
+            "reason": "杭州城市可信数据空间。目录页实测只有 3.5 KB，是 SPA 壳，「7365 条结果」不在 HTML 里；它的接口 GET 返回 405（只收 POST）。两者都拿不到能钉住那条事实的原始字节，抓了只会存一个空壳。"
+        },
+        {
+            "match": "https://adventurex.feishu.cn/",
+            "reason": "内部飞书文档，不是公开一手来源。data-contract-gf-2025-2615 那篇的合同条款来自这份文档，转述前须拿到公开原文，不凭内部链接背书。"
+        },
+        {
+            "match": "https://qiaopengjun5162.github.io/assay/",
+            "reason": "本项目自己的部署站点，不是外部来源。FINAL_CHECK 那几篇引用它是为了记「当时线上是哪一版」，那是归档记录，不该当凭据抓回来。"
+        },
+        {
+            "match": "http://127.0.0.1:8765",
+            "reason": "本地 MCP 端口，zj-hub 笔记里的启动示例。抓它只会抓到本机当前跑没跑，与政策原文无关。"
+        },
+        {
+            "match": "http://192.168.163.45:8765/mcp",
+            "reason": "内网地址，同上。换一台机器就是另一个意思，不能当来源登记。"
+        },
+        {
+            "match": "https://xxx.trycloudflare.com",
+            "reason": "隧道占位示例（xxx 是字面量），不是真实可达的地址。"
+        },
+        {
+            "match": "https://www.bilibili.com/",
+            "reason": "B 站视频页与播放页。音轨能匿名下载，但页面字节随播放态与会话变化、而且该视频实测没有字幕可钉；rustchina-embedded-ui-2026-12-10 那篇的引文来自音轨转写（转写不是原文，不入库），凭据是 BV 号加发布时间，不抓快照。"
+        },
+        {
+            "match": "https://api.bilibili.com/",
+            "reason": "B 站 view / player 接口。返回的 JSON 随登录态与风控变化（实测无登录时 AI 总结接口 -403、字幕列表为空），不是能钉住的一版原文；笔记只记实测结论，不抓快照。"
+        },
+        {
+            "match": "https://data.sh.gov.cn/",
+            "reason": "上海市公共数据开放平台。页面与 /zq/ 下的详情、样例行接口有瑞数动态防护（HTTP 412 加 $_ts 混淆脚本，每次挑战的字节都不同；签名 eWocP5eA 每请求一次性，带参数重放返回 400），钉不住「哪一版」——浏览器过挑战后详情层的字段定义（open_list_fields）与样例行（接口 sample_data、产品 data_set_senior_preview）都拿得到，但每次拿到的字节不同，所以样例级数据可行、存证不可行。目录接口 /interface/idmp-api/gateway/... 虽可 curl 裸连且免登录，但返回的统计数字随平台数据更新而变（2026-12-10 实测 10,768 条），快照不可覆盖的规则会拒绝重抓。注意 /assets/data/ 下的静态文件不在瑞数范围内——平台操作指南与接口调用指南两份 PDF 已单独登记在 fetch。本前缀也盖住笔记引文里的接口地址占位（如指南 Java 示例的 /interface/XXXXXX/XXXXX），那是指南里的示例地址而不是来源。实测结论记在 docs/audit/shanghai-open-data-2026-12-10.md。"
+        },
+        {
+            "match": "https://mp.weixin.qq.com/s/",
+            "reason": "微信公众号文章页。实测匿名直连可得正文（HTTP 200、4,043,848 字节、正文在 id=js_content），但字节随阅读数、会话与风控状态变化（自动化访问会落到「环境异常」验证页），钉不住「我们读到的是哪一版」；且 vistopia-ai-market-power-2026-12-10 那篇是二手解读，我们引的是判读而不是原文，故不落快照。"
+        }
+    ]
+}

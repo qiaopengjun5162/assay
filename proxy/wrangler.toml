@@ -16,5 +16,5 @@ compatibility_date = "2025-11-01"
 [vars]
 # 允许的页面来源，逗号分隔。留空时代码退回同一组默认值
 # （见 src/index.js 的 DEFAULT_ORIGINS）——两处要一起改，
-# `scripts/check-proxy-parity.py` 会核它们一致。
+# `check-proxy-parity`（crates/gates/src/proxy.rs）会核它们一致。
 ALLOWED_ORIGINS = "https://qiaopengjun5162.github.io,http://localhost:8080,http://127.0.0.1:8080"

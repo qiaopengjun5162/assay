@@ -70,7 +70,7 @@ GATES=(
   "gate-negative|self|本脚本就是负向自测"
   "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的后端进度数字"
   "task-graph-web|local|手改第一页的前端进度数字 / 整块换成手写"
-  "check-proxy-parity|selftest|门禁自带 --selftest：13 组样本里 11 组破坏必须红（Referer / User-Agent / 根地址漂移、白名单漏端点、白名单过宽、读响应体、解码路径、用缓存、缺 Accept-Encoding identity、CORS 两处不一致、正则字面量里的 / 未转义），干净样本与注释里的禁词不误报"
+  "check-proxy-parity|selftest|门禁自带 --selftest：14 组样本（1 干净 + 12 破坏 + 1 注释不误报），破坏组要按到：Referer / User-Agent / 根地址漂移、白名单漏端点、白名单过宽、读响应体、解码路径、用缓存、缺 Accept-Encoding identity、CORS 两处不一致、正则字面量里的 / 未转义、白名单拿拼了 base 的路径去测"
   "check-gate-doc|selftest|门禁自带 --selftest：标题数字 / 正文数字 / 漏列 / 幽灵名字 / 标题丢失五类破坏全红，干净样本与散文里的反引号不误判"
   "check-links|local|文档里插一条指向不存在文件的链接"
   "check-style-selftest|self|即 check-style.py --selftest"
@@ -153,11 +153,11 @@ registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }';
 # 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本原本叫 check-architecture，
 # 现在叫 arch.rs）。
 # 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py / .rs。
-# 三道已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了（layers.rs / boundary.rs /
-# arch.rs）：不登这三条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
+# 四道已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了（layers.rs / boundary.rs /
+# arch.rs / proxy.rs）：不登这几条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
 # 一个已删掉的脚本，报的是「找不到脚本」而不是「门禁没自测」——
 # 两种红的含义不同，别把它们混成一个。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" )
+declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" ["check-proxy-parity"]="proxy" )
 
 script_of() {
   local gate="$1"

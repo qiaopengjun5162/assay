@@ -2,8 +2,8 @@
 //!
 //! 这里只有「平台返回的 JSON 长什么样」这一件事：目录分页、详情、样例三份响应的
 //! 字段路径。取数（根地址、端点、`Referer`、`User-Agent`、重试）留在
-//! `assay-core::api::Client`——那部分由 `scripts/check-proxy-parity.py` 与代理白名单
-//! 逐字对账，搬走会让那道门禁失去比对对象。
+//! `assay-core::api::Client`——那部分由 `check-proxy-parity`（`crates/gates/src/proxy.rs`）
+//! 与代理白名单逐字对账，搬走会让那道门禁失去比对对象。
 //!
 //! 搬进 `assay-judge` 的理由：实时模式要在浏览器里把同一份响应解析成同一张表。
 //! 存证与实时共用这份解析，平台改字段名时只有一处要改，两条链不会各解析各的。

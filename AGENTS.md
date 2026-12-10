@@ -144,19 +144,22 @@
     白名单逐字一致。见 D123。
 17. **门禁与构建期步骤用 Rust，迁移必须逐字节对账**：`scripts/` 与 `crates/web/Trunk.toml` 里的
     Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
-    `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界，见 D129 与其后续
-    D130 / D131；拼接本身的动机见 D119）。
+    `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
+    代理白名单对账，见 D129 与其后续 D130 / D131 / D132；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
     日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`check-headline.py`
     判的都是 grep 字符串。没对账就动，「换语言」和「换行为」会混成一次提交，红的时候不知道改哪半。
-    **对账必须造一棵有命中的树**：这三道边界门禁在真实树上都是零命中，「两边都绿」对两个都写错的
-    实现同样成立——只有注入样本后再比完整报告（行号、规则分组序、建议文案）才看得出分叉。
+    **对账必须造一棵有命中的树**：`check-web-layers` / `check-web-platform` / `check-architecture`
+    三道在真实树上都是零命中，「两边都绿」对两个都写错的实现同样成立——只有注入样本后再比
+    完整报告（行号、规则分组序、建议文案）才看得出分叉。
     架构那道不引 `toml` crate：读 `Cargo.toml` 走 `crates/gates/src/toml_min.rs`，它只支持所需子集，
     读到没实现的写法一律退 2。扩展它要同时补单测——解析漏一种写法，方向检查只会少几条边，不会报错。
-    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 与这三道边界门禁成立**：
-    `just check` 里还有十九个 Python 文件（8,177 行），因此对外文案只许写「`just web` 不再需要 python3」，
+    代理那道同理不引 `regex`：白名单是 JS 正则字面量，匹配器是 `crates/gates/src/proxy.rs` 里
+    那个手写小子集，类外的写法（分组、反向引用、字符类里的缩写…）一律退 2 不静默当「不匹配」。
+    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 与已搬的这几道门禁成立**：
+    `just check` 里还有十八个 Python 文件（7,689 行），因此对外文案只许写「`just web` 不再需要 python3」，
     不许写「仓库已无 Python 依赖」。
 
 ## 分层边界

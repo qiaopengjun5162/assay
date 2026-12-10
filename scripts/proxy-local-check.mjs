@@ -3,7 +3,7 @@
 //
 // ## 为什么需要它
 //
-// `scripts/check-proxy-parity.py` 只对账**源码**（白名单正则与 Rust 侧端点逐字相同），
+// `check-proxy-parity`（`crates/gates/src/proxy.rs`）只对账**源码**（白名单正则与 Rust 侧端点逐字相同），
 // 验不到「拼上 base 之后还能不能匹配」「字节是不是逐字透传」「405/404/OPTIONS/CORS
 // 运行时成不成立」。2026-12-09 就是这么漏的：白名单拿拼了 `/dopServer` 的
 // `upstreamPath` 去测，浙江三个端点**永远 404**，而对账门禁全绿。

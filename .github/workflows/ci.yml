@@ -71,9 +71,11 @@ jobs:
 
       # 实时取数代理的白名单必须与两个 Rust 适配器逐字一致。漂移不会报错：
       # 代理照样 200、页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类
-      # 东西。见 D123。
+      # 东西。见 D123；从 python 搬进 crates/gates/src/proxy.rs 的口径见 D132。
       - name: 代理白名单对账
-        run: python3 scripts/check-proxy-parity.py
+        run: |
+          cargo run -q -p assay-gates -- check-proxy-parity --selftest
+          cargo run -q -p assay-gates -- check-proxy-parity
 
       # ARCHITECTURE 第 5a 节那张「门禁全表」是读者找门的唯一入口，它已经手写漂移过
       # 两轮。纯读文件、亚秒级，所以和任务图放同一个 job。

@@ -28,7 +28,7 @@
  * `BASE` / 路径 / `Referer` / `User-Agent` 是存证时真正发出去的请求。
  * 代理与它们不一致，实时拿到的字节就和存证那批不是同一类东西，
  * 「实时 vs 已存证」的双轨对比也就无从谈起。
- * `scripts/check-proxy-parity.py` 逐字对账这张表，改一边就红。
+ * `check-proxy-parity`（crates/gates/src/proxy.rs）逐字对账这张表，改一边就红。
  */
 
 /** 浙江平台：POST + Referer。路径前缀 `/zj/`。 */
@@ -40,7 +40,7 @@ const ZJ = {
   // 与 api.rs 的三个端点同形。`{id}` 段在客户端已经过 api::enc 百分号编码，
   // 代理**不许**再解码重编——`%2B` 变回 `+` 上游就解不出来了。
   // 正则字面量里的 `/` 必须写成 `\/`——`[^/]` 会当场终止字面量，
-  // 整份文件语法错。`scripts/check-proxy-parity.py` 把它当正则编译，编译不过就红。
+  // 整份文件语法错。`check-proxy-parity` 把它当正则编译，编译不过就红。
   paths: [
     /^\/dataCatalog\/dataQueryPage$/,
     /^\/dataCatalog\/catalogDetail\/[^\/]+$/,
@@ -162,7 +162,7 @@ async function handle(request, env) {
   // 拿 `upstreamPath` 去测，浙江三个端点会**永远 404**（实测：POST
   // /zj/dataCatalog/dataQueryPage → 404「上游路径不在白名单：/dopServer/…」）。
   // hz 因为 base 是空串侥幸没事，所以这个错只在浙江那一侧显形。
-  // `check-proxy-parity.py` 的 MUST_REJECT 把 `/dopServer/dataCatalog/dataQueryPage`
+  // `check-proxy-parity` 的 MUST_REJECT 把 `/dopServer/dataCatalog/dataQueryPage`
   // 列为必须拒掉，正是因为白名单不该认 base——两边判据必须是同一个对象。
   if (!cfg.paths.some((re) => re.test(rest))) {
     return fail(request, env, 404, `上游路径不在白名单：${rest}`);

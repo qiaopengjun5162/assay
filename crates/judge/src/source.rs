@@ -7,7 +7,7 @@
 //!
 //! 这里只放**跨平台**的东西；平台自己的字段路径收在 `zj` / `hzdata` 各自模块里。
 //! 「请求怎么发」（根地址、端点、`Referer`、`User-Agent`）刻意**不搬**：它们描述的是
-//! IO 行为，由 `scripts/check-proxy-parity.py` 与代理白名单逐字对账，留在 `assay-core`。
+//! IO 行为，由 `check-proxy-parity`（`crates/gates/src/proxy.rs`）与代理白名单逐字对账，留在 `assay-core`。
 
 use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};

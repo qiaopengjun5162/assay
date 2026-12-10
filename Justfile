@@ -352,11 +352,14 @@ task-graph-web:
 
 # 实时取数代理（proxy/）与两个 Rust 适配器逐字对账：根地址 / Referer / User-Agent /
 # 路径白名单双向，并扫「代理碰过字节」的禁项（JSON.parse / .json() / .text() /
-# decodeURIComponent / caches）。不联网不编译，亚秒级。
+# decodeURIComponent / caches）。不联网不编译，亚秒级（`node --check` 除外）。
 # 为什么需要：代理与存证是同一种请求的两个出口，漂移了不会报错——代理照样 200、
 # 页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类东西。见 D123。
+# 迁自 scripts/check-proxy-parity.py：白名单是 JS 正则字面量，匹配器用的是
+# crates/gates/src/proxy.rs 里那个手写小子集，类外的写法一律退 2 不静默给答案（D132）。
 check-proxy-parity:
-    python3 scripts/check-proxy-parity.py
+    cargo run -q -p assay-gates -- check-proxy-parity --selftest
+    cargo run -q -p assay-gates -- check-proxy-parity
 
 # 代理**运行时**实测：Node 当 Workers 运行时，起本地代理打两个真实上游，逐条判
 # 字节透传（SHA-256 逐字比）、X-Assay-* 头、no-store、CORS 白名单内外、OPTIONS 就地

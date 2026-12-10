@@ -73,8 +73,8 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
-构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（6,133 行，`publish = false`，
-只依赖 `sha2`）。六个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（7,727 行，`publish = false`，
+只依赖 `sha2`）。八个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
 `post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
 `check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
 `.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
@@ -83,11 +83,16 @@
 多了一个只支持所需子集的手写解析器 `toml_min.rs`，读到没实现的写法一律退 2，不静默给绿）；
 `check-proxy-parity` 是代理与两个 Rust 适配器的字面量对账（原先是
 `scripts/check-proxy-parity.py`，白名单在 JS 侧是正则字面量，所以又多一个只支持所需子集的
-手写匹配器，类外的写法一律退 2）。`is_word` / `skip_ws` / `match_token` 这三个扫描最小件
+手写匹配器，类外的写法一律退 2）；`check-decisions` 与 `check-gate-doc` 是两道文档门禁
+（前者重写 / 核对 `docs/DECISIONS.md` 开头那张索引表，后者就是上面 5a 表的对账本体）。
+这两道搬进来时多了一个共用件 `pyscan.rs`：它们判的是「Python 眼里的行与空白」，而
+Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（前者不认 `\f \u2028`，
+后者不算 `\x1c-\x1f`），所以切行 / 去空白 / 行首行尾锚点 / 读盘的 universal newlines 各只允许
+一份，登记在不变量 17 的 `unique` 里。`is_word` / `skip_ws` / `match_token` 这三个扫描最小件
 曾在 arch 与 proxy 各写一份，现在由 `strip.rs` 单点提供。
 它不进产品二进制、不被任何 crate import。别和
 `crates/cli/src/gates.rs` 混：后者是 `just check` 红灯的唯一发出处，前者是构建与门禁工具。
-见 D129 与其后续条目（D130 / D131 / D132）。
+见 D129 与其后续条目（D130 / D131 / D132 / D133）。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
@@ -751,8 +756,8 @@ GET /v1/datasets/{ext_id}/history
 ## 5a. 门禁全表（`just check` 61 项）
 
 `just check` 是提交前唯一一条闸门，61 项逐项计时，判红只认退出码。下面的分组只是
-阅读顺序，不是权重——任何一项红都相等地红。这张表由 `scripts/check-gate-doc.py`
-与 Justfile 的 `gates` 变量逐名对账（项数与名单都核），手改即红。
+阅读顺序，不是权重——任何一项红都相等地红。这张表由 `crates/gates/src/gatedoc.rs`
+（`just check-gate-doc`）与 Justfile 的 `gates` 变量逐名对账（项数与名单都核），手改即红。
 
 | 段 | 门禁 | 守什么 |
 |---|---|---|

@@ -15,9 +15,10 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 ```
 
 - **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
-- **门禁链**：四道边界门禁（`check-web-layers` / `check-web-platform` / `check-arch` /
-  `check-proxy-parity`）已搬进 `crates/gates`；`just check` 仍有十八个 Python 门禁（合计七千余行），
-  靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
+- **门禁链**：`just check` 里已有六道跑在 `crates/gates` 上（四道边界扫描 `check-web-layers` /
+  `check-web-platform` / `check-arch` / `check-proxy-parity`，两道文档门禁 `check-decisions` /
+  `check-gate-doc`）；剩下的 Python 门禁条数与行数以上面那四条命令为准，本文不抄第二份，
+  它们靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
 - **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
 
 ## 分批顺序与判据
@@ -29,11 +30,20 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 | 批次 | 文件 | 判什么 | 为什么排这里 |
 |---|---|---|---|
 | 2 | ~~`check-architecture.py`~~、~~`check-web-layers.py`~~、~~`check-web-platform.sh`~~、~~`check-proxy-parity.py`~~ | crate 依赖方向、纯判定模块有无 IO、前端分层与 platform 边界、代理是否碰字节 | 这些是**边界本身**。写错不会报错，只会让越界提交安静通过。layers 与 platform 必须同批：后者用 `importlib` 复用前者的 `strip_noise`，分开搬等于把同一份判据拆成两种语言。`check-architecture.py` 不引 `toml` / `toml_edit`，改用手写 `crates/gates/src/toml_min.rs`（理由与被否方案见 D131）；`check-proxy-parity.py` 同理不引 `regex`，白名单是 JS 正则字面量，匹配器是 `crates/gates/src/proxy.rs` 里那个手写小子集，类外写法一律退 2（理由与被否方案见 D132）。**批次 2 已收口** |
-| 3 | `check-headline.py`、`check-claims.py`、`check-terms.py`、`check-style.py`、`check-links.py`、`check-help-docs.py`、`decisions-index.py`、`check-gate-doc.py` | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2 |
+| 3 | `check-headline.py`、`check-claims.py`、`check-terms.py`、`check-style.py`、`check-links.py`、`check-help-docs.py`、~~`decisions-index.py`~~、~~`check-gate-doc.py`~~ | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2。第一子批（`decisions-index.py` + `check-gate-doc.py`）已收口：两道都靠 `crates/gates/src/pyscan.rs` 对齐 Python 的切行 / 空白 / 行锚 / 读盘换行语义（`str::lines()` 与 `char::is_whitespace()` 看着一样、实际不同），不引 `regex`；已知收窄是 `\d` 只认 ASCII，后果只可能是更红、不会假绿（理由与对账法见 D133） |
 | 4 | `ui-geom-diff.py` | 八视图 × 三档断点的盒尺寸与基线比对 | 要连基线文件一起读；输出是人看的差异表，搬错了表现为「红得莫名其妙」，可诊断 |
 | 5 | `task-graph.py`、`web-task-graph.py`、`gate-timing.py`、`check-mutants.py`、`dup-check.py`、`version-only-diff.py`、`probe-wiring.py` | 任务图、门禁预算、变异报告、重复内容 | 元工具：不参与产物的正确性，只参与工程效率。最后搬 |
 | 6 | `export-pitch-pptx.py` | 导出 PPT | 一次性交付物，没有判据；如果没人再用，删掉比搬划算 |
 | 7 | `scripts/` 与 `Justfile` 里的内联 `python3` | 散落在 shell 里的解析与断言 | 不单独立项，**随所在脚本一起搬**；否则同一个判据会一半 Rust 一半内联 python |
+
+批次 3 期间并行进主干的两份不在原表里：`check-audit-sources.py`（政策调研笔记的凭据门禁，
+判「清单 ↔ 磁盘快照 ↔ 笔记引用」三方一致，已进 `gates`）与 `fetch-audit-sources.py`
+（联网抓取，**不进 `gates`**）。前者排在批次 3 其余几份之后：判据形态与不变量 12 同族，但它多
+一层依赖——要读 JSON，而 `check-claims.py` 也要。**「JSON 怎么读」的口径只许定一次**（手写
+`json_min.rs`，还是给 `gates` 引 `serde_json`——按 D131 那笔账算：真正多付的不是依赖树大小，
+是 `just web` 钩子热路径上的编译单元），定完两处共用，否则就是 D132 收拢前的同一个分叉。
+后者要起网络请求，落点不该是 `crates/gates`：那是 trunk `post_build` 钩子的宿主，把 HTTP 客户端
+塞进它的依赖树等于每次构建都为此付费；候选是 `crates/cli` 的子命令。
 
 批次 2 的 `check-web-platform.sh` 没有 `.py` 后缀，但它的判定全在 shell 参数壳里内联的
 `python3 - <<'PY'` heredoc——按文件名统计会漏算它，所以这里的计数口径是「判定逻辑用

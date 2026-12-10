@@ -19,6 +19,11 @@
    新增一个判定模块而不管它，门禁直接红。
    同时，**登记本身必须带理由**：只写文件名（或理由短到没有信息量）
    等于默认放行，下一个人照着抄一行就把门禁绕过去了。
+5. **登记的包真的会被变异**：`examine_globs` 里每条路径所在的 crate 必须在
+   `MUTATE_PACKAGES` 里。cargo-mutants 只对 `-p` 选中的包造变异体：登记了
+   `crates/judge/src/*.rs` 而 `-p` 只给 `assay-core` 时，它**不报错也不警告**，
+   只是安静地不碰那些文件——上面四条判定全部照旧成立，于是门禁全绿，
+   而阈值与评分那两千多行一行都没被考过。
 
 它证明的是「测试集在这批变异上够硬」，不是「测试集足够」。这句话很重要：
 没被 cargo-mutants 造出来的错误，这道门禁一无所知。
@@ -93,6 +98,17 @@ OUT_DIR = "target/mutants"
 #: 90 秒被杀，单片多等约 4 分钟，仍远低于 40 分钟上限。
 MIN_TEST_TIMEOUT = 90
 
+#: 被变异的包（`cargo mutants -p` 的取值）。
+#:
+#: 判定逻辑拆到 `assay-judge` 之后这里必须跟着加。实测（2026-12-10，拆完 crate 的
+#: 工作树）：`-p assay-core` 只有 543 个变异体、`crates/judge` **0 个**；两个包都选
+#: 是 975 个、judge 432 个。那 432 个里装着阈值登记表（`checks.rs`）、字段分类与
+#: 问题分（`scoring.rs`）、数字护栏（`guard.rs`）——也就是这道门禁存在的全部理由。
+#:
+#: 失配不会报错：cargo-mutants 不碰没选中的包，而取样范围守卫、杀死率、存活白名单
+#: 都只看「跑出来的那些」，于是门禁一路绿。`package_problems` 逐条核对，不靠人记得。
+MUTATE_PACKAGES = ("assay-core", "assay-judge")
+
 #: 命令行里每个开关都只该出现一次：重复传参会让 cargo-mutants 直接报错退出，
 #: 而分片 job 看到的是「这一片跑不完」，报错信息藏在日志里（D103 补充那次）。
 FLAGS = ("--output", "--shard", "--jobs", "--minimum-test-timeout")
@@ -136,6 +152,10 @@ EXCLUDED: dict[str, str] = {
     "testtmp.rs": "只在 `#[cfg(test)]` 下编译的临时目录分配器；是测试基础设施，不是被判定的逻辑",
     "ui.rs": "进度输出开关（进程级 AtomicBool）；它的效果是往 stdout 打一行，断言它得捕获 stdout，"
     "行为层由 check-cli-json 守「stdout 只有一个 JSON 文档」——变异体在那里会被抓住",
+    "zj.rs": "浙江平台的响应字段路径（纯解析，不含 IO）：取错路径的表现是判定字段缺失、或停更与逾期判反，"
+    "由本模块 8 条单测（含 dopSourceInfo 与目录分页的逐字比对）与实时 e2e 守；同 core 侧 hzdata_source / news_source 的处理",
+    "hzdata.rs": "赛事接口的响应字段路径（纯解析，不含 IO）：同 zj.rs；由本模块 5 条单测、source_contract "
+    "逐字节同源与产物层 verify-evidence / verify-reports 守",
 }
 
 MUTANT_NAME = re.compile(r"^(?P<file>[^:]+):\d+:\d+: (?P<desc>.+)$")
@@ -382,7 +402,44 @@ def in_scope(root: Path) -> tuple[set[str], list[str]]:
 
     # 去留决定有了，还必须写清「为什么」。没有理由的登记 = 默认放行。
     problems.extend(registration_reasons(root, globs))
+    # 登记了不等于会被变异：没选上的包，cargo-mutants 安静地跳过。
+    problems.extend(package_problems(root, globs))
     return scoped, problems
+
+
+def package_problems(root: Path, globs: list[str]) -> list[str]:
+    """核对 `examine_globs` 里每条路径所在的 crate 都在 `MUTATE_PACKAGES` 里。
+
+    这条与「取样范围有没有漏洞」是两件事：一个文件登记了、理由也写了，仍然可能
+    因为 `-p` 没选上它所在的包而一行都没被变异。实测差 432 个变异体（543 → 975）。
+    """
+    problems: list[str] = []
+    seen: dict[str, str | None] = {}
+    for path in globs:
+        parts = Path(path).parts
+        if len(parts) < 3 or parts[0] != "crates":
+            problems.append(
+                f"{path} 不是 `crates/<crate>/src/...` 形状：没法确认它会被变异"
+            )
+            continue
+        crate_dir = parts[1]
+        if crate_dir in seen:
+            continue
+        manifest = root / "crates" / crate_dir / "Cargo.toml"
+        if not manifest.exists():
+            problems.append(
+                f"{path} 所在的 crates/{crate_dir} 没有 Cargo.toml：没法确认它会被变异"
+            )
+            continue
+        with manifest.open("rb") as fh:
+            name = (tomllib.load(fh).get("package") or {}).get("name")
+        seen[crate_dir] = name
+        if name not in MUTATE_PACKAGES:
+            problems.append(
+                f"{path} 属于包 {name or '（读不到包名）'}，而它不在 MUTATE_PACKAGES"
+                f"（{'、'.join(MUTATE_PACKAGES)}）里：cargo-mutants 不会碰它，这条登记等于没写"
+            )
+    return problems
 
 
 def judge(
@@ -614,6 +671,36 @@ def selftest() -> int:
             EXCLUDED.clear()
             EXCLUDED.update(saved)
 
+        # 包覆盖：登记了某个包的文件却没把包选上 → 红。
+        # cargo-mutants 不会报错，它只是不碰那个包——实测差 432 个变异体（543 → 975）。
+        (root / "crates/judge/src").mkdir(parents=True)
+        (root / "crates/core/Cargo.toml").write_text(
+            '[package]\nname = "assay-core"\n', encoding="utf-8"
+        )
+        (root / "crates/judge/Cargo.toml").write_text(
+            '[package]\nname = "assay-judge"\n', encoding="utf-8"
+        )
+        (root / "crates/judge/src/checks.rs").write_text("", encoding="utf-8")
+        (root / ".cargo/mutants.toml").write_text(
+            "examine_globs = [\n"
+            '  "crates/core/src/scoring.rs",  # 字段分类与问题分：判错就是一个安静的错数字\n'
+            '  "crates/judge/src/checks.rs",  # 阈值与权重登记表：只在这里出现一次\n'
+            "]\n",
+            encoding="utf-8",
+        )
+        global MUTATE_PACKAGES
+        saved_pkgs = MUTATE_PACKAGES
+        try:
+            MUTATE_PACKAGES = ("assay-core",)
+            _, problems = in_scope(root)
+            if not any("assay-judge" in p and "MUTATE_PACKAGES" in p for p in problems):
+                failures += 1
+                print(f"  FAIL 包覆盖：没选上的包没有被拦（{problems}）")
+            else:
+                print("  OK   包覆盖（登记了却没选上的包要红）")
+        finally:
+            MUTATE_PACKAGES = saved_pkgs
+
         # 分片合并：并起来要跟单片同样判，少一片必须报错（不能静默把门禁缩小）。
         a = Path(tmp) / "shard0.json"
         b = Path(tmp) / "shard1.json"
@@ -710,6 +797,18 @@ def selftest() -> int:
                     f"（got={got} shard_ok={shard_ok}）"
                 )
 
+        # 两个入口都要把两个包选上：只传 assay-core 时 judge 的变异体一个都不生成。
+        for label, cmd, _ in entries:
+            got_pkgs = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-p"]
+            if got_pkgs != list(MUTATE_PACKAGES):
+                failures += 1
+                print(
+                    f"  FAIL 包选择：{label} 的 -p 是 {got_pkgs}，"
+                    f"应为 {list(MUTATE_PACKAGES)}"
+                )
+            else:
+                print(f"  OK   包选择（{label}：{' '.join(got_pkgs)}）")
+
         for bad in ("2/2", "0/1", "1", "a/4", "-1/4"):
             try:
                 parse_shard_spec(bad)
@@ -737,7 +836,10 @@ def mutants_cmd(
     两个入口（CI 的单片、本地整轮）都走这里：超时下限只在那一个常量上定义，
     两边各拼一份命令的时候，本地那个悄悄少了 `--minimum-test-timeout`（D103）。
     """
-    cmd = ["cargo", "mutants", "-p", "assay-core", "--output", out_dir]
+    cmd = ["cargo", "mutants"]
+    for pkg in MUTATE_PACKAGES:
+        cmd += ["-p", pkg]
+    cmd += ["--output", out_dir]
     if shard is not None:
         cmd += ["--shard", f"{shard[0]}/{shard[1]}"]
     cmd += ["--minimum-test-timeout", str(MIN_TEST_TIMEOUT)]

@@ -9,7 +9,7 @@
 //! 两者都编译不到 `wasm32-unknown-unknown`。把纯判定抽出来，`assay-web` 才能
 //! 依赖它而不必把 IO 一起拖进 wasm 体积预算。
 //!
-//! 分层约定（由 `scripts/check-architecture.py` 机器核对）：
+//! 分层约定（由 `crates/gates/src/arch.rs` 机器核对）：
 //! - `assay-judge` 不依赖任何内部 crate；
 //! - `assay-core` / `assay-web` 依赖 `assay-judge`，反向不成立；
 //! - 本 crate 内所有模块都在 `PURE_MODULES` 清单里，源码不得出现

@@ -220,20 +220,31 @@ witness = ["proxy/src/index.js", "scripts/check-proxy-parity.py"]
 id = 17
 title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
 kind = "auto"
-# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs 顶部钉着迁移前的实测值，
+# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs 顶部钉着迁移前的实测值，
 # assay-gates 的单测与 `--selftest` 钉住行为，web-budget 按「css 计数 == 1」拦住
 # 「钩子被删」与「静默回到旧口径」。
 # 指纹算法只允许一份：搬第二步骤时若顺手抄一份，两个号会各自稳当地变，没人报错。
 # strip_noise 也只允许一份：layers 与 platform 原本靠 importlib 复用同一份剥离实现
 # （「两道门禁对同一个文件给出不同答案，比一道都不给更坏」），搬进 Rust 后这条复用
 # 关系只能由单点实现来守，登记成 unique 才有机器可查的等价物。
+# sanitize_rust 同样只允许一份：它是「括号与 token 只在代码骨架上数」的唯一语义，
+# 与 strip_noise 刻意不同（那份保长度、一份删注释）；抄第二份会让测试块豁免范围分叉。
+# toml_min 的写入路径也只一份：表头段与点号键段汇到同一个 insert_path，
+# 写成两条路径就会出现「`[a]` 里的 `b.c` 落在根表」这种静默读不到的边。
 gates = ["test", "check-arch", "web-budget"]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
   "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
   "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
   "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/toml_min.rs::parses_dotted_keys",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
 ]
-unique = ["fn build_id(", "fn strip_noise("]
+unique = [
+  "fn build_id(",
+  "fn strip_noise(",
+  "fn sanitize_rust(",
+  "fn insert_path(",
+]

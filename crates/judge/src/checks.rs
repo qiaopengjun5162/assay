@@ -925,7 +925,7 @@ pub struct Undecidable {
 /// 返回 `(命中, 判不了)`，都按 [`ALL`] 的登记顺序。
 ///
 /// 为什么这段编排必须住在本文件：[`Facts`] 的构造只允许在这里
-/// （`scripts/check-architecture.py` 的 `FACTS_HOME`）。在调用方手拼事实，
+/// （`crates/gates/src/arch.rs` 的 `FACTS_HOME`）。在调用方手拼事实，
 /// 同一份数据会因代码分支不同得到不同结论，而且没有编译错误。
 #[must_use]
 pub fn fires_with_timing(

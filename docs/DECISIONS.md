@@ -134,6 +134,7 @@
 | D128 | 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B | 有效 |
 | D129 | 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账 | 有效 |
 | D130 | 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」 | 有效 |
+| D131 | 批次 2 第二子批：架构边界门禁搬进 `crates/gates/src/arch.rs`，Cargo.toml 用手写 `toml_min` 读 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -4267,5 +4268,102 @@ done 任务的 `files` 指向后来改名或删掉的文件；改验收原文等
 - `gate-negative.sh` 的 `script_of` 现在同时搜 `scripts/`（.sh/.py）与 `crates/gates/src`（.rs），
   并给两条门禁登了别名（`check-web-layers→layers`、`check-web-platform→boundary`）。
   不登别名报的是「找不到脚本」，登了才会报「门禁没自测」——两种红含义不同，不能混。
-- 批次 2 未完：`check-architecture.py` 与 `check-proxy-parity.py` 还在 python 侧，
+- 批次 2 未完：`check-architecture.py`（由 D131 搬掉）与 `check-proxy-parity.py` 还在 python 侧，
   它们吃的是同一套搬迁方法（含变异树），但没有「两边零命中」这个特定陷阱。
+
+## D131 批次 2 第二子批：架构边界门禁搬进 `crates/gates/src/arch.rs`，Cargo.toml 用手写 `toml_min` 读
+
+**背景**：三道边界门禁里最后搬架构这道，因为它读的不是文本边界而是**结构**。
+`scripts/check-architecture.py`（775 行 / 29,980 字节）外面还套一层 28 行的 `.sh`，
+只负责 `cd` 到仓库根再 exec python。它判四件事：crate 依赖方向、纯判定模块有无 IO、
+前端是否绕过依赖声明直接引 core 符号、`Facts` 是否只在 `checks.rs` 构造。判错的表
+现和 D130 那两道一样：不报错，只让越界提交安静通过。
+
+**决定**：新增 `crates/gates/src/arch.rs`（1,406 行）与 `crates/gates/src/toml_min.rs`
+（498 行），子命令 `assay-gates check-architecture [--root] [--selftest] [--facts]`；
+`Justfile` 的 `check-arch` 与 CI 的「架构边界」步骤改指过去；两份原脚本删除。
+gates 从 6 文件 / 2,309 行 / 29 条单测长成 **8 文件 / 4,218 行 / 42 条单测**；
+门禁条数不变（替换而非新增）。
+
+**为什么不引 `toml` / `toml_edit`，而手写一份 TOML 小子集**：
+
+- `toml` **已经在锁文件里**（经 `config` 传递），所以「不引」省的不是全仓依赖树，
+  而是 `cargo run -p assay-gates` 这一条编译单元：`cargo tree -p assay-gates` 实测现在
+  11 个 crate，按锁文件里的闭包直接引 `toml 1.2.1` 要再进 10 个（toml / indexmap /
+  equivalent / hashbrown / serde_core / serde_spanned / toml_datetime / toml_parser /
+  toml_writer / winnow）。gates 每次 `just web` 都被 trunk 的 post_build 钩子调起一次，
+  在这条 hot path 上多十分之一的编译单元换不来任何判定能力——架构门禁只需要
+  「依赖表里有没有 `path` / `workspace = true`」，不需要整份 TOML 语义。守的还是
+  D129 那条立场：gates 的直接依赖只有 workspace 已有的 `sha2`。
+- 代价写清楚：**解析漏一种写法，方向检查就静默失效**——它不报错，只少几条边。
+  所以判据不是「读一遍觉得覆盖够了」，而是两处：`toml_min` 的单测钉住真实仓库
+  清单里出现过的每种写法（跨行内联表、带引号的表名、数组表 `[[bin]]`、行尾注释、
+  点号键），以及 `--facts` 的 WSPATH / EDGE 两类行与迁移前 python 逐项对账。
+- 失败模式对齐 python：`tomllib` 遇到解不了会抛异常、门禁给非 0；`toml_min` 遇到
+  未支持的写法一律 `Err` → 退 2，绝不静默当成「没有这条依赖」。
+
+**点号键是这次唯一的功能性发现**：第一版 `toml_min` 把 `version.workspace = true`
+报成「键 version 后面没有等号：第 3 行」，`check-architecture` 在真实树上直接退 2——
+而每个 `crates/*/Cargo.toml` 的第 3 行就是它。TOML 的语义是「沿路径建嵌套表」，
+表头 `[a.b]` 和键 `c.d = ...` 必须汇到同一条写入路径（`insert_path`）；写成两条就会出现
+「`[a]` 里的 `b.c` 落到根表」这种读不到也不报错的边。所以 `fn insert_path(` 登记进
+不变量 17 的 `unique`。
+
+**对账（四层，0 项差异）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| 自测输出 | 两边 `--selftest` 逐字 diff | 14 个场景（含 13 种越界）输出逐字相同 |
+| 真实树结论 | stdout + stderr + 退出码 | 两边都退 0，都输出「架构边界成立：6 个 crate 的依赖方向、11 个纯判定模块、前端独立性、Facts 构造入口」 |
+| 中间量 | `--facts` 逐文件表（剥离后 sha16 + 各规则观测量）与主干 python 现算的基线比 | **310 行逐字相同**：EDGE 6 / PURE 12 / WEB 111 / RS 181；WSPATH 0 条（根 `[workspace.dependencies]` 里没有 `path` 条目，这个「零」也是比出来的） |
+| 规则引擎 | **借 python 自己的 `selftest()` 造 14 棵变异树**（monkeypatch `run` 为 spy，每棵 `copytree` 到持久目录），逐棵比「结论」与「--facts 表」 | 14 棵全逐字相同；红场景退 1、绿场景退 0 |
+
+变异树不自己抄场景表，是刻意的：脚本一旦自带一份场景清单，python 侧改了规则而
+清单没跟，对账就退化成「比两份不同的输入」。让 python 自己的自测当造树方，
+清单永远和它同步。对账脚本在 `.workbuddy/arch-compare.py`（不入库），删脚本后要靠
+`git show 7ac5ed4d:scripts/check-architecture.py` 取回参照——这也正是结论表进本文而
+不只留在日志里的理由。
+
+**照搬的行为，一条没抹**：
+
+| 细节 | 为什么必须照搬 |
+|---|---|
+| `FACTS_PATTERNS` 是**两条独立 pattern，各报一条**：同一行 `Facts::of(&Facts { .. })` 在 python 侧出两条红 | 合并成「这行违规一次」不会报错，只会让「违规总数」这个可比较量对不上（`facts_hits` 因此返回 `Vec`，按 pattern 顺序扫两遍） |
+| `sanitize_rust` 把 `'x'` **三个字符一起抹**（python `j = i+1` 后 `j += 2` → `blank(i, i+3)`），且严格等长 | 测试块豁免靠行号掩码的下标对齐；不等长就错位。第一版我把单测断言写成「保留首引号」——**实现是对的、我的期望是错的**；先怀疑期望，再怀疑照搬的实现 |
+| `Path` 排序 = **逐段比较**（`PurePath.__lt__` 用 `_parts_normcase`，Python 3.15.2 实测） | 按整串比会因 `.` < `/` 得到另一个序（`/x/a/b.rs` 在 `/x/a.rs` 前）。`walk_sorted` 用 `components().cmp()`，与它等价 |
+| 嵌套 worktree 豁免、`{ workspace = true }` 逆推成路径、测试块里造 `Facts` 合法 | 都是判据本身，不是实现细节 |
+
+**刻意不同（就两条，其余差异均视为移植 bug）**：
+
+1. 跑不动 → 退 **2**（python 是异常退 1）。与 D130 里 platform 的「环境不对退 2」同口径：
+   用法/环境错和判据红必须是两个退出码，否则 CI 红了分不清是仓库越界还是机器没装对。
+2. 报错文案里的自指从「必须在 `check-architecture.py` 的 `ALLOWED_EDGES`」改为
+   `crates/gates/src/arch.rs`。对账脚本里这是**唯一一处归一化**（`NORM` 表），不是「顺手改文案」。
+
+**被否掉的方案**：① 引 `toml` crate——真实代价不是「依赖树变大」（它已在树里）而是
+「钩子热路径多 10 个编译单元」，写下来免得下一个人以为没算过；② 只支持「无点号键」
+的子集、把 `workspace = true` 用正则抠出来——正则方言问题 D130 已经付过一次学费
+（lookbehind 与 `\b` 不等价），而且同一个文件一半走解析器一半走正则，判据必分叉；
+③ 拆成「依赖方向」与「Facts 构造」两道门禁——两类事实行共用同一份遍历与剥离，
+拆开等于两份 `walk_sorted`；④ 留着 python 当「参照实现」——留一份等于留两套判据，
+而两套判据不会同时报错，只会给出两个答案。
+
+**影响与接线**：
+
+- 删 `scripts/check-architecture.py` / `.sh`；`invariants.toml` 不变量 17 的 `witness` 加
+  `arch.rs::every_scenario_behaves_as_declared` 与 `toml_min.rs::parses_dotted_keys`，
+  `unique` 加 `fn sanitize_rust(` 与 `fn insert_path(`。
+- `gate-negative.sh` 的 `SCRIPT_ALIAS` 加 `check-arch→arch`。不登别名，「登记为 selftest
+  的门禁必须真有 `--selftest`」会去指已删的脚本，报「找不到脚本」而不是「门禁没自测」（同 D130）。
+- 7 处指向 `scripts/check-architecture.py` 的**活指针**改到新文件（`AGENTS.md`、`README.md`、
+  `crates/web/Cargo.toml`、`crates/web/src/model.rs`、`crates/judge/src/checks.rs`、
+  `crates/judge/src/lib.rs`、`docs/architecture-modules.svg`）。历史叙述里提到的旧路径**不动**：
+  `DECISIONS.md` 那些条目是当时的事实；任务图 T015（done）的 `files` 也仍写旧路径，沿用
+  D130 的口径——改 done 任务的验收原文等于重写历史，而 `task-graph.py --check` 只校验路径
+  前缀不校验存在性（实测过：指针指向已删文件仍然「任务图 OK」），这条断链不会让门禁红。
+- 搬完剩 **19 个 `.py` / 8,177 行**（从 20 / 8,952 降下来），`scripts/`、`Justfile`、
+  workflows 里 `python3` 从 269 处降到 266 处（62 个文件）。对外口径仍只允许写
+  「`just web` 不再需要 python3」，D12 那句还不能写。
+- 批次 2 只剩 `check-proxy-parity.py`（488 行）：它比的是代理与两个适配器的根地址 /
+  Referer / User-Agent / 路径白名单是否逐字一致，判据横跨 `proxy/src/index.js`（JS），
+  搬它要连那份 JS 的读取一起搬，所以单独一子批。

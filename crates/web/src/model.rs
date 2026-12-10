@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 /// 页面能读的 `data.json` 格式版本。**必须与 `crates/core/src/export.rs` 的
 /// `DATA_FORMAT` 相等**。
 ///
-/// 前端刻意不依赖 core（`scripts/check-architecture.py` 盯得很紧），于是这个数
+/// 前端刻意不依赖 core（`crates/gates/src/arch.rs` 盯得很紧），于是这个数
 /// 只能有副本。副本漂移的表现是：新导出加了一个字段，旧页面照常打开、只是少一块，
 /// 没人看得出；而门禁也会绿——版本号只活在两边各自的心里。所以这里配一条
 /// `format_copies_stay_in_sync` 测试直接去读 core 源码比数，改一边不改另一边当场红。

@@ -150,13 +150,14 @@ registry_rows() { printf '%s\n' "${GATES[@]}"; }
 registry_names() { registry_rows | cut -d'|' -f1; }
 registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }'; }
 
-# 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本叫 check-architecture）。
+# 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本原本叫 check-architecture，
+# 现在叫 arch.rs）。
 # 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py / .rs。
-# 两道前端边界门禁已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了
-# （layers.rs / boundary.rs）：不登这两条别名，下面「登记为 selftest 的必须真有
-# --selftest」会去指一个已删掉的 .py，报的是「找不到脚本」而不是「门禁没自测」——
+# 三道已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了（layers.rs / boundary.rs /
+# arch.rs）：不登这三条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
+# 一个已删掉的脚本，报的是「找不到脚本」而不是「门禁没自测」——
 # 两种红的含义不同，别把它们混成一个。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" )
+declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" )
 
 script_of() {
   local gate="$1"

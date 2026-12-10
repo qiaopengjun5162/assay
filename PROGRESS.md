@@ -135,18 +135,30 @@
   1,513 个文件逐文件 sha256 **完全一致**（缓存名 `d4a1fa90d9a2`、`main.css` 278,513 B /
   `cc958022…`、两行日志文案全同）；死代理 + `--offline` 重跑仍是同一个号。顺带修掉旧钩子
   「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
-  已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 成立**：
-  `just check` 里还有 20 个 `.py`（8,952 行），正在按「先搬边界判据」逐批移植。
+  已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」当时只对 `just web` 成立**：
+  `just check` 里还剩 20 个 `.py`（8,952 行），正在按「先搬边界判据」逐批移植。
 - 批次 2 第一子批（2026-12-10）：`check-web-layers.py`（389 行）与 `check-web-platform.sh`
   （308 行，判定全在 shell 里内联的 python）一起搬进 `assay-gates` 的 `layers.rs` /
   `boundary.rs`，共用的 `strip_noise` 落在 `strip.rs`（必须同批：原先后者用 `importlib`
-  复用前者的剥离实现）。gates 现 2,309 行 / 6 文件 / 29 条单测；`just check` 门禁条数不变。
+  复用前者的剥离实现）。gates 长成 2,309 行 / 6 文件 / 29 条单测；`just check` 门禁条数不变。
   对账没拿「两边都退 0」当证据——这两道在真实树上本来就是零命中。四层都过：
   `--selftest` 输出逐字同（11/11 与 15/15）、真实树 stdout/stderr/退出码同（111 个文件）、
   `--facts` 的 111 个剥离 sha256 全同、**变异树**（注入 6 条规则的红/放过两种形态）
   layers 5 处违规 / platform 24 处命中，两边报告逐字相同（两份 stderr 同 md5）。
   两处原本就不一致的行为（目录缺失时 layers 退 1 / platform 退 2）照搬不改，
   取舍与完整对账见 D130。
+- 批次 2 第二子批（2026-12-10）：`check-architecture.py`（775 行 / 29,980 字节）连同那层
+  28 行的 shell 包装搬进 `arch.rs`（1,406 行）。它要读 `Cargo.toml`，所以多了一个手写的
+  TOML 小子集 `toml_min.rs`（498 行）——不直接引 `toml` crate：它已经在锁文件里（经
+  `config` 传递），真正多付的是 `just web` 钩子热路径上 10 个编译单元。gates 现
+  **4,218 行 / 8 文件 / 42 条单测**；`just check` 仍是 60 条门禁（替换而非新增）。
+  四层对账 0 项差异：`--selftest` 的 14 个场景逐字同、真实树 stdout / stderr / 退出码同、
+  `--facts` 的 310 行逐字同（EDGE 6 / PURE 12 / WEB 111 / RS 181，WSPATH 零条也是比出来的）、
+  **借 python 自己的 `selftest()` 现场造的 14 棵变异树**逐棵结论与事实表全同。
+  真实树上第一次跑直接退 2：`toml_min` 不支持点号键，而每个 `crates/*/Cargo.toml` 的第 3 行
+  就是 `version.workspace = true`；补上 `insert_path` 让表头段与键段汇到同一条写入路径
+  （登记为不变量 17 的 `unique`）。搬完剩 **19 个 `.py` / 8,177 行**，批次 2 只剩
+  `check-proxy-parity.py`。取舍见 D131。
 
 ## 阻塞项
 

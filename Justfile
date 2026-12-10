@@ -91,10 +91,13 @@ check-invariants:
     ./scripts/check-invariants.sh --selftest
     ./scripts/check-invariants.sh
 
-# 架构边界：crate 依赖方向 / 纯判定模块不碰 IO / 前端不引用 core
+# 架构边界：crate 依赖方向 / 纯判定模块不碰 IO / 前端不引用 core / Facts 只在 checks.rs 构造。
+# 迁自 scripts/check-architecture.py（连同那层 28 行的 .sh 包装一起，见 D131）。
+# 读 Cargo.toml 用的解析器是 crates/gates/src/toml_min.rs：不引 toml / toml_edit，
+# 漏写法的风险靠单测 + --facts 对真实清单钉住，且读到没实现的写法一律退 2 不静默给绿。
 check-arch:
-    ./scripts/check-architecture.sh --selftest
-    ./scripts/check-architecture.sh
+    cargo run -q -p assay-gates -- check-architecture --selftest
+    cargo run -q -p assay-gates -- check-architecture
 
 # 前端分层：views 不许碰 web_sys / charts 与 format 不许碰 Leptos / ui 不许反向依赖 views。
 # 迁自 scripts/check-web-layers.py（D129 的第一批后续，见 docs/PYTHON_PORT_PLAN_ZH.md）。

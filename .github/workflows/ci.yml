@@ -878,13 +878,15 @@ jobs:
           bash scripts/check-invariants.sh --selftest
           bash scripts/check-invariants.sh
 
-      # AGENTS.md「分层边界」此前靠人记。这条门禁判三件事：crate 依赖方向、
-      # 纯判定模块（matrix/scoring/guard/util/checks）不碰 IO、前端不引用 core。
-      # 破了不会编译失败，只会让「纯函数」和「不共享依赖」这两个前提悄悄失效。
+      # AGENTS.md「分层边界」此前靠人记。这条门禁判四件事：crate 依赖方向、
+      # 纯判定模块（matrix/scoring/guard/util/checks）不碰 IO、前端不引用 core、
+      # Facts 只在 checks.rs 构造。破了不会编译失败，只会让「纯函数」和「不共享依赖」
+      # 这两个前提悄悄失效。迁自 scripts/check-architecture.py（D131），走 cargo run
+      # 而不是 just check-arch：CI 这一串步骤逐条列命令，为的是红了能一眼看出是哪道。
       - name: 架构边界
         run: |
-          bash scripts/check-architecture.sh --selftest
-          bash scripts/check-architecture.sh
+          cargo run -q -p assay-gates -- check-architecture --selftest
+          cargo run -q -p assay-gates -- check-architecture
 
       # 对外文档的头条数与工程规模。换批次、并进来一个碰代码的 PR 之后，
       # README / 亮点页 / 边界表 / 三张 SVG 里那些「现在有多少」最容易漏改——

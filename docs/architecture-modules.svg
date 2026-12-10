@@ -2,7 +2,7 @@
   <!--
     数验 Assay 模块架构图（文字版见 docs/ARCHITECTURE.md 第 1 节）
 
-    分层不凭印象：四条层与「纯判定 6 个模块」直接对应 scripts/check-architecture.py 的
+    分层不凭印象：四条层与「纯判定 6 个模块」直接对应 crates/gates/src/arch.rs 的
     PURE_MODULES 与 ALLOWED_EDGES；改那两处常量时，这张图必须同步。
 
     图里的数字是实测值，不是文案估算。改动产物或代码规模后要重取：

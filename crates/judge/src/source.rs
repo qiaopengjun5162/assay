@@ -223,6 +223,39 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 只实现必需方法的适配器：trait 的**默认实现**全靠它钉住。
+    ///
+    /// 三个默认实现（`api_label` / `declared_fields` / `declared_origin`）都不是
+    /// 「随手写的兜底」：前两个会进产物与判定，第三个决定产物怎么标注对照口径。
+    /// 浙江适配器一个都不覆盖，所以它们就是那条链上真实生效的值。
+    struct Bare;
+    impl CatalogSource for Bare {
+        fn platform(&self) -> &str {
+            "bare"
+        }
+        fn catalog_page(&self, _c: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((0, 0, Vec::new()))
+        }
+        fn catalog_all(&self, _t: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(Vec::new())
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            Ok(DatasetMeta::default())
+        }
+        fn rows(&self, _id: &str, _s: usize) -> Result<Vec<Vec<String>>> {
+            Ok(Vec::new())
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            Ok(Vec::new())
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            Ok(Vec::new())
+        }
+        fn preview_raw(&self, _id: &str, _s: usize) -> Result<Vec<u8>> {
+            Ok(Vec::new())
+        }
+    }
+
     #[test]
     fn catalog_pages_missing_page_is_an_error() {
         // 3 页里第 2 页没抓到——不能静默返回另外两页的 200 条。
@@ -271,34 +304,28 @@ mod tests {
     /// 默认自曝「对照是重言式」——一个忘了覆盖的方法就能把结论说反。
     #[test]
     fn default_origin_is_detail_not_sample_header() {
-        struct Bare;
-        impl CatalogSource for Bare {
-            fn platform(&self) -> &str {
-                "bare"
-            }
-            fn catalog_page(&self, _c: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
-                Ok((0, 0, Vec::new()))
-            }
-            fn catalog_all(&self, _t: usize) -> Result<Vec<CatalogRecord>> {
-                Ok(Vec::new())
-            }
-            fn meta(&self, _id: &str) -> Result<DatasetMeta> {
-                Ok(DatasetMeta::default())
-            }
-            fn rows(&self, _id: &str, _s: usize) -> Result<Vec<Vec<String>>> {
-                Ok(Vec::new())
-            }
-            fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
-                Ok(Vec::new())
-            }
-            fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
-                Ok(Vec::new())
-            }
-            fn preview_raw(&self, _id: &str, _s: usize) -> Result<Vec<u8>> {
-                Ok(Vec::new())
-            }
-        }
         assert_eq!(Bare.declared_origin(), DeclaredOrigin::Detail);
+    }
+
+    /// 默认 `api_label` 是**产物契约**：`audit` 与 `evidence` 都把它原样写进
+    /// `evidence.json` 的 `api` 字段，复核方照着它判断这一条是从哪个接口拿到的。
+    /// 换成别的字符串不会编译失败，只会让产物谎报来源——12-05 那次 hzdata 错误
+    /// 就是「沿用默认值」造成的。浙江适配器用的正是这个默认实现。
+    #[test]
+    fn default_api_label_is_written_into_the_evidence() {
+        assert_eq!(
+            Bare.api_label(),
+            "/dopServer/dataCatalog/{catalogDetail,catalogDataPreview}"
+        );
+    }
+
+    /// 默认 `declared_fields` 必须是 `None`，不能是「空清单」。
+    /// 调用方拿到 `None` 才回退到 `meta().columns` 并在产物里标明「声明来自样例表头」；
+    /// 拿到 `Some(vec![])` 会把「声明」当成**空的**，schema 对照于是从重言式变成
+    /// 「全部缺失字段」——同一个数据集的结论悄悄变错，而报告照常生成。
+    #[test]
+    fn default_declared_fields_is_none_not_an_empty_list() {
+        assert_eq!(Bare.declared_fields("any-id"), None);
     }
 
     /// 单元格口径：数字转字符串、`null` 变空串、对象与数组按 JSON 字面量。

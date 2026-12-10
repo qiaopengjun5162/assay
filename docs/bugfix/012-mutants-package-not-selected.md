@@ -107,3 +107,13 @@ pr / commits / docs / 密钥扫描 / changes）全绿。
 - CI run `48470879481`：mutants 8 片 + 判定 job 全红（7s / 8s / 9s / 10s / 10s / 11s / 13s / 17s / 25s），
   其余 job 全绿。
 - 整轮变异的实测存活条数见 PR #402 的描述（本次修复后重跑）。
+- 修完 `-p` 后的整轮实测（本地 5 片，`--jobs 8`）：880/902 杀死（97.6%，地板 90%），不可编译 73，
+  存活 22 条（错过 13 + 超时 9）。门禁据此报三条：`source.rs` 的默认 `api_label` /
+  `declared_fields` 两条**未登记存活**（本轮新纳入取样的模块），以及 `guard.rs` 的 `+= with -=`
+  **白名单过期**（`i -= 1` 在 `i = 0` 时 usize 下溢 panic，确定性杀死，不是 `drift.rs` 那种来回摆）。
+- 前两条按裁决口径**补断言**而不是登记：`api_label` 会原样写进 `evidence.json` 的 `api` 字段
+  （产物谎报来源，12-05 修过同类的 hzdata 错误）；`declared_fields` 从 `None` 变 `Some(vec![])`
+  会让「声明」变空，schema 对照从重言式变成「全部缺失字段」——同一个数据集的结论悄悄变错，
+  而报告照常生成。定向复跑 `cargo mutants -p assay-judge -F 'source\.rs'`：26 个变异体
+  23 caught / 3 unviable / **0 missed**。第三条删掉白名单那一行 → 17 键；补完后本轮
+  存活 20 条 / 17 键（`guard` 的 `+= with *=` 三处与 `drift` 两处各归一键）。

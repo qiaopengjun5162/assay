@@ -135,6 +135,7 @@
 | D129 | 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账 | 有效 |
 | D130 | 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」 | 有效 |
 | D131 | 批次 2 第二子批：架构边界门禁搬进 `crates/gates/src/arch.rs`，Cargo.toml 用手写 `toml_min` 读 | 有效 |
+| D132 | 批次 2 收口：代理白名单对账搬进 `crates/gates/src/proxy.rs`，正则用手写小子集 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -4367,3 +4368,88 @@ gates 从 6 文件 / 2,309 行 / 29 条单测长成 **8 文件 / 4,218 行 / 42 
 - 批次 2 只剩 `check-proxy-parity.py`（488 行）：它比的是代理与两个适配器的根地址 /
   Referer / User-Agent / 路径白名单是否逐字一致，判据横跨 `proxy/src/index.js`（JS），
   搬它要连那份 JS 的读取一起搬，所以单独一子批。
+
+## D132 批次 2 收口：代理白名单对账搬进 `crates/gates/src/proxy.rs`，正则用手写小子集
+
+**背景**：批次 2 最后一份。`scripts/check-proxy-parity.py`（488 行 / 19,296 字节）守的是
+不变量 16：代理与 `crates/core/src/api.rs` / `crates/core/src/hzdata_source.rs` 必须逐字
+一致，且代理不碰字节。这类漂移的失败形态和 D30 / D57 / D58 / D60 一模一样——**不报错，
+只悄悄给出不可比的字节**：代理照样 200、页面照样出图，只有拿实时结果去对存证结果的人才
+发现两边不是同一类东西。
+
+**决定**：新增 `crates/gates/src/proxy.rs`（1,897 行），子命令
+`assay-gates check-proxy-parity [--root] [--selftest] [--facts]`；`Justfile` 的
+`check-proxy-parity` 与 CI 的「代理白名单对账」步骤改指过去；原脚本删除。gates 从
+8 文件 / 4,218 行 / 42 条单测长成 **9 文件 / 6,133 行 / 53 条单测**；门禁条数不变（60 条，
+替换而非新增）。批次 2 到此收口。
+
+**为什么不引 `regex`**：这条和 D130 / D131 不一样——这里要编译的不是我自己的 pattern，
+而是 `proxy/src/index.js` 里那五条 **JS 正则字面量**，看着正是 `regex` 的活。
+
+- `regex 1.13.1` 已在锁文件里（经 `leptos_config` 进 `assay-web`），所以代价不是「多出
+  一整棵树」而是给 gates 的编译闭包再拉 5 个编译单元（gates 现在连 `sha2` 一共 12 个节点），
+  而 gates 每次 `just web` 都被 post_build 钩子调起。守的还是同一条立场：直接依赖只有
+  workspace 已有的 `sha2`。
+- 真正的理由是**语义所有权**：白名单在运行时由 Cloudflare Workers 的 JS 引擎解释。用
+  `regex` 去编译它，等于在「JS 引擎」和「当初对账用的 python `re`」之外再引入第三种方言，
+  而 `regex` 会**安静地接受**它自己理解得不同的写法。手写子集只支持白名单实际用到的那一类
+  （`^` `$` 字面量 `/` 转义 `.` 字符类 `* + ?` 及惰性形），`( ) | { }` 与 `\d \w \s` 一律
+  判「看不懂」→ 退 2。**「看不懂就退 2」是这道门禁唯一的安全网**：把类外写法当字面字符继续
+  跑，探针会拿一个谁也没打算表达的正则得出「匹配 / 不匹配」，门禁于是给绿。
+- 回溯上限 `STEP_BUDGET = 200_000` 超了也退 2，不能当成「不匹配」——同样是把「不敢判」
+  伪装成「判过了」。
+
+**四处反直觉照搬，不当成已修好**：
+
+| 细节 | 后果与为什么不改 |
+|---|---|
+| 禁项报的是**剥离后**的行号：`strip_js_comments` 连块注释里的换行一起吃 | 真实树上 236 行剥成 192 行（差 44），报错里的行号会小于源码里的行号。改它等于换判据，四层对账当场红 |
+| `js_paths` 用 `/(?:\\.|[^/\\\n])+/` 切正则字面量 | 这个切法对 JS 语法是错的（`node --check` 实测接受 `[^/]`，它却在此处断掉）。后果仍安全：切坏 → 编成非法 pattern → 退 2，是红不是绿。修它要重造对账基准，收益只是让文案更准 |
+| 匹配语义取 `re.match`（只从串首开始），JS 运行时用的是 `re.test`（首尾都不锚） | 当前五条都以 `^` 开头，两者等价；哪天写一条不带 `^` 的，门禁看到的会比代理实际放行的**更窄**，而那条 pattern 会同时被 `MUST_REJECT` 的越权样本问倒，不至于静默 |
+| python 的真值判断 | `if api_ref and` 里空串是假；`\.user_agent\("([^"]*)"\)` 要收尾括号才算命中。Rust 侧写成 `is_some_and(|s| !s.is_empty())` 和带 `close` 参数的取串，否则「没有 UA」会被读成「UA 是空串」 |
+
+**对账（四层，0 项差异，一次通过）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| 自测输出 | 两边 `--selftest` 逐字 diff | 「14 组样本（1 干净 + 12 破坏 + 1 注释不误报）」逐字相同 |
+| 真实树结论 | stdout + stderr + 退出码 | 两边都退 0，都输出「两个源的根地址 / Referer / User-Agent 逐字一致，白名单覆盖 5 个真实端点且拒掉 10 个越权路径，字节透传纪律无违例」 |
+| 中间量 | `--facts` 逐文件表（STRIP / RUST / JS / BLOCK / FIELD / PATH / MATCH / FORBID / REQUIRE / ORIGINS / NODE） | **49 行逐字相同** |
+| 规则引擎 | 借 python 自己的 `selftest()` 现场造 14 棵变异树，逐棵比结论与事实表 | 14 棵全同（含 case-02 的 2 条、case-05 的 3 条违规文案） |
+
+**这道门禁逼出的一处 harness 差别**：`check-proxy-parity.py` 的 `main()` **不解析
+`--root`**，`ROOT = 脚本父目录的父目录` 是模块常量。所以逐棵变异树的驱动不能像
+arch / layers 那样传参，得另写一个 runner 覆盖 `ROOT / PROXY / WRANGLER / API_RS / HZ_RS`
+五个常量后原样调 `main([])`，判定本体一个字不碰（`.workbuddy/proxy-runner.py`，不入库）。
+`NORM` 归一化表是**空的**：python 侧报错文案不自指文件名，两侧本就该逐字相同——上一批
+（D131）那里有一条真归一化，这里一条都不需要，需要了就是移植出错。
+
+**刻意不同（就一条）**：跑不动 → 退 **2**（python 是异常退 1 加 traceback）。与 D130 /
+D131 同口径：用法/环境错和判据红必须是两个码。
+
+**被否掉的方案**：① 引 `regex` / `fancy-regex`——为一个只有五条同形 pattern 的白名单换
+来「第三种方言安静接受看不懂的东西」；② 用 `node` 直接跑 JS 正则当判据——`node --check`
+已经在跑（装了才跑，没装就在 stderr 声明这一项本轮没人守），但把**匹配**也交给 node 会让
+门禁结论取决于本机装了什么，且对账没有可 diff 的中间量；③ 把禁项行号改成真实行号（保长
+度剥离）——那是换判据，不在这次「只换语言」的授权里；④ 留着 python 当参照实现——同 D131。
+
+**影响与接线**：
+
+- 删 `scripts/check-proxy-parity.py`。`invariants.toml` 不变量 16 的 `witness` 由
+  `scripts/check-proxy-parity.py` 改指 `crates/gates/src/proxy.rs`（witness 必须与删文件同一批
+  改，否则门禁红在「凭据文件不存在」上，看不出真正的原因）；不变量 17 的 `witness` 加
+  `proxy.rs::matches_the_whitelist_subset`。
+- **扫描最小件收拢**：`is_word` / `skip_ws` / `match_token` 曾在 `arch.rs` 与 `proxy.rs` 各有
+  一份（proxy 里那个叫 `eat`），现在只在 `strip.rs` 一份，并登记为不变量 17 的 `unique`。
+  它们定的是「什么算词字符」——这个判据分叉不会报错，只会让两道门禁的 `\b` 不是同一个 `\b`。
+- `gate-negative.sh` 的 `SCRIPT_ALIAS` 加 `check-proxy-parity→proxy`，GATES 注册表里那句
+  「13 组样本里 11 组破坏」按实测改成「14 组样本（1 干净 + 12 破坏 + 1 注释不误报）」。
+- **9 处活指针**（7 个文件）改到新实现：`crates/core/src/api.rs`、`crates/judge/src/zj.rs`、
+  `crates/judge/src/source.rs`、`proxy/wrangler.toml`、`proxy/src/index.js`（3 处）、
+  `scripts/proxy-local-check.mjs`、`docs/ARCHITECTURE.md`。历史叙述里的旧路径不动
+  （`docs/bugfix/011` 与 DECISIONS 里那些提到旧路径的条目是当时的事实），沿用 D130 的口径。
+- 搬完剩 **18 个 `.py` / 7,689 行**（从 19 / 8,177 降下来），`scripts/`、`Justfile`、workflows
+  里 `python3` 从 266 处降到 262 处（62 个文件不变）。对外口径仍只允许写
+  「`just web` 不再需要 python3」，D12 那句还不能写。
+- 下一批是批次 3（`check-headline.py` 等文档数字类），排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`。

@@ -15,9 +15,9 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 ```
 
 - **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
-- **门禁链**：三道边界门禁（`check-web-layers` / `check-web-platform` / `check-arch`）已搬进
-  `crates/gates`；`just check` 仍有十九个 Python 门禁（合计八千余行），靠 `scripts/lib/py.sh`
-  钉 python ≥ 3.10。
+- **门禁链**：四道边界门禁（`check-web-layers` / `check-web-platform` / `check-arch` /
+  `check-proxy-parity`）已搬进 `crates/gates`；`just check` 仍有十八个 Python 门禁（合计七千余行），
+  靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
 - **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
 
 ## 分批顺序与判据
@@ -28,7 +28,7 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 
 | 批次 | 文件 | 判什么 | 为什么排这里 |
 |---|---|---|---|
-| 2 | ~~`check-architecture.py`~~、~~`check-web-layers.py`~~、~~`check-web-platform.sh`~~、`check-proxy-parity.py` | crate 依赖方向、纯判定模块有无 IO、前端分层与 platform 边界、代理是否碰字节 | 这些是**边界本身**。写错不会报错，只会让越界提交安静通过。layers 与 platform 必须同批：后者用 `importlib` 复用前者的 `strip_noise`，分开搬等于把同一份判据拆成两种语言。`check-architecture.py` 不引 `toml` / `toml_edit`，改用手写 `crates/gates/src/toml_min.rs`（理由与被否方案见 D131）；只剩 `check-proxy-parity.py` 未搬 |
+| 2 | ~~`check-architecture.py`~~、~~`check-web-layers.py`~~、~~`check-web-platform.sh`~~、~~`check-proxy-parity.py`~~ | crate 依赖方向、纯判定模块有无 IO、前端分层与 platform 边界、代理是否碰字节 | 这些是**边界本身**。写错不会报错，只会让越界提交安静通过。layers 与 platform 必须同批：后者用 `importlib` 复用前者的 `strip_noise`，分开搬等于把同一份判据拆成两种语言。`check-architecture.py` 不引 `toml` / `toml_edit`，改用手写 `crates/gates/src/toml_min.rs`（理由与被否方案见 D131）；`check-proxy-parity.py` 同理不引 `regex`，白名单是 JS 正则字面量，匹配器是 `crates/gates/src/proxy.rs` 里那个手写小子集，类外写法一律退 2（理由与被否方案见 D132）。**批次 2 已收口** |
 | 3 | `check-headline.py`、`check-claims.py`、`check-terms.py`、`check-style.py`、`check-links.py`、`check-help-docs.py`、`decisions-index.py`、`check-gate-doc.py` | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2 |
 | 4 | `ui-geom-diff.py` | 八视图 × 三档断点的盒尺寸与基线比对 | 要连基线文件一起读；输出是人看的差异表，搬错了表现为「红得莫名其妙」，可诊断 |
 | 5 | `task-graph.py`、`web-task-graph.py`、`gate-timing.py`、`check-mutants.py`、`dup-check.py`、`version-only-diff.py`、`probe-wiring.py` | 任务图、门禁预算、变异报告、重复内容 | 元工具：不参与产物的正确性，只参与工程效率。最后搬 |

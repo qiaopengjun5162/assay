@@ -12,8 +12,8 @@
 //!
 //! 解析搬走的理由：实时模式要在浏览器里把同一份响应解析成同一张表，而本 crate 编不到
 //! wasm；两边共用一份解析，平台改字段名时只有一处要改。
-//! 取数留下的理由：`scripts/check-proxy-parity.py` 要拿 `BASE` / `Referer` /
-//! `User-Agent` 与代理白名单逐字对账，搬走那道门禁就失去比对对象了。
+//! 取数留下的理由：`check-proxy-parity`（`crates/gates/src/proxy.rs`）要拿 `BASE` /
+//! `Referer` / `User-Agent` 与代理白名单逐字对账，搬走那道门禁就失去比对对象了。
 
 use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};

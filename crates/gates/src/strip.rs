@@ -162,6 +162,38 @@ pub(crate) fn sha16(text: &str) -> String {
     out
 }
 
+// ── 手写扫描的三个最小件 ────────────────────────────────────────────────
+//
+// 为什么不引 `regex`：见 `Cargo.toml` 的依赖注释与 D129。而一旦自己扫源码，
+// 「什么算词字符」就是一个判据：它决定 `\bmod tests` 抓不抓得到 `amod tests`。
+// 这种判据写两份就会分叉（D30 / D58 的同一个形状），所以整个 crate 只有下面这三条。
+
+/// 词字符。python 的 `\b` / `\w` 对 `str` 按 Unicode 判，所以这里用 `is_alphanumeric()`
+/// 而不是 `is_ascii_alphanumeric()`——换成 ASCII 版会让中文注释紧邻的 token 被判成有边界。
+pub(crate) fn is_word(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
+}
+
+/// `\s*`：跳掉零个或多个空白（含换行），返回之后的下标。
+pub(crate) fn skip_ws(code: &[char], mut i: usize) -> usize {
+    while code.get(i).is_some_and(|c| c.is_whitespace()) {
+        i += 1;
+    }
+    i
+}
+
+/// 从 `at` 起吃一个字面 token，返回之后的下标；不吃空白、不判词边界。
+pub(crate) fn match_token(code: &[char], at: usize, token: &str) -> Option<usize> {
+    let mut i = at;
+    for want in token.chars() {
+        if code.get(i).copied() != Some(want) {
+            return None;
+        }
+        i += 1;
+    }
+    Some(i)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

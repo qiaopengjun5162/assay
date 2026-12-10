@@ -32,6 +32,10 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+// 三个扫描最小件只有 `strip.rs` 一份：`proxy.rs` 扫 JS、本模块扫 Rust，
+// 但「什么算词字符」「`\s*` 吃什么」必须是同一个答案，否则两道门禁会分叉。
+use crate::strip::{is_word, match_token, skip_ws};
+
 /// 允许的内部依赖边。键是 crate 目录，值是它能依赖的 crate 目录集合。
 ///
 /// `judge` 是纯判定层（字段分类 / 阈值 / 问题分 / 清单闭包 / 脱敏），不引 ureq / tar /
@@ -322,10 +326,6 @@ fn brace_match(code: &[char], open_idx: usize) -> usize {
     code.len().saturating_sub(1)
 }
 
-fn is_word(c: char) -> bool {
-    c == '_' || c.is_alphanumeric()
-}
-
 /// 在 `code[from..]` 里找 `mod` + 空白 + `tests` + 空白 + `{`，返回 `(起始, 花括号下标)`。
 ///
 /// 手写而不是正则：`\s` 要覆盖换行、`\b` 要按 Unicode 词字符判，而这里只有两个模式，
@@ -369,13 +369,6 @@ fn match_mod_tests(code: &[char], at: usize) -> Option<usize> {
     }
     i = skip_ws(code, i);
     code.get(i).copied().filter(|c| *c == '{').map(|_| i)
-}
-
-fn skip_ws(code: &[char], mut i: usize) -> usize {
-    while code.get(i).is_some_and(|c| c.is_whitespace()) {
-        i += 1;
-    }
-    i
 }
 
 /// 在 `code[from..]` 里找 `#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]`，返回 `(起始, 结束)`。
@@ -499,17 +492,6 @@ fn facts_brace_at(code: &[char], at: usize) -> bool {
     match_token(code, at, "Facts")
         .map(|after| skip_ws(code, after))
         .is_some_and(|j| code.get(j) == Some(&'{'))
-}
-
-fn match_token(code: &[char], at: usize, token: &str) -> Option<usize> {
-    let mut i = at;
-    for want in token.chars() {
-        if code.get(i).copied() != Some(want) {
-            return None;
-        }
-        i += 1;
-    }
-    Some(i)
 }
 
 /// 路径里任何一段目录名命中排除表就跳过（`dist` 同时覆盖 crates/web/dist）。

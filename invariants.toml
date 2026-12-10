@@ -214,13 +214,14 @@ kind = "auto"
 # 扫到它们等于让门禁天天误报。同一道门禁还核代理与两个适配器的根地址 / Referer /
 # User-Agent / 路径白名单是否逐字一致（漂移了不会报错，只会静默给出不可比的字节）。
 gates = ["check-proxy-parity"]
-witness = ["proxy/src/index.js", "scripts/check-proxy-parity.py"]
+witness = ["proxy/src/index.js", "crates/gates/src/proxy.rs"]
 
 [[invariant]]
 id = 17
 title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
 kind = "auto"
-# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs 顶部钉着迁移前的实测值，
+# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs 顶部
+# 钉着迁移前的实测值，
 # assay-gates 的单测与 `--selftest` 钉住行为，web-budget 按「css 计数 == 1」拦住
 # 「钩子被删」与「静默回到旧口径」。
 # 指纹算法只允许一份：搬第二步骤时若顺手抄一份，两个号会各自稳当地变，没人报错。
@@ -231,6 +232,9 @@ kind = "auto"
 # 与 strip_noise 刻意不同（那份保长度、一份删注释）；抄第二份会让测试块豁免范围分叉。
 # toml_min 的写入路径也只一份：表头段与点号键段汇到同一个 insert_path，
 # 写成两条路径就会出现「`[a]` 里的 `b.c` 落在根表」这种静默读不到的边。
+# is_word / skip_ws / match_token 同样只一份：它们定的是「什么算词字符」这个判据
+# （决定 `\bmod tests` 抓不抓得到 `amod tests`），arch 与 proxy 原本各写一份，
+# 分叉时两侧不会互相报错，只会给出两个答案。
 gates = ["test", "check-arch", "web-budget"]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -238,6 +242,7 @@ witness = [
   "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
   "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
   "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
   "crates/gates/src/toml_min.rs::parses_dotted_keys",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
@@ -247,4 +252,7 @@ unique = [
   "fn strip_noise(",
   "fn sanitize_rust(",
   "fn insert_path(",
+  "fn is_word(",
+  "fn skip_ws(",
+  "fn match_token(",
 ]

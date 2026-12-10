@@ -54,7 +54,8 @@ rc=1
   `scripts/check-local.sh` 的 `ALLOW` 加两条（都是纯读文件、跨平台可跑，没有跳过理由）。
 - 补第五处：`ci.yml` 在「任务图自检」旁加 `web-task-graph.py --check` 与
   `check-proxy-parity.py` 两步。
-- 新增 `scripts/check-gate-doc.py`：`docs/ARCHITECTURE.md` 5a 的标题项数、正文项数、
+- 新增 `scripts/check-gate-doc.py`（2026-12-10 已搬进 `crates/gates/src/gatedoc.rs`）：
+  `docs/ARCHITECTURE.md` 5a 的标题项数、正文项数、
   表格第二列的名字集合，与 `Justfile` 的 `gates` **双向**对账（漏列 / 幽灵名字 / 数字
   漂移 / 标题丢失四类都红）。只认表格第二列，节内散文里的反引号（`crates/web/dist`、
   `scripts/gate-negative.sh`）不算门禁名。

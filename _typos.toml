@@ -10,7 +10,9 @@
 # adderss = 上海平台样例数据里的**真实字段名**就是拼错的（`institution_adderss`、
 # `office_adderss`，2026-12-10 实测 13 条详情之一）。那是别人的脏数据，记的是它的原样，
 # 正是 docs/audit/shanghai-open-data-2026-12-10.md 第九节要留的证据。
-extend-words = { flate = "flate", fpr = "fpr", als = "als", recommand = "recommand", adderss = "adderss" }
+# Nd = Unicode 通用类别里「十进制数字」的正式代号（Python 的 `\d` 认的就是这一类），
+# 被 `crates/gates/src/pyscan.rs` 与 D133 用来解释「为什么收窄只可能更红」。
+extend-words = { flate = "flate", fpr = "fpr", als = "als", recommand = "recommand", adderss = "adderss", Nd = "Nd" }
 extend-ignore-re = [
   # 证据哈希、SHA-256 摘要
   "[0-9a-f]{16,}",

@@ -123,7 +123,7 @@
 | `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
 | `docs/ENGINEERING_LESSONS_ZH.md` | 两侧都在末尾追加条目，取并集（谁的先写看合并顺序，不必统一） |
 | `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md` | 两侧都是新增小节（「风险前置」vs「根因优先」），取并集 |
-| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
+| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`just decisions-index` |
 
 上面第 4–6 行不是我猜的，是在 `probe/mutants`（`#171`×`#172`）与 `probe/budgets`
 （`#175`×`#172`）上各真合了一次量出来的。真正撞的是：
@@ -145,7 +145,7 @@
 3. **删完冲突标记立刻跑 `just lint-docs`**：标记行本身充当过空行，只删标记会让
    `###` 标题贴上上一段的末尾字，MD022 当场红。今天这个坑踩了三次。
 4. **合完有三件事必须重算，不跑就一定红**：`task-graph.py --sync`（两张生成页）、
-   `decisions-index.py --write`（索引表）、`taplo fmt .cargo/mutants.toml`
+   `just decisions-index`（索引表）、`taplo fmt .cargo/mutants.toml`
    （新增条目会让整列注释重新对齐，不重排就停在 `fmt-check`）。
    另外 `check-claims` 原先要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，
    新工作树里得 `ln -s` 一下——那不是合并的问题，是环境缺件。
@@ -164,7 +164,7 @@
 
 **编号纪律**：同一天里，我那两条决策的编号顺延了三次（90/91 → 92/93 → 94/95
 → 95/96），实跑时又顺延到 **D96/D97**（对方已经占了 D95）——连同正文
-一起改号、再 `decisions-index.py --write` 重算索引，共四步，每步都可能改错。结论：
+一起改号、再 `just decisions-index` 重算索引，共四步，每步都可能改错。结论：
 别在建分支时抢号，把「顺延」当成合并步骤的一部分，比反复改稿便宜。
 
 ## 2. 已完成 / 待办

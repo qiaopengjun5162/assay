@@ -136,6 +136,7 @@
 | D130 | 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」 | 有效 |
 | D131 | 批次 2 第二子批：架构边界门禁搬进 `crates/gates/src/arch.rs`，Cargo.toml 用手写 `toml_min` 读 | 有效 |
 | D132 | 批次 2 收口：代理白名单对账搬进 `crates/gates/src/proxy.rs`，正则用手写小子集 | 有效 |
+| D133 | 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs` | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -4635,4 +4636,122 @@ D131 同口径：用法/环境错和判据红必须是两个码。
   里 `python3` 从 266 处降到 262 处（62 个文件不变）。对外口径仍只允许写
   「`just web` 不再需要 python3」，D12 那句还不能写。
 - 下一批是批次 3（`check-headline.py` 等文档数字类），排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D133 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs`
+
+**背景**：批次 3 开批改的是「读 Markdown 的门禁」。`scripts/decisions-index.py`（285 行）核
+`docs/DECISIONS.md` 开头那张索引表是否等于正文渲染结果，`scripts/check-gate-doc.py`（186 行）
+核 `docs/ARCHITECTURE.md` 5a 的「门禁全表」是否与 `Justfile` 的 `gates` 逐名一致。两份同批搬，
+不是凑巧：它们读的是同一类东西（行、空白、行锚、`\f`），分两批就会写两份「python 眼里什么算
+一行」——而这正是这批唯一会静默分叉的地方。011 号事故里 5a 那张表手写漂移两轮、`gates` 增删
+不会让任何门禁红，靠的就是后者。
+
+**决定**：新增 `crates/gates/src/decisions.rs`（722 行）、`crates/gates/src/gatedoc.rs`（645 行），
+加上一层共用的 `crates/gates/src/pyscan.rs`（220 行）；子命令 `check-decisions`
+（默认核对 / `--write` / `--selftest` / `--facts`）与 `check-gate-doc`（默认 / `--selftest` /
+`--facts` / `--root`）。gates 从 9 文件 / 6,133 行 / 53 条单测长成 **12 文件 / 7,727 行 / 75 条
+单测、八个子命令**；门禁条数不变（60 条，替换而非新增）。原脚本删除。
+
+**这批真正的发现：CRLF 那条红不是「判得更严」，是误判。** 首轮对账里 CRLF 样本两侧结论不同：
+python 退 0、Rust 退 1，`--facts` 上 `block_eq` 一格 python=`yes`、Rust=`no`。根因不在判据宽严：
+python 的 `Path.read_text(encoding="utf-8")` 走文本模式的 universal newlines，`\r\n` 与孤立的 `\r`
+都归一成 `\n`（`\v \f \x85 \u2028` **不动**），索引表也是按 LF 渲染的；Rust 读的是原始字节，段落
+里带着 `\r`，与渲染结果永不相等。后果不是「更保守」，是**对一份本来没坏的文档报「索引与正文
+不一致」**，把人支去改一个正确的文件。这和假绿一样不可接受，只是方向相反。修法是
+`pyscan::py_read_text`，四处读盘（decisions 一份、gate-doc 两份、写盘后重读一份）统一走它。
+
+**`pyscan.rs` 的存在理由：五处看着一样、实际不一样的语义**。
+
+| Python | Rust 里的直觉写法 | 差别，以及合并会坏在哪 |
+|---|---|---|
+| `str.splitlines()` | `str::lines()` | 边界集更宽（`\v \f \x85 \u2028 \u2029` 都切）。用它数「节内行数」会多数 |
+| `re.M` 的 `^` / `$` | 同上，复用切行结果 | **只认 `\n`**。所以 `py_splitlines` 与 `is_line_start/end` 是两个函数、两套边界集，看着像重复，合成一个就会让某道门禁在带 `\f` 的文档上换结论 |
+| `str.isspace()` / `\s` | `char::is_whitespace()` | python 多认 `\x1c-\x1f`（文件 / 组 / 记录分隔符） |
+| `Path.read_text()` | `std::fs::read_to_string` | CRLF 归一，就是上面那条 |
+| `\d` / `int()` | `char::is_ascii_digit()` | python 认 Unicode Nd，全角 `４` 读得出 |
+
+**`\d` 收窄：唯一被登记为「允许不同」的方向，且方向写死。** 全角数字样本里 python 绿（`int('４')==4`
+→ 项数对得上）、Rust 红。不改实现（不抽 Unicode Nd 区间表、不引 `unicode-general-category`），
+而是把方向写进 harness：`STRICTER` 集合要求**且只要求** python=0 且 rust=1，反向（python 红 /
+Rust 绿）当场判死。理由：这条判据管的是文档里手写的项数，写成全角本来就该被问一句；而收窄的
+后果只可能是更红，永远不会放行一个错结论。
+
+**刻意不同（三条，其余差异均视为移植 bug）**：
+
+1. **一条运行时检查变成类型约束**：python `structural()` 里「状态写法只认两种」那条分支是
+   死代码——`entries()` 的正则已经保证只会产出「有效」和「被 D<n> 取代」两种串。Rust 侧用
+   `Status` 枚举把同一件事挪到编译期，不再留一条永不触发的判断。
+2. **一处文案改指活文件**：跳号提示原文「要么在脚本的 GAPS 里写明为什么空着」，脚本即将删除，
+   这句会把人支去找不存在的文件，故改成 `crates/gates/src/decisions.rs` 的 GAPS。这是
+   `.workbuddy/doc-compare.py` 里 `NORM` 表**唯一一条**归一化（同 D131 的口径），别处一字不改。
+3. 跑不动 → 退 **2**（python 对非 UTF-8 与写盘失败是抛异常退 1）。与 D130–D132 同口径。
+
+**四处反直觉照搬，不当成已修好**：
+
+| 细节 | 为什么必须照搬 |
+|---|---|
+| `## D7 ␣␣`（两个空白、零个实词）在 python 里**命中**，标题 strip 后为空串；`## D7 ␣`（恰好一个空白）**不命中** | `\s+` 贪婪但有最小长度 1，`(.+?)` 至少吃一个字符。写成「跳过所有空白再取标题」两种都命中，判出的条目数当场就不同 |
+| `section_of` 的 `.*?$` 在 `re.S` 下吃的是**本行剩余**，捕获组随后从那个换行符开始（返回串以 `\n` 开头），再找到下一个以 `##` 开头的行首 | 少算这一格，表格首行变成 `n\| 段 \| 门禁 \|`，第二列全部错位，一个门禁名都读不出来——而这道题失败时是「表里漏了 60 道」，看着像文档坏了 |
+| 自测的失败文案打的是 python `repr`（单引号、只转义 `\\` 和 `'`、非 ASCII 原样） | `--selftest` 的输出是逐字比的第一层；复刻 `py_repr` 是为了让两侧**坏的时候也说一样的话** |
+| `--write` 的三条分支（替换 / 插入 / 缺 END 标记兜底）都得真走到 | 真实树上只有第一条会被执行。第五层因此特意造了「没有索引表」和「删掉引子空行」两种输入 |
+
+**对账（五层，0 项差异）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| ① 自测 | 两边 `--selftest` 的 stdout / stderr / 退出码逐字 | 「四类破法都会红」「五类破坏全红」两段结论文本逐字相同 |
+| ② 真实树 | stdout / stderr / 退出码 | 两侧都退 0：130 条决策索引一致、门禁全表 60 项一致 |
+| ③ 中间量 | `--facts` 逐条目表（entries / gap / block / row / problem；gates / title / count / section / name） | decisions **135 行**、gate-doc **125 行**逐字相同 |
+| ④ 变异样本 | 借 python 自己的 `selftest()` 现场录输入（monkeypatch `check`），加上手搭的 CRLF / `\f` / 无结尾换行 / 空标题 / 缺 END / 全角数字 | 完整违规文本与退出码逐条相同；`\d` 那条走 `STRICTER` 判方向 |
+| ⑤ 落盘字节 | `--write` 各写一份副本再 `cmp` | 真实树 333,737 B、CRLF 版 333,737 B（归一成 LF）、插入分支 333,737 B、删引子空行 333,735 B——**四份两侧逐字节相同**，且重写后再核对都退 0 |
+
+结论行：**逐字相同 79 项 / 登记在案的文本差异 3 项 / 登记在案的只红不绿 1 项 / 差异 0 项**。
+两份 python 脚本删掉后对账仍可重放：`.workbuddy/py_restore.py` 从删除前那个提交 `git show`
+原文到 `.workbuddy/py-restore/`，写死提交号而不是 `HEAD`——基准必须是「移植出发时那一份」，
+不是「恰好当前树里有什么」。
+
+**被否掉的方案**：① 抽 Unicode Nd 区间表或引 `unicode-general-category` 去补齐 `\d`——为一条
+只可能让人更红的判据换来第三个依赖，且要给 gates 的编译闭包（每次 `just web` 的 post_build
+钩子都要起它）加节点；② 引 `regex`——这批要匹配的是五个「字面前缀 + 数字捕获 + 可选后缀」，
+缺的不是引擎而是行锚与空白语义，那份语义在 `pyscan.rs` 里已经为它单独写过（同 D131 / D132）；
+③ 把 `py_splitlines` 与 `is_line_end` 合成一套切行——两者在 python 里本来就是两件事，合并等于
+自造一个两边都不是的方言；④ CRLF 那条改成「Rust 也判红、在文档里注明两侧不同」——那是误判
+不是严判，登记下来只会让人下次照着误判改文档；⑤ 留着 python 当参照实现——同 D131。
+
+**影响与接线**：
+
+- 删 `scripts/decisions-index.py` / `scripts/check-gate-doc.py`。`Justfile` 四条 recipe
+  （`decisions-index` / `check-decisions-selftest` / `check-decisions` / `check-gate-doc`）改
+  `cargo run -p assay-gates`；`check-gate-doc` 这条**新增一次 `--selftest`**——python 版自测
+  早就写好，却从没被任何 recipe 或 CI 调用过，等于那道自测无人跑。CI 的「门禁全表」那步同改。
+- `invariants.toml` 不变量 17：`gates` 加 `check-decisions` / `check-gate-doc`，`witness` 加
+  `decisions.rs::write_then_check_round_trips_on_disk`、`gatedoc.rs::check_orders_errors_title_then_body_then_names`、
+  `pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text`，`unique` 加六条 pyscan 单点函数
+  （`is_py_space` / `py_splitlines` / `py_strip` / `py_split` / `is_py_digit` / `normalize_newlines`）。
+  登记为 `unique` 的理由和 D132 一样：这些函数定的是「什么算一行、什么算空白」，分叉不报错，
+  只会让两道门禁的 `^` 不是同一个 `^`。
+- **移植途中又犯了一次 D132 记过的错，被门禁当场拦下**：`gatedoc.rs` 初版写了一个与
+  `strip.rs::match_token` 逐字相同的局部函数，`just check-invariants` 直接报「`fn match_token(`
+  出现 2 个文件」。改成 `use crate::strip::match_token`（行为不变，gates 因此是 7,727 行而不是
+  7,734）。写重复判据时不会编译报错，只有这条登记会红——这就是它存在的时刻。
+- `gate-negative.sh` 的 `SCRIPT_ALIAS` 加 `check-gate-doc→gatedoc`（`check-decisions` 是
+  covered-by，不需要别名）；`gate-timing.py` 两处预算注释改指新实现，预算值不变。
+- **活指针**：`AGENTS.md` 不变量 17 已搬清单、`docs/ARCHITECTURE.md` 5a 前言与 gates 段、
+  `docs/CAPABILITIES_ZH.md`、`docs/PYTHON_PORT_PLAN_ZH.md`、`docs/HANDOFF.md`（3 处
+  `decisions-index.py --write` → `just decisions-index`）、`docs/ENGINEERING_AGENT_GUARDAILS_ZH.md`、
+  `docs/bugfix/011` 与 `docs/bugfix/README.md`（按 008 的先例加「已搬进 …」注记，不改历史叙述）。
+- 搬完剩 **16 个 `.py` / 7,221 行**（从 18 / 7,689 降下来），`scripts/`、`Justfile`、workflows 里
+  `python3` 从 262 处降到 250 处、62 个文件降到 60 个。`just check` 里已有**六道**跑在
+  `crates/gates` 上（四道边界扫描 + 两道文档门禁）。对外口径仍只允许写「`just web` 与这六道
+  门禁不再需要仓库外解释器」，D12 那句「仓库内不再有 Python 运行时依赖」还不能写。
+  那两个端点是**本 PR 自己的净效果**：与之并行的 #408 同期新增了两份审计凭据脚本，所以合并后的
+  余量不是 16 而是 18 个 `.py` / 7,795 行（`python3` 261 处 / 62 个文件），门禁也从 60 项变 61 项。
+  本条不改写成「合并后的数」——它记的是这次搬迁换掉了多少；合并后的真实余量以
+  `docs/PYTHON_PORT_PLAN_ZH.md` 那四条命令为准，那里不抄第二份数。
+  顺手记一处自己的漏：搬完只刷了 `README` / `highlights` / `CAPABILITIES` 那一组由
+  `check-headline` 机器核对的数，`AGENTS.md` 里那句 python 余量没有门禁看着，当场就过期了——
+  解法不是记得更勤，是把它也换成「以命令输出为准」（见同一批改动）。
+- 批次 3 剩下六份：`check-links.py` / `check-terms.py` / `check-claims.py` 一批，
+  `check-headline.py` / `check-style.py` / `check-help-docs.py` 一批；排序与判据见
   `docs/PYTHON_PORT_PLAN_ZH.md`。

@@ -48,6 +48,7 @@ BUDGET_S: dict[str, int] = {
     "check-policy": 60,
     "check-evidence-marker": 10,
     "check-safe-id": 10,
+    # 决策索引的核对与自测：同样走 assay-gates，实测 < 0.7s（含一次已增量的 cargo run）。
     "check-decisions-selftest": 10,
     "check-decisions": 10,
     "check-invariants": 10,
@@ -71,7 +72,9 @@ BUDGET_S: dict[str, int] = {
     # 代理白名单与两个 Rust 适配器逐字对账 + 13 组自测样本，纯读文件；装了 node
     # 再加一次 `node --check`。实测 < 2s。
     "check-proxy-parity": 10,
-    # 只读 Justfile 与 ARCHITECTURE 的一节，纯集合比对。实测 < 0.1s。
+    # 只读 Justfile 与 ARCHITECTURE 的一节，纯集合比对（现在是 assay-gates 的两个子命令）。
+    # 实测 < 0.2s；真正可能超时的是本轮第一次 `cargo run` 要编译 assay-gates，
+    # 那一下与 check-arch / check-web-layers 共享同一个成品，谁先到谁付。
     "check-gate-doc": 10,
     "check-links": 10,
     "offline-selftest": 10,

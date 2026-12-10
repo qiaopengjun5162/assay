@@ -78,9 +78,11 @@ jobs:
           cargo run -q -p assay-gates -- check-proxy-parity
 
       # ARCHITECTURE 第 5a 节那张「门禁全表」是读者找门的唯一入口，它已经手写漂移过
-      # 两轮。纯读文件、亚秒级，所以和任务图放同一个 job。
+      # 两轮。纯读文件、亚秒级，所以和任务图放同一个 job。迁自 scripts/check-gate-doc.py（D133）。
       - name: 门禁全表与 gates 对账
-        run: python3 scripts/check-gate-doc.py
+        run: |
+          cargo run -q -p assay-gates -- check-gate-doc --selftest
+          cargo run -q -p assay-gates -- check-gate-doc
 
       # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
       # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。

@@ -241,7 +241,17 @@ kind = "auto"
 # is_word / skip_ws / match_token 同样只一份：它们定的是「什么算词字符」这个判据
 # （决定 `\bmod tests` 抓不抓得到 `amod tests`），arch 与 proxy 原本各写一份，
 # 分叉时两侧不会互相报错，只会给出两个答案。
-gates = ["test", "check-arch", "web-budget"]
+# pyscan 是批次 3 新加的那一层：文档门禁全靠「Python 眼里的行 / 空白 / 换行」三个语义，
+# 而 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（`\r` 留在行尾、
+# `\x1c-\x1f` 不算空白）。每个模块自己补一份，五道文档门禁就会对同一份 Markdown 给出
+# 不同的「这一行是第几行」，而它们比的是结论集合，看不出这种分叉。
+gates = [
+  "test",
+  "check-arch",
+  "web-budget",
+  "check-decisions",
+  "check-gate-doc",
+]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
   "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
@@ -250,6 +260,9 @@ witness = [
   "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
   "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
   "crates/gates/src/toml_min.rs::parses_dotted_keys",
+  "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
+  "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
+  "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
 ]
@@ -261,4 +274,10 @@ unique = [
   "fn is_word(",
   "fn skip_ws(",
   "fn match_token(",
+  "fn is_py_space(",
+  "fn py_splitlines(",
+  "fn py_strip(",
+  "fn py_split(",
+  "fn is_py_digit(",
+  "fn normalize_newlines(",
 ]

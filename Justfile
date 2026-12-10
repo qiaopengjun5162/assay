@@ -75,15 +75,15 @@ record-facts:
 
 # 决策索引：开头那张表必须与正文逐条一致（新增/改动决策后先跑这个重写表）
 decisions-index:
-    python3 scripts/decisions-index.py --write
+    cargo run -q -p assay-gates -- check-decisions --write
 
 # 决策索引门禁的自测：表过期 / 表消失 / 编号重复 / 未登记空号，都要红
 check-decisions-selftest:
-    python3 scripts/decisions-index.py --selftest
+    cargo run -q -p assay-gates -- check-decisions --selftest
 
 # 决策索引门禁：开头那张表必须与正文逐条一致
 check-decisions:
-    python3 scripts/decisions-index.py
+    cargo run -q -p assay-gates -- check-decisions
 
 # 不变量与门禁对齐：AGENTS.md 每条不变量都必须在 invariants.toml 挂上凭据，
 # 且凭据真的在 `just check` 的闸门里。没有门禁的条目要写清为什么、由谁人工守。
@@ -384,9 +384,11 @@ live-e2e:
 # 表格第二列的名字集合（双向）。不联网不编译，亚秒级。
 # 为什么需要：那张表已经手写漂移了两轮（`check-policy` / `check-main-selftest` 早就进了
 # gates，表里却没有；标题停在 54 项）。漂移不会让任何门禁红，只会让读者按表去找一道
-# 不存在的门。
+# 不存在的门。迁自 scripts/check-gate-doc.py（见 D133）；自测先前只在脚本里备着、没人调用，
+# 现在和 check-arch 一样接进同一条 recipe，否则「有自测」等于「没自测」。
 check-gate-doc:
-    python3 scripts/check-gate-doc.py
+    cargo run -q -p assay-gates -- check-gate-doc --selftest
+    cargo run -q -p assay-gates -- check-gate-doc
 
 # 提交前判重：这些路径主干是不是已经有了。全部已有 → 退出 1（停手）。
 # 要 fetch，所以不进 `just check`；只在「准备提交」这一刻手动跑一次：

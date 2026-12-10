@@ -170,6 +170,22 @@
   前三个不一样：它的 `main()` 不读 `--root`，路径是模块常量，所以对账驱动多了一个只覆盖
   五个路径常量的 runner，判定本体一个字不碰。搬完剩 **18 个 `.py` / 7,689 行**，批次 2 收口。
   取舍见 D132。
+- 批次 3 第一子批（2026-12-10）：两道读 Markdown 的门禁 `decisions-index.py`（285 行）与
+  `check-gate-doc.py`（186 行）搬进 `decisions.rs`（722 行）/ `gatedoc.rs`（645 行），并新建
+  一层共用的 `pyscan.rs`（220 行）对齐 Python 的文本语义（`str::lines()` 与 `splitlines()`、
+  `char::is_whitespace()` 与 `isspace()`、`read_to_string` 与 `read_text` 看着一样、实际不同）。
+  gates 现 **7,727 行 / 12 文件 / 75 条单测 / 八个子命令**；`just check` 仍是 61 条门禁，
+  其中**六道**跑在 `crates/gates` 上（四道边界扫描 + 两道文档门禁）。**五层**对账 0 项差异
+  （逐字相同 79 项 / 登记在案的文本差异 3 项 / 只红不绿 1 项）：`--selftest` 逐字同、真实树同、
+  `--facts` 的 135 + 125 行逐字同、变异样本完整违规文本同，第五层比 `--write` 的**落盘字节**
+  （333,737 / 333,735 两档，替换与插入两条分支都真走到）。抓到唯一一条真 bug：python 的
+  `read_text` 做 universal newlines，Rust 读原始字节，于是对一份本来正常的 CRLF 文档报「索引与
+  正文不一致」——那是误判不是严判，由 `py_read_text` 修掉并钉一条单测。`\d` 只认 ASCII 是
+  唯一被登记为「允许不同」的方向，harness 写死成「必须 python 绿 / Rust 红」，反向当场判死。
+  `check-gate-doc` 这条 recipe 顺手补上 `--selftest`：python 版自测早就写好，从没被任何 recipe
+  或 CI 调用过。本 PR **净减 2 个 `.py` / 468 行**（`python3` 调用点 262→250 处、62→60 个文件）；
+  与之并行的 #408 同期加回两份审计凭据脚本，合并后余量 **18 个 / 7,795 行**——绝对数不在这里抄第二份，
+  现测口径见 `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令。取舍见 D133。
 
 ## 阻塞项
 

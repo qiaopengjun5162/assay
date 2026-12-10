@@ -136,7 +136,17 @@
   `cc958022…`、两行日志文案全同）；死代理 + `--offline` 重跑仍是同一个号。顺带修掉旧钩子
   「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
   已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 成立**：
-  `just check` 里还有 21 个 `.py`（9,341 行），正在按「先搬有产物判据的」逐批移植。
+  `just check` 里还有 20 个 `.py`（8,952 行），正在按「先搬边界判据」逐批移植。
+- 批次 2 第一子批（2026-12-10）：`check-web-layers.py`（389 行）与 `check-web-platform.sh`
+  （308 行，判定全在 shell 里内联的 python）一起搬进 `assay-gates` 的 `layers.rs` /
+  `boundary.rs`，共用的 `strip_noise` 落在 `strip.rs`（必须同批：原先后者用 `importlib`
+  复用前者的剥离实现）。gates 现 2,309 行 / 6 文件 / 29 条单测；`just check` 门禁条数不变。
+  对账没拿「两边都退 0」当证据——这两道在真实树上本来就是零命中。四层都过：
+  `--selftest` 输出逐字同（11/11 与 15/15）、真实树 stdout/stderr/退出码同（111 个文件）、
+  `--facts` 的 111 个剥离 sha256 全同、**变异树**（注入 6 条规则的红/放过两种形态）
+  layers 5 处违规 / platform 24 处命中，两边报告逐字相同（两份 stderr 同 md5）。
+  两处原本就不一致的行为（目录缺失时 layers 退 1 / platform 退 2）照搬不改，
+  取舍与完整对账见 D130。
 
 ## 阻塞项
 

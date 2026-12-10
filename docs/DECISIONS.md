@@ -133,6 +133,7 @@
 | D127 | 多源对比：选择键带源名、`histories` 按源分组、跨源只给方向不给好坏；wasm 余量 8,436 B | 有效 |
 | D128 | 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B | 有效 |
 | D129 | 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账 | 有效 |
+| D130 | 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -4200,3 +4201,71 @@ SVG 里，换批次或并进一个碰代码的 PR 之后，漏改任何一处都
   （`css-count == 1`，拦「钩子被删」与「静默回到旧口径」）。
 - 不覆盖的部分：`Trunk.toml` 里 `[build]` / `[serve]` 那几段仍是 trunk 的领域；
   `crates/web/sw.js` 依然是 JS——service worker 只能是 JS，这是平台约束，不是没搬完。
+
+## D130 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」
+
+**背景**：D129 只搬了构建钩子，`just check` 的门禁链仍是 Python。批次 2 按
+`docs/PYTHON_PORT_PLAN_ZH.md` 的排序先挑「判据本身」：`scripts/check-web-layers.py`（389 行）
+与 `scripts/check-web-platform.sh`（308 行，shell 只是参数壳，判定全在里面内联的
+`python3 - <<'PY'`）。这两道扫的是同一批文件的同一份文本，且后者用 `importlib`
+复用前者的 `strip_noise`——注释里写着理由：**两道门禁对同一个文件给出不同答案，
+比一道都不给更坏**。所以它们必须同批搬，分开搬等于把同一份判据拆成两种语言。
+
+**决定**：新增 `crates/gates/src/layers.rs`（375 行）、`boundary.rs`（685 行）、
+`strip.rs`（260 行，剥离与遍历的共用底座，`sw.rs` 原来自己那份 `walk_sorted` 也并进来），
+子命令 `assay-gates check-web-layers` / `check-web-platform`；`Justfile` 两条 recipe 改指
+过去；两份原脚本删除。gates 从 949 行 / 3 文件 / 19 条单测长成 **2,309 行 / 6 文件 /
+29 条单测**；`just check` 的门禁条数不变（替换而非新增，仍是同一批）。
+
+**不引 `regex` crate**：python 侧的 `(?<![A-Za-z0-9_])` 是 lookbehind，Rust `regex` 不支持；
+`\b` 还是 unicode 语义而 lookbehind 是 ASCII 语义，两者不等价（`éwindow()` 要报、
+`mydocument()` 不报、`documentação()` 不报）。手写定位函数比「引依赖 + 换一种正则方言」
+便宜，而且把这两层语义差异显式摊开在代码里。gates 的依赖仍然只有 `sha2`。
+
+**对账做法**（这条是本节的主要产出）：真实树上两道门禁**都是零命中**，
+「两边都退 0」对两个都写错的实现同样成立——所以退出码一致不构成证据。分四层比：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| 自测输出 | 两边 `--selftest` 逐字 diff | layers 11/11、platform 15/15，输出逐字相同 |
+| 真实树结论 | stdout + stderr + 退出码 | 两边相同，都是「边界成立」（111 个文件） |
+| 中间量 | `--facts` 打逐文件「剥离后 sha256 前 16 位 + 各规则观测量」，与主干 python 现算的基线比 | 111 个文件的剥离结果逐个相同 |
+| 规则引擎 | 造一棵**变异树**：拷真实源码树，按 6 条规则各注入「该报」与「该放过」两种形态（限定路径、注释、字符串、字符字面量、跨行、同名方法），再往 `views/board.rs` 尾部追加一行验行号 | layers 5 处违规 / 13 行，platform 24 处命中 / 扫过 118 个文件 / 52 行；两边 stdout、stderr、退出码逐字相同（两份 stderr 同 md5） |
+
+变异树样本刻意混了放过形态：只注入越界的话，两边都红也算「一致」，挡不住
+「规则写松了」这种偏差。对账脚本 `.workbuddy/compare-gates2.sh` 从 git 取主干那份
+python（`PYREF=<删除前的提交>` 可重跑），因为它比「留一份 .py 副本」干净：副本会被改，
+提交不会。
+
+**照搬的行为差异，一条没抹**：
+
+| 差异 | 保留理由 |
+|---|---|
+| 源码目录不存在时 layers 退 **1**（当成一次越界，进违规列表），platform 退 **2**（环境问题） | 两边原本就不一致。「顺手统一」换的是判据不是语言，要改得单独一条 commit 与理由 |
+| `strip_noise` 认 `' '` / `'\n'` 是字符字面量，认 `'x'` 不是（判据是「第三个字符是引号且第二个不是字母数字」） | 原实现的判据如此。影响面为零（`'x'` 里没有可被判的标识符），改它只会让剥离哈希基线漂 |
+| 块注释把 `/*` 与 `*/` 四个字符整段吃掉，输出比输入短 | 行号靠换行数保住，不是靠等长替换。「以为等长」是拿输出反推源码偏移的坑，注释里写明 |
+| 命中顺序 = 文件（按路径组件排序）→ 规则表序 → 位置升序 | 是「规则分组序」不是位置序：`format/_mut_f.rs` 报 `4:web_sys,4:window,3:navigator,3:location,2:frame`。排序也不能省——python 的 `sorted(Path…)` 是按 `parts` 比，按整串比会因 `.` < `/` 得到另一个序（实测过） |
+
+**被否掉的方案**：① 只搬 layers、platform 继续 `importlib` 调它——依赖没消除，只是换了
+一半；② 引 `regex` / `fancy-regex`——为一个 lookbehind 拉进依赖树，且会把 ASCII 与 unicode
+那两层语义混进同一个方言里看不见；③ 在 `check-architecture.py` 里顺手扫前端目录——
+那是批次 2 剩下的活，且两道门禁的剥离规则不同（一个看模块 import，一个看浏览器全局），
+合在一起会得到一套谁也不准的判据；④ 把任务图 W007 / W073 的 `files` 改成新路径——
+`scripts/task-graph.py` 只校验路径前缀不校验存在性，而两个任务图里本来就有 6 + 12 条
+done 任务的 `files` 指向后来改名或删掉的文件；改验收原文等于重写历史，比留一条断链更坏。
+当前指针改在代码注释与 `docs/bugfix/008` 里补全，历史叙述不动。
+
+**影响与边界**：
+
+- 措辞口径不变：对外仍只许写「`just web` 不再需要 python3」。
+  搬完这两道后还剩 **20 个 `.py` / 8,952 行**（从 21 / 9,341 降下来），
+  `scripts/`、`Justfile`、workflows 合计 71 个文件里出现 276 处 `python3`。
+- 登记进不变量 17 的凭据链：`witness` 加 `layers.rs` / `boundary.rs` 各自的
+  `every_scenario_behaves_as_declared`；`unique` 加 `fn strip_noise(` ——原
+  importlib 那条单点复用关系在 Rust 里没有等价物，只有「这个字面量全仓只出现一次」
+  能机器核对它没被复制。
+- `gate-negative.sh` 的 `script_of` 现在同时搜 `scripts/`（.sh/.py）与 `crates/gates/src`（.rs），
+  并给两条门禁登了别名（`check-web-layers→layers`、`check-web-platform→boundary`）。
+  不登别名报的是「找不到脚本」，登了才会报「门禁没自测」——两种红含义不同，不能混。
+- 批次 2 未完：`check-architecture.py` 与 `check-proxy-parity.py` 还在 python 侧，
+  它们吃的是同一套搬迁方法（含变异树），但没有「两边零命中」这个特定陷阱。

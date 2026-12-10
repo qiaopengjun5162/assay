@@ -15,7 +15,8 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 ```
 
 - **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
-- **门禁链**：`just check` 仍有二十来个 Python 门禁，靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
+- **门禁链**：两道扫前端文本的边界门禁（`check-web-layers` / `check-web-platform`）已搬进
+  `crates/gates`；`just check` 仍有二十个 Python 门禁，靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
 - **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
 
 ## 分批顺序与判据
@@ -26,12 +27,16 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 
 | 批次 | 文件 | 判什么 | 为什么排这里 |
 |---|---|---|---|
-| 2 | `check-architecture.py`、`check-web-layers.py`、`check-proxy-parity.py` | crate 依赖方向、纯判定模块有无 IO、代理是否碰字节 | 这三条是**边界本身**。写错不会报错，只会让越界提交安静通过 |
+| 2 | `check-architecture.py`、~~`check-web-layers.py`~~、~~`check-web-platform.sh`~~、`check-proxy-parity.py` | crate 依赖方向、纯判定模块有无 IO、前端分层与 platform 边界、代理是否碰字节 | 这些是**边界本身**。写错不会报错，只会让越界提交安静通过。layers 与 platform 必须同批：后者用 `importlib` 复用前者的 `strip_noise`，分开搬等于把同一份判据拆成两种语言 |
 | 3 | `check-headline.py`、`check-claims.py`、`check-terms.py`、`check-style.py`、`check-links.py`、`check-help-docs.py`、`decisions-index.py`、`check-gate-doc.py` | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2 |
 | 4 | `ui-geom-diff.py` | 八视图 × 三档断点的盒尺寸与基线比对 | 要连基线文件一起读；输出是人看的差异表，搬错了表现为「红得莫名其妙」，可诊断 |
 | 5 | `task-graph.py`、`web-task-graph.py`、`gate-timing.py`、`check-mutants.py`、`dup-check.py`、`version-only-diff.py`、`probe-wiring.py` | 任务图、门禁预算、变异报告、重复内容 | 元工具：不参与产物的正确性，只参与工程效率。最后搬 |
 | 6 | `export-pitch-pptx.py` | 导出 PPT | 一次性交付物，没有判据；如果没人再用，删掉比搬划算 |
 | 7 | `scripts/` 与 `Justfile` 里的内联 `python3` | 散落在 shell 里的解析与断言 | 不单独立项，**随所在脚本一起搬**；否则同一个判据会一半 Rust 一半内联 python |
+
+批次 2 的 `check-web-platform.sh` 没有 `.py` 后缀，但它的判定全在 shell 参数壳里内联的
+`python3 - <<'PY'` heredoc——按文件名统计会漏算它，所以这里的计数口径是「判定逻辑用
+什么语言写」，不是「文件扩展名是什么」。
 
 批次 2–4 每批的收口动作：搬完就删 `scripts/` 里对应那份 `.py`，不留「以后可能用得上」的副本——
 留一份等于留两套判据，而两套判据不会同时报错，只会给出两个答案。
@@ -41,10 +46,16 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 1. 先在主干实现上跑一次，把**判定结果**落成文件（不是截图，是可 diff 的文本 / JSON）。
 2. 实现搬进 Rust，同一条命令、同一份输入再跑一次，比**结论集合**：
    产物类比字节，文档类比「哪些行被判、判成什么」，两者都必须逐条相同。
-3. 差异只允许两类，且要在 PR 里写明：报错文案更准（例如从「跳过」改成失败），
+3. **真实树零命中不算对账通过**。扫文本边界的门禁在当前代码上本来就是绿的，
+   「两边都绿」对两个都写错的实现同样成立。必须另造一棵**变异树**：拷一份源码树，
+   往样本文件里逐条规则注入「该判红」与「该放过」两种形态（含限定路径、注释、字符
+   字面量、跨行调用这些边角），再比两侧的完整报告——行号、规则分组序、建议文案、
+   退出码全都要逐字相同。除变异树外还比 `--facts` 逐文件中间量表（剥离后的 sha16 +
+   各规则观测量），它能在零命中时仍把 111 个文件的剥离实现逐个对上。
+4. 差异只允许两类，且要在 PR 里写明：报错文案更准（例如从「跳过」改成失败），
    或原实现自身的 bug（要单独一条 commit 修，不混在移植里）。
-4. 新实现必须带负向自测（`--selftest`）——原 python 有这条惯例，移植时不能丢，
-   否则「搬完更绿」是假象：可能只是判据没跑起来。
+5. 新实现必须带负向自测（`--selftest`）——原 python 有这条惯例，移植时不能丢，
+   否则「搬完更绿」是假象：可能只是判据没跑起来。两边 `--selftest` 的输出也要逐字比。
 
 ## 什么时候算完成
 

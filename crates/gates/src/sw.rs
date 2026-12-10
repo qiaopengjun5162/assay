@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 const PLACEHOLDER: &str = "__ASSAY_BUILD__";
 
 pub fn cli(argv: &[String]) -> u8 {
-    let parsed = match crate::parse(argv, &["stage", "src"]) {
+    let parsed = match crate::parse(argv, &["stage", "src"], &[]) {
         Ok(p) => p,
         Err(err) => {
             eprintln!("{err}\n  assay-gates sw-fingerprint [--stage <dist 目录>] [--src <sw.js>]");
@@ -75,7 +75,7 @@ pub fn stamp(stage: &Path, src: &Path) -> Result<String, String> {
 /// 12 位十六进制只求「读得出变没变」，不是安全边界。
 pub fn build_id(stage: &Path, src_bytes: &[u8]) -> Result<String, String> {
     let mut hasher = Sha256::new();
-    for path in walk_sorted(stage) {
+    for path in crate::strip::walk_sorted(stage) {
         if !path.is_file() {
             continue;
         }
@@ -102,38 +102,14 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-/// 递归列出条目并按路径组件排序，对齐 python 的 `sorted(stage.rglob("*"))`。
-///
-/// 排序必须显式按组件比：哈希吃了遍历顺序，顺序一变构建号就变，
-/// 而「缓存名换了一版」在本地看不出任何差别——只有线上读者拿得到新旧两份缓存。
-fn walk_sorted(root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    collect(root, &mut out);
-    out.sort_by(|a, b| a.components().cmp(b.components()));
-    out
-}
-
-fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        out.push(path.clone());
-        if path.is_dir() {
-            collect(&path, out);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Scratch;
+    use crate::TempDir;
 
     #[test]
     fn same_tree_gives_the_same_id_and_any_byte_changes_it() {
-        let s = Scratch::new("sw-stable");
+        let s = TempDir::new("sw-stable");
         let src = s.write("sw.js", "const BUILD = '__ASSAY_BUILD__';\n");
         s.write("stage/index.html", "<html>1</html>\n");
         s.write("stage/style/main.css", ".a{}\n");
@@ -153,8 +129,8 @@ mod tests {
     #[test]
     fn path_is_part_of_the_hash_not_only_content() {
         // 两份树内容相同、文件名不同：号必须不同，否则「换个文件名发布」会被旧缓存钉住。
-        let a = Scratch::new("sw-name-a");
-        let b = Scratch::new("sw-name-b");
+        let a = TempDir::new("sw-name-a");
+        let b = TempDir::new("sw-name-b");
         a.write("stage/x/y.css", ".same{}\n");
         b.write("stage/x/z.css", ".same{}\n");
 
@@ -165,7 +141,7 @@ mod tests {
 
     #[test]
     fn sw_js_anywhere_in_the_tree_is_skipped_but_the_source_is_hashed() {
-        let s = Scratch::new("sw-exclude");
+        let s = TempDir::new("sw-exclude");
         s.write("stage/index.html", "<html></html>\n");
         let stage = s.join("stage");
         let before = build_id(&stage, b"src").expect("指纹应算得出");
@@ -185,7 +161,7 @@ mod tests {
 
     #[test]
     fn stamp_writes_the_id_into_every_placeholder() {
-        let s = Scratch::new("sw-stamp");
+        let s = TempDir::new("sw-stamp");
         let src = s.write(
             "sw.js",
             "const A = '__ASSAY_BUILD__';\nconst B = '__ASSAY_BUILD__';\n",
@@ -206,7 +182,7 @@ mod tests {
 
     #[test]
     fn missing_stage_or_placeholder_fails_loudly() {
-        let s = Scratch::new("sw-errors");
+        let s = TempDir::new("sw-errors");
         let src = s.write("sw.js", "const BUILD = 'fixed';\n");
 
         assert_eq!(

@@ -25,7 +25,7 @@
 4. **口径等式（invariants）**：AGENTS.md 声明的关系在这里复核——报告数 == 证据数、
    证明 ⊆ 证据、`no-preview + preview-header-only == audited − withPreview`、
    `schemaMismatch == 列数不一致 + 字段集合不一致 + 仅命名不一致`、
-   合计行数 == 四个 crate 之和。等式比逐个核对更能暴露**算错的那一项**。
+   合计行数 == 各 crate 之和。等式比逐个核对更能暴露**算错的那一项**。
 
 写法上的两个约定：
 
@@ -180,7 +180,15 @@ def facts(root: pathlib.Path = ROOT) -> dict:
     if not isinstance(mf.get("digest"), str):
         raise EnvError("web/manifest.json 缺 digest")
     per, loc, files = {}, 0, 0
-    for crate in ("core", "cli", "api", "web"):
+    # crate 名单从 `crates/` 现场发现，不写死。写死的名单在拆出一个新 crate 之后
+    # 会让 `loc` / `files` 静默少算一个，而「合计 == 各分项之和」那条等式照旧成立
+    # ——分项也漏了它——于是门禁全绿，只有文档里的总数偏低。判定链拆进
+    # `assay-judge` 就是先例：写死四个 crate 时，7,511 行 / 17 个文件不在任何数里。
+    for crate in sorted(
+        p.name
+        for p in (root / "crates").iterdir()
+        if p.is_dir() and next(p.rglob("*.rs"), None) is not None
+    ):
         n, f = crate_stats(root, crate)
         per[crate] = (n, f)
         loc += n
@@ -213,11 +221,16 @@ def facts(root: pathlib.Path = ROOT) -> dict:
         "gates": gate_count(root),
         "loc": loc,
         "files": files,
-        "loc_core": per["core"][0],
-        "loc_cli": per["cli"][0],
-        "loc_api": per["api"][0],
-        "loc_web": per["web"][0],
-        "files_web": per["web"][1],
+        # crate 名单是现场发现的，所以这里用 `.get`：某个 crate 一个 .rs 都没有时给 0，
+        # 而不是崩成 KeyError。「缺 core」仍会报环境错误——`mods_core` / `cli_cmds` /
+        # `views` 读的是具体文件，缺了照样 exit 2。
+        "loc_core": per.get("core", (0, 0))[0],
+        "loc_cli": per.get("cli", (0, 0))[0],
+        "loc_api": per.get("api", (0, 0))[0],
+        "loc_web": per.get("web", (0, 0))[0],
+        "files_web": per.get("web", (0, 0))[1],
+        "loc_judge": per.get("judge", (0, 0))[0],
+        "files_judge": per.get("judge", (0, 0))[1],
         "mods_core": len(re.findall(r"^pub mod ", _read(root, "crates/core/src/lib.rs"), re.M)),
         "cli_cmds": cli_command_count(root),
         "views": view_count(root),
@@ -251,7 +264,7 @@ ANCHORS = [
     ("README.md", rf"列数不一致 \*\*(?P<mm_count4>{NUM})\*\* \+ 字段集合对不上 \*\*(?P<mm_field3>{NUM})\*\*"),
     ("README.md", rf"所以合在一处报、不单列一个更好看的数，这次 (?P<mm_naming3>{NUM}) 条"),
     ("README.md", rf"数据层 (?P<theorems>{NUM}) 条定理"),
-    ("README.md", rf"四个 crate 共 (?P<loc>{NUM}) 行、(?P<files>{NUM}) 个文件"),
+    ("README.md", rf"五个 crate 共 (?P<loc>{NUM}) 行、(?P<files>{NUM}) 个文件"),
     ("README.md", rf"其中前端 (?P<loc_web>{NUM}) 行"),
     ("README.md", rf"(?P<tests>{NUM}) 条测试"),
     ("README.md", rf"(?P<gates>{NUM}) 条门禁"),
@@ -464,8 +477,9 @@ def invariants(F: dict):
         ),
         ("unproven == audited − proofCount", F["unproven"] == F["audited"] - F["proofs"]),
         (
-            "合计行数 == 四个 crate 之和",
-            F["loc"] == F["loc_core"] + F["loc_cli"] + F["loc_api"] + F["loc_web"],
+            "合计行数 == 各 crate 之和",
+            F["loc"]
+            == F["loc_core"] + F["loc_cli"] + F["loc_api"] + F["loc_web"] + F["loc_judge"],
         ),
     ]
 

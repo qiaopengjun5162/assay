@@ -1,0 +1,54 @@
+# Python → Rust 移植排期（构建期与门禁）
+
+> 目标不是「仓库里没有 `.py`」，是**产品与构建链在一套 Rust 工具链里自洽**：
+> 装齐 `rustup` + `trunk` + `just` 就能从干净 checkout 构建前端、跑完门禁，
+> 不需要再猜「这台机器的 python 是 3.9 还是 3.12」。
+> 已完成的第一步与对账方法见 `docs/DECISIONS.md` 的 D129；约束登记为 AGENTS.md 不变量 17。
+
+## 现状（数字以命令输出为准，本文不抄第二份）
+
+```bash
+git ls-files '*.py' | wc -l                                  # 还剩多少个 Python 文件
+git ls-files '*.py' | xargs wc -l | tail -1                   # 合计行数
+grep -rl python3 scripts Justfile .github/workflows | wc -l   # 调用点分布在多少文件里
+grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
+```
+
+- **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
+- **门禁链**：`just check` 仍有二十来个 Python 门禁，靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
+- **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
+
+## 分批顺序与判据
+
+排批不按「哪个文件大」，按**判据错了会不会静默换结论**。Python 侧的代码不进
+`just mutants`（变异测试只吃 Rust），也不进 clippy——一条判据写反了，唯一的发现方式
+是有人恰好拿错样本跑一次。所以越靠近产物的越先搬。
+
+| 批次 | 文件 | 判什么 | 为什么排这里 |
+|---|---|---|---|
+| 2 | `check-architecture.py`、`check-web-layers.py`、`check-proxy-parity.py` | crate 依赖方向、纯判定模块有无 IO、代理是否碰字节 | 这三条是**边界本身**。写错不会报错，只会让越界提交安静通过 |
+| 3 | `check-headline.py`、`check-claims.py`、`check-terms.py`、`check-style.py`、`check-links.py`、`check-help-docs.py`、`decisions-index.py`、`check-gate-doc.py` | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2 |
+| 4 | `ui-geom-diff.py` | 八视图 × 三档断点的盒尺寸与基线比对 | 要连基线文件一起读；输出是人看的差异表，搬错了表现为「红得莫名其妙」，可诊断 |
+| 5 | `task-graph.py`、`web-task-graph.py`、`gate-timing.py`、`check-mutants.py`、`dup-check.py`、`version-only-diff.py`、`probe-wiring.py` | 任务图、门禁预算、变异报告、重复内容 | 元工具：不参与产物的正确性，只参与工程效率。最后搬 |
+| 6 | `export-pitch-pptx.py` | 导出 PPT | 一次性交付物，没有判据；如果没人再用，删掉比搬划算 |
+| 7 | `scripts/` 与 `Justfile` 里的内联 `python3` | 散落在 shell 里的解析与断言 | 不单独立项，**随所在脚本一起搬**；否则同一个判据会一半 Rust 一半内联 python |
+
+批次 2–4 每批的收口动作：搬完就删 `scripts/` 里对应那份 `.py`，不留「以后可能用得上」的副本——
+留一份等于留两套判据，而两套判据不会同时报错，只会给出两个答案。
+
+## 每一步的对账（不可省略）
+
+1. 先在主干实现上跑一次，把**判定结果**落成文件（不是截图，是可 diff 的文本 / JSON）。
+2. 实现搬进 Rust，同一条命令、同一份输入再跑一次，比**结论集合**：
+   产物类比字节，文档类比「哪些行被判、判成什么」，两者都必须逐条相同。
+3. 差异只允许两类，且要在 PR 里写明：报错文案更准（例如从「跳过」改成失败），
+   或原实现自身的 bug（要单独一条 commit 修，不混在移植里）。
+4. 新实现必须带负向自测（`--selftest`）——原 python 有这条惯例，移植时不能丢，
+   否则「搬完更绿」是假象：可能只是判据没跑起来。
+
+## 什么时候算完成
+
+- `just web` 与 `just check` 在任何一台只装了 Rust 工具链的机器上从零跑通；
+- `scripts/lib/py.sh` 与 python 版本探测一并删除；
+- 对外文案才允许从「`just web` 不再需要 python3」升级为 D12 原句「仓库内不再有
+  Python 运行时依赖」。在那之前，任何文档、讲稿、PR 描述写后者都算虚报（不变量 17）。

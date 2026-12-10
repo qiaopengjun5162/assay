@@ -1,0 +1,25 @@
+[package]
+name = "assay-gates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+# 仓库内工具，不发 crates.io：它没有对外契约，发布只会多出一条要维护的版本线。
+publish = false
+
+# 这里是 D12「仓库内不再有 Python 运行时依赖」的兑现位：凡是从 `scripts/` 下
+# 迁走的门禁与构建期步骤，落在这个 crate，不进 `assay`（产品 CLI）。
+# 理由见 AGENTS.md 的分层边界——`crates/cli` 只解析参数与编排，业务落 core；
+# 而门禁解析的是仓库自身的文档与产物，既不是产品逻辑也不该进发布资产。
+#
+# 只依赖 sha2（workspace 已有），不引 clap：子命令是给 trunk 的 post_build 钩子
+# 调的，每次 `just web` 都要跑一次，依赖树越大意味着越多次编译；而子命令只有一个
+# match，手写参数解析比多一条编译依赖更便宜，也更少一处「版本不一致」。
+[[bin]]
+name = "assay-gates"
+path = "src/main.rs"
+
+[dependencies]
+sha2 = { workspace = true }

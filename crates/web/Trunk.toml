@@ -18,81 +18,27 @@ port = 8080
 # sw.js 必须在 **dist 根目录**（作用域是 `/`，放进子目录就只能管子目录），而且
 # 缓存名里的构建号只有构建完才知道。两件事都只能在产物落盘之后做，所以走
 # post_build。占位符 `__ASSAY_BUILD__` 是版本号的唯一入口：换了产物就换缓存名，
-# activate 里按前缀清旧缓存；占位符没被替换掉时下面的脚本直接让构建失败，
+# activate 里按前缀清旧缓存；占位符没被替换掉时钩子直接让构建失败，
 # 免得「缓存永不失效」悄悄上线。
 #
 # 指纹只取 12 位十六进制，读得出「变没变」就够了，不是安全边界。
+#
+# 为什么是 cargo 而不是 python3：这两段钩子原先是内联 python，于是 `just web` 依赖
+# 仓库外的 python3 ≥ 3.10（D12「仓库内不再有 Python 运行时依赖」就是被这类地方悄悄
+# 破掉的）。实现搬进 `crates/gates`，迁移前后同一次构建的缓存版本、main.css 的字节数
+# 与 sha256 逐字相同（实测数字见 docs/DECISIONS.md 的对应条目）。
+# 顺带修掉一处静默回退：旧 CSS 钩子在 concat-css.py 找不到时打印「跳过」然后 `exit 0`，
+# 产物退回拼接前的 68 份而构建仍是绿的。
 [[hooks]]
 stage = "post_build"
-command = "python3"
-command_arguments = [
-  "-c",
-  '''
-import hashlib
-import os
-import pathlib
-import sys
-
-root = pathlib.Path.cwd()
-# post_build 之后 trunk 才把暂存目录整体顶替 dist，所以必须写进暂存目录：
-# 写 dist 会被下一次「applying new distribution」原样盖掉（踩过，sw.js 直接消失）。
-stage = pathlib.Path(os.environ.get("TRUNK_STAGING_DIR") or root / "dist")
-src = root / "sw.js"
-if not stage.is_dir():
-    sys.exit("找不到暂存目录（TRUNK_STAGING_DIR）：检查 trunk 版本")
-
-text = src.read_text(encoding="utf-8")
-if "__ASSAY_BUILD__" not in text:
-    sys.exit("sw.js 里没有 __ASSAY_BUILD__：缓存名不会随构建变化")
-
-h = hashlib.sha256()
-for path in sorted(stage.rglob("*")):
-    if path.is_file() and path.name != "sw.js":
-        h.update(path.relative_to(stage).as_posix().encode())
-        h.update(path.read_bytes())
-# sw.js 自己的字节也要进指纹：只改 worker 逻辑时产物哈希不变，
-# 不掺进来的话缓存名原地不动，旧缓存就永远留着。
-h.update(src.read_bytes())
-build = h.hexdigest()[:12]
-
-(stage / "sw.js").write_text(text.replace("__ASSAY_BUILD__", build), encoding="utf-8")
-print(f"sw.js -> dist/sw.js（缓存版本 {build}）")
-''',
-]
+command = "cargo"
+command_arguments = ["run", "-q", "-p", "assay-gates", "--", "sw-fingerprint"]
 
 # ── CSS 拼接：67 个 @import 子文件 → 单份 main.css ─────────────────
 # 源文件保持拆分（所有权与可读性），只有产物被拼接。
+# 两个钩子的顺序照搬迁移前：先算指纹（此时样式树还是拼接前的 68 份），后拼接。
+# 换顺序会得到另一个缓存号——那是刻意的缓存失效，不属于「换语言」这一步。
 [[hooks]]
 stage = "post_build"
-command = "python3"
-command_arguments = [
-  "-c",
-  '''
-import os, pathlib, subprocess, sys
-
-root = pathlib.Path.cwd()
-stage = pathlib.Path(os.environ.get("TRUNK_STAGING_DIR") or root / "dist")
-style_src = root / "style"
-concat_script = (root / ".." / ".." / "scripts" / "concat-css.py").resolve()
-
-if not concat_script.is_file():
-    print("跳过 CSS 拼接：找不到 scripts/concat-css.py")
-    sys.exit(0)
-
-result = subprocess.run(
-    [sys.executable, str(concat_script), str(style_src), str(stage / "style" / "main.css")],
-    capture_output=True, text=True,
-)
-if result.returncode != 0:
-    sys.exit(f"CSS 拼接失败：{result.stderr}")
-print(result.stdout.strip())
-
-# 拼接后删除子文件（内容已进 main.css）
-removed = 0
-for p in (stage / "style").rglob("*.css"):
-    if p.name != "main.css" and p.is_file():
-        p.unlink()
-        removed += 1
-print(f"清理 {removed} 个已拼接的子样式文件")
-''',
-]
+command = "cargo"
+command_arguments = ["run", "-q", "-p", "assay-gates", "--", "css-concat"]

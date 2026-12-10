@@ -73,6 +73,12 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
+构建期还有一个**不在产品依赖图里**的 crate：`crates/gates`（949 行，`publish = false`，
+只依赖 `sha2`）。它被 `crates/web/Trunk.toml` 的两段 `post_build` 钩子调用，做 CSS 拼接
+与 service worker 指纹注入——原先那是两段内联 python3，所以 `just web` 得要求仓库外装了
+解释器。它不进产品二进制、不被任何 crate import。别和 `crates/cli/src/gates.rs` 混：后者是
+`just check` 红灯的唯一发出处，前者是构建工具。见 D129。
+
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
 两者是同一种请求的两个出口，所以白名单与请求头必须逐字一致（见 3.14 与 D123）。

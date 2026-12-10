@@ -128,6 +128,15 @@
   `bash scripts/verify-live.sh` 四项全 OK：线上 SHA 与仓库冻结版逐字节一致；500 条榜单 /
   10 项检查 / 曲线 1 点；抽 `HuZoVx_QGmxtyEgbHu_Ulw==` 重算 `0edd12c6…41d6` 与页面一致；
   `reports/…md`、`favicon.svg`、`og.png` 均 200。
+- 前端构建链去 Python（2026-12-10）：`crates/web/Trunk.toml` 的两段 post_build 内联
+  python3 搬进新 crate `assay-gates`（949 行 / 19 条单测），`scripts/concat-css.py` 删除，
+  `just web` 不再需要仓库外的解释器。迁移不是「读一遍代码觉得等价」：把主干的 python 钩子
+  放回工作树跑一次 `just web` 留基线，换回 Rust 钩子再跑一次，整棵 `crates/web/dist` 的
+  1,513 个文件逐文件 sha256 **完全一致**（缓存名 `d4a1fa90d9a2`、`main.css` 278,513 B /
+  `cc958022…`、两行日志文案全同）；死代理 + `--offline` 重跑仍是同一个号。顺带修掉旧钩子
+  「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
+  已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 成立**：
+  `just check` 里还有 21 个 `.py`（9,341 行），正在按「先搬有产物判据的」逐批移植。
 
 ## 阻塞项
 

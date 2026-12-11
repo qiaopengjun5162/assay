@@ -36,7 +36,7 @@
 //! 按固定位置读（前 10 位日期、`11..19` 时分秒），所以 RFC3339 能直接解析，不需要归一化。
 //! 这条行为有单测钉住——它一旦被改成「只认空格分隔」，超期检查会静默失效。
 
-use crate::api::{CatalogSource, DatasetMeta};
+use crate::api::{CatalogSource, DatasetMeta, SourceKind};
 use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -206,6 +206,10 @@ impl CatalogSource for NewsSource {
 
     fn api_label(&self) -> &'static str {
         "本地 news 条目（qunmind 公众号日报，非公开平台接口）"
+    }
+
+    fn source_kind(&self) -> SourceKind {
+        SourceKind::LocalFile
     }
 
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {

@@ -81,6 +81,36 @@ impl DeclaredOrigin {
     }
 }
 
+/// 这一批数据是从**在线目录接口**取的，还是从**本地文件**读的。
+///
+/// 为什么要有它：聚合阶段看到「大批条目没有 updateTime」时，两种源的排查方向
+/// **完全不同**——在线源要怀疑目录接口正在降级（该按跑批不可信处理），本地文件源
+/// （fixture / news / csv）根本没有接口可降级，缺的是条目自己的时间字段
+/// （news 的 `published_at`、CSV 的更新列）。把后者归因成「接口降级」，读者会去查
+/// 一个不存在的接口，而真正要补的字段没人提。
+///
+/// 为什么不用 `platform()` / `api_label()` 的文案去猜：那两串是人话，改一次措辞
+/// 判据就静默失效，而失效的表现是**归因变错**而不是报错。
+///
+/// 两个取值写进 `run.json` 的 `sourceKind` 就不许再改。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceKind {
+    /// 在线目录接口（浙江平台、赛事 hzdata、浏览器里的实时源）。
+    RemoteApi,
+    /// 本地文件（fixture / news / csv）：没有接口可降级。
+    LocalFile,
+}
+
+impl SourceKind {
+    /// 写进 `run.json` 的字符串。改这里等于改产物格式，别顺手改。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RemoteApi => "remote-api",
+            Self::LocalFile => "local-file",
+        }
+    }
+}
+
 /// 样例请求的条数。**全项目唯一一个**：逐条体检（`audit`）、存证（`evidence`）、
 /// 证明（`proof`）与浏览器里的实时判定都必须用同一个数。
 ///
@@ -118,6 +148,14 @@ pub trait CatalogSource: Send + Sync {
     /// 默认留给老适配器（浙江平台），新适配器一律显式覆盖。
     fn api_label(&self) -> &'static str {
         "/dopServer/dataCatalog/{catalogDetail,catalogDataPreview}"
+    }
+    /// 这一批的源类型：在线目录接口还是本地文件（见 [`SourceKind`]）。
+    ///
+    /// 默认 `RemoteApi`：浙江适配器与浏览器里的实时源都是在线接口；本地源
+    /// （fixture / news / csv）必须**显式覆盖**——默认给本地源就等于让它继续
+    /// 把「条目没带时间字段」归因成「目录接口降级」。
+    fn source_kind(&self) -> SourceKind {
+        SourceKind::RemoteApi
     }
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)>;
     fn catalog_all(&self, threads: usize) -> Result<Vec<CatalogRecord>>;
@@ -225,8 +263,9 @@ mod tests {
 
     /// 只实现必需方法的适配器：trait 的**默认实现**全靠它钉住。
     ///
-    /// 三个默认实现（`api_label` / `declared_fields` / `declared_origin`）都不是
-    /// 「随手写的兜底」：前两个会进产物与判定，第三个决定产物怎么标注对照口径。
+    /// 四个默认实现（`api_label` / `source_kind` / `declared_fields` / `declared_origin`）
+    /// 都不是「随手写的兜底」：前两个会进产物，第三个决定产物怎么标注对照口径，
+    /// 第四个决定缺时间戳时往哪个方向归因。
     /// 浙江适配器一个都不覆盖，所以它们就是那条链上真实生效的值。
     struct Bare;
     impl CatalogSource for Bare {
@@ -317,6 +356,22 @@ mod tests {
             Bare.api_label(),
             "/dopServer/dataCatalog/{catalogDetail,catalogDataPreview}"
         );
+    }
+
+    /// 两个取值是 `run.json` 的契约：改名等于改产物格式，钉在这里。
+    #[test]
+    fn source_kind_as_str_is_an_artifact_contract() {
+        assert_eq!(SourceKind::RemoteApi.as_str(), "remote-api");
+        assert_eq!(SourceKind::LocalFile.as_str(), "local-file");
+    }
+
+    /// 默认必须是 `RemoteApi`：默认给本地源，会让 fixture / news / csv 的批次
+    /// 继续把「条目没带时间字段」说成「目录接口正在降级」——读者去查一个不存在的
+    /// 接口，而该补的字段没人提。反过来设默认则只是让本地源忘了覆盖时少说一句话，
+    /// 代价小得多。
+    #[test]
+    fn default_source_kind_is_remote_api() {
+        assert_eq!(Bare.source_kind(), SourceKind::RemoteApi);
     }
 
     /// 默认 `declared_fields` 必须是 `None`，不能是「空清单」。

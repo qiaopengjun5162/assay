@@ -22,7 +22,7 @@ use assay_judge::zj::{meta_from_zj, parse_catalog_page};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-pub use assay_judge::source::{CatalogSource, DatasetMeta, DeclaredOrigin};
+pub use assay_judge::source::{CatalogSource, DatasetMeta, DeclaredOrigin, SourceKind};
 pub use assay_judge::zj::{enc, preview_rows};
 
 pub const BASE: &str = "https://data.zjzwfw.gov.cn/dopServer";

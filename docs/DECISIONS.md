@@ -139,6 +139,9 @@
 | D133 | 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs` | 有效 |
 | D134 | 批次 3 第二子批：术语门禁搬进 `crates/gates/src/terms.rs`，词表第一次扫到自己 | 有效 |
 | D135 | 批次 3 第三子批：死链门禁搬进 `crates/gates/src/links.rs`，slug 判据第一次要靠 Unicode 版本表 | 有效 |
+| D136 | 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」 | 有效 |
+| D137 | 开跑前守卫按源类型归因：本地文件源同样拒跑，但不说「目录降级」 | 有效 |
+| D138 | 混源守卫加比源类型：平台名对得上，源也得是同一类 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -5001,3 +5004,106 @@ U+FFFD 个数逐字相同，所以这个形状可以放心进表。
 - 批次 3 剩下四份：`check-claims.py`（下一子批，523 行）与 `check-audit-sources.py` 共用
   「JSON 怎么读」的口径决定，那份决定没定之前两边都不动；`check-headline.py` / `check-style.py` /
   `check-help-docs.py` 一批。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D136 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」
+
+**背景**：2026-12-11 拿 6 条 news 条目跑新闻线体检，`assay` 退出码 0，终端打出「6 条里只有 3 条带
+updateTime（50.0%），滞后中位数与『超 90 天』是在被削薄的样本上算的；目录接口多半正在降级」。
+这批源是 `news:` 适配器读磁盘上的 JSON，**没有目录接口可降级**——缺的 3 条是 GitHub 条目本身没带
+`published_at`。
+
+那句警告的阈值（90%）与措辞出自 `docs/bugfix/007` 的在线降级现场，归因在那边成立；它对不请求任何
+接口的本地源不成立，而同一句在 `fixture` 与 `csv` 上同样会出现。代价不是坏产物（那句话只在终端，
+`summary.json` 与报告里都没有），而是**排查方向被指错**：读者会去查一个不存在的接口，该补的字段没人提。
+
+判定链里当时没有「这批是哪种源」这个事实：`run.json` 只有 `platform`（人写的平台名）与 `api`
+（接口路径文案），两者都是文案。
+
+**决定**：
+
+1. 源契约加 `SourceKind`（`remote-api` / `local-file`）与 `CatalogSource::source_kind()`，**默认
+   `RemoteApi`**；`news` / `fixture` / `csv` 三个本地适配器显式覆盖成 `LocalFile`。带默认实现是为了让
+   22 处 `impl CatalogSource`（老适配器、测试桩、`examples/02_custom_source.rs`）零改动。
+2. `audit` 把 `sourceKind` 写进 `run.json`；`assay-run/v1` **不升版号**——老字段含义一个没动，只是多一个键。
+3. `aggregate::update_time_warning` 按源类型分三档：本地源说「没有目录接口可降级，缺的是条目自己的
+   时间字段」；在线源**逐字保持原措辞**；老批次没记这个字段时两种可能都写出来，不替它猜。
+4. `source_kind_of` **只认 `sourceKind` 这一个键**：键名写错不会报错，只会静默退回「老批次」那一档，
+   所以键名由单测钉住。
+
+默认必须给 `RemoteApi` 而不是 `LocalFile`：默认给本地源，`fixture` / `news` / `csv` 会继续误归因；
+默认给在线源，最坏只是某个本地源忘覆盖时少说一句，代价小得多。
+
+**被否掉的方案**：① 在 `aggregate` 里按 `platform()` / `api_label()` 的文案分支——文案改一次判据就
+静默失效，判据会长在措辞上；② 在聚合阶段嗅探「这批有没有请求过接口」——源类型是**跑批时**的事实，
+聚合阶段拿不到，只能由 `run.json` 带过来；③ 给老批次补一个默认值——那等于替它猜，正是这次要修的
+毛病；④ 顺手把在线源那句也改得更谨慎——不动，007 的现场仍然成立，改它等于把一件已修好的事重新
+变成待议。
+
+**影响与接线**：
+
+- 产物：`run.json` 多一个键；`summary.json` / `leaderboard.md` / 报告 / 证据一字不变，冻结产物不需要重跑。
+- 测试：`aggregate` 4 条（三档分流、在线源逐字不变、键名写错退回没记、空批不除零）、`audit` 1 条、
+  `assay-judge` 2 条（产物字符串与默认值）、`crates/core/tests/source_contract.rs` 第 11 条（逐源核对
+  声明，期望值写在 case 里，不由源自己反推）。定向复跑
+  `cargo nextest run -p assay-judge -p assay-core --all-features`：576 条通过、2 条跳过（含 D137 / D138
+  新增的 6 条）。
+- 四处注入都验过有牙（改完即还原，`git diff` 无残留）：`match` 恒取 `None`、键名写成 `source_kind`、
+  `audit` 写死 `remote-api`、`news` 改报 `RemoteApi`——四种都当场红。
+- `crates/judge/src/source.rs` 在 `.cargo/mutants.toml` 的 `examine_globs` 里，新增的默认实现与 `as_str`
+  会多出变异体，由上面那两条 judge 单测负责杀。
+- 事故记录：`docs/bugfix/013-local-source-warned-as-api-degradation.md`；`docs/ARCHITECTURE.md` 3.2 的
+  `run.json` 字段清单补 `sourceKind`。
+- `sourceKind` 不只给聚合那句警告用：开跑前守卫的归因见 D137，混源守卫的第二层比对见 D138。
+
+## D137 开跑前守卫按源类型归因：本地文件源同样拒跑，但不说「目录降级」
+
+**背景**：D136 之后，聚合阶段那句警告不再把本地源的「缺 `updateTime`」说成「目录接口降级」。同一类
+误归因在**更早一层**还有一处：`audit` 的开跑前守卫（`MIN_CATALOG_FOR_RATIO` /
+`MIN_UPDATE_TIME_RATIO`，出处 `docs/bugfix/007`）文案写死「目录降级：……出路：平台恢复后换了
+`--out` 重抓」。
+
+对本地文件源这句话两处都不成立：它们没有接口可降级，等平台恢复也无从谈起；而 `csv` 的 catalog
+模式不传 `--csv-time` 时 `update_time` 全空，目录 20 条以上直接被这道守卫**拒跑**——比聚合那句
+警告更重，它连产物都不让落。
+
+**决定**：
+
+1. 守卫的**判据不随源类型变**：覆盖率低于 90% 一律拒跑。它拦的是「滞后中位数与『超 90 天』会在
+   被削薄的样本上算」，这与源类型无关——本地源 30 条里 3 条带时间戳，中位滞后同样不代表这批数据。
+2. 变的只有成因与出路：在线源**逐字保持原措辞**（`目录降级` / `平台恢复后换了 --out 重抓`）；
+   本地源说「本地文件源缺时间字段……缺的是条目自己的时间字段（news 的 published_at、fixture 的
+   publishedAt、CSV 的 --csv-time 列）」，出路改成「补上时间字段再跑；这份数据本来就没有时间戳时
+   加 `--allow-thin-catalog`」。
+3. 措辞收进 `audit::thin_catalog_message` 一个函数，按 `SourceKind` 穷举分档。它与
+   `aggregate::update_time_warning` 是同一条分流的两处实现，两边都按 `SourceKind` 分。
+
+**被否掉的方案**：① 本地源只警告不拒跑——薄样本上的滞后指标照样不可信，放过去等于让一份
+「条数对、时效性对不准」的批次落盘，而那正是这道守卫存在的理由；② 在 `audit` 里按 `platform()`
+文案分支——与 D136 同一条理由，文案改一次判据就静默失效；③ 按源类型放宽 90% 这条线——阈值只在
+`checks.rs` 出现一次（不变量 10），为源类型开第二个阈值等于把一张表拆成两张。
+
+**影响与接线**：`AuditOptions.allow_thin_catalog` 的注释改成与源类型无关的表述；
+`docs/USER_GUIDE_ZH.md` 那节改标题并补本地源一段；事故记录并入 `docs/bugfix/013`（同一类误归因的
+第二处）。测试：`a_thin_local_catalog_is_refused_with_the_local_cause`（本地源拒跑且说对成因、
+不出现「目录降级」与「平台恢复」）与 `a_thin_online_catalog_still_says_degradation`（在线源措辞
+逐字不变）。
+
+## D138 混源守卫加比源类型：平台名对得上，源也得是同一类
+
+**背景**：`check_source_matches_run`（D83）只比 `run.json` 的 `platform` 与当前适配器的
+`platform()`。但 `fixture` / `csv` 的平台名是**运行时给的**——`CsvSource::open` 的 `platform` 参数、
+fixture 文件里的 `platform`——本地源完全可以叫成一个在线平台的名字。那时这道守卫等于没比，而它要
+拦的事（对方的「数据不存在」被原样存成证据、哈希照样对得上）照旧会发生。
+
+**决定**：守卫比两样，平台名之外再加 `sourceKind`（D136）；签名从 `platform: &str` 改成
+`client: &dyn CatalogSource`，两处调用（`audit` 续跑前、`evidence::capture`）跟着改。平台名不同
+仍然先拒——源类型那层是**追加**的，不是替掉原来那层。老批次没记 `sourceKind` 时只比平台名：
+没有记录比编一个更坏。
+
+**被否掉的方案**：① 只比源类型、不比平台名——浙江与 hzdata 同为 `remote-api`，照样会混源，那是
+这道守卫原本要拦的事；② 把「平台名 + 类型」拼成一个字符串去比——判据会长在一个没人维护的字符串
+上，两边各写一遍就会分叉。
+
+**影响与接线**：`docs/HANDOFF.md` 与 `docs/ARCHITECTURE.md` 3.2 的守卫描述同步；测试
+`mixing_a_local_source_into_an_online_batch_is_refused` / `the_same_kind_is_allowed` /
+`an_old_batch_without_source_kind_is_still_allowed` / `another_platform_is_still_refused` 四条。

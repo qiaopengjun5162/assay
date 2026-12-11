@@ -62,7 +62,8 @@
   「体检的表格」与「存证的快照」逐字同源。接口不给字段清单，声明取自样例表头
   （`DeclaredOrigin::SampleHeader`），schema 三项因此是重言式，报告按「样例级」口径写。
 - CSV 直连 + AI 选择器 + 前端引导（2026-12-08，D120「先 A 后 B」）：业务侧 `assay check --csv` 把
-  自己的表接进同一套判定内核——`csv_source.rs` 的 `CsvSource` 只实现那七个 `CatalogSource` 方法，
+  自己的表接进同一套判定内核——`csv_source.rs` 的 `CsvSource` 只实现那七个 `CatalogSource` 方法
+  （外加显式声明自己是本地文件源，见 D136），
   快照走 `raw_table` 的同一份编解码（不变量 15），`source_contract` 把它纳入逐源契约核对、
   `rows_from_raw(preview_raw())` 与 `rows()` 逐字节一致；两种语义 `table`（整份一个数据集）/
   `catalog`（每行一个数据集，`--csv-*` 列映射）。CSV 解析收成唯一一处 `parse_csv`（`invariants.toml`

@@ -123,7 +123,8 @@ pub fn capture_top(
 
     // 存证之前先确认「这批是本源的产物」：混源时对方的错误响应会被当成证据存下来，
     // 而且哈希完全对得上——它没有坏，只是不是我们以为的东西。
-    crate::audit::check_source_matches_run(out_dir, client.platform())?;
+    // 平台名与源类型都查（`check_source_matches_run`），本地源可以叫成在线平台的名字。
+    crate::audit::check_source_matches_run(out_dir, client)?;
 
     let root = Path::new(out_dir).join("evidence");
     fs::create_dir_all(&root)?;

@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "assay-gates"
-version = "0.2.28"
+version = "0.2.29"
 dependencies = [
  "sha2",
  "unicode-general-category",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "assay-judge"
-version = "0.2.28"
+version = "0.2.29"
 dependencies = [
  "serde",
  "serde_json",

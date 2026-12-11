@@ -315,13 +315,16 @@ check-doctest-selftest:
     bash scripts/check-doctest.sh --selftest
 
 # 提交材料的数字核对：SUBMISSION 里每个「值得核」的数字都要标注来源，
-# 能机核的当场比对（不一致退出码 1）。口径见 scripts/check-claims.py 顶部注释。
+# 能机核的当场比对（不一致退出码 1，缺产物退 2，两者绝不合并计数）。
+# 迁自 scripts/check-claims.py；四处「不许顺手写对」、真实树上死掉的三条路与
+# JSON 只走手写 `json_min` 的口径见 D139，判据本体在 crates/gates/src/claims.rs。
 check-claims:
-    python3 scripts/check-claims.py
+    cargo run -q -p assay-gates -- check-claims
 
-# 负向自测：改错一个数字必须红、少一个标注必须红、年份与代码块必须放过。
+# 负向自测：63 条样本逐行核对（真值取自原 python 实测），剥离等长 4 例，
+# glob 计数 22 行实测，空树必须退 2 而不是退 0。
 check-claims-selftest:
-    python3 scripts/check-claims.py --selftest
+    cargo run -q -p assay-gates -- check-claims --selftest
 
 # 头条数机核：README / 亮点页 / 边界表 / 三张 SVG 里那些「现在有多少」的数，
 # 必须等于当前产物的实测值。真源当场算（web/data.json、TopProofs.lean、Justfile

@@ -62,6 +62,11 @@ BUDGET_S: dict[str, int] = {
     # 术语门禁：同样走 assay-gates，实测 0.3s / 0.7s（扫 111 个 .rs + 4 份文档）。
     "check-terms-selftest": 10,
     "check-terms": 10,
+    # 材料数字门禁：63 条自测样本要现搭临时树，真树那趟要 glob 全仓并数证据 / 报告目录
+    # 的 1500 个文件。静止机器上直接跑 debug 二进制实测：真树 0.73s / selftest 0.19s，
+    # 原 python 是 1.4s / 0.15s——真树快一倍，selftest 慢 0.04s。下面量到的是 recipe 全程
+    # （just check 实测 1.0s / 0.4s），多出来的是 cargo run 的新鲜度检查那一下。
+    # 曾在并行负载下记过一组 2.7–3.5s / 1.5–1.8s 的「搬迁后变慢」，同条件复测不成立，已改写。
     "check-claims-selftest": 10,
     "check-claims": 10,
     # 真源当场算（扫 crates/**.rs 与 web/ 产物）：实测 0.28s / 0.08s，统一给 10s 下限。

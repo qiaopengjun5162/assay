@@ -9,7 +9,7 @@
 > `<!--claim: 文件#字段-->` 是机器核对——`just check-claims` 会拿来源重算一遍，
 > 对不上就退出码 1；`<!--claim-manual: 出处-->` 是一次性实测、没有落盘产物；
 > `<!--claim-skip: 理由-->` 不是我们的结果（引用别人的错例、HTTP 状态码）。
-> 规则见 `scripts/check-claims.py` 顶部。
+> 规则见 `crates/gates/src/claims.rs` 顶部。
 
 ## 一句话（2026-12-04 定稿）
 

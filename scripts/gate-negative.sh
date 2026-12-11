@@ -88,7 +88,7 @@ GATES=(
   "check-main-selftest|self|合入后核验自带 --selftest：十二组输入里十组必须红（cancelled / timed_out / failure / 排队 / 还在跑 / 没有 run / 没有判定 job / 新轮 cancelled / run 属于别的提交 / 快照坏），干净轮与判定 skipped 的文档轮不误杀"
   "check-terms-selftest|self|即 assay-gates check-terms --selftest（字符串里的词必抓 / 注释与 mod tests 放过 / 否定句放过 / 文档抓到且不误判）"
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
-  "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"
+  "check-claims-selftest|self|即 assay-gates check-claims --selftest（63 条样本逐字对上原 python 实测 / 剥离等长 4 例 / glob 计数 22 行 / 空树退 2 不退 0）"
   "check-claims|local|真材料里把一个数字改错一位，并删掉一条标注"
   "check-headline-selftest|self|即 check-headline.py --selftest：改错数 / 删锚点 / 空理由 / 等式破坏 / 缺产物五类反例"
   "check-headline|local|真 README 里添一句写错的定理数；删掉 ARCHITECTURE 的 headline-ok，旧值必须回红"
@@ -606,7 +606,7 @@ if t2 == t:
     raise SystemExit("替换没生效，样本不成立")
 p.write_text(t2, encoding="utf-8")
 PY
-  run_expect claim-wrong-number 1 "数字对不上" -- python3 scripts/check-claims.py
+  run_expect claim-wrong-number 1 "数字对不上" -- cargo run -q -p assay-gates -- check-claims
   restore docs/SUBMISSION.md
 
   protect docs/SUBMISSION.md
@@ -625,7 +625,7 @@ if n != 1:
     raise SystemExit("没找到证据条数的标注，样本不成立")
 p.write_text(t2, encoding="utf-8")
 PY
-  run_expect claim-no-marker 1 "没有标注" -- python3 scripts/check-claims.py
+  run_expect claim-no-marker 1 "没有标注" -- cargo run -q -p assay-gates -- check-claims
   restore docs/SUBMISSION.md
 
   # ⑮ 头条数：真 README 里新增一句写错的定理数（验通用单位词层在真文件上接了线），

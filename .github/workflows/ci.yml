@@ -93,6 +93,16 @@ jobs:
           cargo run -q -p assay-gates -- check-links
           python3 scripts/check-help-docs.py
 
+      # 提交材料里的每个数字都要有交代：能机核的当场从**入库产物**重算比对。
+      # 引用指向的是仓库里的 web/data.json、docs/ARTIFACT_FACTS.json、web/TopProofs.lean
+      # 与证据 / 报告目录，检出树就够跑，不需要先跑 just all（同下面「证据复核」的口径）。
+      # 缺产物退 2、数字对不上退 1，两个码不合并计数——「没跑」不许被读成「跑过且一致」。
+      # 迁自 scripts/check-claims.py，数值格式化（千分位 / :g / 平局取偶）的口径见 D139。
+      - name: 提交材料数字核对
+        run: |
+          cargo run -q -p assay-gates -- check-claims --selftest
+          cargo run -q -p assay-gates -- check-claims
+
       # 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。纯读文件、亚秒级。
       # 漏登记一个来源不会有任何报错——笔记照常写、别的门禁照常绿，只有复核方去点
       # 那个 URL 时才发现凭据不在。先自测（七类破坏都要红），再核真树。

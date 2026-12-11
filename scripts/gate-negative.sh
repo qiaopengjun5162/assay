@@ -72,6 +72,7 @@ GATES=(
   "task-graph-web|local|手改第一页的前端进度数字 / 整块换成手写"
   "check-proxy-parity|selftest|门禁自带 --selftest：14 组样本（1 干净 + 12 破坏 + 1 注释不误报），破坏组要按到：Referer / User-Agent / 根地址漂移、白名单漏端点、白名单过宽、读响应体、解码路径、用缓存、缺 Accept-Encoding identity、CORS 两处不一致、正则字面量里的 / 未转义、白名单拿拼了 base 的路径去测"
   "check-gate-doc|selftest|门禁自带 --selftest：标题数字 / 正文数字 / 漏列 / 幽灵名字 / 标题丢失五类破坏全红，干净样本与散文里的反引号不误判"
+  "check-links-selftest|self|即 assay-gates check-links --selftest（样本树 17 条报错逐字对上 / 24 条反例不误报 / Unicode 覆盖表两侧都有牙 / 空树不凭空判出文件）"
   "check-links|local|文档里插一条指向不存在文件的链接"
   "check-audit-sources|selftest|门禁自带 --selftest：清单有磁盘没有（缺失）/ 磁盘有清单没有（孤儿）/ 快照被改（哈希对不上）/ 清单被手改（digest 对不上）/ 笔记引了没登记的 URL / 豁免理由太短 / 登记了但没抓，七类破坏全红，干净样本不误杀"
   "check-style-selftest|self|即 check-style.py --selftest"
@@ -568,7 +569,7 @@ PY
   LOCAL_CASES+=("check-links")
   protect docs/ARCHITECTURE.md
   printf '\n[不存在](NOPE.md)\n' >> docs/ARCHITECTURE.md
-  run_expect links-dead 1 "1 条失效" -- python3 scripts/check-links.py
+  run_expect links-dead 1 "1 条失效" -- cargo run -q -p assay-gates -- check-links
   restore docs/ARCHITECTURE.md
 
   # ⑫ 真文档里插一个不存在的子命令（自测用的是假帮助，这里验的是真接线）

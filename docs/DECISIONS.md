@@ -138,6 +138,7 @@
 | D132 | 批次 2 收口：代理白名单对账搬进 `crates/gates/src/proxy.rs`，正则用手写小子集 | 有效 |
 | D133 | 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs` | 有效 |
 | D134 | 批次 3 第二子批：术语门禁搬进 `crates/gates/src/terms.rs`，词表第一次扫到自己 | 有效 |
+| D135 | 批次 3 第三子批：死链门禁搬进 `crates/gates/src/links.rs`，slug 判据第一次要靠 Unicode 版本表 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -4753,7 +4754,8 @@ Rust 绿）当场判死。理由：这条判据管的是文档里手写的项数
   顺手记一处自己的漏：搬完只刷了 `README` / `highlights` / `CAPABILITIES` 那一组由
   `check-headline` 机器核对的数，`AGENTS.md` 里那句 python 余量没有门禁看着，当场就过期了——
   解法不是记得更勤，是把它也换成「以命令输出为准」（见同一批改动）。
-- 批次 3 剩下六份（本批已完成其中一份，现余五份）：`check-links.py` / ~~`check-terms.py`~~
+- 批次 3 剩下六份（本批已完成其中一份，现余五份）：~~`check-links.py`~~（2026-12-11 由 D135 搬掉）
+  / ~~`check-terms.py`~~
   （2026-12-10 由 D134 搬掉）/ `check-claims.py` 一批，`check-headline.py` / `check-style.py` /
   `check-help-docs.py` 一批；排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
@@ -4864,6 +4866,138 @@ python 的 `def scan_all(root=ROOT)` 默认值在 **def 时绑定**，基准脚�
   `python3` 处数从 260 变 257，而净变化仍是 230 行 / 8 处。把会自己过期的断言写进决策条目
   等于埋一个坑，现测口径见 `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令。
   `just check` 里已有**七道**跑在 `crates/gates` 上（四道边界扫描 + 三道文档门禁）。对外口径仍
-  只允许写「`just web` 与这七道门禁不再需要仓库外解释器」。
-- 批次 3 剩下五份：`check-links.py` / `check-claims.py` 一批，`check-headline.py` /
-  `check-style.py` / `check-help-docs.py` 一批；排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+  只允许写「`just web` 与这七道门禁不再需要仓库外解释器」。**这条口径已被 D135 刷新**：现八道
+  （四道边界扫描 + 四道文档门禁）。
+- 批次 3 剩下五份（本批已完成其中一份，现余四份）：~~`check-links.py`~~（2026-12-11 由 D135 搬掉）
+  / `check-claims.py` 一批，`check-headline.py` / `check-style.py` / `check-help-docs.py` 一批；
+  排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D135 批次 3 第三子批：死链门禁搬进 `crates/gates/src/links.rs`，slug 判据第一次要靠 Unicode 版本表
+
+**背景**：`scripts/check-links.py`（321 行）管的是「改个文件名，读者点进去 404」——相对路径
+目标不存在，以及 `#锚点` 在本文件或目标 `.md` 里找不到对应标题。它是批次 3 里第一道判据落在
+**Unicode 字符属性**上的门禁：GitHub slug 的保留集是 `ch.isalnum() or unicodedata.category(ch)
+.startswith("M")`，而这正是 Rust std 里没有的东西。前几批对账的是「同一份文本两侧怎么切」，
+这一批对账的是「两侧认为什么算一个字母」。
+
+**决定**：新增 `crates/gates/src/links.rs`（2,074 行），子命令 `check-links`
+（默认 / `--root` / `--facts` / `--selftest`）。gates 从 13 文件 / 8,500 行 / 87 条单测 / 九个
+子命令长成 **14 文件 / 10,614 行 / 113 条单测 / 十个子命令**。门禁条数 **61 → 62**：
+`check-links` 本体是替换，多出来的是 `check-links-selftest`——这条不是凑数，理由见下。
+新增的直接依赖只有 `unicode-general-category` 1.1.0 一条（零子依赖，`cargo tree` 里它是叶子）。
+原脚本删除。
+
+**真实树上锚点这一层根本没跑**：实测 `113 个文件 / 227 条链接 / 0 条失效`，而 `](#...)` 形状的
+链接**一条都没有**，`slugs_of` 被调用 **0 次**（探针计数）。后果两条：① 真实树对账**证明不了**
+slug 层，那一层的对齐证据只能来自合成样本；② 所以 `--selftest` 必须自己占一条门禁——真实树
+全绿而 slug 层写错，在这道门禁上是能同时发生的。自测拿一棵 9 文件 / 41 链接的样本树把 slug 层
+逐字钉住（17 条报错 + 24 条反例）。
+
+**Unicode 判据：三条路里选了最长的那条**（下面每个数都是穷举 1,112,064 个码点实测）：
+
+| 方案 | 与基准（CPython 3.15.2 / unidata 17.0.0）的实测差 | 结论 |
+|---|---|---|
+| `char::is_alphanumeric()`，零依赖 | 单向多留 **14,343** 个码点（python 侧 0 个）：Cn 12,848 / Mn 927 / Mc 438 / So 130；且整层换成它会把组合标记整个丢掉 | 否。多留 = slug 变长；丢标记更坏——`e`＋`U+0301` 与 `e` 塌缩成同一 slug，是**假绿** |
+| 只用 crate 表（16.0.0），不补覆盖段 | 少判 LN **4,657** / M **42** 个码点，合成 **34 段**（全是 17.0 新增块：Sidetic、Tolong Siki、Beria Erfe，光 U+323B0.. 一段就 4,298 个） | 否 |
+| crate 表 + `ALNUM_HOLES`（26 段）/ `MARK_HOLES`（8 段） | `py_isalnum` 与 `is_mark` 对基准**双向 0 反例**；顺带一条：基准上 `isalnum ≡ 类别首字母 ∈ LN` 也是 0 反例（两条式子逐字同构，不是近似） | ✅ 采用 |
+
+覆盖表此刻是**保险而不是补漏**：真实树 113 个 md 的 2,005 个不同码点里没有一个落进那 34 段
+（实测）。它防的是将来有人拿 17.0 新字写标题；那时不补表只会多报红（把能点的锚点判死），
+不会假绿。方向性由 `override_table_is_one_directional` 钉住——表只往「多保留」一侧加，
+将来 crate 升到 17.0 这些行变冗余而不会变错。
+
+**版本这一列不能假装对齐**：`UNICODE_VERSION` 实测 16.0.0，而 CPython 的 `unidata_version`
+随解释器变（本机 3.15.2 = 17.0.0，CI runner 自带 3.12 = 15.0）。`--facts` 的 `UNICODE` 行因此
+是**刻意保留的已知差异行**，comparer 把它折成哨兵。这条要说死：对账证明的是「除 Unicode 表
+版本外两侧逐字相同」，不是「判据与版本无关」。把行为钉住的是 selftest 那张表——它记的是移植
+时点的基准行为，不随跑它的机器上装的是哪个 python 变。
+
+**三处必须照搬、不许「顺手写对」**（细节在模块头，这里只记后果）：① 反向引用的定界符要
+**从长往短**试——` ```a`` `（三开二闭）匹配的是整段吃掉，不是「留一个反引号」；② `<!-- -->`
+换成等长空格时把 `\n` 一起吞，于是跨行注释让后续标题行号整体前移：全树 70 处注释里有 **6 处
+跨行**、全在 `docs/PITCH.md`，所以这道门禁报出的行号本来就是塌缩后的坐标，「修好它」等于换掉
+227 条链接的坐标定义；③ `resolve_target` 的 `startswith("#")` 分支在生产路径上是死代码
+（`check` 提前 continue 了），分支要留着，但**不许**把那个提前分支合并进去——合并后纯锚点改走
+`partition("#")`，报错文案会从「本文件没有锚点」变成「目标文件里没有锚点」。
+
+**对账（四层，0 项差异）**：
+
+| 层 | 比什么 | 实测 |
+|---|---|---|
+| ① 真实树 | 结论 + `--facts` 逐条 | 两侧都退 0；**229 行 facts 只有 `UNICODE` 一行不同**，其余逐字相同 |
+| ② 样本树 | 直接 import `.workbuddy/links-selftree.py` 取 `FILES`（**不重抄场景**），两侧跑同一棵 | 结论同（9 / 41 / 17，退 1）；facts **73 行**逐字同 |
+| ③ 手搭 13 棵 | 仓库外 `/abs` 分支、`_split_target` 三形状、引用定义 + HTML 锚点、目录斜杠与 `.`/`..`、查询串与多重井号、去重第三四次与空 slug 标题、另一种围栏、坏字节、CRLF / 无结尾换行 / 空文件 / BOM、大写后缀与反斜杠、百分号编码与非 ASCII 名、图片同行去重、零链接树 | 13 棵 × {结论、facts} 全部逐字同 |
+| ④ 空树形状 | 空目录 / 不存在的根：只核对「python 退 0、Rust 退 2」这一差异本身 | 形状符合预期（不比 stdout） |
+
+外加 `assay-gates check-links --selftest` 一条：python 侧没有 selftest，所以第四层不比输出、
+只比退出码形状。基准原文由 `py_restore.py` 从 PIN 提交 `cc4d0eca` 复原（脚本删了 harness 仍能
+重放）；baseline 每次都用原版 `check()` 的返回值自检 `(files, total, warns)`，抄错的 harness
+只会自己红。坏字节那一路另有一处前置实测：`String::from_utf8_lossy` 与 python
+`errors="replace"` 对 9 组非法序列（截断的多字节、overlong、代理区、超 `0x10FFFF`）给出的
+U+FFFD 个数逐字相同，所以这个形状可以放心进表。
+
+**harness 有没有牙，是拿注入测的**（D134 那条纪律的第二次执行）：往 Rust 侧注入六个错实现，
+每个都跑满 selftest / 单测 / 对账三层再还原。
+
+| 注入 | selftest | 单测 | 对账 |
+|---|---|---|---|
+| 注释保留换行（「顺手修对」） | 红 | 红 | 红（4 项差异） |
+| 定界符改成从短往长 | 红 | 红 | 红（3 项） |
+| slug 去重后缀删掉 | 红 | 红 | 红（5 项） |
+| 只删 `ALNUM_HOLES` | 红 | 红 | 红（3 项） |
+| 只删 `MARK_HOLES` | 红 | 红 | 红（3 项） |
+| `py_isalnum` 换成 `char::is_alphanumeric()` | 首跑**绿** | 红 | 首跑**绿** |
+
+最后一行是本轮真正的发现。注入版与正确版在**当时全部样本字符**上判得一样，原因是包含关系
+单向：`基准的 LN ≡ crate 表 + 覆盖段 ⊆ std 的 alnum`，python 侧一个都不多（实测 `only_python = 0`），
+而样本里没有一个字符落进 std 多出来的那 14,343 个里。补一条 `U+208F` 的标题（两张表与基准 python
+都当它未分配，只有 `char::is_alphanumeric()` 认它是字母数字）进样本树，这个注入才在三层同时红。
+**「零依赖那条路更差」不能只靠穷举计数断言，还得让判据在门禁自己的样本上留下一格证据**；
+没有那个字符，把整层 Unicode 判据删掉在 `just check-links-selftest` 与对账上都看不见。
+
+**刻意不同（四条）**：① 读盘失败、根不存在、根里一个 `.md` 都没有，都退 **2**；python 后两种
+退 0（当成「0 条失效，通过」）。沿 D130–D132 的立场：`--root` 写错不该冒充检查通过。
+② `target == "#"` 在 python 侧提前 `continue` 不留痕，Rust 侧替它记一行 `hash` 事实——判定不变，
+只是让 facts 表能证明扫描器读到了那一行（零命中的门禁最容易被空扫描蒙过去）。③ `--facts` 多一
+条 `UNICODE` 行。④ 新增 `--selftest` 层。除此之外两侧任何差异都算移植 bug。
+
+**被否掉的方案**：① 上表第一行的零依赖近似；② 把两张覆盖段标成「crate 升级后就删」的 TODO
+——留着不会变错（只往多保留一侧加），删了才会，所以它不是债；③ 引 `regex` 或 Markdown 解析器
+（同 D131–D134，这批缺的不是引擎而是「什么算一个字符」的语义）；④ slug 换成现成的 `slug` crate
+——那是对 GitHub 算法的第三方复刻，而本批的基准是那份 python 实现，换它等于同时改判据和改基准；
+⑤ 让对账把 `UNICODE` 行也判成差异——那会让 harness 在 CI 的 python 3.12 上永久红，红久了就没人看。
+
+**影响与接线**：
+
+- 删 `scripts/check-links.py`。`Justfile` 里 `check-links` 改 `cargo run -q -p assay-gates`
+  （**recipe 名不变**），并新增 `check-links-selftest`。因为门禁从 61 条变 62 条，
+  `check-gate-doc` 的标题与正文项数、`ARCHITECTURE` 5a 表，以及 `README` / `highlights`
+  （md 与 svg）/ `DEMO_DAY_CARD_ZH` / `QA_POSITIONING_ZH` / 一篇 audit 笔记里抄过门禁数的地方
+  一并刷；工作区测试数 1,677 → **1,703**（+25 条 links 单测、+1 条 strip 单测）。
+- CI「文档死链与选项漂移」step 拆成 selftest + check 两条 cargo run（同一步里的
+  `check-help-docs` 仍是 python）。`gate-timing.py` 加 `check-links-selftest`（10 s 预算）。
+  `check-local.sh` 的 ALLOW 加一条。`gate-negative.sh` **保留** `check-links|local`
+  （真接线的现场证据：文档里插一条指向不存在文件的链接）并新增 `check-links-selftest|self`，
+  与 `check-style` / `check-help-docs` 的双登记同形。
+- `invariants.toml` 不变量 17：`gates` 加 `check-links`；`witness` 加
+  `links.rs::the_cli_selftest_passes` 与 `links.rs::override_table_is_one_directional`
+  （选后者是因为要守的正是「后人把覆盖表当冗余删掉」这一件事）；`unique` 加 `fn find_seq(` /
+  `fn skip_spaces(`，而 `starts_with` / `contains` **刻意不进**——`boundary.rs` 与 `proxy.rs`
+  各有一条同名、带下标参数的本地件，纳管它们不是这张表的职责，加进去只会红。
+- 码点下标这一层收进 `strip.rs`：python 的 `find` 与切片按**码点**、Rust 的 `&str` 按**字节**，
+  文档里全是中文，混用会静默切错一格（或 panic 在字符中间）。`find_seq` / `starts_with` /
+  `contains` / `skip_spaces` 四条建在同一件 `match_token` 上，字面比对只有一处，由单测
+  `the_index_layer_counts_codepoints_not_bytes` 钉住。
+- 活指针：`docs/WRITING_STYLE_ZH.md`、`docs/ENGINEERING_LESSONS_ZH.md`（排除表的证据行改指
+  `links.rs` 的 `EXCLUDE_DIR_NAMES` / `EXCLUDE_DIR_PREFIXES`）、`docs/ARCHITECTURE.md` 5a、
+  `docs/PYTHON_PORT_PLAN_ZH.md`、`PROGRESS.md`、`docs/CAPABILITIES_ZH.md`、`AGENTS.md` 不变量 17。
+- 本批**净减 1 个 `.py` / 320 行**（脚本 321 行，`gate-timing.py` 补一行预算注释），
+  `scripts/`、`Justfile`、workflows 里 `python3` **净减 5 处**（Justfile −1、ci.yml −1、
+  `gate-negative.sh` −1、被删脚本 −2）。绝对数仍刻意不记，理由见 D134。跑在 `crates/gates`
+  上的门禁从七道变**八道**，对外口径相应变为「`just web` 与这八道门禁不再需要仓库外解释器」。
+- 依赖代价实测：`cargo deny check`（带代理）1.6 s，四项 ok；`cargo build --release -p assay-gates`
+  冷编译 8.85 s → 9.38 s；产物 747,072 → 885,152 字节（+138,080 / +18.5%）。**门禁二进制的体积
+  不在任何产品预算里**（首屏另有 `web-budget` 守），记这三个数是为了下一次加依赖时有对比基准。
+- 批次 3 剩下四份：`check-claims.py`（下一子批，523 行）与 `check-audit-sources.py` 共用
+  「JSON 怎么读」的口径决定，那份决定没定之前两边都不动；`check-headline.py` / `check-style.py` /
+  `check-help-docs.py` 一批。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。

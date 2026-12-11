@@ -1085,7 +1085,7 @@ mode，一律按 `100644` 建，于是 `check-mutants.sh` 落库后失去可执�
 **防复发：** 任何“0 个文件 / 0 条命中”的结果都要当成可疑，先确认扫描范围，再当成通过。
 
 **证据：** `scripts/check-invariants.sh` 第 87 行 `if "target" in p.parts`；
-`scripts/check-links.py` 的排除表含 `target`、`vendor` 与 `out-` 前缀。
+`crates/gates/src/links.rs` 的排除表（`EXCLUDE_DIR_NAMES` / `EXCLUDE_DIR_PREFIXES`）含 `target`、`vendor` 与 `out-` 前缀。
 
 ### 结论能复现，输入不能复现：只把产物入库，等于只保住了一半
 

@@ -146,8 +146,8 @@
     Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
     `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
     代理白名单对账、`decisions-index` 决策索引与 `check-gate-doc` 门禁全表、`check-terms`
-    对外术语，见 D129 与其后续
-    D130 / D131 / D132 / D133 / D134；拼接本身的动机见 D119）。
+    对外术语、`check-links` 死链与锚点，见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
@@ -158,6 +158,9 @@
     完整报告（行号、规则分组序、建议文案）才看得出分叉。
     但**造了变异树也不等于有牙**：D134 那边真实树 + 19 棵变异树 + 自测，对一个「取最早边界」
     的错实现全部放过。收口前拿一个故意写错的实现跑一遍自己的对账，红不了就是表格没用。
+    判据落在**字符属性**上时还多一条：样本字符必须落在两侧判据的**差集**里。差集往往是单向的
+    （D135：std 的 `is_alphanumeric()` 比基准多认 14,343 个码点，一个都不少），随机挑几个中文
+    字符两侧照判一样，删掉整层判据也全绿——得专门塞一条「只有错的那侧会认」的码点进样本。
     架构那道不引 `toml` crate：读 `Cargo.toml` 走 `crates/gates/src/toml_min.rs`，它只支持所需子集，
     读到没实现的写法一律退 2。扩展它要同时补单测——解析漏一种写法，方向检查只会少几条边，不会报错。
     代理那道同理不引 `regex`：白名单是 JS 正则字面量，匹配器是 `crates/gates/src/proxy.rs` 里
@@ -185,9 +188,10 @@
 - `crates/web` 只 GET 静态文件。新增前端字段时同步 `export.rs` 与 `model.rs`。
 - `crates/api` 依赖 core，反向不成立。它对外**只读**；唯一的写路径是 `ingest` CLI，
   不监听端口——写库只需要一个人，查询才需要服务。
-- `crates/gates` 谁都不依赖（只用 workspace 已有的 `sha2`）。它是构建期工具，要看口径就读
-  产物（`summary.json` / `data.json`），不许 import `core` 里的常量——一旦能 import，
-  「口径只有一处实现」就会被第二个消费方稀释。
+- `crates/gates` 谁都不依赖（用 workspace 已有的 `sha2`，外加 `unicode-general-category`——
+  死链门禁算 GitHub slug 要按 Unicode 码点类别判保留集，std 没有这个谓词，见 D135）。
+  它是构建期工具，要看口径就读产物（`summary.json` / `data.json`），不许 import `core` 里的常量——
+  一旦能 import，「口径只有一处实现」就会被第二个消费方稀释。
 
 ## 常用验证
 

@@ -162,11 +162,11 @@ pub(crate) fn sha16(text: &str) -> String {
     out
 }
 
-// ── 手写扫描的三个最小件 ────────────────────────────────────────────────
+// ── 手写扫描的最小件 ─────────────────────────────────────────────────────
 //
 // 为什么不引 `regex`：见 `Cargo.toml` 的依赖注释与 D129。而一旦自己扫源码，
 // 「什么算词字符」就是一个判据：它决定 `\bmod tests` 抓不抓得到 `amod tests`。
-// 这种判据写两份就会分叉（D30 / D58 的同一个形状），所以整个 crate 只有下面这三条。
+// 这种判据写两份就会分叉（D30 / D58 的同一个形状），所以整个 crate 只有下面这一族。
 
 /// 词字符。python 的 `\b` / `\w` 对 `str` 按 Unicode 判，所以这里用 `is_alphanumeric()`
 /// 而不是 `is_ascii_alphanumeric()`——换成 ASCII 版会让中文注释紧邻的 token 被判成有边界。
@@ -192,6 +192,43 @@ pub(crate) fn match_token(code: &[char], at: usize, token: &str) -> Option<usize
         i += 1;
     }
     Some(i)
+}
+
+// 下面三条全部建在 `match_token` 上，不是四份并列的实现：字面串的比对只有一处。
+//
+// 为什么需要这一族而不是直接用 `&str` 的方法：python 的 `str.find` 与切片下标都按**码点**走，
+// Rust 的 `&str` 按字节。文档里全是中文，拿字节下标去切一个由 `chars()` 数出来的位置，
+// 要么 panic 在字符中间，要么静默切错一格。
+
+/// `hay.find(needle)`，从 `from` 起，返回**码点**下标。
+pub(crate) fn find_seq(hay: &[char], needle: &str, from: usize) -> Option<usize> {
+    let n = needle.chars().count();
+    if n == 0 || from + n > hay.len() {
+        return None;
+    }
+    (from..=hay.len() - n).find(|&i| match_token(hay, i, needle).is_some())
+}
+
+/// `hay.startswith(needle)`，按码点。
+pub(crate) fn starts_with(hay: &[char], needle: &str) -> bool {
+    match_token(hay, 0, needle).is_some()
+}
+
+/// `needle in hay`，按码点。
+pub(crate) fn contains(hay: &[char], needle: &str) -> bool {
+    find_seq(hay, needle, 0).is_some()
+}
+
+/// python 口径的 `\s*`：跳掉零个或多个空白（含 `\x1c-\x1f`），返回之后的下标。
+///
+/// 与上面的 [`skip_ws`] **不是同一个判据**：那条扫的是 Rust / JS 源码，用的是
+/// `char::is_whitespace()`；这条扫文档文本，要跟上 CPython `re` 的 `\s`。合并成一条会让
+/// `\x1c` 从源码侧凭空变成空白。
+pub(crate) fn skip_spaces(line: &[char], mut i: usize) -> usize {
+    while line.get(i).is_some_and(|c| crate::pyscan::is_py_space(*c)) {
+        i += 1;
+    }
+    i
 }
 
 #[cfg(test)]
@@ -293,5 +330,24 @@ mod tests {
             vec!["src/a/c.rs", "src/a.rs", "src/b.rs"],
             "按组件比时 `a/` 排在 `a.rs` 之前（`a` < `a.rs`）——实测 python 的 Path 排序就是这个序"
         );
+    }
+
+    /// 这一族数的是**码点**，不是字节：`&str` 的方法按字节，而 `chars()` 数出来的下标按码点，
+    /// 两者混用会在中文文档里静默切错一格（或 panic 在字符中间）。
+    #[test]
+    fn the_index_layer_counts_codepoints_not_bytes() {
+        let line: Vec<char> = "前缀死链".chars().collect(); // 每字 3 字节、1 个码点
+        assert_eq!(find_seq(&line, "死链", 0), Some(2));
+        assert_eq!(find_seq(&line, "死链", 3), None);
+        assert!(starts_with(&line, "前缀"));
+        assert!(!starts_with(&line, "死链"));
+        assert!(contains(&line, "链"));
+        assert!(!contains(&line, "不存在"));
+        // 空 needle：python 的 `find("")` 给 0，这里一律给 None——调用方不该拿空串来比。
+        assert_eq!(find_seq(&line, "", 0), None);
+        // `skip_spaces` 跟 CPython 的 `\s`：`\x1c` 算空白；`skip_ws` 扫源码，不算。
+        let odd: Vec<char> = "\u{1c} 标题".chars().collect();
+        assert_eq!(skip_spaces(&odd, 0), 2);
+        assert_eq!(skip_ws(&odd, 0), 0);
     }
 }

@@ -33,9 +33,9 @@
 > 5,669 → 5,672、数据接口 6,488 → 6,491、教育科技 794 → 796、文化休闲 547 → 548。
 > **引用数字必须带时点。**
 >
-> 2026-12-11 复核（第四节、第五节末的小节）：目录层换两种 `sort` 各扫一遍，`totalCount` 恒
+> 2026-12-11 复核（第四节、第五节末的小节）：目录层用两种 `sort` 扫了五遍，`totalCount` 恒
 > **10,764**；详情层另取 2 条产品。复核**改掉了第四节「`datasetId` 42.9% 为空」那句**（别再引
-> 6,147），并发现**逐页扫会重复也会漏条**——单次全量扫不是全集。
+> 6,147），并发现**逐页扫可能重复、可能漏条**——单次全量扫**不保证**是全集（判据见第四节）。
 
 ## 一、一句话
 
@@ -144,13 +144,17 @@ body 是 JSON 字符串、却要用 form 的 Content-Type——页面自己的 `
 - **`pageSize` 被硬限为 10**：50 / 100 / 200 / 500 / 1000 / 5000 全部返回 10 条、字节数与
   `pageSize=10` 完全相同。**全量 10,768 条要 1,077 次请求。**
 - **翻页正常，但并列值上顺序不稳定**：`pageNum=1077` 返回 8 条（最后一页），`1078` 越界返回
-  `content: []` 且 `code=200`。**同一条会出现在相邻两页，另一条会被跳过**——
-  2026-12-11 实测 `openDate:asc` 扫 10,764 行、去重后 **10,762**（`AC5002015039` 在第 14/15 页、
-  `AC5002015025` 在第 16/17 页各出现两次，两行除页号外逐字段相同）；换 `updateDate:asc`
-  再扫一遍同样 10,764 行、去重后 **10,759**；两次的**并集才等于 `totalCount` 10,764**
-  （第一次独有 5 条、第二次独有 2 条）。机制是 `openDate` 大量并列（同一 epoch 几十条），
-  并列内顺序每次请求都可能不同。**接这个源不能假设一次全量扫就是全集**：
-  要么取多次扫描的并集，要么按 `datasetId` 逐条补。
+  `content: []` 且 `code=200`。**同一条会出现在相邻两页，另一条会被跳过**——机制是 `openDate`
+  大量并列（同一 epoch 几十条），并列内顺序每次请求都可能不同。2026-12-11 五次全量扫，**行数
+  每次都是 10,764、始终等于 `totalCount`**，去重后分别是 **10,762**（`openDate:asc`，
+  `AC5002015039` 在第 14/15 页、`AC5002015025` 在第 16/17 页各出现两次，两行除页号外逐字段
+  相同）、**10,764**（同 `sort` 复跑，无重复）、**10,763**（再复跑，1 条重复）、**10,759**
+  （`updateDate:asc`，5 条重复）、**10,762**（第十四节那段脚本原样再跑一次，又是 2 条重复）。
+  `openDate:asc` 那遍与 `updateDate:asc` 那遍逐条比过：**有重复就有漏条**——前者漏的正是
+  后者独有的那 2 条，反过来后者漏的是前者独有的 5 条，两次**并集才等于 10,764**。
+  **它是偶发的、重复条数不定（0 / 1 / 2 / 5）**，所以判据不是「必须扫两遍」，而是
+  **扫完必须校验「行数 == `totalCount` 且去重数 == 行数」**：行数对得上证明不了集合完整
+  （五次行数全对），去重数小于行数就说明有重复、也就有漏条，得重扫或取并集。
 - **`sort` 只认 `<字段>:<asc|desc>`**：`openDate:desc` / `openDate:asc` / `updateDate:desc` /
   `updateDate:asc` 都可用；写不存在的字段或不带冒号（`openDate:descending`）→
   **`{"code":200,"data":null}`（24 字节），不报错、静默返回空**。
@@ -566,4 +570,55 @@ curl -sS -o /dev/null -w '%{http_code} %{size_download} %{content_type}\n' \
 #      到达时立刻发 `Network.getResponseBody`**——晚一步 body 会被驱逐，取不到。
 #   要看的三个地址：`/zq/api/data_set/{id}/`（`sample_data` 与 `open_list_fields` 都在
 #   这份响应里）、`/zq/api/data_set_senior_preview/`、`/zq/api/data_set/{id}/evaluate/`。
+```
+
+全量扫 + 完整性校验（第四节那批计数就是这么来的）。两条硬约束：**响应会随机截断**（第六节）
+→ 每页重试并校验「JSON 能解析 + `content` 是 list + 非末页条数 10」；**并列排序键顺序不稳定**
+（第四节）→ 同一条可能出现在相邻两页、另一条被跳过，而**行数仍然等于 `totalCount`**，
+所以判据是**去重数必须等于行数**，不等就重扫或换 `sort` 取并集。
+
+```bash
+python3 - <<'PY'
+import json, time, urllib.request
+
+URL = "https://data.sh.gov.cn/interface/idmp-api/gateway/portal/resource/es-search"
+H = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Referer": "https://data.sh.gov.cn/view/data-resource/index.html",
+    "User-Agent": "Mozilla/5.0",
+}
+BODY = (
+    '{"appScenarios":"","dataDomain":"","datasetKeyword":"","fieldListKeyword":"",'
+    '"openResType":"","openType":"","orgId":"","pageNum":%d,"pageSize":10,'
+    '"generalScore":"","resourceKeyword":"","sort":"%s","isHighQuality":""}'
+)
+
+
+def page(n, sort):
+    for i in range(6):
+        try:
+            req = urllib.request.Request(
+                URL, data=(BODY % (n, sort)).encode(), method="POST", headers=H
+            )
+            d = json.loads(urllib.request.urlopen(req, timeout=40).read())["data"]
+            if not isinstance(d.get("content"), list):
+                raise ValueError("content 不是 list")
+            return d
+        except Exception:
+            time.sleep(0.4 * (i + 1))
+    raise SystemExit(f"第 {n} 页重试 6 次仍失败")
+
+
+sort = "openDate:asc"  # 换成 updateDate:asc 再跑一遍，比两次去重后的集合
+first = page(1, sort)
+total, pages = first["totalCount"], (first["totalCount"] + 9) // 10
+ids = []
+for n in range(1, pages + 1):
+    rows = first["content"] if n == 1 else page(n, sort)["content"]
+    if n < pages and len(rows) != 10:
+        rows = page(n, sort)["content"]
+    ids += [r["datasetId"] for r in rows]
+print(f"sort={sort} totalCount={total} 行={len(ids)} 去重={len(set(ids))}")
+print("完整" if len(set(ids)) == len(ids) == total else "有重复或漏条：重扫，或换 sort 取并集")
+PY
 ```

@@ -104,7 +104,9 @@ const EXTERNAL_SCHEMES: [&str; 8] = [
 // ── python 语义的最小件 ────────────────────────────────────────────────
 
 /// `unicodedata.category(ch)`：两字母缩写。crate 的 `abbreviation()` 给的是同一份表。
-fn category_abbr(c: char) -> &'static str {
+///
+/// `claims.rs` 的 `isalpha` 与 Nd 兜底也调这一条：整 crate 只允许有一处在读 Unicode 类别表。
+pub(crate) fn category_abbr(c: char) -> &'static str {
     get_general_category(c).abbreviation()
 }
 
@@ -1459,7 +1461,7 @@ const EXPECTED_SELFTREE: [&str; 17] = [
 /// python 的 `resolve()` 是 `strict=False`：路径不存在也照样返回一个绝对路径。Rust 的
 /// `canonicalize` 会失败，所以失败时退回词法补全 —— 目的不是「更宽容」，而是让根目录写错时
 /// 报出的是「一个 .md 都没找到」，而不是「这个路径不存在」这种把判据和环境混在一起的话。
-fn resolve_root(raw: &Path) -> String {
+pub(crate) fn resolve_root(raw: &Path) -> String {
     if let Ok(p) = raw.canonicalize() {
         return p.to_string_lossy().into_owned();
     }

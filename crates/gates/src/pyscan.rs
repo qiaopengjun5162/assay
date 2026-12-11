@@ -53,6 +53,36 @@ pub(crate) fn py_splitlines(text: &str) -> Vec<&str> {
     out
 }
 
+/// `str.splitlines(keepends=True)`：边界集合与 [`py_splitlines`] 完全相同，但**保留**终止符。
+///
+/// `check-claims.py` 的 `strip_code` 用的是这一版，而它算行号用的是 `body.count("\n")`——
+/// 同一个脚本里两套「行」的口径同时在场：含 `\f` 的文档里，`strip_code` 会把 `\f` 连同
+/// 它所在行的尾部一起换成空格（因为 `raw.endswith("\n")` 为假），而行号一点也不知道这件事。
+/// 照搬不修，理由见 D139；单独拆出这一条而不是给 `py_splitlines` 加开关，是因为两者的
+/// 返回元素长度不同（一个含终止符一个不含），合成一个函数就会有人传错参数。
+pub(crate) fn py_splitlines_keepends(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut it = text.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        let mut end = i + c.len_utf8();
+        if c == '\r' {
+            if let Some(&(j, '\n')) = it.peek() {
+                it.next();
+                end = j + '\n'.len_utf8();
+            }
+        }
+        if is_line_break(c) {
+            out.push(&text[start..end]);
+            start = end;
+        }
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
 /// `str.strip()` / `str.rstrip()`：只按 `is_py_space` 判空白。
 pub(crate) fn py_strip(s: &str) -> &str {
     let start = s
@@ -184,6 +214,20 @@ mod tests {
         assert_eq!(py_splitlines("\n"), vec![""]);
         // 只有 splitlines 认这些边界；re.M 的 ^ 只认 \n（见 is_line_start）。
         assert_eq!(py_splitlines("a\u{c}b\u{2028}c"), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn keepends_keeps_the_terminator_itself() {
+        assert_eq!(py_splitlines_keepends("a\nb\n"), vec!["a\n", "b\n"]);
+        assert_eq!(py_splitlines_keepends("a\r\nb"), vec!["a\r\n", "b"]);
+        assert_eq!(
+            py_splitlines_keepends("a\u{c}b\u{2028}"),
+            vec!["a\u{c}", "b\u{2028}"]
+        );
+        assert_eq!(py_splitlines_keepends(""), Vec::<&str>::new());
+        // 两版的元素拼回去必须等于原文：否则 `strip_code` 的等长替换就无从校验。
+        let s = "a\u{c}b\u{2028}c\r\nd\ne";
+        assert_eq!(py_splitlines_keepends(s).concat(), s);
     }
 
     #[test]

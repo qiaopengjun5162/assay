@@ -230,7 +230,7 @@
 已完成（2026-12-05 · 可核对性建设：每个数字有出处、每条边界写清、空批次不装绿）：
 
 - **数字自带出处**：`docs/SUBMISSION.md` 里 29 个数字加了机器可核标注，
-  形如 `<!--claim: web/data.json#summary.audited-->`。`scripts/check-claims.py` 每次
+  形如 `<!--claim: web/data.json#summary.audited-->`。`crates/gates/src/claims.rs` 每次
   `just check` 重算一遍，正文写 24,321 而来源是 24,397 就红。三种标注分工：
   机核 / 一次性实测（`claim-manual`）/ 不是我方的结果（`claim-skip`）。
   引用语法六种：`path#字段`、`a#k / b#k %`、`count:glob`、`dircount:glob`、
@@ -620,7 +620,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 证据包 / 哈希 | `crates/core/src/evidence.rs` |
 | 聚合 / 数据集目录 / 滞后天数 | `crates/core/src/aggregate.rs` |
 | 检查项（GB/T 36344 十项） | `crates/judge/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
-| 正文数字的出处 | `scripts/check-claims.py`（标注就在 `docs/SUBMISSION.md` 正文里） |
+| 正文数字的出处 | `crates/gates/src/claims.rs`（`just check-claims`，标注就在 `docs/SUBMISSION.md` 正文里；数值格式化与「JSON 怎么读」的口径见 D139） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
 | 术语 / 中文写作门禁 | `crates/gates/src/terms.rs`（`just check-terms`）、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
 | 文档死链与锚点 | `crates/gates/src/links.rs`（`just check-links`，slug 口径与排除表见模块头，取舍见 D135） |

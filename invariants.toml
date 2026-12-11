@@ -226,8 +226,8 @@ witness = ["proxy/src/index.js", "crates/gates/src/proxy.rs"]
 id = 17
 title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
 kind = "auto"
-# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs / terms.rs / links.rs 顶部
-# 钉着迁移前的实测值，
+# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs / terms.rs / links.rs
+# / claims.rs 顶部钉着迁移前的实测值，
 # assay-gates 的单测与 `--selftest` 钉住行为，web-budget 按「css 计数 == 1」拦住
 # 「钩子被删」与「静默回到旧口径」。
 # 指纹算法只允许一份：搬第二步骤时若顺手抄一份，两个号会各自稳当地变，没人报错。
@@ -248,6 +248,10 @@ kind = "auto"
 # 而 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（`\r` 留在行尾、
 # `\x1c-\x1f` 不算空白）。每个模块自己补一份，五道文档门禁就会对同一份 Markdown 给出
 # 不同的「这一行是第几行」，而它们比的是结论集合，看不出这种分叉。
+# json_min 是同一族的第六层（D139）：gates 里现存的 TOML 读法是 toml_min，而提交材料的引用
+# 指向 .json 产物。为了「不引 serde_json」这条边界（依赖表 13 个 crate 没动），JSON 只能手写一份。
+# 手写就必须钉住「只有一份」：`f"{v:g}"`、千分位、平局取偶这三条打印是**判据本体**，
+# 抄第二份会让同一份产物在两道门禁里打出两个数，而它们各自都能全绿。
 gates = [
   "test",
   "check-arch",
@@ -256,6 +260,7 @@ gates = [
   "check-gate-doc",
   "check-terms",
   "check-links",
+  "check-claims",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -270,6 +275,9 @@ witness = [
   "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
   "crates/gates/src/links.rs::the_cli_selftest_passes",
   "crates/gates/src/links.rs::override_table_is_one_directional",
+  "crates/gates/src/claims.rs::the_cli_selftest_passes",
+  "crates/gates/src/claims.rs::expected_text_three_print_paths",
+  "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
   "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
@@ -290,4 +298,11 @@ unique = [
   "fn py_split(",
   "fn is_py_digit(",
   "fn normalize_newlines(",
+  # JSON 的读法与三条打印各只允许一份（理由见上面 json_min 那段注释）。
+  # 签名里带上返回类型是刻意的：`fn parse(` 在 toml_min 里也有，只钉函数名会当场误报。
+  "fn parse(text: &str) -> Result<Json, String>",
+  "fn py_str(",
+  "fn group_thousands(",
+  "fn fixed_half_even(",
+  "fn percent_g(",
 ]

@@ -22,7 +22,7 @@
 //! `assert_eq!(direct, snapshot)` 会立刻红。改回来即绿。这条实验实际做过一次，
 //! 结果写进了交付说明——它不是纸面声明。
 
-use assay_core::api::{CatalogSource, DatasetMeta, DeclaredOrigin};
+use assay_core::api::{CatalogSource, DatasetMeta, DeclaredOrigin, SourceKind};
 use assay_core::audit::{audit, AuditOptions};
 use assay_core::fixture_source::FixtureSource;
 use assay_core::model::{CatalogRecord, Dataset};
@@ -73,6 +73,10 @@ impl CatalogSource for Entry<'_> {
 
     fn api_label(&self) -> &'static str {
         self.inner.api_label()
+    }
+
+    fn source_kind(&self) -> SourceKind {
+        self.inner.source_kind()
     }
 
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {

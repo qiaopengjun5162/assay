@@ -8,7 +8,7 @@
 //! 只落 items 不落目录快照，是新环境跑 `report` 时时效性整块为空的原因。
 //! 不落 `run.json`，是页头日期只能写死、然后和证据里的 `fetchedAt` 对不上的原因。
 
-use crate::api::CatalogSource;
+use crate::api::{CatalogSource, SourceKind};
 use crate::model::{CatalogRecord, Dataset};
 use crate::{Error, Result};
 use assay_judge::measure;
@@ -82,8 +82,9 @@ pub struct AuditOptions {
     pub resume: bool,
     /// 目录里 `updateTime` 覆盖率低于下限也照跑。
     ///
-    /// 默认拒跑：降级目录会落一份「条数都对、滞后指标在被削薄的样本上算」的批次，
-    /// 事后只有 drift 能认出来。确有来源本身不带时间戳时，用这个显式放行。
+    /// 默认拒跑：时间戳覆盖率过低的目录会落一份「条数都对、滞后指标在被削薄的样本上算」
+    /// 的批次，事后只有 drift 能认出来——这条与源类型无关，本地文件源同样如此。
+    /// 确有来源本身不带时间戳时（本地文件源很常见），用这个显式放行。
     pub allow_thin_catalog: bool,
 }
 
@@ -287,7 +288,12 @@ fn repair_progress(jsonl: &Path, done: &Path) -> Result<(usize, bool, bool)> {
 ///
 /// 缺 `run.json`（早期产物）时不判：那时没有「这批是哪个源」的记录，
 /// 编一个源名比没有更坏。
-pub fn check_source_matches_run(out_dir: &str, platform: &str) -> Result<()> {
+///
+/// 比两样：平台名与**源类型**（D136）。只比平台名不够——`fixture` / `csv` 的平台名
+/// 是运行时给的（`CsvSource::open` 的 `platform` 参数、fixture 文件里的 `platform`），
+/// 本地源完全可以叫成一个在线平台的名字，那时平台名对得上、源却换了一类。
+/// 老批次没记 `sourceKind` 时只比平台名：没有记录比编一个更坏。
+pub fn check_source_matches_run(out_dir: &str, client: &dyn CatalogSource) -> Result<()> {
     let path = Path::new(out_dir).join("run.json");
     let Ok(text) = fs::read_to_string(&path) else {
         return Ok(());
@@ -298,12 +304,25 @@ pub fn check_source_matches_run(out_dir: &str, platform: &str) -> Result<()> {
     let Some(recorded) = v.get("platform").and_then(Value::as_str) else {
         return Ok(());
     };
-    if recorded == platform {
+    let platform = client.platform();
+    if recorded != platform {
+        return Err(Error::Other(format!(
+            "{} 是「{recorded}」跑出来的，当前数据源是「{platform}」——\
+             同一个产物目录里混两个源，会把对方的错误响应当成证据存下来\
+             （哈希照样对得上）。补上对应的 `--source`，或换一个 --out。",
+            path.display()
+        )));
+    }
+    let Some(recorded_kind) = v.get("sourceKind").and_then(Value::as_str) else {
+        return Ok(()); // 老批次没记源类型：只比平台名
+    };
+    let kind = client.source_kind().as_str();
+    if recorded_kind == kind {
         return Ok(());
     }
     Err(Error::Other(format!(
-        "{} 是「{recorded}」跑出来的，当前数据源是「{platform}」——\
-         同一个产物目录里混两个源，会把对方的错误响应当成证据存下来\
+        "{} 是「{recorded}」（源类型 {recorded_kind}）跑出来的，当前数据源同名却是\
+         「{kind}」——同一个产物目录里混两类源，会把对方的错误响应当成证据存下来\
          （哈希照样对得上）。补上对应的 `--source`，或换一个 --out。",
         path.display()
     )))
@@ -382,6 +401,42 @@ fn done_ids(jsonl: &Path) -> Result<BTreeSet<String>> {
         .collect())
 }
 
+/// 开跑前守卫的措辞：成因与出路跟着源类型走，**判据本身不跟**。
+///
+/// 为什么拒跑与源类型无关：守卫拦的是「滞后指标会在被削薄的样本上算」，
+/// 本地文件源同样如此——30 条里 3 条带时间戳，中位滞后照样不代表这批数据。
+/// 变的只是成因与出路：在线源等平台恢复后重抓，本地源补条目自己的时间字段。
+///
+/// 聚合阶段那句警告（`aggregate::update_time_warning`）是同一条分流的两处实现，
+/// 两边都按 [`SourceKind`] 分；改一处记得改另一处。
+fn thin_catalog_message(
+    kind: SourceKind,
+    catalog_total: usize,
+    with_time: usize,
+    ratio: f64,
+) -> String {
+    let head = format!(
+        "{catalog_total} 条里只有 {with_time} 条带 updateTime（{:.1}%，\
+         低于 {}%）。滞后中位数与「超 90 天」会在这一小撮上算，看着像变好；\
+         继续跑会落一份像样、但对不准的批次。\n",
+        ratio * 100.0,
+        crate::checks::MIN_UPDATE_TIME_RATIO * 100.0
+    );
+    match kind {
+        SourceKind::RemoteApi => format!(
+            "目录降级：{head}出路：平台恢复后换了 `--out` 重抓；\
+             平台本身就该大面积没有时间戳时，加 `--allow-thin-catalog` 显式放行。"
+        ),
+        SourceKind::LocalFile => format!(
+            "本地文件源缺时间字段：{head}这一批没有目录接口可降级——\
+             缺的是条目自己的时间字段（news 的 published_at、fixture 的 publishedAt、\
+             CSV 的 --csv-time 列）。\n\
+             出路：补上时间字段再跑；这份数据本来就没有时间戳时，\
+             加 `--allow-thin-catalog` 显式放行。"
+        ),
+    }
+}
+
 /// 跑一次体检。`done.txt` 记录已完成条数，用于续跑（跳过按 ID 判，见 [`done_ids`]）。
 pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOutcome> {
     let t0 = Instant::now();
@@ -446,15 +501,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     if catalog_total >= crate::checks::MIN_CATALOG_FOR_RATIO {
         let ratio = with_time as f64 / catalog_total as f64;
         if ratio < crate::checks::MIN_UPDATE_TIME_RATIO {
-            let msg = format!(
-                "目录降级：{catalog_total} 条里只有 {with_time} 条带 updateTime（{:.1}%，\
-                 低于 {}%）。滞后中位数与「超 90 天」会在这一小撮上算，看着像变好；\
-                 继续跑会落一份像样、但对不准的批次。\n\
-                 出路：平台恢复后换了 `--out` 重抓；平台本身就该大面积没有时间戳时，\
-                 加 `--allow-thin-catalog` 显式放行。",
-                ratio * 100.0,
-                crate::checks::MIN_UPDATE_TIME_RATIO * 100.0
-            );
+            let msg = thin_catalog_message(client.source_kind(), catalog_total, with_time, ratio);
             if opts.allow_thin_catalog {
                 crate::ui::progress(format_args!("⚠ {msg}（已按 --allow-thin-catalog 放行）"));
             } else {
@@ -522,7 +569,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     if done_before > 0 {
         // 续跑前先把「是不是同一批、同一个源」问清楚。两项都查在**任何写入之前**：
         // 混进来的那批只要落了一行，事后就只能靠人眼分辨哪行是哪批的。
-        check_source_matches_run(&opts.out_dir, client.platform())?;
+        check_source_matches_run(&opts.out_dir, client)?;
         check_batch_matches_run(&opts.out_dir, opts.limit, opts.ids.as_deref())?;
     }
 
@@ -585,6 +632,10 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             // 以前 `export` 把它写死成浙江平台的 `/dopServer/dataCatalog/...`，
             // 赛事批次也跟着印那串路径——产物谎报了它根本没调过的接口。
             "api": client.api_label(),
+            // 源类型：在线目录接口还是本地文件。聚合阶段靠它决定「大批缺 updateTime」
+            // 往哪个方向归因——本地源没有接口可降级（见 `aggregate::update_time_warning`）。
+            // 老批次没有这个字段，聚合阶段会如实说「分不清」，不猜。
+            "sourceKind": client.source_kind().as_str(),
             "catalogTotal": catalog_total,
             // —— 以下按「怎么跑出来的」补齐（T036）——
             // 复核者拿到产物要能回答四件事：哪一版程序、哪一版规则、哪个源、
@@ -775,7 +826,7 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{DatasetMeta, DeclaredOrigin};
+    use crate::api::{DatasetMeta, DeclaredOrigin, SourceKind};
 
     // ---- T038：目录 0 条不落产物 ----
 
@@ -838,11 +889,16 @@ mod tests {
     struct ThinCatalog {
         n: usize,
         with_time: usize,
+        /// 源类型：在线源说「目录降级」，本地源说「缺条目自己的时间字段」。
+        kind: SourceKind,
     }
 
     impl CatalogSource for ThinCatalog {
         fn platform(&self) -> &str {
             "降级测试源"
+        }
+        fn source_kind(&self) -> SourceKind {
+            self.kind
         }
         fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
             Ok((self.n, 1, Vec::new()))
@@ -891,6 +947,7 @@ mod tests {
             &ThinCatalog {
                 n: 30,
                 with_time: 3,
+                kind: SourceKind::RemoteApi,
             },
         ) {
             Ok(_) => panic!("九成没有时间戳的目录被当成可用批次"),
@@ -915,6 +972,7 @@ mod tests {
             &ThinCatalog {
                 n: 30,
                 with_time: 3,
+                kind: SourceKind::RemoteApi,
             },
         )
         .expect("放了行还拒，逃生口等于没有");
@@ -926,9 +984,200 @@ mod tests {
     fn a_small_catalog_is_not_judged() {
         let dir = crate::testtmp::TmpDir::new("audit-small-catalog");
         let opts = opts_for(&dir.to_string_lossy(), 0, false);
-        let o =
-            audit(&opts, &ThinCatalog { n: 5, with_time: 0 }).expect("小目录被覆盖率闸门拦住了");
+        let o = audit(
+            &opts,
+            &ThinCatalog {
+                n: 5,
+                with_time: 0,
+                kind: SourceKind::LocalFile,
+            },
+        )
+        .expect("小目录被覆盖率闸门拦住了");
         assert_eq!(o.audited, 5);
+    }
+
+    /// 本地文件源同样拒跑（薄样本上的滞后指标照样不可信），但成因与出路必须说对：
+    /// 没有目录接口可降级，要补的是条目自己的时间字段。
+    #[test]
+    fn a_thin_local_catalog_is_refused_with_the_local_cause() {
+        let dir = crate::testtmp::TmpDir::new("audit-thin-local");
+        let opts = opts_for(&dir.to_string_lossy(), 0, false);
+        let err = match audit(
+            &opts,
+            &ThinCatalog {
+                n: 30,
+                with_time: 3,
+                kind: SourceKind::LocalFile,
+            },
+        ) {
+            Ok(_) => panic!("本地源九成没有时间戳也被当成可用批次"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, Error::Unusable(_)), "要归到「不可用」：{err}");
+        let text = err.to_string();
+        assert!(text.contains("本地文件源缺时间字段"), "要点名成因：{text}");
+        assert!(!text.contains("目录降级"), "本地源没有接口可降级：{text}");
+        assert!(
+            !text.contains("平台恢复"),
+            "等平台恢复对本地源没有意义：{text}"
+        );
+        assert!(text.contains("30 条里只有 3 条"), "要把数报出来：{text}");
+        assert!(text.contains("--allow-thin-catalog"), "要给逃生口：{text}");
+        assert!(!dir.join("items.jsonl").exists(), "一条详情都不该抓");
+    }
+
+    /// 在线源的措辞逐字不变：老批次与线上读者靠这句话认「目录降级」。
+    #[test]
+    fn a_thin_online_catalog_still_says_degradation() {
+        let dir = crate::testtmp::TmpDir::new("audit-thin-online-wording");
+        let opts = opts_for(&dir.to_string_lossy(), 0, false);
+        let err = match audit(
+            &opts,
+            &ThinCatalog {
+                n: 30,
+                with_time: 3,
+                kind: SourceKind::RemoteApi,
+            },
+        ) {
+            Ok(_) => panic!("九成没有时间戳的目录被当成可用批次"),
+            Err(e) => e,
+        };
+        let text = err.to_string();
+        assert!(text.contains("目录降级"), "在线源仍是降级：{text}");
+        assert!(
+            text.contains("平台恢复后换了 `--out` 重抓"),
+            "在线源仍给出路：{text}"
+        );
+        assert!(!text.contains("本地文件源"), "在线源不该提本地源：{text}");
+    }
+
+    // ---- 混源守卫：平台名对得上，源类型也要对得上 ----
+
+    /// 平台名对得上、源类型不同：只比平台名时这道守卫等于没有。
+    ///
+    /// `fixture` / `csv` 的平台名是运行时给的，本地源完全可以叫成一个在线平台的名字。
+    #[test]
+    fn mixing_a_local_source_into_an_online_batch_is_refused() {
+        let dir = crate::testtmp::TmpDir::new("audit-mixed-kind");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"platform":"本地源类型测试源","sourceKind":"remote-api"}"#,
+        )
+        .unwrap();
+        let err = check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource)
+            .expect_err("同名但不同类的源必须拒");
+        let text = err.to_string();
+        assert!(text.contains("remote-api"), "要报出记的是哪类：{text}");
+        assert!(text.contains("local-file"), "要报出当前是哪类：{text}");
+    }
+
+    /// 源类型一致就放行：同一类源续跑 / 取证据是常态。
+    #[test]
+    fn the_same_kind_is_allowed() {
+        let dir = crate::testtmp::TmpDir::new("audit-same-kind");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"platform":"本地源类型测试源","sourceKind":"local-file"}"#,
+        )
+        .unwrap();
+        check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource).expect("同类源不该被拦");
+    }
+
+    /// 老批次没记 `sourceKind`：只比平台名，不替它猜。
+    #[test]
+    fn an_old_batch_without_source_kind_is_still_allowed() {
+        let dir = crate::testtmp::TmpDir::new("audit-old-batch-kind");
+        fs::write(dir.join("run.json"), r#"{"platform":"本地源类型测试源"}"#).unwrap();
+        check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource)
+            .expect("老批次没记 sourceKind 时只比平台名");
+    }
+
+    /// 平台名不同仍然拒：源类型那层是**追加**的，不是替掉原来那层。
+    #[test]
+    fn another_platform_is_still_refused() {
+        let dir = crate::testtmp::TmpDir::new("audit-other-platform");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"platform":"别的平台","sourceKind":"local-file"}"#,
+        )
+        .unwrap();
+        let err = check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource)
+            .expect_err("平台名不同必须拒");
+        assert!(err.to_string().contains("别的平台"), "要点名：{err}");
+    }
+
+    // ---- 源类型：run.json 要如实记下这批是本地文件还是在线接口 ----
+
+    /// 一个声明自己是**本地文件**的最小源：只用来验 `run.json` 记下了 `sourceKind`。
+    ///
+    /// 为什么单独造一个而不是改 `FakeSet`：默认实现是 `RemoteApi`，要验「覆盖之后
+    /// 真的写进产物」就必须有一个显式覆盖的源。
+    struct LocalFileSource;
+
+    impl CatalogSource for LocalFileSource {
+        fn platform(&self) -> &str {
+            "本地源类型测试源"
+        }
+        fn source_kind(&self) -> SourceKind {
+            SourceKind::LocalFile
+        }
+        fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((1, 1, self.catalog_all(1)?))
+        }
+        fn catalog_all(&self, _threads: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(vec![CatalogRecord {
+                id: "id000".into(),
+                source_name: "数据集".into(),
+                ..Default::default()
+            }])
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            Ok(DatasetMeta {
+                columns: vec!["字段一".to_string()],
+                has_preview: true,
+                description_len: 12,
+            })
+        }
+        fn rows(&self, _id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["字段一".to_string()], vec!["值".to_string()]])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            self.rows("x", 10)
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    /// `run.json` 必须记下源类型：聚合阶段靠它决定「大批缺 updateTime」往哪归因，
+    /// 本地文件源没有目录接口可降级。字段缺了只能按老批次处理（两种可能都写出来）。
+    #[test]
+    fn run_json_records_whether_the_source_is_a_local_file() {
+        let local = crate::testtmp::TmpDir::new("audit-source-kind-local");
+        let out = local.to_string_lossy().into_owned();
+        audit(&opts_for(&out, 0, false), &LocalFileSource).expect("本地源应能跑完");
+        let run: Value =
+            serde_json::from_str(&fs::read_to_string(format!("{out}/run.json")).unwrap()).unwrap();
+        assert_eq!(
+            run["sourceKind"].as_str(),
+            Some("local-file"),
+            "本地源必须如实记成 local-file：{run}"
+        );
+
+        // 不覆盖的源走默认实现：浙江与 hzdata 都是在线接口。
+        let remote = crate::testtmp::TmpDir::new("audit-source-kind-remote");
+        let out = remote.to_string_lossy().into_owned();
+        audit(&opts_for(&out, 0, false), &FakeSet { ids: vec!["a"] }).expect("在线源应能跑完");
+        let run: Value =
+            serde_json::from_str(&fs::read_to_string(format!("{out}/run.json")).unwrap()).unwrap();
+        assert_eq!(
+            run["sourceKind"].as_str(),
+            Some("remote-api"),
+            "默认实现必须是 remote-api：{run}"
+        );
     }
 
     // ---- T054：续跑按 ID 跳过，不按位置 ----

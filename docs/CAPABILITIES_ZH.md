@@ -99,8 +99,8 @@
 | ④ 结论与产物（`assay-core`） | `aggregate` `export` `single` `proof` `lean` `field_baseline` `drift` `history` `diff` `toolchain` | 从明细到结论，再到可交付的静态产物 |
 | ⑤ 合规与 AI（`assay-core`） | `provenance` `explain` `eval` `aigc` `ui` | 确权/合规清单、解释层与护栏、解读评测 |
 
-`crates/judge`（7,538 行）是纯判定层，不 import 文件、进程、网络与环境变量，编得到 wasm；
-`crates/core` 20,035 行；`crates/cli`（5,762 行）只解析参数与编排；
+`crates/judge`（7,593 行）是纯判定层，不 import 文件、进程、网络与环境变量，编得到 wasm；
+`crates/core` 20,477 行；`crates/cli`（5,763 行）只解析参数与编排；
 `crates/api`（1,216 行）是只读查询服务；`crates/web`（43,755 行、111 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
 无障碍全在这里；`crates/gates`（10,614 行、14 个文件）是构建与门禁期的十个子命令：前端

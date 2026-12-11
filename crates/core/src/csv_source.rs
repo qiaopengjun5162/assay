@@ -26,7 +26,7 @@
 //! `detail_request` 给出 `csv://<绝对路径>#<id>` 交代出处（本地源没有 HTTP 接口，
 //! 出处就是磁盘上那一份，`csv://` 不是装饰）。
 
-use crate::api::{CatalogSource, DatasetMeta, DeclaredOrigin};
+use crate::api::{CatalogSource, DatasetMeta, DeclaredOrigin, SourceKind};
 use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::util::safe_id;
 use crate::{Error, Result};
@@ -247,6 +247,10 @@ impl CatalogSource for CsvSource {
 
     fn api_label(&self) -> &'static str {
         "本地 CSV（非在线接口）"
+    }
+
+    fn source_kind(&self) -> SourceKind {
+        SourceKind::LocalFile
     }
 
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {

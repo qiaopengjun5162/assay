@@ -193,6 +193,11 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
   D109：`rustc` 取 `-Vv` 首行含 commit、`target` 是编译目标 triple、`profile`、
   `rustflags` 是实际生效的代码生成参数、`lockSha256` 是 `Cargo.lock` 的哈希、
   `lean` 是证明用的 Lean 版本；全部构建期注入，运行时不回问本机工具链）。
+- `sourceKind`（D136）：`remote-api` / `local-file`，取自 `CatalogSource::source_kind()`
+  （默认 `RemoteApi`，`news` / `fixture` / `csv` 三个本地适配器显式覆盖成 `LocalFile`）。
+  聚合阶段靠它决定「大批缺 `updateTime`」往哪个方向归因：本地源没有目录接口可降级，缺的是
+  条目自己的时间字段；在线源保持原措辞。老批次没记这个字段时如实说「分不清」，不替它猜。
+  另外两处也按它分支：开跑前守卫的成因与出路（D137）、混源守卫（D138）。
 - **落盘是原子的**（T035，D80）：`catalog_snapshot.json` / `run.json` / `done.txt` 走
   「同目录临时文件 + rename」；`items.jsonl` 是「旧内容 + 新批次」写进临时文件后
   **一次 rename 提交**。中断只会得到「上一批」或「这一批」，不会得到半批 + 重复行。
@@ -203,8 +208,9 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
   （接口按更新时间排序、中途有增量），按位置跳过会重复体检一批、漏掉另一批，
   而条数看起来仍对得上。跳过集合来自 `items.jsonl` 里已有的 `id`；序号接着账本编号，
   所以「一次跑完」与「断点后续跑」的 `items.jsonl` 逐字节相同（有测试钉着）。
-- **续跑只许续同一批**：开跑前读 `run.json`，`platform` / `limit` / `ids` 与当前不一致
-  就报 `Unusable` 并点名两边各是多少——硬续会把两批拼成一个条数正常、内容混着的产物。
+- **续跑只许续同一批**：开跑前读 `run.json`，`platform` / `sourceKind`（D138）/ `limit` /
+  `ids` 与当前不一致就报 `Unusable` 并点名两边各是多少——硬续会把两批拼成一个
+  条数正常、内容混着的产物。
   与 D83 的混源守卫同一条道理：事实在 `run.json` 里，所以必须在**写入之前**查。
 - **必须同时写 `catalog_snapshot.json`**——否则新环境跑 `report` 时滞后天数全空。
 - 分类用的 `missing_fields` / `extra_fields` 保持声明顺序与表头顺序（与旧产物一致）。
@@ -818,6 +824,8 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
 - **换平台**：`api.rs` 的 `CatalogSource` 是唯一入口，且跨边界的只有归一化数据
   （`DatasetMeta` + `Vec<Vec<String>>` 表格 + 两份原始字节）。新平台要写七个方法：
   目录分页 / 目录全量 / `meta` / `rows` / `rows_from_raw` / `detail_raw` / `preview_raw`。
+  本地文件源还要显式覆盖 `source_kind()`（默认 `RemoteApi`，见 D136）——不覆盖，聚合阶段
+  与开跑前守卫都会把「条目没带时间字段」说成「目录接口降级」（D137）。
   **不要在 `meta`、`rows` 之外把平台原始 JSON 递出去**——那等于让 `audit` 重新认识
   一家平台的结构，抽象就白抽了。`tests/pipeline.rs` 里的 `FixtureSource` 只返回
   字段名和行、完全不带任何平台的 JSON，它跑通就说明下游确实没耦合（D25）。
@@ -829,7 +837,7 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   不把它当成「字段全对」的发现（T003）。接法是 `--source hzdata:`（与其他源一样的前缀
   路由，`make_source` 是唯一认源名单的地方）。
 - **喂自己的表**：`csv_source.rs` 的 `CsvSource` 是文件型源的新成员（继 `fixture_source.rs` 之后），
-  同样只实现那七个方法、跨边界只出归一化数据 + 原始字节。CSV 解析只有一个私有 `parse_csv`，
+  同样只实现那七个方法（外加显式声明 `LocalFile`）、跨边界只出归一化数据 + 原始字节。CSV 解析只有一个私有 `parse_csv`，
   存证快照走 `raw_table` 的 `encode`/`parse`，与 `fixture`/`news` 同一份格式契约，
   `rows_from_raw(preview_raw())` 与 `rows()` 逐字节同源（不变量 15）。两种语义：`table`
   （整份 CSV = 一个数据集，表头行即 `DeclaredOrigin::SampleHeader` 的声明，schema 三条按重言式

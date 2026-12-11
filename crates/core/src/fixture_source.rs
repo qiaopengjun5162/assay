@@ -20,7 +20,7 @@
 //! 于是「日报声称每条都有摘要和作者，某源实际只给了标题和链接」这种货不对板，
 //! 用的是和 24,322 个政府数据集完全同一套检查，不是另写一套。
 
-use crate::api::{CatalogSource, DatasetMeta};
+use crate::api::{CatalogSource, DatasetMeta, SourceKind};
 use crate::model::{CatalogRecord, EvidenceRequest};
 use crate::{Error, Result};
 use serde::Deserialize;
@@ -169,6 +169,10 @@ impl CatalogSource for FixtureSource {
 
     fn api_label(&self) -> &'static str {
         "本地 fixture（非在线接口）"
+    }
+
+    fn source_kind(&self) -> SourceKind {
+        SourceKind::LocalFile
     }
 
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {

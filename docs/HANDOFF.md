@@ -619,7 +619,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 检查项（GB/T 36344 十项） | `crates/judge/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
 | 正文数字的出处 | `scripts/check-claims.py`（标注就在 `docs/SUBMISSION.md` 正文里） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
-| 术语 / 中文写作门禁 | `scripts/check-terms.py`、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
+| 术语 / 中文写作门禁 | `crates/gates/src/terms.rs`（`just check-terms`）、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
 | 前端 JSON | `crates/core/src/export.rs` |
 | 单数据集报告 | `crates/core/src/single.rs` |
 | 解释层 / 重试 | `crates/core/src/explain.rs` |

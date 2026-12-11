@@ -35,7 +35,7 @@ pub mod notfound {
     pub const NOTE: &str = "站内没有「刷新重试」这一步：同样的地址再加载一次，结果还是这一页。";
 
     /// 出口一：回数据集目录看数据。全站不叫「榜单」——那是排行榜产品的叫法，
-    /// 这一页主张的是对照（`scripts/check-terms.py` 会判）。
+    /// 这一页主张的是对照（`just check-terms` 会判）。
     pub const BACK_CATALOG: &str = "回数据集目录";
 
     /// 出口二：回首页。

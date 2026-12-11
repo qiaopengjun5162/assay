@@ -226,7 +226,7 @@ witness = ["proxy/src/index.js", "crates/gates/src/proxy.rs"]
 id = 17
 title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
 kind = "auto"
-# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs 顶部
+# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs / terms.rs 顶部
 # 钉着迁移前的实测值，
 # assay-gates 的单测与 `--selftest` 钉住行为，web-budget 按「css 计数 == 1」拦住
 # 「钩子被删」与「静默回到旧口径」。
@@ -251,6 +251,7 @@ gates = [
   "web-budget",
   "check-decisions",
   "check-gate-doc",
+  "check-terms",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -262,6 +263,7 @@ witness = [
   "crates/gates/src/toml_min.rs::parses_dotted_keys",
   "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
   "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
+  "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
   "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",

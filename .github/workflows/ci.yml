@@ -114,10 +114,12 @@ jobs:
 
       # 定位是「对照，不是判断」：文案里出现榜单 / 排名 / 打分，读者立刻读成排行榜产品。
       # 先自测（字符串里的词要抓到，注释 / 测试 / 否定句要放过），再扫全仓。
+      # 迁自 scripts/check-terms.py（D134）：词表进了 crates/ 之后这道门禁扫的就是自己，
+      # 所以自测样本里的词面全从词表拼、键列写 Unicode 转义，不得拿豁免换绿。
       - name: 术语门禁
         run: |
-          python3 scripts/check-terms.py --selftest
-          python3 scripts/check-terms.py
+          cargo run -q -p assay-gates -- check-terms --selftest
+          cargo run -q -p assay-gates -- check-terms
 
       # 「零容忍」里的每一个例外都要留姓名和理由。散落的 unsafe / #[allow] 不登记，
       # 等于零容忍悄悄开了口子——而且开的口子没人知道在哪。

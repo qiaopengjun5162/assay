@@ -125,6 +125,23 @@ pub(crate) fn normalize_newlines(s: String) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+/// `Path.read_text(encoding="utf-8", errors="replace")`：非法字节换成 U+FFFD，而不是放弃读盘。
+///
+/// 术语与死链两道门禁用的是这个口径，decisions / gate-doc 用的是 strict。两种都得在：
+/// 把全部门禁统一成 strict，会让「文档里有一处坏字节」从「报术语命中」变成「门禁退 2」，
+/// 那是把**判据失败**伪装成**环境问题**——正是 D19 与「先摸错误行再判门禁红」反复在防的那类。
+///
+/// 一处不声称对齐的地方：Rust 的 `from_utf8_lossy` 按「最大合法子序列」替换，CPython 的
+/// `replace` 处理器逐字节替换，两者对一段坏字节可能给出不同个数的 U+FFFD。真实树全为合法
+/// UTF-8（`check-doc-facts` 与 git 都保证不了，但实测如此），这条差异只在自造样本里可达，
+/// 所以它登记在案而不是被当作已对齐。
+pub(crate) fn py_read_text_lossy(path: &std::path::Path) -> std::io::Result<String> {
+    let raw = std::fs::read(path)?;
+    Ok(normalize_newlines(
+        String::from_utf8_lossy(&raw).into_owned(),
+    ))
+}
+
 /// str 模式里 `\d` 的**可用子集**：只认 ASCII `0-9`。
 ///
 /// Python 的 `\d` 认整个 Unicode Nd 类（全角 `２`、阿拉伯-印度 `٢` 都算，且
@@ -216,5 +233,19 @@ mod tests {
         // 收窄的那两个：已知后果是「红」而不是「假绿」，理由在函数文档里。
         assert!(!is_py_digit('２'));
         assert!(!is_py_digit('Ⅷ')); // No 类，python 的 `\d` 也不认
+    }
+
+    #[test]
+    fn lossy_read_keeps_going_where_strict_read_would_stop() {
+        let dir = crate::TempDir::new("pyscan-lossy");
+        let bad = dir.join("bad.md");
+        // 「合」字的首字节单独出现：strict 读会 Err，lossy 必须换成 U+FFFD 继续。
+        std::fs::write(&bad, [b'a', 0xE5, b'b']).expect("写临时文件应成功");
+        assert!(py_read_text(&bad).is_err());
+        let text = py_read_text_lossy(&bad).expect("lossy 读不该失败");
+        assert_eq!(text, "a\u{fffd}b");
+        // 换行归一同样生效：`errors=` 不改文本模式的那套 universal newlines。
+        std::fs::write(&bad, "a\r\nb").expect("写临时文件应成功");
+        assert_eq!(py_read_text_lossy(&bad).expect("应读到"), "a\nb");
     }
 }

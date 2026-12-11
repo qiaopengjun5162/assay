@@ -20,10 +20,10 @@
 | 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
 | 工具底座：浙江公开接口 | `crates/core/src/api.rs:12`（`BASE`）、`:193`（目录）、`:223`、`:230`（详情/样例） | `rg -n "dataQueryPage" crates/core/src/api.rs` |
-| 赛事新结果：目录分页 + 单条详情 | `crates/core/src/hzdata_source.rs:9-11`（接口说明）、`:38`（`PER_PAGE=100`）、`:108`（`catalog_page`）、`:126`（`detail_json`） | `rg -n "PER_PAGE" crates/core/src/hzdata_source.rs` |
+| 赛事新结果：目录分页 + 单条详情 | `crates/core/src/hzdata_source.rs:7-12`（接口说明）、`:48`（`PER_PAGE=100`）、`:118`（`catalog_page`）、`:136`（`detail_json`） | `rg -n "PER_PAGE" crates/core/src/hzdata_source.rs` |
 | 证据 `source` / `api` 取适配器，不写死旧平台 | `crates/core/src/evidence.rs:65-72`；回归测试 `:268-286` | `cargo test -p assay-core evidence_source_comes_from_adapter_not_hardcoded` |
 | 报告头：数据来源 + 下载日期 + 免责声明 | `crates/core/src/aggregate.rs:389-397` | `rg -n "不代表平台/主办方立场" crates/core/src/aggregate.rs` |
-| 不申请受限明细、不识别自然人 | 适配器只有只读方法：`crates/core/src/hzdata_source.rs:108`、`:126`、`:171`、`:175`；脱敏边界见 `crates/core/src/redact.rs:30-31` | `rg -n "upload" crates/core/src/hzdata_source.rs`（应为空）；`rg -n "识别自然人" crates --glob "*.rs"`（应为空） |
+| 不申请受限明细、不识别自然人 | 适配器只有只读方法：`crates/core/src/hzdata_source.rs` 的 `catalog_page` / `detail_json` / `detail_raw` / `preview_raw`；脱敏边界见 `crates/judge/src/redact.rs` 模块文档 | `rg -n "upload" crates/core/src/hzdata_source.rs`（应为空）；`rg -n "识别自然人" crates --glob "*.rs"`（应为空） |
 
 ## 2. 使用方案与边界
 
@@ -36,9 +36,9 @@
 
 | 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
-| 10 项确定性检查 | `crates/core/src/checks.rs:244-336`（`ALL`）、`:361-374`（唯一判定 `fires_core`） | `rg -n "pub const ALL" crates/core/src/checks.rs` |
-| 不做排名、不评好坏、不判真伪；问题分只排序 | `crates/core/src/scoring.rs:100-125`（`score` 仅排序键）、`crates/core/src/checks.rs:66-80`（`Fixed` / `Slope` / `Annotate`）、`crates/core/src/provenance.rs:407-417`（无 `score` / `grade` 输出测试） | `cargo test -p assay-core no_scores_or_verdicts_anywhere` |
-| 只看元数据 + 最多 5 行样例 | `crates/core/src/hzdata_source.rs:10-11`（详情一次给元数据与样例）、`:160-161`（`rows` 原样透传）、`:270-272`（`preview_rows`）；行数由平台返回，代码不补行 | `rg -n "fn preview_rows" crates/core/src/hzdata_source.rs` |
+| 10 项确定性检查 | `crates/judge/src/checks.rs:633-725`（`ALL`）、`:750-752`（唯一判定 `fires_core`） | `rg -n "pub const ALL" crates/judge/src/checks.rs` |
+| 不做排名、不评好坏、不判真伪；问题分只排序 | `crates/judge/src/scoring.rs:103-129`（`score` 仅排序键）、`crates/judge/src/checks.rs:274-278`（`Fixed` / `Slope` / `Annotate`）、`crates/core/src/provenance.rs:407-417`（无 `score` / `grade` 输出测试） | `cargo test -p assay-core no_scores_or_verdicts_anywhere` |
+| 只看元数据 + 最多 5 行样例 | `crates/core/src/hzdata_source.rs:10-12`（详情一次给元数据与样例）、`:170-171`（`rows` 原样透传）、`crates/judge/src/hzdata.rs:79`（`preview_rows`）；行数由平台返回，代码不补行 | `rg -n "pub fn preview_rows" crates/judge/src/hzdata.rs` |
 | 复核入口 `verify-evidence` 30/30 | `crates/cli/src/gates.rs:146-170`、`crates/core/src/evidence.rs:180-207` | `cargo test -p assay-core evidence` |
 
 ## 3. 隐私保护
@@ -53,12 +53,12 @@
 
 | 本说明的说法 | 代码位置（文件与行号） | 复核命令 |
 |---|---|---|
-| 四类 PII 按表头关键词识别，整格替换 | `crates/core/src/redact.rs:160-176`（表头定位）、`:178-211`（中英两套口径）、`:259-286`（整格替换） | `rg -n "fn table_sensitive_columns" crates/core/src/redact.rs` |
+| 四类 PII 按表头关键词识别，整格替换 | `crates/judge/src/redact.rs:160-172`（表头定位）、`:178-212`（中英两套口径）、`:266-293`（整格替换） | `rg -n "fn table_sensitive_columns" crates/judge/src/redact.rs` |
 | 哈希算脱敏后字节，复核脱敏后快照 | `crates/core/src/evidence.rs:88-100`（先 `redact_bytes`，再 `evidence_sha256`） | `rg -n "redact_bytes" crates/core/src/evidence.rs` |
-| 规则版本与命中数进 `evidence.json` | `crates/core/src/redact.rs:61`（`pii-v2`）、`:69-78`（`RedactReport`）；`crates/core/src/evidence.rs:114` | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(d['items'][0]['redaction'])"` |
-| 英文表头也脱（`trans_engineer_phone` 这类列） | `crates/core/src/redact.rs:195-211`（`classify_english`）、`:117-136`（JSON 对象键同口径）；`pii-v1` 只认中文，这两列会整列漏过 | `cargo test -p assay-core english_person_columns_are_masked` |
-| 误伤已修：设备编码/报警号/信用代码不脱 | `crates/core/src/redact.rs:316-334` | `cargo test -p assay-core device_codes_are_not_mistaken_for_pii` |
-| 元数据列名不误判为人名（`table_english_name` / `field_name`） | `crates/core/src/redact.rs:408-424` | `cargo test -p assay-core metadata_names_are_not_mistaken_for_people` |
+| 规则版本与命中数进 `evidence.json` | `crates/judge/src/redact.rs:61`（`pii-v2`）、`:71-78`（`RedactReport`）；`crates/core/src/evidence.rs:114` | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(d['items'][0]['redaction'])"` |
+| 英文表头也脱（`trans_engineer_phone` 这类列） | `crates/judge/src/redact.rs:195-212`（`classify_english`）、`:117-157`（JSON 对象键同口径）；`pii-v1` 只认中文，这两列会整列漏过 | `cargo test -p assay-judge english_person_columns_are_masked` |
+| 误伤已修：设备编码/报警号/信用代码不脱 | `crates/judge/src/redact.rs:323-341` | `cargo test -p assay-judge device_codes_are_not_mistaken_for_pii` |
+| 元数据列名不误判为人名（`table_english_name` / `field_name`） | `crates/judge/src/redact.rs:415-427` | `cargo test -p assay-judge metadata_names_are_not_mistaken_for_people` |
 | 30 条中 13 条生成脱敏报告 | 产物 `out-hzdata-20261204/evidence.json`（未入库，缺失需重跑） | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(sum(1 for x in d['items'] if x.get('redaction')), len(d['items']))"` → `13 30` |
 
 ## 4. 授权范围
@@ -155,8 +155,8 @@ just verify-bundle
 
 | # | 复核什么 | 命令 |
 |---|---|---|
-| 1 | 关键符号真的存在 | `rg -n "pub fn redact_bytes" crates/core/src/redact.rs`、`rg -n "pub const ALL" crates/core/src/checks.rs`、`rg -n "fn ruleset_fingerprint" crates/core/src/admission.rs` |
-| 2 | 对应测试真的能跑 | `cargo test -p assay-core redact`、`cargo test -p assay-core provenance`、`cargo test -p assay-core guard` |
+| 1 | 关键符号真的存在 | `rg -n "pub fn redact_bytes" crates/judge/src/redact.rs`、`rg -n "pub const ALL" crates/judge/src/checks.rs`、`rg -n "fn ruleset_fingerprint" crates/judge/src/admission.rs` |
+| 2 | 对应测试真的能跑 | `cargo test -p assay-judge redact`、`cargo test -p assay-core provenance`、`cargo test -p assay-judge guard` |
 | 3 | 站点产物清单条目 = 1502 | `python3 -c "import json;print(len(json.load(open('web/manifest.json'))['entries']))"` |
 | 4 | 赛事批次脱敏数与来源字段 | `python3 -c "import json;d=json.load(open('out-hzdata-20261204/evidence.json'));print(d['source']);print(sum(1 for x in d['items'] if x.get('redaction')), len(d['items']))"`（需该产物；不入库，缺失按第 1 节重跑） |
 | 5 | 产物清单门禁 | `just verify-bundle` |

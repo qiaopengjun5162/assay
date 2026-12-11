@@ -46,26 +46,26 @@
   <rect x="48" y="368" width="6" height="246" rx="3" fill="#7a4a12"/>
 
   <text x="76" y="400" font-size="15" font-weight="800" fill="#7a4a12">② 全 Rust 实现 · 一条工具链走到底</text>
-  <text x="76" y="420" font-size="10.5" fill="#7a4a12">采集、判定、证明、前端、接口，同一门语言</text>
+  <text x="76" y="420" font-size="10.5" fill="#7a4a12">采集、判定、证明、前端、接口、构建钩子，同一门语言</text>
 
-  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">74,549</text>
-  <text x="76" y="490" font-size="11" fill="#7a4a12">行 Rust · 163 个文件</text>
+  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">89,418</text>
+  <text x="76" y="490" font-size="11" fill="#7a4a12">行 Rust · 187 个文件</text>
 
   <text x="76" y="542" font-size="38" font-weight="800" fill="#7a4a12">0</text>
   <text x="76" y="562" font-size="11" fill="#7a4a12">处 unsafe</text>
   <text x="76" y="578" font-size="11" fill="#7a4a12">2 条例外 = dead_code 豁免</text>
   <line x1="252" y1="386" x2="252" y2="596" stroke="#efdcc2"/>
 
-  <text x="276" y="450" font-size="12" font-weight="700" fill="#14161a">4 个 crate，前后端同语言</text>
-  <text x="276" y="468" font-size="10.5" fill="#4d5462">core 26,256 · cli 5,751 · api 1,216 · web 41,326</text>
-  <text x="276" y="484" font-size="10.5" fill="#4d5462">前端是四个 crate 里最大的一个（41,326 行），Leptos 编译成 WASM，没有 TypeScript、没有 node_modules。</text>
+  <text x="276" y="450" font-size="12" font-weight="700" fill="#14161a">6 个 crate，前后端同语言</text>
+  <text x="276" y="468" font-size="10.5" fill="#4d5462">judge 7,593 · core 20,477 · cli 5,763 · api 1,216 · web 43,755 · gates 10,614</text>
+  <text x="276" y="484" font-size="10.5" fill="#4d5462">前端是六个 crate 里最大的一个（43,755 行），Leptos 编译成 WASM，没有 TypeScript、没有 node_modules。</text>
 
   <text x="276" y="512" font-size="12" font-weight="700" fill="#14161a">产品侧零运行时依赖</text>
   <text x="276" y="530" font-size="10.5" fill="#4d5462">不需要 Node / Python / JVM；单二进制 3.7 MB，前端 WASM 5.8 MB，一台笔记本就是全部环境。</text>
 
   <text x="276" y="560" font-size="12" font-weight="700" fill="#14161a">依赖克制到可以一个个念出来</text>
   <text x="276" y="578" font-size="10.5" fill="#4d5462">workspace 直接依赖 7 个：serde / serde_json / sha2 / thiserror / ureq / clap / clap_complete；</text>
-  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,504 条测试 · 57 条门禁兜底。</text>
+  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,716 条测试 · 62 条门禁兜底。</text>
 
   <!-- ============ 块 3 成本 ============ -->
   <rect x="48" y="626" width="1072" height="246" rx="10" fill="#f2f6fa" stroke="#b9cfe4" stroke-width="1.4"/>
@@ -111,7 +111,7 @@
   <text x="1166" y="282" font-size="10" fill="#4d5462">「实现和自己相等」。parity 才是那条尺子。</text>
 
   <text x="1166" y="312" font-size="11.5" font-weight="700" fill="#14161a">「全 Rust 是不是只写了壳？」</text>
-  <text x="1166" y="330" font-size="10" fill="#4d5462">163 个文件、1,504 条测试、57 条门禁、</text>
+  <text x="1166" y="330" font-size="10" fill="#4d5462">187 个文件、1,716 条测试、62 条门禁、</text>
   <text x="1166" y="344" font-size="10" fill="#4d5462">零 unsafe —— 都可以一条命令数出来。</text>
 
   <!-- 右栏 2：一句话版 -->

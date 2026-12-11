@@ -218,7 +218,11 @@ pub fn App() -> impl IntoView {
                 (Some(d), Route::Checks) => checks_page(d, route).into_any(),
                 // 对比页只要历史批次，不要把整份数据搬进去：它一页只用那七个计数，
                 // 顺带让「载入自己的 data.json」也能比自己的两批。
-                (Some(d), Route::Compare) => compare_view(d.history.clone(), route).into_any(),
+                //
+                // `all_history` 把本批曲线与其它源的曲线并成一张表（`histories` 缺字段时
+                // 就等于 `history`，单源页面逐字不变）；曲线页仍只画 `history`——两个源的
+                // 点画在同一条线上，涨跌没有意义（`core::history::append` 拒绝的正是这个）。
+                (Some(d), Route::Compare) => compare_view(d.all_history(), route).into_any(),
             }}
             // 命令面板（W063）挂在组合根、跟着根组件活：窗口级 ⌘K 监听只挂一次，
             // 跳转与索引都读同一份 `data`。放在视图之外——它跳的是别的视图，

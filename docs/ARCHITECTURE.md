@@ -43,14 +43,13 @@
 ┌───────────────────────────┴──────────────────────────────────┐
 │  crates/core                                                  │
 │                                                               │
-│  纯函数（无 IO、无网络，CI 可全速跑）                          │
-│    checks   检查项登记表：阈值 / 权重 / 维度 / 人话            │
-│    scoring  分类与评分（权重取自 checks）                      │
-│    matrix   空值位图 / 列计数 / 空值率                        │
-│    guard    数字护栏                                          │
-│    lean     Lean 文本生成                                     │
-│    drift    两次体检的指标对比与三档判定                       │
-│    util     日期 / 舍入 / 文件名                              │
+│  以下纯函数全部 re-export 自 crates/judge，下游路径不变：      │
+│    checks / scoring / matrix / guard / bundle / raw_table /   │
+│    redact / policy / admission / model / util（日期、舍入）    │
+│    lean     Lean 文本生成（纯文本拼接，仍在 core）              │
+│    drift    两次体检的指标对比与三档判定（读盘，仍在 core）     │
+│    util     只剩 now_iso8601（读系统时钟）与 parallel_fill     │
+│             （起线程）——两者都上不了 wasm                       │
 │                                                               │
 │  IO 层（显式接收路径与客户端，便于固定快照测试）                │
 │    api      平台接口                                          │
@@ -62,11 +61,50 @@
 │    explain  模型调用 + 护栏                                   │
 │    single   单数据集报告渲染                                  │
 │    config   key 读取                                          │
+└───────────────────────────▲──────────────────────────────────┘
+                            │ 唯一内部依赖
+┌───────────────────────────┴──────────────────────────────────┐
+│  crates/judge   纯判定层（无 IO / 无网络 / 无时钟 / 无线程）     │
+│  依赖只有 serde / serde_json / sha2 / thiserror               │
+│  **能编到 wasm32-unknown-unknown**：浏览器实时批次现场跑的就是它  │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-依赖只能向下：`web → cli → core`、`api → core`。core 不依赖 cli/web/api，
-纯函数不 import IO 层。
+依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
+内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
+
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（10,614 行、14 个文件，
+`publish = false`，除 workspace 已有的 `sha2` 外只多 `unicode-general-category` 一条）。
+十个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+`post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
+`check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
+`.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
+这份复用由 `strip.rs` 单点承载）；`check-architecture` 是架构边界门禁（原先是
+`scripts/check-architecture.py` 加一层 shell 包装，它读 `Cargo.toml`，所以这个 crate 里
+多了一个只支持所需子集的手写解析器 `toml_min.rs`，读到没实现的写法一律退 2，不静默给绿）；
+`check-proxy-parity` 是代理与两个 Rust 适配器的字面量对账（原先是
+`scripts/check-proxy-parity.py`，白名单在 JS 侧是正则字面量，所以又多一个只支持所需子集的
+手写匹配器，类外的写法一律退 2）；`check-decisions` / `check-gate-doc` / `check-terms` /
+`check-links` 是四道文档门禁
+（前两道重写 / 核对 `docs/DECISIONS.md` 开头那张索引表与上面 5a 表的对账本体；`check-terms` 扫
+`crates/**/*.rs` 的字符串字面量与四份对外文档里的违禁词，它是第一道**词表本身就在被扫目录里**
+的门禁，所以词面写成 Unicode 转义，理由与否掉的方案见 D134；`check-links` 查相对路径目标与
+`#锚点` 还在不在，它是第一道判据落在 **Unicode 字符属性**上的门禁——GitHub slug 的保留集要按
+码点类别判，std 没有这个谓词（`char::is_alphanumeric()` 不认组合标记，会把不同标题塌缩成同一个
+slug），所以按类别判再补两张版本差覆盖段，取舍与注入实测见 D135）。这几道搬进来时多了一个共用件
+`pyscan.rs`：它们判的是「Python 眼里的行与空白」，而
+Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（前者不认 `\f \u2028`，
+后者不算 `\x1c-\x1f`），所以切行 / 去空白 / 行首行尾锚点 / 读盘的 universal newlines 各只允许
+一份，登记在不变量 17 的 `unique` 里。`is_word` / `skip_ws` / `match_token` 这三个扫描最小件
+曾在 arch 与 proxy 各写一份，现在由 `strip.rs` 单点提供；`terms` 也用它们，读盘则用
+`py_read_text_lossy`（那个门禁在 python 侧是 `errors="replace"`，与文档门禁的 strict 不同口径）。
+它不进产品二进制、不被任何 crate import。别和
+`crates/cli/src/gates.rs` 混：后者是 `just check` 红灯的唯一发出处，前者是构建与门禁工具。
+见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135）。
+
+实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
+判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
+两者是同一种请求的两个出口，所以白名单与请求头必须逐字一致（见 3.14 与 D123）。
 
 ## 2. 数据流
 
@@ -98,6 +136,22 @@ audit.rs ──► out/items.jsonl            每条 = 一个 Dataset
 
 关键点：**证明读的是 evidence 里已落盘的 `preview.json`**，不是重新抓取。
 只有证据包不存在时才回退到实时抓取，并在 `proofs.json` 里标 `source: "snapshot" | "live"`。
+
+实时模式是另一条支路，不进产物：
+
+```
+浏览器（crates/web，wasm）
+  │  fetch → proxy/（/zj/… 或 /hz/…）
+  ▼
+上游平台接口 ──► 原始字节（本次请求，未落盘）
+  │
+  ├─► crates/judge 判定链（现场跑，不写盘）
+  └─► proof::fingerprint（表格指纹）──► 与 web/data.json 里的 proof.sha256 对账
+```
+
+与存证批次只差两处：字节不落盘、哈希不进门禁。所以页面必须能一眼分清「实时·未存证」
+与「已存证·可复核」——整响应哈希不可复现（上游的访问计数会动），能对账的只有表格指纹。
+见 D123。
 
 ## 3. 模块契约
 
@@ -139,6 +193,11 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
   D109：`rustc` 取 `-Vv` 首行含 commit、`target` 是编译目标 triple、`profile`、
   `rustflags` 是实际生效的代码生成参数、`lockSha256` 是 `Cargo.lock` 的哈希、
   `lean` 是证明用的 Lean 版本；全部构建期注入，运行时不回问本机工具链）。
+- `sourceKind`（D136）：`remote-api` / `local-file`，取自 `CatalogSource::source_kind()`
+  （默认 `RemoteApi`，`news` / `fixture` / `csv` 三个本地适配器显式覆盖成 `LocalFile`）。
+  聚合阶段靠它决定「大批缺 `updateTime`」往哪个方向归因：本地源没有目录接口可降级，缺的是
+  条目自己的时间字段；在线源保持原措辞。老批次没记这个字段时如实说「分不清」，不替它猜。
+  另外两处也按它分支：开跑前守卫的成因与出路（D137）、混源守卫（D138）。
 - **落盘是原子的**（T035，D80）：`catalog_snapshot.json` / `run.json` / `done.txt` 走
   「同目录临时文件 + rename」；`items.jsonl` 是「旧内容 + 新批次」写进临时文件后
   **一次 rename 提交**。中断只会得到「上一批」或「这一批」，不会得到半批 + 重复行。
@@ -149,8 +208,9 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>>;  // 跳过坏行
   （接口按更新时间排序、中途有增量），按位置跳过会重复体检一批、漏掉另一批，
   而条数看起来仍对得上。跳过集合来自 `items.jsonl` 里已有的 `id`；序号接着账本编号，
   所以「一次跑完」与「断点后续跑」的 `items.jsonl` 逐字节相同（有测试钉着）。
-- **续跑只许续同一批**：开跑前读 `run.json`，`platform` / `limit` / `ids` 与当前不一致
-  就报 `Unusable` 并点名两边各是多少——硬续会把两批拼成一个条数正常、内容混着的产物。
+- **续跑只许续同一批**：开跑前读 `run.json`，`platform` / `sourceKind`（D138）/ `limit` /
+  `ids` 与当前不一致就报 `Unusable` 并点名两边各是多少——硬续会把两批拼成一个
+  条数正常、内容混着的产物。
   与 D83 的混源守卫同一条道理：事实在 `run.json` 里，所以必须在**写入之前**查。
 - **必须同时写 `catalog_snapshot.json`**——否则新环境跑 `report` 时滞后天数全空。
 - 分类用的 `missing_fields` / `extra_fields` 保持声明顺序与表头顺序（与旧产物一致）。
@@ -223,6 +283,12 @@ theorem empty_0_3 : countEmpty rows_0 3 = 2 := by decide
 `--selftest` 用「改一条结论 / 抽一条规则 / 空表 / 翻一条阈值边界」四种破坏证明门禁会红；
 CI 是独立的 `rule-parity` job。对照表不入库：它唯一合法的来源是规格的现算结果。
 规格侧刻意复制 `DESC_MIN = 10`——规格若引用实现的常量，就退化成「实现和自己相等」。
+
+「逐条重算」之外还有三道**覆盖**断言（`rule_parity.rs`）：每条规则都必须出现在表里；
+每条规则都必须覆盖全部 640 组输入（重复行或漏行即红）；每条规则都必须出现**两种结论**——
+否则规格退化成常量，6,400 条全一致也证明不了什么。这是「检测测试本身」的对应物：
+只证明「对的表能过」等于没证明，得先证明这张表不是空壳。当前实测 10 条规则无一单边
+（最少的一条也是 160 : 480）。
 
 另有一张**阈值边界表**（`Parity.lean` 输出的 `-- lag --` 段）：主表的 `overdue` /
 `empty_rate_high` 是薄壳算好的 Bool，阈值本身不在域内——`fires_core` 把 `>` 写成 `>=`
@@ -402,6 +468,10 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
 - `merge` 同日期**替换**（重跑修正当天的数，不画两个点），按日期升序，只留最近 260 条。
 - 日志是 git 里的 `history/summary.json`；`export` 只读它并嵌进 `data.json` 的 `history`，
   写入只发生在 `assay history` 一处。日志坏了让导出失败，不静默当空。
+- **一份日志只记一个源**：`append` 拒绝把另一个源的点写进来（两个源的计数画在同一条
+  曲线上，涨跌是两种东西相减）。多源靠多份日志：`export --other-history` 可重复，按源名
+  分组嵌进 `data.json` / `index.json` 的 `histories`；与本批同源或读不出源名的日志整份
+  跳过并说清，不猜。见 D127。
 
 ### 3.11 `crates/web`
 
@@ -449,7 +519,11 @@ pub fn append(path: &str, point: Point) -> Result<Vec<Point>>;
   （10 条检查项与全量命中数）、部门（全量统计 + 本部门榜上条目分页）、部门索引 `#/depts`
   （全量 2,500 个部门，分页）、证明索引 `#/proofs`（全部可证条目，分页）、批次对比
   `#/compare?a=…&b=…`（两批七项计数并排，差值方向与「变好了／变坏了／没变」由纯函数判，
-  方向与结论是两个独立信号，不只靠颜色）。对比页只吃 `data.json` 的 `history`，不新增口径。
+  方向与结论是两个独立信号，不只靠颜色）。选择键是 `源名@日期`，身份未知（老日志）时
+  **就是日期**——与多源之前的口径逐字相同，已发出去的分享链接不会被废掉。对比页吃
+  `Data::all_history()`（本批 `history` 加其它源的 `histories`，本批优先、身份未知不并入
+  任何源），不新增口径；跨源时结论列只给方向（升 / 降 / 持平），不给好坏——两个平台没有
+  先后。见 D127。
 - 分页的页数、区间、页码条是 `crates/web/src/pager.rs` 里的纯函数，native 可测
   （`just test` 覆盖 web）。三处列表共用同一套：榜单 500 条、部门索引 2,500 个、证明索引
   498 条。行号用**全局名次**，页码信号提升到根组件——从详情页返回时视图会重建，信号留在
@@ -553,6 +627,31 @@ GET /v1/datasets/{ext_id}/history
 - `serve` 只监听 `127.0.0.1`，用途是看 `just web` 的产物，不是生产服务。
 - 新增子命令时改三处：`Command` 枚举、`run` 的分支、以及（若涉及判定）core 里的实现。
   参数即使与全局 `--out` 同名也要改名——clap 按 id 合并，同名会让子命令字段被全局默认值覆盖（`--dest` 就是这么来的）。
+
+### 3.14 `proxy/`（实时取数代理，不在依赖链里）
+
+它不是 Rust crate，也不进任何一条依赖方向：独立部署的 Cloudflare Workers，浏览器实时
+模式取数时唯一的出口。存证批次**不走它**（存证由 `crates/core` 的 `api.rs` 直连上游）。
+
+| 文件 | 职责 | 边界 |
+|---|---|---|
+| `src/index.js` | 字节透传 + 代设 `Referer` / `User-Agent` / `Content-Type` + 补 CORS 头 | 不读响应体、不重序列化、不缓存、不重试、不做判定 |
+| `wrangler.toml` | 部署配置与 `ALLOWED_ORIGINS` | 允许来源与 JS 的 `DEFAULT_ORIGINS` 必须同一份 |
+
+- **为什么需要它**：浏览器发不出 `Referer` 与 `User-Agent`（forbidden header），两个
+  上游也都不回 CORS 头（实测见 D122）。没有它，实时模式只能当转述者。
+- **路径白名单**：`/zj/<浙江平台路径>` 与 `/hz/<hzdata 路径>`，两张表之外一律 404——
+  开放转发等于把 Worker 变成任意 HTTP 出口。
+- **字节纪律**：请求体 `request.body` 原样转发、响应体 `upstream.body` 原样返回；
+  `Accept-Encoding: identity`（Workers 默认会协商压缩并自动解压，而存证的是未压缩
+  字节）；路径用 `url.pathname` 原样取，**不许** `decodeURIComponent`——`api::enc` 编出
+  的 `%2B` / `%2F` / `%3D` 必须原样到上游。见不变量 16 与 D123。
+- **可比口径**：整响应字节**不可复现**（上游的 `visitsCount` 会被我们自己的请求推高），
+  实时与存证可比的是**表格指纹** `proof::fingerprint`。页面上不许出现「实时算的 SHA-256
+  等于存证的 SHA-256」。
+- **门禁**：`check-proxy-parity`（`crates/gates/src/proxy.rs`）把白名单与两个 Rust 适配器的
+  `BASE` / 端点 / `Referer` / `User-Agent` 逐字对账，并扫「代理碰过字节」的禁项。漂移不会报错——
+  代理照样 200、页面照样出图，只是两边拿到的不是同一类字节。
 
 ## 4. 产物契约
 
@@ -668,17 +767,18 @@ GET /v1/datasets/{ext_id}/history
 9. **基线只在漂移 PR 合并时前进**：`baseline/summary.json` 代表「上次人工确认过的常态」。
    跑批被判不可信（退出码 2）时绝不写基线——脏数据一进对照系，之后所有漂移判断全废。
 
-## 5a. 门禁全表（`just check` 54 项）
+## 5a. 门禁全表（`just check` 62 项）
 
-`just check` 是提交前唯一一条闸门，54 项逐项计时，判红只认退出码。下面的分组只是
-阅读顺序，不是权重——任何一项红都相等地红。
+`just check` 是提交前唯一一条闸门，62 项逐项计时，判红只认退出码。下面的分组只是
+阅读顺序，不是权重——任何一项红都相等地红。这张表由 `crates/gates/src/gatedoc.rs`
+（`just check-gate-doc`）与 Justfile 的 `gates` 变量逐名对账（项数与名单都核），手改即红。
 
 | 段 | 门禁 | 守什么 |
 |---|---|---|
-| 格式与静态 | `fmt-check` `clippy` `typos` `check-thresholds` `check-evidence-marker` `check-safe-id` `check-doc-facts` `check-decisions-selftest` `check-decisions` `check-invariants` `check-arch` `check-web-layers` `check-web-platform` `check-unsafe` `check-pr-target` | 编译期能守的规矩：口径单点、不变量登记、分层与平台边界、例外登记、PR base |
+| 格式与静态 | `fmt-check` `clippy` `typos` `check-thresholds` `check-policy` `check-evidence-marker` `check-safe-id` `check-proxy-parity` `check-doc-facts` `check-decisions-selftest` `check-decisions` `check-invariants` `check-arch` `check-web-layers` `check-web-platform` `check-unsafe` `check-pr-target` | 编译期能守的规矩：口径单点、不变量登记、分层与平台边界、代理白名单与适配器逐字对齐、例外登记、PR base |
 | 测试与覆盖 | `test` `web-coverage` `web-budget` `check-doctest-selftest` `check-doctest` `check-rule-parity` | 单元与集成、纯函数覆盖地板、首屏体积、文档示例、规则规格对账 |
 | 产物与证据 | `deny` `verify-evidence` `verify-reports` `verify-bundle` `og-check` `proofs` | 依赖许可、哈希与报告、清单缺失 / 孤儿 / 被改、分享卡、定理 |
-| 计划与文档 | `gate-negative` `task-graph` `check-links` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `check-headline-selftest` `check-headline` `verify-package-selftest` | 门禁自己的负向自测、任务图、死链、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字、对外文档的头条数 |
+| 计划与文档 | `gate-negative` `task-graph` `check-gate-doc` `task-graph-web` `check-links-selftest` `check-links` `check-audit-sources` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-main-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `check-headline-selftest` `check-headline` `verify-package-selftest` | 门禁自己的负向自测、两张任务图、本表与 gates 的对账、死链、政策来源凭据、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字、对外文档的头条数 |
 | 离线与浏览器 | `offline-selftest` `wasm-offline-selftest` `verify-ui` `verify-ui-keys` `ui-geom` `ui-theme` `ui-zoom` `ui-print` | 断网可用、41 条真实入口、纯键盘、三档几何、双主题、200% 缩放、纸面判据 |
 
 末端七项读 `crates/web/dist`（六道浏览器门禁与 `web-budget`），没构建过会退 2 并让你
@@ -724,6 +824,8 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
 - **换平台**：`api.rs` 的 `CatalogSource` 是唯一入口，且跨边界的只有归一化数据
   （`DatasetMeta` + `Vec<Vec<String>>` 表格 + 两份原始字节）。新平台要写七个方法：
   目录分页 / 目录全量 / `meta` / `rows` / `rows_from_raw` / `detail_raw` / `preview_raw`。
+  本地文件源还要显式覆盖 `source_kind()`（默认 `RemoteApi`，见 D136）——不覆盖，聚合阶段
+  与开跑前守卫都会把「条目没带时间字段」说成「目录接口降级」（D137）。
   **不要在 `meta`、`rows` 之外把平台原始 JSON 递出去**——那等于让 `audit` 重新认识
   一家平台的结构，抽象就白抽了。`tests/pipeline.rs` 里的 `FixtureSource` 只返回
   字段名和行、完全不带任何平台的 JSON，它跑通就说明下游确实没耦合（D25）。
@@ -735,7 +837,7 @@ cd crates/web && trunk build --release                 # WASM → crates/web/dis
   不把它当成「字段全对」的发现（T003）。接法是 `--source hzdata:`（与其他源一样的前缀
   路由，`make_source` 是唯一认源名单的地方）。
 - **喂自己的表**：`csv_source.rs` 的 `CsvSource` 是文件型源的新成员（继 `fixture_source.rs` 之后），
-  同样只实现那七个方法、跨边界只出归一化数据 + 原始字节。CSV 解析只有一个私有 `parse_csv`，
+  同样只实现那七个方法（外加显式声明 `LocalFile`）、跨边界只出归一化数据 + 原始字节。CSV 解析只有一个私有 `parse_csv`，
   存证快照走 `raw_table` 的 `encode`/`parse`，与 `fixture`/`news` 同一份格式契约，
   `rows_from_raw(preview_raw())` 与 `rows()` 逐字节同源（不变量 15）。两种语义：`table`
   （整份 CSV = 一个数据集，表头行即 `DeclaredOrigin::SampleHeader` 的声明，schema 三条按重言式

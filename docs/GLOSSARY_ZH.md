@@ -41,14 +41,15 @@
 3. 不能说「全量数据都测了」→ 只能说「全量目录 + 样例级证据」。
 4. 不能说「榜单 / 排名 / 打分」→ 只能说「数据集目录 / 逐条事实 / 问题分（仅排序）」。
 5. 不能说「部分支持 / 持续完善」→ 要么指到具体代码行，要么写「未实现 + 缺什么」。
-6. 改完跑 `python3 scripts/check-terms.py`（已进 `just check`）：它扫**代码里的字符串字面量**
-   和三份对外文档（README / PITCH / SUBMISSION），命中就退出码 1。要么改说法，
-   要么把否定写清楚（「不做排名」）——它认分句内的否定词，不认含糊其辞。
+6. 改完跑 `just check-terms`（已进 `just check`，实现在 `crates/gates/src/terms.rs`）：它扫
+   **代码里的字符串字面量**和四份对外文档（README / PITCH / SUBMISSION / BOUNDARIES），
+   命中就退出码 1。要么改说法，要么把否定写清楚（「不做排名」）——它只认**词前最后一条
+   分句边界之后**的否定词，所以「不做榜单、排名、打分」只保得住第一个词；含糊其辞没用。
 
 ## 4. 已知违例（内部文档，脚本不扫）
 
-> **用户可见的已经清零**：`crates/**/*.rs` 的字符串字面量 + README / PITCH / SUBMISSION
-> 三份对外文档，`scripts/check-terms.py` 现存命中 0，并已进 `just check`；
+> **用户可见的已经清零**：`crates/**/*.rs` 的字符串字面量 + README / PITCH / SUBMISSION /
+> BOUNDARIES 四份对外文档，`just check-terms` 现存命中 0，并已进 `just check`；
 > 新出现一处就红。`proofs.md` 的标题（`crates/core/src/proof.rs:119`）也在这一轮改掉了。
 >
 > 下面这些是**内部交接与规格文档**，写的时候在描述「旧名字怎么被改掉」

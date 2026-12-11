@@ -25,7 +25,7 @@
 4. **口径等式（invariants）**：AGENTS.md 声明的关系在这里复核——报告数 == 证据数、
    证明 ⊆ 证据、`no-preview + preview-header-only == audited − withPreview`、
    `schemaMismatch == 列数不一致 + 字段集合不一致 + 仅命名不一致`、
-   合计行数 == 四个 crate 之和。等式比逐个核对更能暴露**算错的那一项**。
+   合计行数 == 各 crate 之和。等式比逐个核对更能暴露**算错的那一项**。
 
 写法上的两个约定：
 
@@ -180,7 +180,15 @@ def facts(root: pathlib.Path = ROOT) -> dict:
     if not isinstance(mf.get("digest"), str):
         raise EnvError("web/manifest.json 缺 digest")
     per, loc, files = {}, 0, 0
-    for crate in ("core", "cli", "api", "web"):
+    # crate 名单从 `crates/` 现场发现，不写死。写死的名单在拆出一个新 crate 之后
+    # 会让 `loc` / `files` 静默少算一个，而「合计 == 各分项之和」那条等式照旧成立
+    # ——分项也漏了它——于是门禁全绿，只有文档里的总数偏低。判定链拆进
+    # `assay-judge` 就是先例：写死四个 crate 时，7,511 行 / 17 个文件不在任何数里。
+    for crate in sorted(
+        p.name
+        for p in (root / "crates").iterdir()
+        if p.is_dir() and next(p.rglob("*.rs"), None) is not None
+    ):
         n, f = crate_stats(root, crate)
         per[crate] = (n, f)
         loc += n
@@ -213,12 +221,28 @@ def facts(root: pathlib.Path = ROOT) -> dict:
         "gates": gate_count(root),
         "loc": loc,
         "files": files,
-        "loc_core": per["core"][0],
-        "loc_cli": per["cli"][0],
-        "loc_api": per["api"][0],
-        "loc_web": per["web"][0],
-        "files_web": per["web"][1],
+        # crate 名单是现场发现的，所以这里用 `.get`：某个 crate 一个 .rs 都没有时给 0，
+        # 而不是崩成 KeyError。「缺 core」仍会报环境错误——`mods_core` / `cli_cmds` /
+        # `views` 读的是具体文件，缺了照样 exit 2。
+        "loc_core": per.get("core", (0, 0))[0],
+        "loc_cli": per.get("cli", (0, 0))[0],
+        "loc_api": per.get("api", (0, 0))[0],
+        "loc_web": per.get("web", (0, 0))[0],
+        "files_web": per.get("web", (0, 0))[1],
+        "loc_judge": per.get("judge", (0, 0))[0],
+        "files_judge": per.get("judge", (0, 0))[1],
+        # 构建期钩子那一个 crate 也在「全 Rust」那个数里：它不进产品运行链，
+        # 但进「仓库里有多少 Rust」——把它排除在外就是把刚搬完的那一步从口径里抹掉。
+        "loc_gates": per.get("gates", (0, 0))[0],
+        "files_gates": per.get("gates", (0, 0))[1],
         "mods_core": len(re.findall(r"^pub mod ", _read(root, "crates/core/src/lib.rs"), re.M)),
+        # 与 `loc_judge` 同口径：crate 名单是现场发现的，没有 judge 就是 0，
+        # 而不是去读一个不存在的文件报环境错误（自测的假树里就没有 judge）。
+        "mods_judge": (
+            len(re.findall(r"^pub mod ", _read(root, "crates/judge/src/lib.rs"), re.M))
+            if "judge" in per
+            else 0
+        ),
         "cli_cmds": cli_command_count(root),
         "views": view_count(root),
         "hz_catalog": int(_json(root, "docs/ARTIFACT_FACTS.json")["catalogTotal"]),
@@ -251,7 +275,7 @@ ANCHORS = [
     ("README.md", rf"列数不一致 \*\*(?P<mm_count4>{NUM})\*\* \+ 字段集合对不上 \*\*(?P<mm_field3>{NUM})\*\*"),
     ("README.md", rf"所以合在一处报、不单列一个更好看的数，这次 (?P<mm_naming3>{NUM}) 条"),
     ("README.md", rf"数据层 (?P<theorems>{NUM}) 条定理"),
-    ("README.md", rf"四个 crate 共 (?P<loc>{NUM}) 行、(?P<files>{NUM}) 个文件"),
+    ("README.md", rf"六个 crate 共 (?P<loc>{NUM}) 行、(?P<files>{NUM}) 个文件"),
     ("README.md", rf"其中前端 (?P<loc_web>{NUM}) 行"),
     ("README.md", rf"(?P<tests>{NUM}) 条测试"),
     ("README.md", rf"(?P<gates>{NUM}) 条门禁"),
@@ -268,10 +292,12 @@ ANCHORS = [
     ("README.md", rf"前端数据（(?P<data_rows>{NUM}) 条明细）"),
     # --- docs/highlights.md：亮点页 ---
     ("docs/highlights.md", rf"### 数据层：(?P<theorems4>{NUM}) 条定理"),
+    ("docs/highlights.md", rf"\| `judge` \| (?P<loc_judge>{NUM}) \|"),
     ("docs/highlights.md", rf"\| `core` \| (?P<loc_core>{NUM}) \| (?P<mods_core3>{NUM}) 个模块"),
     ("docs/highlights.md", rf"\| `cli` \| (?P<loc_cli>{NUM}) \|"),
     ("docs/highlights.md", rf"\| `api` \| (?P<loc_api>{NUM}) \|"),
     ("docs/highlights.md", rf"\| `web` \| (?P<loc_web2>{NUM}) \|"),
+    ("docs/highlights.md", rf"\| `gates` \| (?P<loc_gates>{NUM}) \|"),
     ("docs/highlights.md", rf"合计 \*\*(?P<loc2>{NUM}) 行、(?P<files2>{NUM}) 个文件\*\*"),
     ("docs/highlights.md", rf"\*\*(?P<tests2>{NUM}) 条测试、(?P<gates2>{NUM}) 条门禁\*\*"),
     ("docs/highlights.md", rf"(?P<audited9>{NUM}) 条目录跑批 \+ (?P<evidence3>{NUM}) 份证据重算"),
@@ -283,8 +309,9 @@ ANCHORS = [
     ("docs/highlights.md", rf"——(?P<audited10>{NUM}) 条目录全景 \+ (?P<evidence4>{NUM}) 条样例级深检"),
     # --- docs/highlights.svg：亮点图（文字埋在 <text> 里，锚点靠相邻的句子）---
     ("docs/highlights.svg", rf">(?P<loc5>{NUM})</text>\s*<text[^>]*>行 Rust · (?P<files4>{NUM}) 个文件"),
-    ("docs/highlights.svg", rf"core (?P<loc_core3>{NUM}) · cli (?P<loc_cli3>{NUM}) · "
-     rf"api (?P<loc_api3>{NUM}) · web (?P<loc_web4>{NUM})"),
+    ("docs/highlights.svg", rf"judge (?P<loc_judge>{NUM}) · core (?P<loc_core3>{NUM}) · "
+     rf"cli (?P<loc_cli3>{NUM}) · api (?P<loc_api3>{NUM}) · web (?P<loc_web4>{NUM}) · "
+     rf"gates (?P<loc_gates>{NUM})"),
     ("docs/highlights.svg", rf"最大的一个（(?P<loc_web5>{NUM}) 行）"),
     ("docs/highlights.svg", rf"(?P<tests5>{NUM}) 条测试 · (?P<gates3>{NUM}) 条门禁兜底"),
     ("docs/highlights.svg", rf"(?P<files5>{NUM}) 个文件、(?P<tests6>{NUM}) 条测试、(?P<gates4>{NUM}) 条门禁、"),
@@ -313,6 +340,8 @@ ANCHORS = [
     ("docs/BOUNDARIES_ZH.md", rf"`stoppedUpdate` (?P<stopped4>{NUM})、"),
     ("docs/BOUNDARIES_ZH.md", rf"`claimedCycleOverdue` (?P<overdue3>{NUM})、`noDescription` (?P<no_desc3>{NUM})"),
     # --- docs/CAPABILITIES_ZH.md：能力清单 ---
+    ("docs/CAPABILITIES_ZH.md", rf"`crates/judge`（(?P<loc_judge2>{NUM}) 行）"),
+    ("docs/CAPABILITIES_ZH.md", rf"`crates/gates`（(?P<loc_gates2>{NUM}) 行、(?P<files_gates>{NUM}) 个文件）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/core` (?P<loc_core2>{NUM}) 行"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/cli`（(?P<loc_cli2>{NUM}) 行）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/api`（(?P<loc_api2>{NUM}) 行）"),
@@ -320,10 +349,11 @@ ANCHORS = [
     ("docs/CAPABILITIES_ZH.md", rf"命令行：(?P<cli_cmds3>{NUM}) 个子命令"),
     ("docs/CAPABILITIES_ZH.md", rf"# (?P<cli_cmds4>{NUM}) 个子命令"),
     ("docs/CAPABILITIES_ZH.md", rf"本批 (?P<audited14>{NUM}) 条"),
-    ("docs/CAPABILITIES_ZH.md", rf"站点只露出 (?P<views2>{NUM}) 个视图，而仓库里有 (?P<mods_core4>{NUM}) 个模块、"
-     rf"(?P<cli_cmds5>{NUM}) 个命令"),
-    ("docs/CAPABILITIES_ZH.md", rf"## 三、核心模块：(?P<mods_core5>{NUM}) 个（按四层）"),
+    ("docs/CAPABILITIES_ZH.md", rf"站点只露出 (?P<views2>{NUM}) 个视图，而仓库里有 (?P<mods_core4>{NUM}) 个 core 模块、"
+     rf"(?P<mods_judge2>{NUM}) 个 judge 模块、(?P<cli_cmds5>{NUM}) 个命令"),
+    ("docs/CAPABILITIES_ZH.md", rf"## 三、核心模块：core (?P<mods_core5>{NUM}) 个、judge"),
     ("docs/CAPABILITIES_ZH.md", rf"pub mod' crates/core/src/lib\.rs\s+# (?P<mods_core6>{NUM}) 个模块"),
+    ("docs/CAPABILITIES_ZH.md", rf"pub mod' crates/judge/src/lib\.rs\s+# (?P<mods_judge>{NUM}) 个模块"),
     # --- docs/architecture-modules.svg ---
     ("docs/architecture-modules.svg", rf"crates/core · (?P<loc_core4>{NUM}) 行 · (?P<mods_core7>{NUM}) 个模块"),
     ("docs/architecture-modules.svg", rf"crates/cli · (?P<loc_cli4>{NUM}) 行"),
@@ -408,10 +438,13 @@ GROUP_ALIAS = {
     "loc_core3": "loc_core", "loc_core4": "loc_core",
     "loc_cli3": "loc_cli", "loc_cli4": "loc_cli",
     "loc_api3": "loc_api",
+    "loc_judge2": "loc_judge",
+    "loc_gates2": "loc_gates",
     "loc_web4": "loc_web", "loc_web5": "loc_web", "loc_web6": "loc_web",
     "mods_core2": "mods_core", "mods_core3": "mods_core",
     "mods_core4": "mods_core", "mods_core5": "mods_core",
     "mods_core6": "mods_core", "mods_core7": "mods_core",
+    "mods_judge2": "mods_judge",
     "views2": "views",
     "cli_cmds2": "cli_cmds", "cli_cmds3": "cli_cmds", "cli_cmds4": "cli_cmds",
     "cli_cmds5": "cli_cmds",
@@ -438,12 +471,17 @@ GLOBALS = [
 
 #: 被取代的旧值：出现在范围内文档即红（同行有 headline-ok 除外）。
 #: 只收「同一个事实的上一版」——历史批次的实测、事故教学里的错数不进这张表。
+#: `gates` 的旧值刻意不进表：这张表按数字边界匹配、不看语境，而 `60` 在范围内有
+#: 20 处与门禁数无关的命中（D60 决策编号、`60 dpi`、`60 秒`、`62→60 个文件` 的迁移
+#: 实数、architecture.svg 的 `x="60"` 坐标），加进去会当场把那些位置染红。这个数随
+#: 文档改动漂移：2026-12-10 主干实测 20 处，用 `check(retired={"gates": ["60"]})` 复算。
+#: 门禁数写错仍会被 GLOBALS 里「N 条门禁 / N 道门禁」那两条按语境抓住，只是报错文案不同。
 RETIRED = {
     "audited": ["24,322", "24,395", "24,049"],
     "theorems": ["9,714", "10,731"],
-    "tests": ["1,484", "1,494", "1,440"],
-    "loc": ["73,235", "71,307"],
-    "loc_web": ["41,300", "40,929"],
+    "tests": ["1,484", "1,494", "1,440", "1,589", "1,642"],
+    "loc": ["73,235", "71,307", "78,291", "84,430"],
+    "loc_web": ["41,300", "40,929", "43,740", "43,746"],
     "loc_core": ["25,224"],
     "loc_cli": ["5,495"],
 }
@@ -464,8 +502,14 @@ def invariants(F: dict):
         ),
         ("unproven == audited − proofCount", F["unproven"] == F["audited"] - F["proofs"]),
         (
-            "合计行数 == 四个 crate 之和",
-            F["loc"] == F["loc_core"] + F["loc_cli"] + F["loc_api"] + F["loc_web"],
+            "合计行数 == 各 crate 之和",
+            F["loc"]
+            == F["loc_core"]
+            + F["loc_cli"]
+            + F["loc_api"]
+            + F["loc_web"]
+            + F["loc_judge"]
+            + F["loc_gates"],
         ),
     ]
 

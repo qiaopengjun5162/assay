@@ -16,13 +16,13 @@
 //!
 //! ## 自证「改一个解析分支必须红」
 //!
-//! 临时把 `crates/core/src/raw_table.rs` 里 `encode` 的
+//! 临时把 `crates/judge/src/raw_table.rs` 里 `encode` 的
 //! `table.iter().skip(1)` 改成 `skip(2)`（快照丢掉第一条数据行），再跑
 //! `cargo nextest run -p assay-core --test raw_parity`：下面的
 //! `assert_eq!(direct, snapshot)` 会立刻红。改回来即绿。这条实验实际做过一次，
 //! 结果写进了交付说明——它不是纸面声明。
 
-use assay_core::api::{CatalogSource, DatasetMeta, DeclaredOrigin};
+use assay_core::api::{CatalogSource, DatasetMeta, DeclaredOrigin, SourceKind};
 use assay_core::audit::{audit, AuditOptions};
 use assay_core::fixture_source::FixtureSource;
 use assay_core::model::{CatalogRecord, Dataset};
@@ -73,6 +73,10 @@ impl CatalogSource for Entry<'_> {
 
     fn api_label(&self) -> &'static str {
         self.inner.api_label()
+    }
+
+    fn source_kind(&self) -> SourceKind {
+        self.inner.source_kind()
     }
 
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {

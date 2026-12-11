@@ -100,10 +100,10 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
    逐条对账出 6,400 条结论，另有 18 条阈值边界（7 / 10 / 45 / 400 / 90 / 365 天，
    恰好等于 / 多一天 / 少一天）钉住「>」的唯一实现。**边界：证的是这批数据结论与
    规则规格，不是整个软件正确。**
-2. **全 Rust，一条工具链走到底。** core / cli / api / web 四个 crate 共 74,549 行、163 个文件，
-   其中前端 41,326 行、**四个里最大的一个**（108 个模块：视图、图表、虚拟列表、无障碍全在里面），
+2. **全 Rust，一条工具链走到底。** judge / core / cli / api / web / gates 六个 crate 共 89,418 行、187 个文件，
+   其中前端 43,755 行、**六个里最大的一个**（111 个模块：视图、图表、虚拟列表、无障碍全在里面），
    而它是 Leptos 编译的 WASM——没有一行 TypeScript、没有 `node_modules`；
-   1,504 条测试（`cargo nextest list --workspace --all-targets` 实数）、57 条门禁（`Justfile` 的 `gates` 实数）、
+   1,716 条测试（`cargo nextest list --workspace --all-targets` 实数）、62 条门禁（`Justfile` 的 `gates` 实数）、
    零 `unsafe`（2 条例外都是 `#[allow(dead_code)]`，登记后要答「为什么必须例外」三问）。
 3. **成本可核算。** GitHub Pages 静态托管，0 元/月；数据库和 LLM 都是可选项，不配
    `ASSAY_LLM_KEY` 也能完整跑批；没有按次计费的环节，断网也能演示。
@@ -115,7 +115,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 
 ![数验 Assay 能力全景：五条主线、三层可见性、可见性缺口](docs/capabilities.svg)
 
-页面只露出 8 个视图，但仓库里有 35 个 core 模块、29 个 CLI 子命令、一次跑批留下 15 类产物。
+页面只露出 8 个视图，但仓库里有 25 个 core 模块、29 个 CLI 子命令、一次跑批留下 15 类产物。
 图里逐列对齐「命令 / 产物 / 页面」三种形态，并把**实现了但页面上看不到的**单独列出来
 （独立字段基准、准入判定——目前只在 `field_baseline.json` / `admission.json` 这类产物里）。
 确权预检卡与合规自查表已接到检查项页底部：`check` 写 `provenance.json`，
@@ -123,7 +123,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 不让整块消失——消失会被读成「这批没有确权问题」。
 
 逐条说明与重取命令见 [docs/CAPABILITIES_ZH.md](docs/CAPABILITIES_ZH.md)
-（29 个命令分五组、35 个模块分四层、可见性对齐表、确权卡与合规表的真实措辞）。
+（29 个命令分五组、25 个模块分四层、可见性对齐表、确权卡与合规表的真实措辞）。
 
 ## 边界（写在最前面，避免误解）
 
@@ -199,7 +199,7 @@ Windows 下是 `.zip`：先 `certutil -hashfile assay-windows-amd64.zip SHA256` 
 | 前端 | 完成：Leptos + WASM，数据集目录 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 批次对比八视图，刷新可直达，手机可直接看 |
 | 工程门禁 | 完成：fmt(Rust+TOML) / clippy / nextest / cargo-deny / lean / 密钥扫描 / 文档 lint |
 | 周度巡检 | 完成：每周一全量体检，指标漂移自动开 PR（基线 + 报告），并往 `history/summary.json` 追加一条指标 |
-| 语言构成 | Rust 全量（CLI / 库 / WASM 前端），Python 已移除；线上为 WASM 版 |
+| 语言构成 | Rust 全量（CLI / 库 / WASM 前端 / 构建钩子）；线上为 WASM 版。仓库内仍有 Python 写的文档类门禁，正在逐批搬进 `crates/gates` |
 
 ## 快速开始
 
@@ -282,7 +282,7 @@ just pack 2026-12-08 $(git rev-parse --short HEAD) "$(git config user.email)"
 ![数验 Assay 模块架构：四层依赖、机器核对的纯度边界、未来扩展点](docs/architecture-modules.svg)
 
 图上四层与「纯判定 6 个模块」不是示意，而是逐条对应
-`scripts/check-architecture.py` 的 `PURE_MODULES` 与 `ALLOWED_EDGES`：
+`crates/gates/src/arch.rs` 的 `PURE_MODULES` 与 `ALLOWED_EDGES`：
 依赖方向、纯度、一个概念一处实现，都由 `just check-arch` / `just check-invariants` 机核，
 改代码不改图会被门禁抓住。文字版契约见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
@@ -290,11 +290,13 @@ just pack 2026-12-08 $(git rev-parse --short HEAD) "$(git config user.email)"
 
 ```
 assay/
-├── Cargo.toml               # workspace：core / cli / api / web
+├── Cargo.toml               # workspace：judge / core / cli / api / web / gates
 ├── Justfile                 # 唯一入口，本地与 CI 跑同一套命令
 ├── crates/
-│   ├── core/                # 库：34 个模块，按四层组织（见图）
-│   │   ├── ① 纯判定（无 IO）   checks / scoring / matrix / guard / bundle / util
+│   ├── judge/               # 纯判定层（无 IO）：16 个模块 checks / scoring / matrix /
+│   │                        #   guard / bundle / util / measure / raw_table，零内部依赖
+│   ├── core/                # 库：25 个模块，按四层组织（见图），re-export judge
+│   │   ├── ① 纯判定（无 IO）   已搬进 `judge/`，core 侧 re-export
 │   │   ├── ② 采集与存证       api(trait) / hzdata·news·fixture_source / audit /
 │   │   │                      evidence / redact / pack / raw_table / model / config
 │   │   ├── ③ 结论与产物       aggregate / export / single / proof·lean / policy /
@@ -302,7 +304,8 @@ assay/
 │   │   └── ④ 合规与 AI        provenance / explain / eval / aigc / ui
 │   ├── cli/                 # 二进制 assay（audit/proof/verify/policy/eval/kit…）
 │   ├── api/                 # 只读查询（axum + sqlx/Postgres），依赖 core
-│   └── web/                 # Leptos + WASM 前端（trunk 打包），零内部依赖
+│   ├── web/                 # Leptos + WASM 前端（trunk 打包），零内部依赖
+│   └── gates/               # 构建期钩子与边界门禁（CSS 拼接 / sw 指纹 / 三道扫描），谁都不依赖
 ├── web/                     # 数据产物：data.json / policy.json / evidence/ / reports/ / TopProofs.lean
 ├── data/                    # 聚合结果快照（可离线核对）
 ├── fixtures/                # 黄金文件（CI 用，不联网）

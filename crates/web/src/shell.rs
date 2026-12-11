@@ -97,7 +97,7 @@ pub(crate) fn highlight_id(query: &str) -> Option<String> {
 }
 
 /// 榜单行的每个小标签都指向一条判定规则。id 只写在这里——`row_view` 引用常量，
-/// 单测拿 `RULE_IDS` 去和 `crates/core/src/checks.rs` 对账。
+/// 单测拿 `RULE_IDS` 去和 `crates/judge/src/checks.rs` 对账。
 ///
 /// 为什么要绕这一道：写错一个字母不会编译失败，页面上只会得到一个点过去
 /// 滚不到任何地方的高亮，比不给链接更糟。表在只一处，才有「对账」这件事可做。
@@ -297,7 +297,7 @@ pub(crate) fn checks_section(
             <p class="hint">
                 "机器可读的版本：" <code>"assay checks --json"</code>
                 " 或 data.json 的 "<code>"checks"</code>
-                " 字段；定义源码在 "<code>"crates/core/src/checks.rs"</code>
+                " 字段；定义源码在 "<code>"crates/judge/src/checks.rs"</code>
                 "。改阈值就是改结论，所以只允许在那里改一次。"
             </p>
         </section>
@@ -640,11 +640,11 @@ mod tests {
     // `include_str!` 在编译期把两边的字面量对上，多引一套类型依赖换不来这条断言。
     #[test]
     fn every_chip_rule_is_a_real_registered_check() {
-        let registry = include_str!("../../core/src/checks.rs");
+        let registry = include_str!("../../judge/src/checks.rs");
         for id in RULE_IDS {
             assert!(
                 registry.contains(&format!("id: \"{id}\"")),
-                "榜单标签指向的规则 {id} 不在 crates/core/src/checks.rs 里注册过"
+                "榜单标签指向的规则 {id} 不在 crates/judge/src/checks.rs 里注册过"
             );
         }
     }

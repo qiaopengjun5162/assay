@@ -26,7 +26,7 @@ id = 1
 title = "字段分类只有一处实现"
 kind = "auto"
 gates = ["test"]
-witness = ["crates/core/src/scoring.rs"]
+witness = ["crates/judge/src/scoring.rs"]
 unique = ["fn classify("]
 
 [[invariant]]
@@ -35,9 +35,13 @@ title = "证明对象 = 存证对象"
 kind = "auto"
 gates = ["test"]
 witness = [
-  "crates/core/src/proof.rs::fingerprint",
+  "crates/judge/src/fingerprint.rs::fingerprint",
   "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
 ]
+# 序列化格式（逗号 + 空格，Python `json.dumps` 的形状）只允许一份实现。
+# 再来一份不会让任何编译或现有测试红，只会让「实时算的指纹」与「存证的指纹」
+# 静默分叉，而分叉的表现是证明与证据对不上——排查起来像数据问题。见 D123。
+unique = ["fn python_json("]
 
 [[invariant]]
 id = 3
@@ -60,6 +64,11 @@ gates = ["test"]
 witness = ["crates/core/src/aggregate.rs"]
 # 读基准日只有 `base_date_of` 一处：同一批必须拿到同一天，但不同批可以不同天。
 # 反例测试钉住三件事：跨批跟着变、同批逐字可复现、缺基准日直接拒绝而不是猜。
+#
+# 边界：本条只管**存证批次**。实时侧没有批次，基准日是读者点击那一天的本地日期
+# （`crates/web/src/platform/clock.rs::today`），判定链不读时钟——基准日由调用方传进去。
+# 所以 `unique` 只守 `base_date_of`；`clock.rs` 复用 `civil_from_days`（不变量 14），
+# 不写第二份公历算法。见 D128。
 unique = ["fn base_date_of"]
 
 [[invariant]]
@@ -70,7 +79,7 @@ kind = "auto"
 # 选择规则只有 scoring::pick_top 一份，四处调用；unique 禁止再写第二遍筛选。
 gates = ["verify-reports", "test"]
 witness = [
-  "crates/core/src/scoring.rs::pick_top",
+  "crates/judge/src/scoring.rs::pick_top",
   "crates/core/src/evidence.rs::capture_top",
   "crates/core/src/single.rs::verify_reports",
   "crates/core/src/single.rs::render_top_with_evidence",
@@ -91,7 +100,7 @@ why = """
 查不到「有人把空值率的口径悄悄解释成准确性」。判据本身会给出虚假的安全感。
 """
 review = """
-改页面的六维体检、改 `checks.rs` 的维度文案、改解读 prompt 时人工核对：
+改页面的六维体检、改 `judge/src/checks.rs` 的维度文案、改解读 prompt 时人工核对：
 准确性一栏只能是「不评价」，不能有分数，也不能用措辞暗示「准确」。
 """
 
@@ -131,7 +140,7 @@ id = 10
 title = "阈值与权重只在 `checks.rs` 出现一次"
 kind = "auto"
 gates = ["check-thresholds"]
-witness = ["scripts/check-thresholds.sh", "crates/core/src/checks.rs"]
+witness = ["scripts/check-thresholds.sh", "crates/judge/src/checks.rs"]
 
 [[invariant]]
 id = 11
@@ -148,7 +157,7 @@ id = 12
 title = "发布产物与清单一一对应"
 kind = "auto"
 gates = ["verify-bundle"]
-witness = ["crates/core/src/bundle.rs::check", "web/manifest.json"]
+witness = ["crates/judge/src/bundle.rs::check", "web/manifest.json"]
 
 [[invariant]]
 id = 13
@@ -158,7 +167,7 @@ kind = "auto"
 # 它看不见。前端 report_path 是规则副本，改 core 时它不会编译失败。
 gates = ["check-safe-id"]
 witness = [
-  "crates/core/src/util.rs::safe_id",
+  "crates/judge/src/util.rs::safe_id",
   "crates/web/src/model.rs::report_path",
   "scripts/check-safe-id.sh",
 ]
@@ -173,13 +182,19 @@ kind = "auto"
 # 两份逐字相同的实现不会编译报错，产物门禁也只看结果集合，看不出算法分叉。
 gates = ["test"]
 witness = [
-  "crates/core/src/util.rs::days_from_civil",
+  "crates/judge/src/util.rs::days_from_civil",
   "crates/core/src/aggregate.rs::days_between",
-  "crates/core/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
+  "crates/judge/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
   "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
 ]
 # Hinnant 算法的特征行，全仓只允许出现一次。
-unique = ["let doy = (153 * mp + 2) / 5 + d - 1;"]
+# 第二条钉的是不随括号写法变化的那一行：只钉第一条时，把 `+ d - 1` 写成 `+ (d - 1)`
+# 就能绕过它——crates/web/src/ui/timeline.rs 里曾经真有一份这样的副本（2026-12-10 删掉，
+# 改调 assay_judge 的那一份）。
+unique = [
+  "let doy = (153 * mp + 2) / 5 + d - 1;",
+  "let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;",
+]
 
 [[invariant]]
 id = 15
@@ -190,8 +205,89 @@ kind = "auto"
 # source_contract 逐源核 rows 与 rows_from_raw(preview_raw) 是否同源。
 gates = ["test"]
 witness = [
-  "crates/core/src/raw_table.rs::encode",
+  "crates/judge/src/raw_table.rs::encode",
   "crates/core/src/csv_source.rs::parse_csv",
   "crates/core/tests/source_contract.rs::csv_table_case",
 ]
 unique = ["fn parse_csv(", "pub fn encode(table:"]
+
+[[invariant]]
+id = 16
+title = "实时取数代理不碰字节"
+kind = "auto"
+# 浏览器现场算哈希的对象正是代理转过来的字节；代理解析或重序列化一次，实时哈希与
+# 存证哈希就再也对不上。禁项扫描跳过注释——源码里满是「不解析 JSON」这类句子，
+# 扫到它们等于让门禁天天误报。同一道门禁还核代理与两个适配器的根地址 / Referer /
+# User-Agent / 路径白名单是否逐字一致（漂移了不会报错，只会静默给出不可比的字节）。
+gates = ["check-proxy-parity"]
+witness = ["proxy/src/index.js", "crates/gates/src/proxy.rs"]
+
+[[invariant]]
+id = 17
+title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
+kind = "auto"
+# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs / terms.rs / links.rs 顶部
+# 钉着迁移前的实测值，
+# assay-gates 的单测与 `--selftest` 钉住行为，web-budget 按「css 计数 == 1」拦住
+# 「钩子被删」与「静默回到旧口径」。
+# 指纹算法只允许一份：搬第二步骤时若顺手抄一份，两个号会各自稳当地变，没人报错。
+# strip_noise 也只允许一份：layers 与 platform 原本靠 importlib 复用同一份剥离实现
+# （「两道门禁对同一个文件给出不同答案，比一道都不给更坏」），搬进 Rust 后这条复用
+# 关系只能由单点实现来守，登记成 unique 才有机器可查的等价物。
+# sanitize_rust 同样只允许一份：它是「括号与 token 只在代码骨架上数」的唯一语义，
+# 与 strip_noise 刻意不同（那份保长度、一份删注释）；抄第二份会让测试块豁免范围分叉。
+# toml_min 的写入路径也只一份：表头段与点号键段汇到同一个 insert_path，
+# 写成两条路径就会出现「`[a]` 里的 `b.c` 落在根表」这种静默读不到的边。
+# is_word / skip_ws / match_token 同样只一份：它们定的是「什么算词字符」这个判据
+# （决定 `\bmod tests` 抓不抓得到 `amod tests`），arch 与 proxy 原本各写一份，
+# 分叉时两侧不会互相报错，只会给出两个答案。
+# find_seq / skip_spaces 是同一族里的另两条：python 的 find / 切片下标按码点，Rust 的 &str 按
+# 字节，文档门禁扫的全是中文，两套下标混用会静默切错一格。starts_with / contains 刻意不进
+# unique——boundary.rs 与 proxy.rs 各有一条同名但**带下标参数**的本地件，那是另一件事。
+# pyscan 是批次 3 新加的那一层：文档门禁全靠「Python 眼里的行 / 空白 / 换行」三个语义，
+# 而 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（`\r` 留在行尾、
+# `\x1c-\x1f` 不算空白）。每个模块自己补一份，五道文档门禁就会对同一份 Markdown 给出
+# 不同的「这一行是第几行」，而它们比的是结论集合，看不出这种分叉。
+gates = [
+  "test",
+  "check-arch",
+  "web-budget",
+  "check-decisions",
+  "check-gate-doc",
+  "check-terms",
+  "check-links",
+]
+witness = [
+  "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
+  "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
+  "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
+  "crates/gates/src/toml_min.rs::parses_dotted_keys",
+  "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
+  "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
+  "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
+  "crates/gates/src/links.rs::the_cli_selftest_passes",
+  "crates/gates/src/links.rs::override_table_is_one_directional",
+  "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
+  "crates/web/Trunk.toml",
+  "scripts/web-budget.sh",
+]
+unique = [
+  "fn build_id(",
+  "fn strip_noise(",
+  "fn sanitize_rust(",
+  "fn insert_path(",
+  "fn is_word(",
+  "fn skip_ws(",
+  "fn match_token(",
+  "fn find_seq(",
+  "fn skip_spaces(",
+  "fn is_py_space(",
+  "fn py_splitlines(",
+  "fn py_strip(",
+  "fn py_split(",
+  "fn is_py_digit(",
+  "fn normalize_newlines(",
+]

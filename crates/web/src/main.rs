@@ -17,6 +17,7 @@ mod charts;
 mod constants;
 mod domain;
 mod format;
+mod live;
 mod model;
 mod pager;
 mod platform;

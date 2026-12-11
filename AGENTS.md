@@ -23,6 +23,7 @@
 - `.githooks/commit-msg` + `scripts/install-git-hooks.sh`：Conventional Commits 检查
 - `_typos.toml`：拼写检查豁免
 - `docs/ENGINEERING_LESSONS_ZH.md`：工程经验库
+- `docs/PYTHON_PORT_PLAN_ZH.md`：Python → Rust 的移植排期（批次顺序与逐批对账方法）
 - `docs/bugfix/`：回归事故记录（一条事故一份，含根因与防复发，索引在 `README.md`）
 
 ## 仓库地图
@@ -31,9 +32,12 @@
 
 | 路径 | 是什么 | 改它的风险 |
 |---|---|---|
-| `crates/core/` | 判定链：取数、哈希、`scoring`、`checks`、证据 | 口径唯一实现，改动要配额对与 D 条目 |
+| `crates/judge/` | 纯判定层：`scoring` / `checks` / `matrix` / `guard` / `bundle` / `raw_table` / `redact` / `policy` / `admission` + 纯 `util` | 不碰 IO，所以能编到 wasm；口径唯一实现，改动要配额对与 D 条目 |
+| `crates/core/` | 取数、哈希、证据、聚合、导出；整体 re-export `judge` 的模块 | 下游路径 `assay_core::{checks, scoring, …}` 不变，但物理文件在 judge——搜代码要搜两个目录 |
 | `crates/cli/` | 参数解析与编排 | 只解析与调用，业务落 core |
 | `crates/api/` | 只读查询后端 | 依赖 core，反向不成立 |
+| `crates/gates/` | 构建期钩子与边界门禁（从 `scripts/` 迁走的 Python） | 不依赖 core；改的是产物生成步骤，字节变了就是换结论 |
+| `proxy/` | Cloudflare Workers 字节透传代理：补浏览器发不出的 `Referer` / `User-Agent` + 加 CORS | **不许碰字节**（不变量 16）；白名单与两个适配器逐字对齐（`check-proxy-parity` 守） |
 | `crates/web/src/charts`、`select`、`format`、`util` 类 | 前端纯函数层 | 必须 native 可单测，不碰 DOM |
 | `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只 GET 静态文件；字段同步 `export.rs`/`model.rs` |
 | `crates/web/style/` | 按所有权拆开的样式表 | 只用自己的文件；颜色与间距一律 token |
@@ -87,6 +91,8 @@
    唯一定义在 `evidence.rs::EVIDENCE_SPLIT`；浏览器重算、复制命令、线上终检三份副本
    由 `check-evidence-marker` 守逐字一致，见 D57。
 4. **基准日取自本批 `run.json`，不是仓库常量**：读 `capturedAt`，保证同一批重跑结论逐字相同；换批次基准日跟着换，不读系统时间，也不退回写死的常量。见 D101。
+   本条只管**存证批次**。实时侧没有批次，基准日是读者点「实时核验」那一天的本地日期
+   （`platform::clock::today`，全站唯一读系统日期处，判定链不读时钟），见 D128。
 5. **报告、证明、证据同一选择口径**（`has_preview == 1` + `score` 降序 + 截前 N）。
    唯一实现是 `scoring::pick_top`，证据 / 报告 / 证明 / AI 解读四处调用它，
    `check-invariants` 的 `unique` 禁止再写第二遍筛选。**报告集合 == 证据集合**（500/500）；
@@ -130,25 +136,67 @@
     一份；`fixture` / `news` / `csv` 三个本地源都复用同一份 `raw_table` 契约，
     `rows_from_raw(preview_raw())` 必须与 `rows()` 逐字节相同（`source_contract` 守）。
     再来一份 CSV 解析器或快照编码会让「证明的对象」与「存证的对象」悄悄分叉。
+16. **实时取数代理不碰字节**：`proxy/src/index.js` 只做字节透传——不解析、不重序列化、
+    不缓存、不解码路径。浏览器现场算哈希的对象正是它转过来的那串字节，代理碰过一次，
+    实时算的哈希就没有意义。禁项（`JSON.parse` / `JSON.stringify` / `.json()` /
+    `.text()` / `decodeURIComponent` / `caches.`）由 `check-proxy-parity` 扫，注释里
+    的出现不算；它同时核代理与两个适配器的根地址 / `Referer` / `User-Agent` / 路径
+    白名单逐字一致。见 D123。
+17. **门禁与构建期步骤用 Rust，迁移必须逐字节对账**：`scripts/` 与 `crates/web/Trunk.toml` 里的
+    Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
+    `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
+    代理白名单对账、`decisions-index` 决策索引与 `check-gate-doc` 门禁全表、`check-terms`
+    对外术语、`check-links` 死链与锚点，见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135；拼接本身的动机见 D119）。
+    批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
+    不要自己重新排一遍优先级。
+    每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
+    日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`check-headline.py`
+    判的都是 grep 字符串。没对账就动，「换语言」和「换行为」会混成一次提交，红的时候不知道改哪半。
+    **对账必须造一棵有命中的树**：`check-web-layers` / `check-web-platform` / `check-architecture`
+    三道在真实树上都是零命中，「两边都绿」对两个都写错的实现同样成立——只有注入样本后再比
+    完整报告（行号、规则分组序、建议文案）才看得出分叉。
+    但**造了变异树也不等于有牙**：D134 那边真实树 + 19 棵变异树 + 自测，对一个「取最早边界」
+    的错实现全部放过。收口前拿一个故意写错的实现跑一遍自己的对账，红不了就是表格没用。
+    判据落在**字符属性**上时还多一条：样本字符必须落在两侧判据的**差集**里。差集往往是单向的
+    （D135：std 的 `is_alphanumeric()` 比基准多认 14,343 个码点，一个都不少），随机挑几个中文
+    字符两侧照判一样，删掉整层判据也全绿——得专门塞一条「只有错的那侧会认」的码点进样本。
+    架构那道不引 `toml` crate：读 `Cargo.toml` 走 `crates/gates/src/toml_min.rs`，它只支持所需子集，
+    读到没实现的写法一律退 2。扩展它要同时补单测——解析漏一种写法，方向检查只会少几条边，不会报错。
+    代理那道同理不引 `regex`：白名单是 JS 正则字面量，匹配器是 `crates/gates/src/proxy.rs` 里
+    那个手写小子集，类外的写法（分组、反向引用、字符类里的缩写…）一律退 2 不静默当「不匹配」。
+    **D12「仓库内不再有 Python 运行时依赖」目前只对 `just web` 与已搬的这几道门禁成立**：
+    余量**不在这里抄数**（抄一份就多一份会过期的账）：条数与行数以
+    `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令的当场输出为准。因此对外文案只许写「`just web` 不再需要 python3」，
+    不许写「仓库已无 Python 依赖」。
 
 ## 分层边界
 
-> 由 `just check-arch` 机器核对（`scripts/check-architecture.py`）。
+> 由 `just check-arch` 机器核对（`crates/gates/src/arch.rs`）。
 > 它能证明的是「边界没被越过」，不能证明「分层设计得好」。
 
-- 纯判定模块（`matrix` / `scoring` / `guard` / `util` / `checks`）不 import 文件、进程、网络、
-  环境变量与标准 IO——同样输入必须给同样答案。`lean` 不在这份清单里：它要起 `lean`
-  子进程，那是它的职责；除此之外它也不读盘。
+- 纯判定模块（`matrix` / `scoring` / `guard` / `util` / `checks` / `bundle`）不 import 文件、
+  进程、网络、环境变量与标准 IO——同样输入必须给同样答案。`lean` 不在这份清单里：它要起
+  `lean` 子进程，那是它的职责；除此之外它也不读盘。
+- `crates/judge` 不依赖任何内部 crate；`core` / `web` 依赖它，反向不成立。它存在的理由是
+  浏览器：实时模式下页面要现场跑完整条判定链，而 `core` 带着 `ureq`（阻塞式 HTTP）与
+  `std::thread`（`parallel_fill`），两者都编不到 `wasm32-unknown-unknown`。
+  `core/src/util.rs` 只剩 `now_iso8601`（`SystemTime::now()` 在 wasm 上 panic）与
+  `parallel_fill`（wasm 没线程），其余纯函数全在 `judge::util` 并 re-export 回来。
 - IO 通过 `CatalogSource` trait 与显式路径参数注入，CI 用 `tests/pipeline.rs` 的假平台。
 - `crates/cli/src/main.rs` 只解析参数、编排调用；业务逻辑落在 core。
 - `crates/web` 只 GET 静态文件。新增前端字段时同步 `export.rs` 与 `model.rs`。
 - `crates/api` 依赖 core，反向不成立。它对外**只读**；唯一的写路径是 `ingest` CLI，
   不监听端口——写库只需要一个人，查询才需要服务。
+- `crates/gates` 谁都不依赖（用 workspace 已有的 `sha2`，外加 `unicode-general-category`——
+  死链门禁算 GitHub slug 要按 Unicode 码点类别判保留集，std 没有这个谓词，见 D135）。
+  它是构建期工具，要看口径就读产物（`summary.json` / `data.json`），不许 import `core` 里的常量——
+  一旦能 import，「口径只有一处实现」就会被第二个消费方稀释。
 
 ## 常用验证
 
 ```bash
-just check            # fmt + clippy(core/cli) + 全量单测（core/cli/api/web）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
+just check            # fmt + clippy（整个 workspace，`--all-targets --all-features`）+ 全量单测（judge/core/cli/api/web/gates 六个 crate）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
 just check-main       # 合入后核验：main 顶端那个提交有没有跑完且结论 success 的 ci push run（要 gh + 网络，不进 just check）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
@@ -202,6 +250,11 @@ Lean 侧没有可判定的离散语义），那份边界由 `checks.rs` 单测�
   异代 runner 上产物会 SIGILL。见 `docs/ENGINEERING_LESSONS_ZH.md` 与 ci.yml 顶部注释。
 - **trunk 必须保留 `public_url = "./"`**：GitHub Pages 在 `/assay/` 子路径，绝对路径会 404 白屏。
 - **`strip = true` 不能开**：wasm-bindgen 读不到 `target_features` 段。
+- **IDE 的后台格式化会污染 rebase / checkout 之后的工作树**：实测 `_typos.toml` 与
+  `invariants.toml` 的 TOML 数组缩进被悄悄从 2 空格改成 4 空格，而 `taplo fmt --check` 认 2 空格。
+  `fmt-check` 在 `gates` 里排得很前，它跑的时候文件还是干净的——改动是跑完之后才出现的，所以
+  「全绿」与「工作树脏」可以同时成立。rebase 或大合并之后先看 `git status`，与本次改动无关的
+  `.toml` 一律 `git checkout HEAD --` 撤掉再提交。
 - **平台脏数据**：存在 `2025-07-30 09:70:21` 这类非法时间戳，校验时分秒后跳过。
 - **平台分页**：只认 `current`/`size`；`page` 被静默忽略并返回第一页。
 - **接口 id** 含 `+ / =`，逐字符编码；落盘文件名走 `util::safe_id`。

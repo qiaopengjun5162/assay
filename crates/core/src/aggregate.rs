@@ -10,8 +10,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-/// 日期三元组（年, 月, 日）。基准日与更新时间都走这一个类型。
-pub type Ymd = (i64, i64, i64);
+// 日期三元组（`Ymd`）、周期阈值、滞后天数等纯函数都在 `assay-judge::util`，
+// 这里 re-export 回来——`crate::aggregate::Ymd` / `::lag_days` / `::cycle_threshold`
+// 的既有调用点（含本文件的 `base_date_of`）一个都不用改。
+pub use crate::util::{cycle_threshold, days_between, lag_days, parse_update_time, Ymd, BAD_CYCLE};
 
 /// 这一批的基准日：**跑批那一刻**，来自 `run.json` 的 `capturedAt`。
 ///
@@ -45,93 +47,6 @@ pub fn base_date_of(run_json_path: &str) -> Result<Ymd> {
              不能当基准日。滞后天数宁可不给，也不能对着一个猜出来的日期算。"
         ))
     })
-}
-
-/// 声称的更新频率 → 允许的最大滞后天数。
-///
-/// # 示例
-///
-/// ```
-/// use assay_core::aggregate::cycle_threshold;
-///
-/// assert_eq!(cycle_threshold("1"), Some(7));      // 日更：允许滞后 7 天
-/// assert_eq!(cycle_threshold("365"), Some(400));  // 年更：400 天
-/// assert_eq!(cycle_threshold("每年"), Some(400)); // 中文写法同一个阈值
-/// assert_eq!(cycle_threshold("按日"), Some(7));   // 非数字写法，走语义层
-/// assert_eq!(cycle_threshold("每季"), None);      // 没定阈值 → 不判逾期，不猜
-/// assert_eq!(cycle_threshold("存档"), None);      // 认不出的写法 → 不猜
-/// ```
-pub const BAD_CYCLE: [(&str, i64); 5] =
-    [("1", 7), ("7", 10), ("30", 45), ("365", 400), ("每年", 400)];
-
-pub fn cycle_threshold(cycle: &str) -> Option<i64> {
-    // 第一层：字面量直查。浙江的数字编码（`1` / `7` / `30` / `365`）在这里命中，
-    // 冻结产物的判定**逐条不变**——这一层不能撤，撤了 11,020 条会立刻从
-    // 「能判」变成「判不了」，而报告不会报错，只会静默变空白。
-    if let Some((_, days)) = BAD_CYCLE.iter().find(|(c, _)| *c == cycle) {
-        return Some(*days);
-    }
-    // 第二层：语义查表。新平台的写法（「按日 / 按月 / 按年 / 按周」）在
-    // `checks::CYCLE_TABLE` 的语义层与既有阈值对齐——阈值只定义一次，不按平台复制。
-    // 认不出的写法仍是 `None`（`kind_threshold` 对 Unknown 返回 None），不猜。
-    crate::checks::kind_threshold(crate::checks::parse_cycle(cycle))
-}
-
-/// 两个日期之间的天数（a - b），按公历计算，不引入时间库。
-///
-/// # 示例
-///
-/// ```
-/// use assay_core::aggregate::days_between;
-///
-/// assert_eq!(days_between((2026, 12, 5), (2026, 11, 14)), 21);
-/// assert_eq!(days_between((2024, 3, 1), (2024, 2, 28)), 2); // 闰年二月
-/// ```
-///
-/// 公历→纪元日只有 `util::days_from_civil` 一份实现（不变量 14）。这里原先
-/// 逐字复刻了一遍：两边都在生产路径上（这边算滞后天数，那边算当前时间），
-/// 却没有测试或门禁比较它们——改一处漏一处，滞后天数会安静地偏掉。见 D60。
-pub fn days_between(a: (i64, i64, i64), b: (i64, i64, i64)) -> i64 {
-    crate::util::days_from_civil(a.0, a.1, a.2) - crate::util::days_from_civil(b.0, b.1, b.2)
-}
-
-/// 解析 `2025-06-09 08:27:49`（也接受只有日期）。
-pub fn parse_update_time(s: &str) -> Option<(i64, i64, i64)> {
-    if s.len() < 10 {
-        return None;
-    }
-    let y: i64 = s.get(0..4)?.parse().ok()?;
-    let m: i64 = s.get(5..7)?.parse().ok()?;
-    let d: i64 = s.get(8..10)?.parse().ok()?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    // 时分秒也要合法：平台上存在 09:70:21 这种脏时间戳，
-    // Python 的 strptime 会拒绝，Rust 这边必须同样拒绝，否则统计会多算一条。
-    if let Some(t) = s.get(11..19) {
-        let hh: u32 = t.get(0..2)?.parse().ok()?;
-        let mm: u32 = t.get(3..5)?.parse().ok()?;
-        let ss: u32 = t.get(6..8)?.parse().ok()?;
-        if hh > 23 || mm > 59 || ss > 59 {
-            return None;
-        }
-    }
-    Some((y, m, d))
-}
-
-/// 与 Python `(datetime(基准日) - dt).days` 同口径：
-/// 基准是当天 00:00，带时分秒的时间戳会少算一天（向下取整）。
-///
-/// `base` 是这一批的基准日，由 [`base_date_of`] 从 `run.json` 读出来。
-/// 它不再是一个写死的常量：常量会让「12-05 抓的批次按 11-14 算」这种错
-/// 安静地算出负数。
-pub fn lag_days(update_time: &str, base: Ymd) -> Option<i64> {
-    let dt = parse_update_time(update_time)?;
-    let has_time = update_time
-        .get(11..19)
-        .map(|t| t != "00:00:00")
-        .unwrap_or(false);
-    Some(days_between(base, dt) - i64::from(has_time))
 }
 
 pub fn load_catalog(path: &str) -> Result<Vec<CatalogRecord>> {
@@ -303,6 +218,54 @@ pub fn schema_tautology<'a>(origins: impl Iterator<Item = &'a str>) -> bool {
     seen
 }
 
+/// 从 `run.json` 读源类型。**只认 `sourceKind` 这一个键**：键名写错不会报错，
+/// 只会静默退回「老批次」分支——所以键名由单测钉住。
+fn source_kind_of(run: Option<&Value>) -> Option<&str> {
+    run.and_then(|v| v["sourceKind"].as_str())
+}
+
+/// 「大批条目没有 updateTime」时该说哪一句。
+///
+/// 三种情况必须分开说，因为**排查方向完全不同**：
+/// - 在线目录接口（`remote-api`）：缺时间戳多半是接口在降级，该按跑批不可信处理；
+/// - 本地文件源（`local-file`，fixture / news / csv）：**没有接口可降级**，缺的是条目
+///   自己的时间字段（news 的 `published_at`、CSV 的更新列），补字段重跑即可；
+/// - 老批次没记 `sourceKind`：不能替它猜，两种可能都写出来。
+///
+/// 抽成纯函数是为了让三种措辞都能被单测钉住：这句话只在跑批时打一行、产物里不留痕，
+/// 写错不会让任何门禁红——而它决定读者往哪个方向排查。`n == 0` 时不除零（调用点已用
+/// `n > 0` 守着，这里只是不让这个函数变成陷阱）。
+#[must_use]
+fn update_time_warning(source_kind: Option<&str>, n: usize, with_time: usize) -> String {
+    let pct = if n > 0 {
+        with_time as f64 / n as f64 * 100.0
+    } else {
+        0.0
+    };
+    let head = format!(
+        "⚠ 警告：{n} 条里只有 {with_time} 条带 updateTime（{pct:.1}%），\
+         滞后中位数与「超 90 天」是在被削薄的样本上算的；"
+    );
+    match source_kind {
+        Some("local-file") => format!(
+            "{head}这一批是本地文件源（fixture / news / csv），没有目录接口可降级——\
+             缺的是条目自己的时间字段（news 的 published_at、CSV 的更新列），补上再跑。\n  \
+             这不是跑批不可信；但滞后指标仍只在薄样本上算得出，别拿它写基线。"
+        ),
+        Some("remote-api") => format!(
+            "{head}目录接口多半正在降级。\n  \
+             若同时看到样例覆盖率也塌，按跑批不可信处理，别写基线。"
+        ),
+        // 老批次（`run.json` 里没有这个字段）：两种可能都成立，不替它选一个。
+        _ => format!(
+            "{head}这一批的 run.json 没记 sourceKind（老批次），\
+             分不清是目录接口降级还是条目本身没带时间字段。\n  \
+             两种排查方向不同：本地文件源（fixture / news / csv）没有接口可降级，\
+             要补的是条目自己的时间字段；在线源才该怀疑接口降级。别直接当成接口降级。"
+        ),
+    }
+}
+
 pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<Value> {
     let items = crate::audit::read_items(items_path)?;
 
@@ -338,6 +301,9 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
         .and_then(|v| v["capturedAt"].as_str())
         .map(str::to_string)
         .unwrap_or_else(crate::util::now_iso8601);
+    // 源类型：在线目录接口还是本地文件。缺这个字段的是老批次——那时两种可能都要说，
+    // 不替它猜（见 `update_time_warning`）。
+    let source_kind = source_kind_of(run.as_ref());
 
     // 基准日同理，但**不允许缺**：数据源名缺了只是标题变中性，
     // 基准日缺了「几天没更新」就整个不存在。
@@ -464,11 +430,13 @@ pub fn aggregate(items_path: &str, catalog_path: &str, out_dir: &str) -> Result<
 
     // 时间戳大面积缺失时滞后指标不可信：先在跑批时喊一声，别等人去看 summary。
     // 阈值 90% 是「正常批次实测 99%+」的对侧，见 docs/bugfix/007。
+    // 归因要分源：本地文件源没有目录接口可降级，把它说成「接口降级」会让读者去查
+    // 一个不存在的接口（2026-12-11 实测：6 条 news 条目全无 updateTime，警告仍写
+    // 「目录接口多半正在降级」）。
     if n > 0 && (lags.len() as f64) < n as f64 * 0.9 {
         crate::ui::progress(format_args!(
-            "⚠ 警告：{n} 条里只有 {} 条带 updateTime（{:.1}%），滞后中位数与「超 90 天」是在被削薄的样本上算的；目录接口多半正在降级。\n  若同时看到样例覆盖率也塌，按跑批不可信处理，别写基线。",
-            lags.len(),
-            lags.len() as f64 / n as f64 * 100.0
+            "{}",
+            update_time_warning(source_kind, n, lags.len())
         ));
     }
 
@@ -935,6 +903,90 @@ mod tests {
         // 「文件不存在」仍然是「这批没有目录」，不报错——这条容忍是既有口径。
         let missing = dir.join("nope.json");
         assert!(load_catalog(missing.to_str().unwrap()).unwrap().is_empty());
+    }
+
+    // ---- 缺 updateTime 时的归因：本地源没有接口可降级 ----
+
+    /// 源类型只认 `sourceKind` 这一个键。键名写错（`source_kind` / `sourcekind`）时
+    /// 不会报错，只会静默退回「老批次」分支——所以这条钉住键名本身。
+    #[test]
+    fn source_kind_is_read_from_the_recorded_key() {
+        let read = |json: &str| {
+            let v: Value = serde_json::from_str(json).unwrap();
+            source_kind_of(Some(&v)).map(str::to_string)
+        };
+        assert_eq!(
+            read(r#"{"sourceKind":"local-file"}"#).as_deref(),
+            Some("local-file")
+        );
+        assert_eq!(
+            read(r#"{"sourceKind":"remote-api"}"#).as_deref(),
+            Some("remote-api")
+        );
+        // 老批次没有这个键：如实退回「没记」，不许猜。
+        assert_eq!(read(r#"{"platform":"测试平台"}"#), None);
+        // 键名写错等于没记——不能靠「看起来像」蒙过去。
+        assert_eq!(read(r#"{"source_kind":"local-file"}"#), None);
+        assert_eq!(source_kind_of(None), None);
+    }
+
+    /// 三种源各说各的：归因错了，读者会去查一个不存在的接口，而该补的字段没人提。
+    #[test]
+    fn update_time_warning_attributes_the_gap_by_source_kind() {
+        let local = update_time_warning(Some("local-file"), 6, 3);
+        assert!(
+            local.contains("没有目录接口可降级"),
+            "本地源要说出没有接口可降级：{local}"
+        );
+        assert!(
+            local.contains("published_at"),
+            "本地源要说出该补哪个字段：{local}"
+        );
+        assert!(
+            !local.contains("目录接口多半正在降级"),
+            "本地源不许归因成接口降级：{local}"
+        );
+
+        let remote = update_time_warning(Some("remote-api"), 6, 3);
+        assert!(
+            remote.contains("目录接口多半正在降级"),
+            "在线源仍要怀疑接口降级：{remote}"
+        );
+        assert!(
+            !remote.contains("没有目录接口可降级"),
+            "在线源不许说没有接口可降级：{remote}"
+        );
+
+        let unknown = update_time_warning(None, 6, 3);
+        assert!(
+            unknown.contains("没记 sourceKind"),
+            "老批次要说出为什么分不清：{unknown}"
+        );
+        assert!(
+            unknown.contains("本地文件源"),
+            "两种可能都要写出来：{unknown}"
+        );
+        assert!(
+            !unknown.contains("目录接口多半正在降级"),
+            "没记源类型就不许替它选一个：{unknown}"
+        );
+    }
+
+    /// 在线源那句话是**既有口径**（对应 docs/bugfix/007），一个字都不许顺手润色：
+    /// 改了不会让任何门禁红，只会让读者对不上旧批次的终端输出。
+    #[test]
+    fn remote_warning_is_unchanged_from_the_shipped_wording() {
+        assert_eq!(
+            update_time_warning(Some("remote-api"), 6, 3),
+            "⚠ 警告：6 条里只有 3 条带 updateTime（50.0%），滞后中位数与「超 90 天」是在被削薄的样本上算的；目录接口多半正在降级。\n  若同时看到样例覆盖率也塌，按跑批不可信处理，别写基线。"
+        );
+    }
+
+    /// `n == 0` 不除零：调用点已用 `n > 0` 守着，这里只是不让纯函数变成陷阱。
+    #[test]
+    fn update_time_warning_survives_an_empty_batch() {
+        let w = update_time_warning(Some("local-file"), 0, 0);
+        assert!(w.contains("0 条里只有 0 条带 updateTime（0.0%）"), "{w}");
     }
 
     // ---- T038：0 条不产假数字 ----

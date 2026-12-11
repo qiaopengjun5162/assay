@@ -12,7 +12,7 @@
 //!    `scripts/check-thresholds.sh` 与 core 逐字比对）。逾期类的 7 / 10 / 45 / 400
 //!    天在 core 里是 `kind_threshold` 的分支而不是常量，没法照抄成同名常量，
 //!    所以在这里落成一组带注释的 `LAG_*`，并由本文件的单测直接读
-//!    `crates/core/src/checks.rs` 源码逐值对账——改了 core 忘改这里，测试会红。
+//!    `crates/judge/src/checks.rs` 源码逐值对 账——改了 core 忘改这里，测试会红。
 //!
 //! 2. **命中 0 与「没测」是两件事**，且不许只靠颜色区分。产物里缺 `hits`/`of`
 //!    时反序列化会得到 0（`model::CheckRow` 的两个字段都挂了 `serde(default)`），
@@ -275,7 +275,7 @@ pub(crate) fn checks_table(checks: &[CheckRow], total_checked: u64, shown: usize
             <p class="hint">
                 {text::LEAD_TOTAL} <b>{total}</b> {text::LEAD_SHOWN}
                 {shown.to_string()} {text::LEAD_SOURCE}
-                <code>"crates/core/src/checks.rs"</code>
+                <code>"crates/judge/src/checks.rs"</code>
                 {text::LEAD_RULE}
             </p>
             <div class="tablewrap">
@@ -334,9 +334,10 @@ mod tests {
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/views/checks.rs"));
 
     /// 界面背后的登记表源码。只读文本，不把 core 拉进依赖。
+    /// 物理上在 `assay-judge`（纯判定层，core 只 re-export 它）。
     const CORE_SRC: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../core/src/checks.rs"
+        "/../judge/src/checks.rs"
     ));
 
     /// 本文件在 `mod tests` 之前的源码（文档注释也切掉，只留可执行部分）。

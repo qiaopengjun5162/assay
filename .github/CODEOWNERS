@@ -11,7 +11,7 @@
 /_typos.toml @qiaopengjun5162
 
 # 口径敏感模块
-/crates/core/src/scoring.rs @qiaopengjun5162
+/crates/judge/src/scoring.rs @qiaopengjun5162
 /crates/core/src/aggregate.rs @qiaopengjun5162
 /crates/core/src/proof.rs @qiaopengjun5162
 /crates/core/src/evidence.rs @qiaopengjun5162

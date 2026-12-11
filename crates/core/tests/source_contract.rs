@@ -17,6 +17,9 @@
 //! 9. 坏字节必须报错，不能悄悄返回空表（空表会被下游读成「平台没给样例」）；
 //! 10. 每条都能交代证据出处：`detail_request` / `preview_request` 必须有，
 //!     方法只能是 GET/POST，地址必须是绝对地址，且不许带 key（D79）。
+//! 11. 源类型如实声明：本地文件源（fixture / news / csv）必须报 `local-file`，
+//!     在线源报 `remote-api`——分流错了不会报错，只会让聚合阶段把「条目没带时间
+//!     字段」归因成「目录接口降级」。
 //!
 //! ## 网络适配器怎么跑
 //!
@@ -29,7 +32,7 @@
 //! 契约只能验证外壳的分页口径，不能验证它们各自的 `parse_catalog_page`——
 //! 那部分由 `hzdata_source` / `api` 的模块内单测覆盖。
 
-use assay_core::api::{CatalogSource, Client, DatasetMeta, DeclaredOrigin};
+use assay_core::api::{CatalogSource, Client, DatasetMeta, DeclaredOrigin, SourceKind};
 use assay_core::csv_source::{CsvMapping, CsvMode, CsvSource};
 use assay_core::fixture_source::FixtureSource;
 use assay_core::hzdata_source::HzdataSource;
@@ -54,6 +57,9 @@ struct SourceCase {
     name: &'static str,
     src: Box<dyn CatalogSource>,
     known_ids: Vec<String>,
+    /// 这个源读的是本地文件还是在线接口。契约要逐源核对声明是否如实，
+    /// 所以期望值写在这里而不是从源自己反推。
+    local: bool,
 }
 
 /// **新适配器只需在这里加一行。**
@@ -85,6 +91,7 @@ fn csv_table_case(root: &Path) -> SourceCase {
         name: "csv(table)",
         src: Box::new(src),
         known_ids,
+        local: true,
     }
 }
 
@@ -109,6 +116,7 @@ fn csv_catalog_case(root: &Path) -> SourceCase {
         name: "csv(catalog)",
         src: Box::new(src),
         known_ids,
+        local: true,
     }
 }
 
@@ -120,6 +128,7 @@ fn fixture_case(root: &Path) -> SourceCase {
         name: "fixture(zj-open-camera)",
         src: Box::new(src),
         known_ids,
+        local: true,
     }
 }
 
@@ -132,6 +141,7 @@ fn news_case(root: &Path) -> SourceCase {
         name: "news(qunmind-items)",
         src: Box::new(src),
         known_ids,
+        local: true,
     }
 }
 
@@ -166,6 +176,7 @@ fn zj_case() -> SourceCase {
         name: "zj(Client, fixture transport)",
         src: Box::new(OfflineWrap::new(inner, &ids, ZJ_PREVIEW, ZJ_DETAIL)),
         known_ids: ids.iter().map(|s| (*s).to_string()).collect(),
+        local: false,
     }
 }
 
@@ -200,6 +211,7 @@ fn hzdata_case() -> SourceCase {
             HZDATA_PREVIEW,
         )),
         known_ids: ids.iter().map(|s| (*s).to_string()).collect(),
+        local: false,
     }
 }
 
@@ -244,6 +256,10 @@ impl CatalogSource for OfflineWrap {
 
     fn api_label(&self) -> &'static str {
         self.inner.api_label()
+    }
+
+    fn source_kind(&self) -> SourceKind {
+        self.inner.source_kind()
     }
 
     fn catalog_page(&self, current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
@@ -328,7 +344,7 @@ fn ids_of(recs: &[CatalogRecord]) -> Vec<&str> {
 ///
 /// `known_ids` 是该源保证存在、且带样例的 id；契约只对这些 id 做「可取到」的断言，
 /// 不要求适配器为任意字符串编造数据。
-fn assert_source_contract(src: &dyn CatalogSource, known_ids: &[&str]) {
+fn assert_source_contract(src: &dyn CatalogSource, known_ids: &[&str], expect_local: bool) {
     let label = src.platform().to_string();
     let at = |what: &str| format!("[{label}] {what}");
     assert!(
@@ -589,6 +605,29 @@ fn assert_source_contract(src: &dyn CatalogSource, known_ids: &[&str]) {
         "{}: 坏字节必须返回 Err，不能悄悄给空表",
         at("snapshot")
     );
+
+    // —— 6. 源类型必须如实声明 ——
+    //
+    // 分流错了不会报错，只会让聚合阶段把「条目没带时间字段」归因成「目录接口降级」，
+    // 读者去查一个不存在的接口。期望值由 case 给，不由源自己反推。
+    let kind = src.source_kind();
+    let expect = if expect_local {
+        SourceKind::LocalFile
+    } else {
+        SourceKind::RemoteApi
+    };
+    assert_eq!(
+        kind,
+        expect,
+        "{}: source_kind 声明与实际不符（本地文件源必须报 local-file）",
+        at("kind")
+    );
+    assert!(
+        matches!(kind.as_str(), "remote-api" | "local-file"),
+        "{}: source_kind 的产物字符串越界: {}",
+        at("kind"),
+        kind.as_str()
+    );
 }
 
 /// 所有注册源共用同一套断言。
@@ -612,7 +651,7 @@ fn every_registered_source_satisfies_the_contract() {
         let hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let outcome = catch_unwind(AssertUnwindSafe(|| {
-            assert_source_contract(case.src.as_ref(), &ids);
+            assert_source_contract(case.src.as_ref(), &ids, case.local);
         }));
         std::panic::set_hook(hook);
         match outcome {

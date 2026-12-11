@@ -49,7 +49,7 @@ GATES=(
   "check-evidence-marker|selftest|门禁自带 --selftest，四端副本漂移会自证"
   "check-safe-id|selftest|门禁自带 --selftest"
   "check-doc-facts|selftest|门禁自带 --selftest"
-  "check-decisions-selftest|self|即 decisions-index.py --selftest（表过期 / 表消失 / 编号重复 / 未登记空号）"
+  "check-decisions-selftest|self|即 assay-gates check-decisions --selftest（表过期 / 表消失 / 编号重复 / 未登记空号）"
   "check-decisions|covered-by|反例由 check-decisions-selftest 覆盖"
   "check-rule-parity|selftest|门禁自带 --selftest：改一条结论 / 抽一条规则 / 空表都必须红"
   "check-invariants|selftest|门禁自带 --selftest"
@@ -68,8 +68,13 @@ GATES=(
   "og-check|selftest|门禁自带 --selftest：五个用例（过期 / 无摘要块 / 尺寸不对 / meta 不同步 / 干净卡）前四条必须红"
   "proofs|local|往证明里塞一行 sorry"
   "gate-negative|self|本脚本就是负向自测"
-  "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的进度数字"
+  "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的后端进度数字"
+  "task-graph-web|local|手改第一页的前端进度数字 / 整块换成手写"
+  "check-proxy-parity|selftest|门禁自带 --selftest：14 组样本（1 干净 + 12 破坏 + 1 注释不误报），破坏组要按到：Referer / User-Agent / 根地址漂移、白名单漏端点、白名单过宽、读响应体、解码路径、用缓存、缺 Accept-Encoding identity、CORS 两处不一致、正则字面量里的 / 未转义、白名单拿拼了 base 的路径去测"
+  "check-gate-doc|selftest|门禁自带 --selftest：标题数字 / 正文数字 / 漏列 / 幽灵名字 / 标题丢失五类破坏全红，干净样本与散文里的反引号不误判"
+  "check-links-selftest|self|即 assay-gates check-links --selftest（样本树 17 条报错逐字对上 / 24 条反例不误报 / Unicode 覆盖表两侧都有牙 / 空树不凭空判出文件）"
   "check-links|local|文档里插一条指向不存在文件的链接"
+  "check-audit-sources|selftest|门禁自带 --selftest：清单有磁盘没有（缺失）/ 磁盘有清单没有（孤儿）/ 快照被改（哈希对不上）/ 清单被手改（digest 对不上）/ 笔记引了没登记的 URL / 豁免理由太短 / 登记了但没抓，七类破坏全红，干净样本不误杀"
   "check-style-selftest|self|即 check-style.py --selftest"
   "check-style|local|真文档里插一个没分组的五位数"
   "check-help-docs-selftest|self|即 check-help-docs.py --selftest"
@@ -81,7 +86,7 @@ GATES=(
   "check-cli-json|covered-by|反例由 check-cli-json-selftest 覆盖"
   "merge-guard-selftest|self|合并前置门禁自带 --selftest：九组输入里七组必须红，干净 PR 不误杀"
   "check-main-selftest|self|合入后核验自带 --selftest：十二组输入里十组必须红（cancelled / timed_out / failure / 排队 / 还在跑 / 没有 run / 没有判定 job / 新轮 cancelled / run 属于别的提交 / 快照坏），干净轮与判定 skipped 的文档轮不误杀"
-  "check-terms-selftest|self|术语扫描器的自测"
+  "check-terms-selftest|self|即 assay-gates check-terms --selftest（字符串里的词必抓 / 注释与 mod tests 放过 / 否定句放过 / 文档抓到且不误判）"
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
   "check-claims-selftest|self|数字核对的自测：改错数字 / 漏标注必须红"
   "check-claims|local|真材料里把一个数字改错一位，并删掉一条标注"
@@ -147,19 +152,26 @@ registry_rows() { printf '%s\n' "${GATES[@]}"; }
 registry_names() { registry_rows | cut -d'|' -f1; }
 registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }'; }
 
-# 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本叫 check-architecture）。
-# 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="check-architecture" ["og-check"]="og-render" )
+# 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本原本叫 check-architecture，
+# 现在叫 arch.rs）。
+# 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py / .rs。
+# 五道已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了（layers.rs / boundary.rs /
+# arch.rs / proxy.rs / gatedoc.rs）：不登这几条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
+# 一个已删掉的脚本，报的是「找不到脚本」而不是「门禁没自测」——
+# 两种红的含义不同，别把它们混成一个。
+declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" ["check-proxy-parity"]="proxy" ["check-gate-doc"]="gatedoc" )
 
 script_of() {
   local gate="$1"
   local base="${SCRIPT_ALIAS[$gate]:-$gate}"
-  local ext
-  for ext in sh py; do
-    if [[ -f "$ROOT/scripts/$base.$ext" ]]; then
-      printf '%s\n' "$ROOT/scripts/$base.$ext"
-      return 0
-    fi
+  local ext dir
+  for dir in "$ROOT/scripts" "$ROOT/crates/gates/src"; do
+    for ext in sh py rs; do
+      if [[ -f "$dir/$base.$ext" ]]; then
+        printf '%s\n' "$dir/$base.$ext"
+        return 0
+      fi
+    done
   done
   printf '%s\n' "$ROOT/scripts/$base.sh"
 }
@@ -416,20 +428,42 @@ PY
   run_expect bundle-missing 1 "缺失 1 项" -- \
     "$BIN" verify-bundle --root "$TMP/bundle-missing"
 
-  # ⑧ 两端阈值漂移（web 说 11，core 说 10）
+  # ⑧ web 侧又写出第二份阈值字面量（门禁现在的红法：judge 定义，web 只能 re-export）
   LOCAL_CASES+=("check-thresholds")
   protect crates/web/src/constants.rs
-  python3 - "$ROOT/crates/web/src/constants.rs" <<'PY'
+  if ! python3 - "$ROOT/crates/web/src/constants.rs" >"$TMP/threshold-duplicated.log" 2>&1 <<'PY'
 import sys
 
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
-changed = text.replace("pub const DESC_MIN: usize = 10;", "pub const DESC_MIN: usize = 11;")
-if changed == text:
-    raise SystemExit("没找到 DESC_MIN 的旧值，样本不成立")
-open(path, "w", encoding="utf-8").write(changed)
+if "pub const DESC_MIN" in text:
+    raise SystemExit("web 侧已经有字面量定义了，样本不成立")
+open(path, "a", encoding="utf-8").write("\npub const DESC_MIN: usize = 11;\n")
 PY
-  run_expect threshold-drift 1 "项不一致" -- bash scripts/check-thresholds.sh
+  then
+    bad threshold-duplicated "破坏样本造不出来"
+  else
+    run_expect threshold-duplicated 1 "却又写了一份字面量" -- bash scripts/check-thresholds.sh
+  fi
+  restore crates/web/src/constants.rs
+
+  # ⑧a web 侧把 re-export 撤掉：阈值仍只有 judge 一份，但前端拿不到，门禁要指名
+  protect crates/web/src/constants.rs
+  if ! python3 - "$ROOT/crates/web/src/constants.rs" >"$TMP/threshold-no-reexport.log" 2>&1 <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+line = "pub use assay_judge::checks::DESC_MIN;\n"
+if line not in text:
+    raise SystemExit("没找到 DESC_MIN 的 re-export 那行，样本不成立")
+open(path, "w", encoding="utf-8").write(text.replace(line, "", 1))
+PY
+  then
+    bad threshold-no-reexport "破坏样本造不出来"
+  else
+    run_expect threshold-no-reexport 1 "缺 re-export" -- bash scripts/check-thresholds.sh
+  fi
   restore crates/web/src/constants.rs
 
   # ⑧b 政策产物过期（阈值改了没重导 policy）
@@ -488,11 +522,54 @@ PY
   run_expect task-graph-first-stale 1 "进度块已过期" -- python3 scripts/task-graph.py --check
   restore docs/START_HERE_ZH.md
 
+  # ⑩c 第一页的**前端**进度被手改。这块原先就是手写的「100 / 100，剩 0 项」，
+  # 真值 91 / 100、剩 9 项 doing，而 `task-graph-web` 当时不在 `just check` 里——
+  # 假数字在第一页上活到被这一轮发现。见 docs/bugfix/010。
+  LOCAL_CASES+=("task-graph-web")
+  protect docs/START_HERE_ZH.md
+  python3 - "$ROOT/docs/START_HERE_ZH.md" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+head, sep, tail = text.partition("WEBPROGRESS:BEGIN")
+if not sep:
+    raise SystemExit("没找到前端进度块，样本不成立")
+body, sep2, rest = tail.partition("WEBPROGRESS:END")
+body, n = re.subn(r"完成 \d+ / \d+", "完成 99 / 100", body, count=1)
+if n != 1:
+    raise SystemExit("没找到前端进度行，样本不成立")
+open(path, "w", encoding="utf-8").write(head + sep + body + sep2 + rest)
+PY
+  run_expect task-graph-web-first-stale 1 "前端进度块已过期" -- python3 scripts/web-task-graph.py --check
+  restore docs/START_HERE_ZH.md
+
+  # ⑩d 整块换成手写（缺标记）：就是那行假数字的真实成因——生成块被换成了人写的句子。
+  # 只验「过期」不验「缺失」不够：有人把整块删掉写一句话，过期检查就再也看不到它。
+  protect docs/START_HERE_ZH.md
+  python3 - "$ROOT/docs/START_HERE_ZH.md" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+begin = "<!-- WEBPROGRESS:BEGIN"
+end = "<!-- WEBPROGRESS:END -->"
+i, j = text.find(begin), text.find(end)
+if i < 0 or j < 0 or j < i:
+    raise SystemExit("没找到前端进度块，样本不成立")
+open(path, "w", encoding="utf-8").write(
+    text[:i] + "前端当前 100 / 100，剩 0 项。" + text[j + len(end) :]
+)
+PY
+  run_expect task-graph-web-first-missing 1 "缺少标记" -- python3 scripts/web-task-graph.py --check
+  restore docs/START_HERE_ZH.md
+
   # ⑪ 文档里一条死链
   LOCAL_CASES+=("check-links")
   protect docs/ARCHITECTURE.md
   printf '\n[不存在](NOPE.md)\n' >> docs/ARCHITECTURE.md
-  run_expect links-dead 1 "1 条失效" -- python3 scripts/check-links.py
+  run_expect links-dead 1 "1 条失效" -- cargo run -q -p assay-gates -- check-links
   restore docs/ARCHITECTURE.md
 
   # ⑫ 真文档里插一个不存在的子命令（自测用的是假帮助，这里验的是真接线）
@@ -577,11 +654,11 @@ PY
 
   # ⑯ 真源码里的文档示例：改错一条断言，示例必须跑不过
   LOCAL_CASES+=("check-doctest")
-  protect crates/core/src/checks.rs
+  protect crates/judge/src/checks.rs
   python3 - <<'PY'
 import pathlib
 
-p = pathlib.Path("crates/core/src/checks.rs")
+p = pathlib.Path("crates/judge/src/checks.rs")
 t = p.read_text(encoding="utf-8")
 old = 'assert_eq!(parse_cycle("每周"), CycleKind::Weekly);'
 if old not in t:
@@ -589,7 +666,7 @@ if old not in t:
 p.write_text(t.replace(old, 'assert_eq!(parse_cycle("每周"), CycleKind::Daily);', 1), encoding="utf-8")
 PY
   run_expect doctest-broken 1 "示例跑不过" -- bash scripts/check-doctest.sh
-  restore crates/core/src/checks.rs
+  restore crates/judge/src/checks.rs
 
   echo "── 退出码语义 ────────────────────────────"
 

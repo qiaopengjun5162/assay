@@ -35,7 +35,7 @@ pub mod notfound {
     pub const NOTE: &str = "站内没有「刷新重试」这一步：同样的地址再加载一次，结果还是这一页。";
 
     /// 出口一：回数据集目录看数据。全站不叫「榜单」——那是排行榜产品的叫法，
-    /// 这一页主张的是对照（`scripts/check-terms.py` 会判）。
+    /// 这一页主张的是对照（`just check-terms` 会判）。
     pub const BACK_CATALOG: &str = "回数据集目录";
 
     /// 出口二：回首页。
@@ -967,6 +967,19 @@ pub mod verdict {
     pub const SCOPE_NOTE: &str = "事实标记只用于排序，不是评分。准确性不在评价范围内。";
     /// 证据入口：结论必须带一条能当场复核的链接，不能只给一句话。
     pub const EVIDENCE_ACTION: &str = "↓ 跳到证据，当场重算";
+
+    /// 存证轨的徽标：这一段的每个数字都落过盘、算过哈希、能逐字节复核。
+    ///
+    /// 与 [`crate::ui::copy::live::BADGE`]（「实时·未存证」）是一对，同一页上两条轨
+    /// 必须各带各的：只印实时那枚，读者会把整页都当成「现场算的」，于是不再去点
+    /// 证据；只印存证那枚，实时面板的结论会被当成凭据引。
+    pub const STORED_BADGE: &str = "已存证·可复核";
+
+    /// 「可复核」凭什么：凭据是什么、怎么验。
+    ///
+    /// 写成正文而不是徽标上的悬停小字——悬停在小屏上根本看不到，而这一句是读者
+    /// 决定「能不能拿这句话去引」的唯一依据。
+    pub const STORED_NOTE: &str = "这一段的结论出自已落盘的那一批：原始响应留在证据里并算过 SHA-256，报告里印的是同一份哈希，可以逐字节复核。";
 }
 
 /// 零结果空状态的三段：为什么空、空是不是数据没了、接下来做什么。
@@ -1279,5 +1292,148 @@ pub mod drawer {
     /// 触发按钮上「已选 N 项」的读法。收起之后角标只剩数字，读屏与眼睛都需要一个单位。
     pub fn active(title: &str, n: usize) -> String {
         format!("{title}（已选 {n} 项）")
+    }
+}
+
+/// 实时核验（详情页结论段里）：当场向上游取这一条，重跑判定链，与存证对账。
+///
+/// 三条口径，写文案时别破：
+///
+/// 1. **实时结果不存证**。没有落盘、没有哈希、没法复核，所以「实时·未存证」这个
+///    徽标必须跟着每一句实时结论一起出现；少印一次，读者就会拿它当凭据引。
+/// 2. **判不了的项要印成「实时未判定」**，不许印成「未命中」：读者会把「没查」
+///    读成「查过、没问题」，而那两项（逾期、停更）的输入只在整批目录里。
+/// 3. **对账四态分开说**。表格变了（该重新存证）与判定分叉了（该修代码）是两件事，
+///    混成一句，读者会把「我们算错了」当成「平台更新了」。
+pub mod live {
+    use assay_judge::util::Ymd;
+
+    /// 徽标：这一段是现场算的，不在存证里。
+    pub const BADGE: &str = "实时·未存证";
+
+    /// 按钮：空闲。
+    pub const BTN_IDLE: &str = "实时核验";
+    /// 按钮：正在取数。
+    pub const BTN_RUNNING: &str = "正在取数…";
+
+    /// 这一块怎么用。
+    pub const HINT: &str = "点一下就向数据源当场取这一条，重跑同一套判定与表格指纹，再与这一页的存证逐项对账。实时结果不存证，不能当凭据。";
+
+    /// 与存证轨的对照：读者看到「实时·未存证」时，要当场知道哪一段才是能复核的。
+    ///
+    /// 不写这一句，「未存证」只是个否定词，读者不知道那该信哪一段；写上之后两条轨
+    /// 的分工才是一句话能说清的事。
+    pub const TRACK_NOTE: &str =
+        "上面那段结论已存证、可复核；这里现场算的不入存证，再取一次就可能变。";
+
+    /// 还没点过。
+    pub const IDLE: &str = "还没有取过。";
+    /// 取数中。
+    pub const RUNNING: &str = "正在向数据源取详情与样例…";
+
+    /// 这一批没标可实时对接的源：不猜，实时核验不可用。
+    pub const NO_SOURCE: &str = "这一批没有标注可实时对接的数据源，实时核验不可用。";
+
+    /// 这次是向哪个地址取的。
+    ///
+    /// 地址栏的 `?proxy=` 能换掉代理地址，所以地址必须印出来：一条带 `?proxy=` 的
+    /// 链接能让读者看到另一台服务器算出来的「实时」，不印地址这件事就无从发现。
+    ///
+    /// 空地址那句里的位置必须写清：`?proxy=` 由 `state::url::hash_query_string` 读，
+    /// 它取的是 **hash 里** `?` 之后那截。写成 `?proxy=…#/detail/x` 读不到，
+    /// 读者照着写会得到一个「实时不可用」的页面，而且没有任何报错（实测踩过）。
+    pub fn proxy_note(base: &str) -> String {
+        if base.is_empty() {
+            "还没有配置实时代理地址（构建期环境变量 ASSAY_PROXY_BASE，或在地址栏 # 之后加 ?proxy=https://…，例如 #/detail/abc?proxy=https://x）。没有它浏览器取不到上游数据——这是跨域限制，不是上游挂了。".to_string()
+        } else {
+            format!("实时取数经由代理 {base}。")
+        }
+    }
+
+    /// 实时问题分。
+    pub const SCORE: &str = "实时问题分";
+    /// 实时命中的检查项。
+    pub const FIRED_TITLE: &str = "实时命中的检查项";
+    /// 一条都没命中。
+    pub const FIRED_NONE: &str = "一条都没命中。";
+    /// 实时判不了的项。
+    pub const UNDECIDABLE_TITLE: &str = "实时未判定（缺输入，不是未命中）";
+    /// 一条都判不了：平台详情给了判定所需的全部输入。
+    pub const UNDECIDABLE_NONE: &str = "没有判不了的项：平台详情给了判定所需的全部输入。";
+
+    /// 一条判不了的项：标题 + 原因。
+    ///
+    /// 原因必须印：只印「未判定」，读者不知道该补的是词表、阈值还是平台数据。`reason`
+    /// 由 `checks::NoVerdict::reason_zh` 给，前端不自己写第二张「原因 → 文案」的表。
+    #[must_use]
+    pub fn undecidable_line(title: &str, reason: Option<&'static str>) -> String {
+        match reason {
+            Some(r) => format!("{title}（{r}）"),
+            None => title.to_string(),
+        }
+    }
+
+    /// 两个基准日，以及它们为什么不同。
+    ///
+    /// 逾期是「基准日 − 更新时间」算出来的。实时用读者点这一下的当天，存证用这一批的
+    /// 基准日；不印出来，读者无从判断一条「未逾期」按哪一天算，也无从理解为什么对账
+    /// 不比 `lagDays` 与 `overdue`。
+    #[must_use]
+    pub fn base_note(base: Ymd, captured_at: &str) -> String {
+        let (y, m, d) = base;
+        let stored = if captured_at.trim().is_empty() {
+            "这一批没记批次日".to_string()
+        } else {
+            captured_at.trim().to_string()
+        };
+        format!(
+            "逾期按基准日算：实时用你点这一下的当天（{y:04}-{m:02}-{d:02}），存证用这一批的基准日（{stored}）。两侧基准日不同，所以对账不比 lagDays 与 overdue。"
+        )
+    }
+
+    /// 平台详情给的时效输入。
+    ///
+    /// 没给就如实印「平台未给」：空白会被读成渲染坏了，而「我们没读」与「平台没给」是
+    /// 两件事——hzdata 的详情里只有抓取痕迹，拿抓取时间冒充更新时间会把「从未更新」
+    /// 判成「刚更新过」。
+    #[must_use]
+    pub fn timing_note(update_cycle: Option<&str>, update_time: Option<&str>) -> String {
+        let show = |v: Option<&str>| match v.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => s.to_string(),
+            None => "平台未给".to_string(),
+        };
+        format!(
+            "平台详情给的更新周期：{}；最后更新时间：{}。",
+            show(update_cycle),
+            show(update_time)
+        )
+    }
+    /// 实时表格指纹。
+    pub const FP_LIVE: &str = "实时表格指纹";
+    /// 存证表格指纹。
+    pub const FP_STORED: &str = "存证表格指纹";
+    /// 实时样例表。
+    pub const TABLE_TITLE: &str = "实时样例表";
+    /// 样例级的口径声明（不变量 7）。
+    pub const TABLE_SCOPE: &str = "样例级：只有平台样例接口给的这几行，不代表全量。";
+
+    /// 指纹与判定逐项相同。
+    pub const SAME: &str = "实时与存证一致：表格指纹相同，判定字段逐项相同。";
+    /// 存证里没有对照物。
+    pub const NO_BASELINE: &str =
+        "存证里没有这一条的表格指纹，实时结论没有对照物——下面只是实时侧自己算的。";
+    /// 上游真的更新了样例表。
+    pub const CHANGED: &str = "上游更新了样例表：实时指纹与存证指纹不同。这一条该重新存证。";
+    /// 表格没变，判定有出入。
+    ///
+    /// 两种来由，读者要能分清：① 两侧判定链不是同一版（该修代码）；② 平台的目录与详情
+    /// 对同一项说法不一（先看清单里有没有 `updateCycle` / `stopped`）。只说「我们自己的
+    /// 分叉」，读者看到周期不一致时会去查判定链，而该查的是平台。
+    pub const DRIFT: &str =
+        "表格没变，判定却有出入。两种来由：两侧判定链不是同一版（该修代码），或平台的目录与详情对同一项说法不一（先看下面有没有 updateCycle / stopped）。";
+
+    /// 一处分叉的一行。字段名用产物里的 camelCase，读者拿它去查 `data.json`。
+    pub fn drift_line(field: &str, live: &str, stored: &str) -> String {
+        format!("{field}：实时 {live}，存证 {stored}")
     }
 }

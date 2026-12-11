@@ -123,7 +123,7 @@
 | `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
 | `docs/ENGINEERING_LESSONS_ZH.md` | 两侧都在末尾追加条目，取并集（谁的先写看合并顺序，不必统一） |
 | `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md` | 两侧都是新增小节（「风险前置」vs「根因优先」），取并集 |
-| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`decisions-index.py --write` |
+| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`just decisions-index` |
 
 上面第 4–6 行不是我猜的，是在 `probe/mutants`（`#171`×`#172`）与 `probe/budgets`
 （`#175`×`#172`）上各真合了一次量出来的。真正撞的是：
@@ -145,7 +145,7 @@
 3. **删完冲突标记立刻跑 `just lint-docs`**：标记行本身充当过空行，只删标记会让
    `###` 标题贴上上一段的末尾字，MD022 当场红。今天这个坑踩了三次。
 4. **合完有三件事必须重算，不跑就一定红**：`task-graph.py --sync`（两张生成页）、
-   `decisions-index.py --write`（索引表）、`taplo fmt .cargo/mutants.toml`
+   `just decisions-index`（索引表）、`taplo fmt .cargo/mutants.toml`
    （新增条目会让整列注释重新对齐，不重排就停在 `fmt-check`）。
    另外 `check-claims` 原先要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，
    新工作树里得 `ln -s` 一下——那不是合并的问题，是环境缺件。
@@ -164,7 +164,7 @@
 
 **编号纪律**：同一天里，我那两条决策的编号顺延了三次（90/91 → 92/93 → 94/95
 → 95/96），实跑时又顺延到 **D96/D97**（对方已经占了 D95）——连同正文
-一起改号、再 `decisions-index.py --write` 重算索引，共四步，每步都可能改错。结论：
+一起改号、再 `just decisions-index` 重算索引，共四步，每步都可能改错。结论：
 别在建分支时抢号，把「顺延」当成合并步骤的一部分，比反复改稿便宜。
 
 ## 2. 已完成 / 待办
@@ -268,9 +268,12 @@
   `run.json` / `verify.txt`。实测解包 → `shasum -c` 全 OK → `assay report`
   重算出的 `summary.json` 与包内那份逐字段一致。不进包的文件在 `NOT_PACKED` 里
   逐条写理由；产物目录里出现没登记的新文件，打包时当场打印。
-- **混源守卫**（D83）：`capture_top` 先读 `run.json` 的 `platform`，与当前适配器
-  不一致就拒（在建目录之前）。忘了带 `--source` 时，对方的「数据不存在」会被
-  原样存成证据，哈希照样对得上——12-05 实际踩到，靠 prove 的空证明侥幸拦下。
+- **混源守卫**（D83，D138）：`capture_top` 与 `audit` 续跑前都先读 `run.json` 的
+  `platform` **与 `sourceKind`**，与当前适配器不一致就拒（在建目录之前）。忘了带
+  `--source` 时，对方的「数据不存在」会被原样存成证据，哈希照样对得上——12-05
+  实际踩到，靠 prove 的空证明侥幸拦下。源类型是 D136 之后才加的第二层：`fixture` /
+  `csv` 的平台名是运行时给的，本地源可以叫成一个在线平台的名字；老批次没记
+  `sourceKind` 时仍只比平台名。
 - **风格门禁补标准号豁免**：`GB/T 36344-2018`、只写条款号的 `GB/T 36344 03`
   不再被当成「没分组的计数」。误报也是一种债，它训练人忽略红色（D73）。
 - **续跑按 ID 跳过**（T054，D85）：跳过集合取自 `items.jsonl` 里已有的 `id`，
@@ -503,6 +506,12 @@ cargo install wasm-bindgen-cli --version <与 Cargo.lock 一致>
 1. ~~第二个平台~~ **已完成（改走赛事受限数据接口）**：原定上海，2026-11-18 实测被挡——
    `data.sh.gov.cn` 的 `/`、`/api/`、`/api/search` 全部 **HTTP 412** + 混淆 JS（瑞数类
    动态防护）；江苏 403/504；山东、北京的目录页是服务端渲染 HTML。
+   **2026-12-10 复测纠正**：上面那句「全部 412」错在两处——`/api/`、`/api/search` 是当时
+   **猜的路径**，真实前缀是 `/interface/idmp-api/gateway/...`；而且**目录接口不在瑞数范围内**，
+   `es-search` curl 裸请求即可（10,768 条 / 1,077 页）。被挡的只是页面 HTML 与 `/zq/` 下的
+   详情与样例行：浏览器过挑战后字段定义（`open_list_fields`）与样例行（接口 `sample_data`、
+   产品 `data_set_senior_preview`）都拿得到，但每次挑战的字节都不同，**样例级数据可行、
+   存证不可行**。见 `docs/audit/shanghai-open-data-2026-12-10.md` 与 D25。
    赛期改用赛事受限数据接口（hzdata），已落地成 `crates/core/src/hzdata_source.rs`：
    目录 23,897 条 / 239 页全量枚举，详情一次给 `metadata` + `preview` 样例，30 条深检
    跑出 671 条定理 PASS。接入只新增一个文件，`audit` / `aggregate` / `export` 零改动
@@ -589,8 +598,9 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 10. **不要引入 Python 运行时依赖。** 仓库目标是全 Rust；脚本只允许 bash（`ci/`）。
 11. **前端只读。** WASM 只 GET `data.json`，不写、不调平台接口。
 12. **CI 不访问政府网站。** 只用 `fixtures/` 与单测。
-13. **新增 `crates/core/src/*.rs` 必须显式决定去留**：进 `.cargo/mutants.toml` 的
-    `examine_globs`，或在 `scripts/check-mutants.py` 的 `EXCLUDED` 里写理由（≥ 12 字，
+13. **新增 `crates/judge/src/*.rs` 与 `crates/core/src/*.rs` 必须显式决定去留**：进
+    `.cargo/mutants.toml` 的 `examine_globs`，或在 `scripts/check-mutants.py` 的 `EXCLUDED`
+    里写理由（≥ 12 字，
     要回答「漏掉这里会怎样」）。不决定就红——变异门禁守的是「测试集够不够硬」，
     新模块悄悄绕过它，等于给门禁开了个后门。2026-12-05 `ui.rs` 就是这么被拦下的。
 14. **`just check` 不是全部 CI。** `lint-docs`（markdownlint）、`mutants`、`coverage`
@@ -603,20 +613,21 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 接口 / 重试 / 编码 | `crates/core/src/api.rs` |
 | 体检逻辑 / 续跑 / 目录快照 | `crates/core/src/audit.rs` |
 | 两份产物对照 | `crates/core/src/diff.rs` |
-| 字段分类 / 评分 | `crates/core/src/scoring.rs` |
-| 空值统计 | `crates/core/src/matrix.rs` |
+| 字段分类 / 评分 | `crates/judge/src/scoring.rs` |
+| 空值统计 | `crates/judge/src/matrix.rs` |
 | Lean 文本 | `crates/core/src/lean.rs` |
 | 证明编排 / 调 lean | `crates/core/src/proof.rs` |
 | 证据包 / 哈希 | `crates/core/src/evidence.rs` |
 | 聚合 / 数据集目录 / 滞后天数 | `crates/core/src/aggregate.rs` |
-| 检查项（GB/T 36344 十项） | `crates/core/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
+| 检查项（GB/T 36344 十项） | `crates/judge/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
 | 正文数字的出处 | `scripts/check-claims.py`（标注就在 `docs/SUBMISSION.md` 正文里） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
-| 术语 / 中文写作门禁 | `scripts/check-terms.py`、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
+| 术语 / 中文写作门禁 | `crates/gates/src/terms.rs`（`just check-terms`）、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
+| 文档死链与锚点 | `crates/gates/src/links.rs`（`just check-links`，slug 口径与排除表见模块头，取舍见 D135） |
 | 前端 JSON | `crates/core/src/export.rs` |
 | 单数据集报告 | `crates/core/src/single.rs` |
 | 解释层 / 重试 | `crates/core/src/explain.rs` |
-| 数字护栏 | `crates/core/src/guard.rs` |
+| 数字护栏 | `crates/judge/src/guard.rs` |
 | 周度漂移 / 阈值 | `crates/core/src/drift.rs`（口径见 `docs/audit/README.md`） |
 | 命令入口 | `crates/cli/src/main.rs` |
 | 前端视图 | `crates/web/src/app.rs` |

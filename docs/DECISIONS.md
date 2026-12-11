@@ -125,6 +125,23 @@
 | D119 | 样式在构建期拼成一份：源树仍是任务图的工地，产物只许一个文件 | 有效 |
 | D120 | 产品化走「先内核（A）后 SaaS（B）」：扩用户靠可复核 + 易接入，不破「不评准确性 / 无账号后端」 | 有效 |
 | D121 | 对外文档的头条数进门禁：「现在有多少」必须等于当前产物实测 | 有效 |
+| D122 | 拆出 `crates/judge` 纯判定 crate：实时判定要现场跑判定链，而 core 编不到 wasm | 有效 |
+| D123 | 实时取数走字节透传代理；实时与存证只比「表格指纹」，不比整响应哈希 | 有效 |
+| D124 | 平台响应解析搬进 judge 并按源分模块；实时只接「详情 + 样例」，不接目录分页 | 有效 |
+| D125 | 判定输入 → `Dataset` 的测量搬进 judge；集合比较改线性扫省 3,898 B gzip | 有效 |
+| D126 | 实时判定接进前端：web 依赖 judge、live 纯函数层、详情页首屏面板；wasm 余量只剩 19,454 B | 有效 |
+| D127 | 多源对比：选择键带源名、`histories` 按源分组、跨源只给方向不给好坏；wasm 余量 8,436 B | 有效 |
+| D128 | 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B | 有效 |
+| D129 | 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账 | 有效 |
+| D130 | 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」 | 有效 |
+| D131 | 批次 2 第二子批：架构边界门禁搬进 `crates/gates/src/arch.rs`，Cargo.toml 用手写 `toml_min` 读 | 有效 |
+| D132 | 批次 2 收口：代理白名单对账搬进 `crates/gates/src/proxy.rs`，正则用手写小子集 | 有效 |
+| D133 | 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs` | 有效 |
+| D134 | 批次 3 第二子批：术语门禁搬进 `crates/gates/src/terms.rs`，词表第一次扫到自己 | 有效 |
+| D135 | 批次 3 第三子批：死链门禁搬进 `crates/gates/src/links.rs`，slug 判据第一次要靠 Unicode 版本表 | 有效 |
+| D136 | 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」 | 有效 |
+| D137 | 开跑前守卫按源类型归因：本地文件源同样拒跑，但不说「目录降级」 | 有效 |
+| D138 | 混源守卫加比源类型：平台名对得上，源也得是同一类 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -2709,17 +2726,200 @@ exit 2 表示那一轮抓取本身就坏了，记进去会在曲线上画一个�
 
 | 平台 | 实测 | 结论 |
 |---|---|---|
-| 上海 data.sh.gov.cn | `/`、`/api/`、`/api/search` 全部 **HTTP 412**，返回带 `$_ts` 的混淆脚本 | 瑞数类动态防护，整站挡，连接口路径都进不去 |
+| 上海 data.sh.gov.cn | 页面与 `/zq/` 下的接口 **HTTP 412**（瑞数一次性签名）；目录接口 `/interface/idmp-api/gateway/portal/resource/es-search` **curl 裸连 200**、免登录 | 目录与字段名可机器读取，字段类型与样例行拿不到（**2026-12-10 更正**，见下） |
 | 江苏 data.jiangsu.gov.cn | 主页 403，换 UA 后 504 | 不稳定，不可依赖 |
 | 深圳 opendata.sz.gov.cn | 页面 200；`/data/api/{selectDataApiByResId,getPreviewApiItem,getPreviewApi}` 存在，裸调返回空 | 需实名注册领 APPKEY，属授权问题（**2026-11-18 更正，见 D28**：目录匿名可枚举，key 要提交应用成果并逐个订阅）|
 | 山东 data.sd.gov.cn | `/portal/api/` 是接口目录页，服务端渲染 HTML；接口详情页也是 HTML | 要解析页面 + 逐个申请 |
-| 北京 data.beijing.gov.cn | 搜索是 `/cms/web/search/index.jsp`，服务端渲染 HTML | 同上 |
+| 北京 data.beijing.gov.cn | 目录接口 `/cms/web/search` 是 **GET + JSON**，匿名可读，`count=4,774`；样例拿不到（预览是图片，附件与下载 API 都要登录） | 目录与字段名可机器读取，样例要授权（**2026-12-10 更正**，见下） |
+| 数智北京 dibj.cn | 统一网关 `POST /portal/api/common/calling/page` 匿名可读，`GOV_DATA` **10,659 条**、样例覆盖 83.15%，但样例只有 2 行 | 目录与样例都能机器读取，卡点换成样例行数与出处地址（**2026-12-10 实测**，见下） |
 | 成都 / 广州 | 连接超时 | 不可达 |
+
+**北京平台 2026-12-10 实测（更正上表那一行）**：
+原来记的是「搜索是 `/cms/web/search/index.jsp`，服务端渲染 HTML，要解析页面 + 逐个申请」。
+实测下来这句话把两件事混在了一起，而且两件都不准：
+
+- **能用的目录接口不是那个 HTML 搜索页，而是 `/cms/web/search`（没有 `index.jsp`）**。
+  `GET /cms/web/search?pageSize=…&curPage=…&orderFiled=publishDate&orderMethod=desc` 返回 JSON：
+  `page.count = 4,774`，`object.docs[]` 每条带 `name` / `summary` / `columns` / `source` /
+  `department` / `subject` / `url` / `id` / `publishDate` / `modifyDate` / `downloadCount` /
+  `invokeCount` / `fileType`。裸 UA、不带 Referer 也能读——它就是前端
+  `jsjiekou/searchadd_jigou20230626.js` 里的 `Search.CMSURL`，页面自己就是这么取目录的。
+- **那个 `index.jsp` 搜索页的索引实测是空的**：`siteID=0`（所有站点）与 `siteID=3`
+  （北京市公共数据开放平台）都渲染「对不起！没有发现你要找的内容」。它的表单是 POST，
+  页面引 `token.jsp`（正文为空，只下发 `jsessionid`），`verifyForm()` 只禁用按钮、不校验令牌——
+  所以拿不到结果不是防爬，是索引里本来就没有东西。
+- **字段定义有，但只有字段名**：`doc.columns` 是逗号分隔的字段名（如 `月份，项目`），详情页
+  「数据信息」表里的「字段说明」是同一份，而「数据字典说明」写的是「暂不提供数据字典」。
+  抽样 20 条里 `columns` 常只有 1 项、个别为 0 项——够判表头完整性，判不了类型与口径。
+- **样例（5 行）三条路都堵死，这才是真正接不上的原因**：
+  1. 「数据预览」区抽样 20 条全部是**一张图片**（`<img>`），不是表格样例；
+  2. 附件下载 `GET /cms/data/downloadResource/<id>` → **302 跳
+     `/cms/web/bjdata/sso/ssoLogin.jsp`**；
+  3. 下载 API `userApply.jsp?id=<文件编号>&key=<个人唯一标识码>`：无 key 报
+     `{"reason":"请输入唯一标识码！","code":"2"}`，假 key 报
+     `{"reason":"不是合法Key的请求!","code":"1"}`；key 要登录后在【用户中心】取。
+     （`dataDoc.jsp?contentID=<id>` 只是这份说明文档本身，不是数据。）
+- **分页与稳定性**：`pageSize=1000` 约 20 s / 1 MB，`2000` 约 40 s / 2 MB，`5000` 直接超时；
+  4,774 条按 1,000 一页是 5 次请求。同一页连打两次逐条一致、`count` 不变、相邻两页 id 无交集；
+  但 `publishDate` **同秒并列**（同一个毫秒值出现多条），而排序只有 `orderFiled` 一个键——
+  并列组的内部次序没有保证。真要接，得先找到稳定的二级排序键，否则「同一批重跑逐字相同」
+  这条不成立。
+- **环境坑**：本机 python 3.15 的 OpenSSL 与该站握手报 `SSL: BAD_ECPOINT`，curl 正常；
+  探针脚本因此走 curl。
+
+**结论变了，但没变成「可以接」**：目录、字段名、摘要、时间戳已经能匿名机器读取（4,774 条），
+所以「要解析页面」这个理由作废；卡点换成**样例数据要登录或个人唯一标识码**，而本条决定一里
+`CatalogSource` 要交的正是 `has_preview` 与表格行——预览是图片就交不出表格。这一项在队列里
+仍然是外部依赖。
 
 **为什么这值得记一笔**：把「接第二个平台」当成编码任务排进队列，是最容易自我欺骗的一种
 排期——代码两天能写完，数据权限两个月都未必下来。真正的瓶颈是「拿到可机器读取的目录 +
 字段定义 + 样例」，而多数省级平台要么上动态防护、要么要求实名申请接口密钥。
 所以队列里这一项应当被标成**外部依赖**，而不是待办。
+
+**数智北京 dibj.cn 2026-12-10 实测**：
+它不是北京平台的镜像站，是**数智北京创新中心**：把北京平台的目录重新聚合并带上了样例——
+`data_url` 指回 `data.beijing.gov.cn/zyml/ajg/…`，等于绕开了北京平台「样例要登录」的限制。
+实测下来它是目前见过的最开放的一个源，但仍然接不上：
+
+- **目录可全量匿名枚举**：`robots.txt` 是 `Allow: /`（只禁 `/authui/interi`），裸 UA、无 Referer、
+  无 Cookie、无 key 都能调。统一网关 `POST /portal/api/common/calling/page`，请求体是
+  `{tableCode, pageNum, pageSize, equalsParams, likeParams}`；`tableCode` 四个取值里
+  `GOV_DATA` 有 **10,659 条**（北京平台只有 4,774 条），22 个字段。500 条一页共 22 页、
+  18.4 秒抓完；`id` 与 `data_code` 全部唯一（10,659 = `total`，无重无漏），同一页连打两次
+  逐条一致、相邻两页 id 无交集。
+- **样例有，覆盖率 83.15%，但只有 2 行**：`sample_data_json` 是真 JSON 对象数组，
+  8,863 / 10,659 条有值，单元格空值率 0.83%（1,155 / 139,890）。可样例行数分布是
+  2×8,855、4×4、5×1、6×2、1×1——**8,860 条不足 5 行**。项目侧 `PREVIEW_SIZE` 是 10
+  （`assay_judge::source`，存证 / 证明 / 实时三方共用的唯一样例条数），前端 `MAX_ROWS` 是 5。
+- **13.86% 的首行根本不是数据行**（152 / 1,097）：值是枚举说明或整张字段清单。实测到
+  `{"操作时间":"(平方米),隶属街道办事处,房屋坐落门牌号,委托代理人联系电话,…"}`——
+  字段清单被塞进了一个单元格；另一条把「1：学会部」「1-所有的状态改变都提醒我」这类填写说明
+  当数据。扣掉它，有效数据行只剩 1 行甚至 0 行。
+- **16.85% 的条目连字段名都没有**：1,796 条 `sample_data_json` 为空，而那 22 个字段里
+  **没有独立的字段清单**（北京平台至少还有 `doc.columns`）。字段名只能从样例的键反推，
+  没样例就没表头。
+- **89% 的带样例条目没有出处地址**：带样例的 8,863 条里 7,892 条是 `is_open=否` 且
+  `data_url` 为空（`is_open=是` 总共只有 1,133 条）。`evidence.rs` 要求每条都能给出
+  `detail_request` 地址，拿不到就报错——证据必须能交代出处，这批存不了证。
+- **表头口径会分叉**：1.19% 的记录（13 / 1,097）键名带字间空格，跨记录造成 12 个字段多种写法
+  （`注册人 / 备案人` 与 `注册人/备案人`；`咨询方式-咨询信件地 址` 是字中间插空格）。
+  行内键集合本身是一致的，0 条不一致。
+- **脏数据**：`data_time` 最早 1953-03-01、最晚 **2096-09-01**（未来）、缺失 96 条；
+  `create_time` 全部落在 2026-06-05（批量导入），`update_time` 到抓取当天还在变。
+  3 条样例是 `[{},{}]`。好消息是 `del_status` / `valid_status` 全 0、`service_type` 全 `DATA`，
+  不会混进无效记录。
+- **另外三张表**：`LAB_DATA` 715 条，样例只覆盖 16 条，另有 26 条的 `sample_data_json`
+  存的是图片路径串（`/images/lab/x.png|||/images/y.png`）——同一个字段是多态的；
+  `SOCIAL_DATA` 2,794 条**根本没有这个字段**；`GAOZHILIANG_DATA` 返回
+  `code=101 系统发生运行时异常`（未开放）；`calling/detail` 不存在，返回 HTML 兜底页。
+- **合规**：样例含个人信息——手机号 49 个单元格 / 24 条记录、固话 174 / 69、邮箱 8 / 4、
+  统一社会信用代码 505 / 211，完整 18 位身份证 2 个单元格 / 1 条记录（初筛命中 45 个里
+  41 个是信用代码误判，已按字段名交叉确认）。落盘这条路是通的：`redact::redact_bytes`（pii-v2）
+  按表头 / 键名关键词整值替换，覆盖身份证 / 证件、手机 / 电话、姓名 / 联系人 / 负责人 / 法人、
+  地址 / 住址，且替换成非空占位符，不改结构、不改空值率。
+
+**结论：卡点从「授权」换成了「口径」**。北京平台卡在样例要登录，dibj.cn 匿名就能拿到目录、
+字段名和样例——但样例只有 2 行、16.85% 的条目没有表头、89% 的条目没有出处地址。
+这三条**改适配器解决不了**，要么改「表头 + 5 行样例」的口径，要么改选择规则把它们排除掉。
+所以这一项在队列里仍然是外部依赖，只是欠的不再是数据权限：上面那句「要么上动态防护、
+要么要求实名申请接口密钥」漏了第三种——**开放但口径不合**。
+
+**上海 data.sh.gov.cn 2026-12-10 实测（更正上表那一行）**：
+原来记的是「整站挡，连接口路径都进不去」。这句话错在两处：`/api/`、`/api/search` 是我们
+**猜的路径**，真实前缀是 `/interface/idmp-api/gateway/...`；而且**目录接口不受瑞数防护**。
+
+- **目录接口 curl 裸连即可**：`POST /gateway/portal/resource/es-search`，免登录、无 Cookie、
+  无瑞数参数，10,768 条 / 1,077 页。请求体是 JSON 字符串但 **`Content-Type` 必须是
+  `application/x-www-form-urlencoded`**——用 `application/json` 会拿到
+  `{"status":-1,"msg":"系统内部出现错误"}`（127 字节）。上一次就是卡在这里，
+  把它误读成「接口进不去」。
+- **两个硬约束**：`pageSize` 被硬限为 10（写 1000 也只给 10 条），全量要 1,077 次请求
+  （实测无限流，0.21 秒/次，约 4 分钟）；响应是 `chunked` 且**没有 `Content-Length`**，
+  会随机断在中途——同一页连打 6 次，5 次完整、1 次只到一半。抓取必须重试 + 校验完整性，
+  否则会把半截字节当原始字节算哈希，踩不变量 3。
+- **筛选与统计同口径**：`openType=无条件开放` 5,672、`dataDomain=民生服务` 2,178、
+  `openResType=数据接口` 6,491，与 `side_bar` 逐项吻合；17 个领域加总 10,768。
+  资源类型两组相加 12,995 仍与总数不符（多 2,227）——机制已测清：ES 侧 `openResType` 是
+  **多值字段**，双标 2,222 条（行只序列化一个值，显示为「数据接口」），`filter-box` 按行字段
+  收窄而 `es-search` 按多值匹配，于是「数据产品」有三个数：6,504 / 6,499 / 4,277。
+  另有两个数字代码空间方向相反：详情接口的 `open_res_type` 是 `0` = 数据产品、`2` = 数据接口，
+  而页面 query 参数 `datatypequery` 是 `0` → 数据接口、非 0 → 数据产品。
+- **字段定义与样例行在 `/zq/` 下，curl 拿不到，但浏览器三件套都拿得到**：把 CDP 抓到的瑞数
+  参数与 Cookie 一起重放 → **400**：`eWocP5eA` 在 query 与 header 里各一份且**每请求都不同**，
+  签名一次性、无法离线复现。浏览器路径实测 13 条（接口 9 条、产品 4 条）：
+  - **接口资源的样例在详情接口的 `sample_data`**（JSON 字符串，行数 10 / 12 / 16 / 20 不固定，
+    9 条里 1 条 `total_rows=0` 没有样例）；
+  - **产品资源的样例在 `data_set_senior_preview`**（`{columns, index: [0..10], data: 11 行}`，
+    `senior_preview='0'` 的返 400「该资源不存在!」）；该请求发不发由 URL 的 `type` 参数决定
+    （`cp` 发、`jk` 不发），不由资源决定；
+  - **字段定义在 `open_list_fields`**：`field_type` 实测三种（`字符型C` / `整型I` /
+    `长文本text`）、`field_length` 是真实值；而 `api[].output_param` 的类型 100% 是「字符型」、
+    长度 100% 是 `100`，是**模板占位**，两侧不能互证；
+  - **`senior_preview.columns` 不能当表头**：实测一条是 pandas 未指定 header 的产物
+    （标题行当列名加 `Unnamed: 1` 到 `Unnamed: 5`），与 `open_list_fields` 交集 0/6，真表头在
+    `data[0]`；另有一条 55 个样例单元格里 34 个是纯星号（脱敏）。
+- **目录层已经能判五条**：描述长度（`openListAbstract`）、滞后（`updateDate`）、声称周期逾期
+  （`openRate` + `updateDate`）、无列清单（`fieldList`）、停更（`status`）。**字段一致性与空值率
+  详情层能判**（过浏览器），但有三条限定：表头要用 `data[0]` 而不是 `columns`；接口侧对齐要走
+  `output_param` 的 `英文名称`（`open_list_fields.field_name` 是中文显示名，对不上样例列名）；
+  空值要把字符串 `"null"` 与 `"-"` 算进去。样例覆盖率仍然无代理——`previewCount` 已确认是
+  **浏览量**（详情页 `visit_count`，13 条样本里 12 条差 1，就是我们自己那次访问），
+  记录数是详情层的 `total_rows`。
+- **脏数据是真实的，但上一轮那几条样本已经查不到了**：全量 10,768 条里 `orgName` 82 种取值
+  **零条**带空白、`datasetName` 的两条脏样本 0 命中；现在可复现的是 `datasetName` 前后空白
+  34 条 / 汉字夹空格 38 条、`outputParam` 脏文本 41 行 388 个值、107 条 `updateDate` 晚于抓取
+  时刻（偏移 +7.4 到 +13.4 小时，106 条来自青浦区，会算出负滞后）、样例里字符串 `"null"` 当
+  空值与 `unit_nature` 同列混编码。`dataDomain` 干净（已升级为全量依据），筛选口径不受影响。
+- **平台自己的操作指南把边界说准了**（V3.0.0，2025-05-27，66 页 PDF，`/assets/data/` 下裸请求可取，
+  10,762,022 字节，已落快照）：第 2 页「自然人用户应在开放平台实现个人用户的实名认证」
+  「法人用户通过法人一证通登录，平台默认用户已通过实名认证」；第 14 页把
+  「接口样本文档」与「字段名称、字段描述」列为检索维度（原文的括号分组见笔记第十一节）
+  ——**字段描述与样本文档存在且被索引**；第 19 页无条件开放「以数据下载或者接口调用的方式直接获取」、
+  并给出 excel 的 5 MB 上限；第 54 页「其中用户 token 是用来调用有条件开放接口使用的」。
+  所以实名挡的是**下载与有条件接口调用**，字段定义与样例行**不需要登录**（浏览器过瑞数即可）
+  ——本条「欠的不是数据权限」由此有了一手依据。
+- **接口调用指南把「数据接口」与「目录接口」分开了**（V2025，9 页，871,833 字节，已落快照）：
+  第 1 页「调用上海市公共数据开放平台数据接口需完成用户实名认证」，第 2 页 token
+  「需写在 http 请求头中」「个人用户 token 有效期为 3 个月」，第 4–5 页分页是 `limit` / `offset`
+  （默认 20 / 0），而目录接口是 `pageNum` / `pageSize`（`pageSize` 硬限 10）——**两套分页参数，
+  不能互相套用**。第 8–9 页的 Java 示例给的接口地址是
+  `https://data.sh.gov.cn/interface/XXXXXX/XXXXX`，**`/interface/` 前缀得到官方印证**，
+  上次猜的 `/api/` 确实是错的。
+- **失败模式是「静默成功 + 空数据」，而且是文档写明的**：指南三个失败示例里两个返回「成功」
+  （必填参数值填错 →「接口返回“成功”，但不返回接口内容」；附带其他查询条件 →
+  「返回调用成功，但无结果数据」），与我们实测的 `sort` 写错 → `{"code":200,"data":null}`
+  （24 字节）同一形状。**接源不能用 HTTP 200 或 `code=200` 判成功**，必须校验 `data` 非空——
+  空结果会被当成「0 行样例」「0 条目录」写进判定链，而产物门禁只看结果集合，不会报错。
+
+**结论：卡点从「进不去」换成「样例行与字段定义只能过一次性的瑞数挑战，拿到的字节不可复现」**。
+数据上「表头 + 5 行样例」三件套都拿得到（浏览器路径），但即使引入浏览器自动化，瑞数挑战每次
+字节都不同，不变量 4「同一批重跑结论逐字相同」就不成立。所以这一项仍然是外部依赖，欠的不是
+数据权限而是**可复现的样例字节**。全文实测见 `docs/audit/shanghai-open-data-2026-12-10.md`。
+
+**第三方指数不能当选型依据（2026-12-10 实测）**：
+开放数林指数网（复旦大学数字与移动治理实验室主办，自 2017 年 5 月起评价地方政府数据开放水平）
+给的是综合指数与位次：77 个 detail 页全部抓取成功、全部有指数与位次、所有序列都到 2026 年。
+但它不是数据平台——没有数据集目录、没有字段定义、没有样例行，按本条开头那句判据
+直接不适用。真正用得上的只有两样：
+
+- **一份被评价的平台清单**：75 / 77 个 detail 页带数据平台链接（达州、青海两个没有），
+  按主机计 `gddata.gd.gov.cn` 15 次、`data.guizhou.gov.cn` 10 次、`data.fujian.gov.cn` 5 次。
+  但其中 12 个平台地址是裸 IP，清单只能当线索，不能当地址用。
+- **一条反向证据**：上海 2026 年位次**第 2**、指数 80.35，而上表里上海 `data.sh.gov.cn`
+  最初记的实测是「整站挡、连接口都进不去」。2026-12-10 实测证明那是**我们把路径猜错了**：
+  目录接口 curl 裸连即可，真正卡住的是样例行（瑞数一次性签名）。第三方评价排在最前面的平台，
+  我们第一次连门都没摸对——这正是「真正的瓶颈是拿到可机器读取的目录 + 字段定义 + 样例」的
+  另一个侧面：**猜不对接口前缀时，指数再高也帮不上**。
+
+还有两点让它更不能当判据：**指数是绝对分、位次是相对名次**，两者不能互相换算（云南
+2021–2026 的指数是 1.20 → 5.38，位次却一直在 21–27 之间）；**指标体系不在页面上**，
+detail 页只有综合指数与位次两条序列，二级指标与权重在 2026 年报告 PDF 里。这两份 PDF
+已作为政策来源凭据落盘（`docs/audit/sources/`，2,266,929 与 2,879,450 字节）。
+
+**所以**：指数与位次只能当**背景信息**——哪些平台已被第三方评价、评价到哪一年，用来给
+上表排优先级；不能当「这家更开放所以先接它」的理由。本项目不评价准确性（不变量 6），
+第三方的综合指数同样不是我们的判据。全文实测见 `docs/audit/ifopendata-2026-12-10.md`。
 
 **下一步要接谁**（2026-12-06 更新）：原定深圳——目录与预览接口形态最接近浙江，
 只差一个实名 APPKEY。赛期没等这个 key，改用赛事受限数据接口（hzdata，匿名可枚举，
@@ -3548,6 +3748,521 @@ core 依赖。B 的账（wasm 体积、账号数据库、准确性暗示）都�
 请求数不进性能基准」关掉。拼接只发生在产物侧，`just check-web-layers`、
 任务图的文件所有权、`just check-arch` 都不受影响。
 
+## D122 拆出 `crates/judge` 纯判定 crate：实时判定要现场跑判定链，而 core 编不到 wasm
+
+**背景**：产品要从「时点冻结的静态站」转向「数据源一更新、页面就跟着更新」。方向
+定的是浏览器现场抓取 + 现场跑完整条判定链（实时批次），CI 定期跑正式存证批次。
+实测把「浏览器直连」这条路堵死了：现有四个数据源**全部**过不了 CORS——hzdata 的
+GET 200 但没有 `Access-Control-Allow-Origin`，OPTIONS 预检直接 501；浙江平台 302
+跳转同样无 CORS 头，而且 `api.rs` 发的是 `Referer`（浏览器 forbidden header，脚本
+设不了）加 POST，两重阻断。所以取数必须走代理，判定必须留在浏览器里跑。
+
+而判定链全在 `assay-core` 里，`core` 带着 `ureq`（阻塞式 HTTP）、`tar` / `flate2`，
+`util::parallel_fill` 用 `std::thread`、`util::now_iso8601` 用 `SystemTime::now()`
+（wasm 上 panic）——整包编不到 `wasm32-unknown-unknown`。不拆的话，实时模式只剩
+「代理取数 + 展示」，判定仍由 CI 跑，页面就只是个转述者，「实时」名不副实。
+
+**决定**：拆出 `crates/judge`，装全部「同样输入必须给同样答案」的代码——
+`scoring` / `checks` / `matrix` / `guard` / `bundle` / `raw_table` / `redact` /
+`policy` / `admission` / `model` 与纯 `util`（11 个模块，5,992 行）。`core` 整体
+re-export 它的模块与 `Error` / `Result`，所以 `assay_core::{checks, scoring, …}`
+的路径对 `cli` / `api` 一个都没变；`core/src/util.rs` 只留 `now_iso8601` 与
+`parallel_fill`，其余纯函数 re-export 自 `judge::util`。`judge` 不引
+ureq / tar / flate2，依赖只有 serde / serde_json / sha2 / thiserror。
+
+**实测**（`wasm-size` profile，2026-12-09）：
+
+| 探针 | raw | gzip |
+|---|---|---|
+| 基线（serde + serde_json + sha2，不含 judge） | 81,141 B | 31,911 B |
+| 判定链（+ judge 的 model/scoring/checks/util/raw_table/matrix） | 189,848 B | 77,107 B |
+| **净增量** | **108,707 B** | **45,196 B** |
+
+现有 `crates/web/dist` 产物 gzip 712,551 B，预算 786,432 B（768 KiB），余量
+73,881 B。接线判定链后余量 **28,685 B**。这个数是**上界**：探针把 judge 整条链
+都拉进了一个 cdylib，真实接线时 web 已有的 serde_json 反序列化与 sha2 会与 judge
+共用，LTO 跨 crate 联合优化会再剪掉一部分。
+
+**被否掉的方案**：① 浏览器直连数据源——见背景，CORS 实测全灭；② 不拆 judge、
+只做代理 + 展示——页面变成转述者，判定仍只在 CI，实时模式退化成「换个时点的静态站」；
+③ 把 `core` 整体编到 wasm——`ureq` / `tar` / `flate2` / `std::thread` 全部编不过去，
+不是体积问题是可行性问题。
+
+**边界**：本条只授权拆分与 `web` 依赖 `judge`（纯判定子集）的例外，**不授权**
+「web 依赖 core」——`check_web_independence` 仍然拦 `assay_core` 符号。
+`just check-arch` 的 `ALLOWED_EDGES` 新增 `crates/judge: set()` 与
+`crates/core: {crates/judge}`，纯模块扫描改成两个目录都扫（`core/src/util.rs` 那个
+尾巴仍要被守）；`FACTS_HOME` 跟着搬到 `crates/judge/src/checks.rs`。
+变异门禁的 `test_package` 加 `assay-judge`——只留 `assay-core` 的话，judge 自己那
+165 条单测覆盖的变异体会全部存活并把门禁判红。`just test` / CI / coverage 三处
+都要显式加 `-p assay-judge`，漏一处那 165 条就永远不跑。
+覆盖率实测 judge **99.34%**（3,203 行漏 21 行），地板定 95；core 搬走判定逻辑后
+91.82%，地板 82 不变。
+
+**留给下一轮**：接线那 8 个已写完但从未挂进视图的组件（6,214 行）也要涨 wasm，
+28,685 B 余量大概率不够——接线前必须先量它们各自的增量，不能一次全接。
+
+**后续修订（2026-12-09）**：`proof::fingerprint` 搬进本 crate（见 D123）后，判定链
+探针再涨 raw 3,267 B / gzip 1,065 B，余量降到约 **27,620 B**。量法：按本条的模块
+集合（model / scoring / checks / util / raw_table / matrix）重建一个 cdylib 探针，
+在 `wasm-size` 档编两次——不带指纹 raw 152,397 B / gzip 66,709 B，带指纹
+raw 155,664 B / gzip 67,774 B。两次产物里 `probe_fp` 符号的出现次数是 0 与 2，
+差值确实来自指纹而不是别的。基线里已经有 sha2（`checks::fingerprint()`）与
+serde_json（`raw_table`），所以这个增量里没有依赖首次进场的量。
+**绝对值不可与上表直接比**：原探针的调用集合没有留档，重建的这份只覆盖到
+66,709 B（比上表的 77,107 B 少），可比的是增量本身。
+
+## D123 实时取数走字节透传代理；实时与存证只比「表格指纹」，不比整响应哈希
+
+**背景**：实时模式要现场取数，而浏览器发不出 `Referer` 与 `User-Agent`（forbidden
+header，脚本设不了），两个上游也都不回 CORS 头（实测见 D122）。所以取数必须经过
+一个代理。而代理一旦碰过字节，「实时算的哈希」与「存证的哈希」就不再是同一类东西
+——这正是本条要防的事：它不会报错，代理照样 200、页面照样出图，只是两边悄悄不可比。
+
+**决定**：`proxy/`（Cloudflare Workers，`wrangler.toml` + `src/index.js`）只做三件事：
+字节透传（请求体 `request.body` 原样转发、响应体 `upstream.body` 原样返回）、代设
+`Referer` / `User-Agent` / `Content-Type`、补 CORS 头。刻意不做四件事：不缓存
+（`Cache-Control: no-store` + `cf.cacheTtl = 0`）、不重试、不做判定（判定链在
+`crates/judge`，跑在浏览器里）、不做开放转发（两张路径白名单，之外一律 404）。
+请求头固定 `Accept-Encoding: identity`——Workers 的 `fetch` 默认会协商压缩并自动解压，
+而存证侧 `ureq` 不设这个头，存的是未压缩字节。路径用 `url.pathname` 原样取，**不许**
+`decodeURIComponent`：`api::enc` 编出的 `%2B` / `%2F` / `%3D` 必须原样到上游，
+解一次 `%2F` 还会顺手绕过白名单里的 `[^\/]+`。
+
+**实测**（2026-12-09，对同一 id `05azA69gM5LYZEhkgZlOYA==` 直连上游各发两次，
+与已存证的那批逐字节比对）：
+
+| 响应 | 长度 | live-1 | live-2 | 存证 | 差异 |
+|---|---|---|---|---|---|
+| `detail.json` | 20,233 B | `dc6ff034…` | `610687d0…` | `e27f02f2…` | 三份只在 offset 1705 差 1 字节 |
+| `preview.json` | 2,422 B | `47430252…` | `47430252…` | `41d62e64…` | 两次现场逐字节相同；与存证也只差 offset 1705 |
+
+那 1 字节是**访问计数**：preview 里是 `result.sourceInfo.visitsCount`，detail 里是
+`result` 下的 `visitsCount`；`sourceInfo` 另有 `dataCount` / `downloadCount` /
+`invokeCount`。存证那批的值是 25，本轮发完几次请求后是 29——**计数被我们自己的请求
+推高了**。500 份存证 `preview.json` 全部带这些字段（500/500），所以这不是个别样例
+的怪形状，是整批的口径问题。
+
+表格指纹（`proof::fingerprint`，也就是产物 `web/data.json` 里
+`datasets[].proof.sha256` 印的那个）三份完全一致：
+`a8960342e9df3ac86e857a8aa50744dc46fccdd73a57c48b7776d14d66005286`（表头 + 5 行样例）。
+判定链读的 `result.data` 逐字节稳定，会动的只有元信息里的计数。
+
+由此得到两条硬约束：
+
+1. **整响应字节不可复现**。页面上任何「实时算的 SHA-256 等于存证的 SHA-256」都是
+   假的；实时批次只能标「本次请求的字节，未落盘」。
+2. **实时与存证可比的是表格指纹**。指纹能由存证的 `preview.json` 重算出来
+   （`artifact_parity` 的 `shipped_proof_fingerprint_matches_evidence_bytes` 就在核
+   这件事），现场抓的字节也能算，两边对上就说明「判定的是同一张表」。
+
+**被否掉的方案**：① 浏览器直连数据源——CORS 实测全灭，见 D122；② 代理里做判定或
+重序列化——判定链搬进 wasm 就是为了留在浏览器，代理越薄，「哈希是谁算的」越没有
+歧义；③ 代理缓存——实时语义要求每次都取最新，缓存等于把旧数据端给用户、还让人以为
+是新的；④ 用 `raw_table::encode` 的哈希当对比口径——那是快照编解码（`news` /
+`fixture` 源）的格式，与产物里印的 `proof.sha256` 不是同一个口径，混用只会多出
+第三个「指纹」；⑤ `workers-rs`——为几十行透传引入一条新构建链。
+
+**边界**：白名单与 `crates/core/src/api.rs`、`crates/core/src/hzdata_source.rs` 的
+`BASE` / 端点 / `Referer` / `User-Agent` 逐字对齐，由 `scripts/check-proxy-parity.py`
+机核（进 `just check`，不变量 16）。**代理本身尚未部署**，所以浏览器里的实时链路仍
+没有端到端实测，`wrangler deploy` 之后要补一次真机走查。
+
+**后续修订（2026-12-09）**：取数段补了本地运行时实测，当场抓到对账门禁看不见的 bug。
+`check-proxy-parity.py` 对的是**源码**：正则字面量与 Rust 端点列表逐字相同。它验不到
+「拼上 base 之后还能不能匹配」。用 Node 当 Workers 运行时起本地代理实测时抓到：白名单
+拿拼了 `/dopServer` 的 `upstreamPath` 去测 `cfg.paths`，而正则按**不含 base** 的端点
+字面量写——浙江三个端点**永远 404**（hz 因 `base` 是空串侥幸没事，所以只在浙江显形）。
+修法是白名单改测客户端给的 `rest`：正则字面量一个没动，与门禁 `MUST_REJECT` 里
+「`/dopServer/dataCatalog/dataQueryPage` 必须被拒」是同一个判据。
+
+| 实测项 | 判据 | 结果 |
+|---|---|---|
+| 字节透传 | 经代理 vs 直连上游的 SHA-256 逐字比 | 一致 |
+| 实时语义头 | `X-Assay-Upstream-Status` / `X-Assay-Upstream` / `Cache-Control: no-store` | 全对 |
+| CORS 白名单 | 白名单内拿得到 `ACAO`、白名单外拿不到 | 内外都对 |
+| 方法与路径 | `OPTIONS` 就地 204 / hz 只收 GET → 405 / 白名单外 404 | 全对 |
+| 浙江三个端点 | 目录分页 + 详情 + 样例（id 含 `+` `=`，按 `zj::enc` 编码） | 200 + JSON |
+| 编码保真 | `a%2Fb` 到上游仍是**一个**路径段（解码会让 `[^/]+` 失效） | 是 |
+
+实测入口是 `just proxy-check`（`scripts/proxy-local-check.mjs`，当前 15 条）。**不进
+`just check`**：要打两个真实上游，对方抖一下整条就红，塞进闸门只会让人绕过它；改完
+`proxy/src/index.js` 或 `live.rs` 的取数计划后手动跑一次。门禁侧另加一条禁项
+（`.test(upstreamPath)`）与一组自测样本防复发——只禁这一种写法，写得更绕（先赋给别的
+变量再测）它抓不到，那种只能靠运行时实测。
+
+本地实测要打一个补丁才跑得起来：Node 的 fetch 对 ReadableStream body 要求
+`duplex: "half"`，Workers 不要求。不补就会看到代理把浙江 POST 归成 502
+（「RequestInit: duplex option is required when sending a body」）——**那是本地运行时
+差异，不是上游不可达**，别把它读成「浙江取不到」。
+
+**还没验的**：浏览器端到端（wasm 里 `live::fetch` → 判定 → 面板渲染）。本地实测盖的是
+「代理把字节原样送到」，盖不到「页面拿到之后判得对不对」。
+
+**已落地（2026-12-09）**：`fingerprint` 与它依赖的 `python_json` 已搬进
+`crates/judge/src/fingerprint.rs`；`core` 只 re-export，所以
+`assay_core::proof::fingerprint` 的路径与行为一个都没变，`artifact_parity` 零改动通过。
+`invariants.toml` 不变量 2 的 witness 改指向新位置，并加 `unique = ["fn python_json("]`
+——序列化格式只许一份实现，第二份不会让任何编译或现有测试红，只会让实时与存证静默分叉。
+`PURE_MODULES` 登记为第 7 个纯判定模块（`check-arch` 现在扫 7 个）。搬的时候要认准三个
+同名不同义的东西：`judge::checks::fingerprint()` 是规则表指纹，`web::verify::fingerprint()`
+是截断显示，`cli` 里那个 `fingerprint(key)` 是 key 掩码，都不是这个。体积代价见 D122 的
+后续修订（gzip +1,065 B）。
+
+## D124 平台响应解析搬进 judge 并按源分模块；实时只接「详情 + 样例」，不接目录分页
+
+**背景**：实时模式要在浏览器里把平台响应解析成判定输入，而这段解析原先全在
+`assay-core`（`api.rs` 与 `hzdata_source.rs`），core 编不到 wasm。绕开的写法只有两种，
+两种都不能要：让代理做解析（代理越厚，「哈希是谁算的」越有歧义，见 D123）；或者在
+前端另写一份解析——**两套解析不会报错**，只会让同一个平台在两条链上给出不同结论，
+而平台改字段名的那天，分叉的表现是「实时与存证对不上」，排查起来像数据问题。
+
+搬的时候顺手发现三处重复，性质各不相同：
+
+| 符号 | 原来在哪 | 性质 |
+|---|---|---|
+| `assemble_catalog_pages` | `api.rs`、`hzdata_source.rs` | **逐字相同的两份**，各改各的不报错 |
+| 单元格 → 字符串的 `match` | `api::preview_rows` 内联、`hzdata::cell_string` | **逐字相同的两份**，它决定空值率 |
+| `parse_catalog_page` / `preview_rows` | 两个源各一份 | **同名不同义**：字段路径与记录形状完全不同 |
+
+**决定**：`crates/judge` 新增三个模块——`source`（跨平台契约：`DatasetMeta` /
+`DeclaredOrigin` / `CatalogSource` trait，以及合并后的 `assemble_catalog_pages` 与
+`cell_string`）、`zj`（浙江形状）、`hzdata`（赛事形状）。`core::api` 只 re-export，
+所以 `assay_core::api::{CatalogSource, DatasetMeta, DeclaredOrigin, enc, preview_rows}`
+的路径一个都没变，`tests/{pipeline,raw_parity,source_contract}.rs` 零改动通过。
+`PURE_MODULES` 登记到 10 个（`check-arch` 现在扫 10 个）。
+
+**取数刻意不搬**：根地址、端点、`Referer`、`User-Agent`、重试留在 `core`——它们由
+`scripts/check-proxy-parity.py` 与代理白名单逐字对账（不变量 16），搬走那道门禁就失去
+比对对象了。搬完该门禁与 `--selftest`（13 组）仍绿。
+
+**实测**（`wasm-size` 档，基线 = 判定链 + 指纹，raw 155,381 B / gzip 67,582 B）：
+
+| 接线范围 | raw | gzip | Δgzip |
+|---|---|---|---|
+| `+ source` | 159,555 B | 69,036 B | +1,454 B |
+| `+ hzdata`（含目录分页） | 176,101 B | 73,307 B | +5,725 B |
+| `+ zj`（含目录分页） | 195,353 B | 80,123 B | +12,541 B |
+| `+ 三个模块全接` | 202,638 B | 82,177 B | +14,595 B |
+| **`+ 实时真实范围`** | 176,837 B | 73,874 B | **+6,292 B** |
+
+「实时真实范围」= 详情 + 样例 + id 编码 + `cell_string`，**不含目录分页**。差出来的
+8,303 B gzip 几乎全在 `zj::parse_catalog_page`：它是唯一一处把 `CatalogRecord` 的
+`Deserialize` 实例（`serde_json::from_value`）拉进 wasm 的地方，而浏览器按 id 取单条、
+榜单来自已发布的 `data.json`，根本不拼目录页。
+
+**余量**：D122 的 28,685 B 扣掉指纹 1,065 B（见 D122 后续修订）再扣本条的 6,292 B，
+剩约 **21,328 B** 给那 8 个未接线的组件（6,214 行）。仍然紧，但比「全接」多出 8,303 B。
+
+**被否掉的方案**：① 前端另写一份解析——见背景，两套解析是静默分叉；② 代理里解析——
+见 D123；③ 把 `zj::parse_catalog_page` 改成手拼字段以省体积——**口径会变**：
+`from_value` 对形状不对的记录是整条跳过（`"id": 123` 就算脏），手拼容易把它变成
+「字段留空」，于是脏数据从「跳过」变成「算一条」，空值率与问题分跟着变。它不进实时
+接线，体积上没有任何理由去动它。
+
+**边界**：`source::CatalogSource` 有两个实现方——`assay-core` 里用 `ureq` 的
+`Client` / `HzdataSource`（存证批次），以及日后浏览器里用 `gloo-net` 走代理的那一个
+（实时批次）。两边实现同一个契约、解析走同一份纯函数，所以「实时判的」与「存证判的」
+不可能是两张表。本条只搬解析与契约，**不授权**前端依赖 `assay-core`——
+`check_web_independence` 仍然拦 `assay_core` 符号。
+
+## D125 判定输入 → `Dataset` 的测量搬进 judge；集合比较改线性扫省 3,898 B gzip
+
+**背景**：D124 把「平台响应 → 判定输入」搬进了 `assay-judge`，但从判定输入到
+`Dataset` 那一段——空值率、整列全空、缺失与多余字段、声明来源优先级——还留在
+`assay-core::audit::audit_one` 里，夹在两次取数之间。实时模式要在浏览器里对同一条
+数据现场算出同一份条目：前端另写一遍不会编译报错，只会让同一个平台在「实时」与
+「存证」两条链上给出不同的结论，而产物门禁只看存证那一侧，实时那一侧错了没人知道。
+这与不变量 1（字段分类只有一处实现）、不变量 10（阈值与权重只在 `checks.rs` 出现一次）
+是同一条道理，只是对象换成了「怎么把表量成判定字段」。
+
+**决定**：`crates/judge` 新增 `measure` 模块，四个纯函数：
+
+| 函数 | 原来在哪 | 作用 |
+|---|---|---|
+| `pick_declaration` | `audit.rs`（pub） | 声明来源优先级：外部目录 > 详情接口 > 样例表头 |
+| `base_from_record` | `audit_one` 内联的 `Dataset { .. }` | 目录记录 → 条目骨架 |
+| `apply_meta` | `audit_one` 内联的四行赋值 | 元信息 → `declaredSource` / `declaredCols` / `hasPreview` / `descLen` |
+| `measure_table` | `audit_one` 后半截 | 样例表 → 列数、行数、空值率、整列全空、缺失与多余字段 |
+
+`measure_table` 返回 `TableOutcome` 三态（`Nothing` / `HeaderOnly` / `WithRows`），
+把原来散在 `audit_one` 里的四个 `return` 收成一处判据：表为空或表头一列都没有是失败，
+只有表头是**事实**不是失败。
+
+**取数与失败归类刻意不搬**：`client.meta` / `client.rows` 两次取数、`FailKind`
+（`Network` / `Shape` / `Empty`）、`detail_error` / `preview_error` 留在 `core`——
+它们要 `ureq`，编不到 wasm。`audit_one` 现在只剩取数与归类，判定字段全由 `measure` 填。
+
+**测试迁移**：core 343 → 322（-4，`pick_declaration` 的四条搬走）、judge 188 → 204
+（+16 = 优先级 4 + 骨架 2 + 元信息 2 + 样例表 8）。`PURE_MODULES` 登记到 11 个。
+
+**实测**（`wasm-size` 档，同一探针三档）：
+
+| 档位 | raw | gzip | Δgzip |
+|---|---|---|---|
+| 判定链 + 指纹 | 98,041 B | 46,382 B | — |
+| `+ live`（浙江/赛事详情 + 样例 + id 编码 + 单元格口径） | 137,976 B | 61,870 B | +15,488 B |
+| `+ measure`（`BTreeSet` 版） | 154,286 B | 67,624 B | +5,754 B |
+| **`+ measure`（线性扫版，采用）** | **143,043 B** | **63,726 B** | **+1,856 B** |
+
+注意：本表的「判定链 + 指纹」档只接 `classify` / `score` / `Facts::of` / `fires` /
+`fingerprint`，与 D124 表里那一档（raw 155,381 B）**接线范围不同**，所以两表的绝对值
+不可比，只有同一探针内的 Δ 可比。探针是 `target/` 下的临时 crate，量完即删，这些数字
+没有门禁复核；精确余量要等前端接线后以 `just web-budget` 实测为准。
+
+**为什么把 `BTreeSet` 换成线性扫**：`measure_table` 原样照搬了 `audit_one` 的两个
+`BTreeSet<&str>`（只用于 `contains`）。列数是几十的量级，`O(n²)` 不可测；而
+`BTreeSet` 会把节点分配、迭代器与 drop glue 一起拉进 wasm——实测 raw +11,243 B /
+gzip **+3,898 B**，占 `measure` 增量的 68%。两者都是「是不是成员」这一件事：
+集合去重与否不影响 `contains` 的结果，输出顺序也仍按源顺序（声明顺序 / 表头顺序），
+所以**口径逐字不变**，16 条测试（含 `duplicate_declared_names_are_compared_as_a_set`）
+全绿。存证侧走的是同一份 `measure`，所以不是「两套实现」，是同一套实现换了种写法。
+
+**被否掉的方案**：① 前端另写一份测量——见背景，静默分叉；② 把测量留在 `core`、
+让实时模式只做「解析 + 指纹对账」不做判定——那实时就没有判定结论可展示，
+「用户那边更新了我这边自动更新」就只剩「表格变了」，看不出变在哪；③ 为了省体积把
+`matrix::empty_rate` 手写一遍——那是第二份空值口径，不变量 1 明令禁止。
+
+**边界**：`measure` 只吃已经拿到的 `DatasetMeta` 与 `Vec<Vec<String>>`，不碰任何 IO。
+它不决定「取哪几条」「失败怎么记」——那是 `audit` 的编排。实时模式用它的方式与
+存证完全一样：同一个 `CatalogRecord` + 同一份 `meta` + 同一张表，出来的 `Dataset`
+逐字段相同。
+
+## D126 实时判定接进前端：web 依赖 judge、live 纯函数层、详情页首屏面板；wasm 余量只剩 19,454 B
+
+**背景**：D122–D125 把判定链、平台解析、测量与表格指纹都搬进了 `assay-judge`，但
+那条链在 wasm 里**没有调用者**——`just clippy-wasm` 报 27 项 dead_code。判定链不能
+靠「以后再接」活着：没接线的代码证明不了它编得过、跑得通，而 `#![allow(dead_code)]`
+只是把「这段是死的」写进树里（AGENTS.md：被否掉的实验不留树）。搬完不接线，对
+「那边更新了我这边自动更新」这件事等于没做。
+
+**决定**：
+
+| 改动 | 内容 |
+|---|---|
+| 依赖边 | `crates/web` 依赖 `assay-judge`；`check-architecture.py` 的 `ALLOWED_EDGES` 只放行这一条，仍禁 `core`（带 `ureq` / `std::thread`，编不到 wasm） |
+| 阈值 | `web/src/constants.rs` 从「副本」改成 `pub use assay_judge::checks::{DESC_MIN, EMPTY_RATE_HIGH}`；`check-thresholds.sh` 语义翻转——从「两份文本相等」改成「web 侧不许出现第二份字面量」 |
+| `live.rs` | 纯函数层：取原始字节 → 解析 → 判定 → 指纹 → 与存证对账（`Reconcile` 四态：一致 / 无对照 / 表格变了 / 判定分叉）。24 条测试 native 可跑 |
+| `http.rs` | 新增 POST 原始字节，请求体**原样发出**、不重排（不变量 3） |
+| `detail_live.rs` | 面板挂在详情页**结论段内**，不新增第八段 |
+| `checks.rs` | 新增 `fires_without_catalog` / `decidable_without_catalog` |
+| `source.rs` | `PREVIEW_SIZE` 收口：存证（`audit` / `evidence`）、证明（`proof`）、实时（`live`）引同一个常量，`live.rs` 有断言钉住 `== 10` |
+
+三条不许破的规矩（写在 `detail_live.rs` 的模块文档里）：
+
+1. **不新增第八段**。`Section::ALL` 固定七段，`every_section_id_appears_exactly_once_and_takes_focus` 断言 `tabindex="-1"` 计数 == 7、`class="dim-ev"` 计数 == 5；面板自己开一段会让七段的直链与 `verify-ui` 一起红。
+2. **「实时·未存证」徽标必须跟着结论一起出现**。实时结论没有落盘、没有哈希、没法复核；少印一次，读者就会拿它当凭据引。
+3. **判不了的项印「实时未判定」，不印「未命中」**。按 id 取单条拿不到目录分页，逾期与停更两项缺的是输入；`fires_core` 拿不到输入时返回 `false`，而 `false` 读起来是「查过，没问题」——把「没判」印成「未命中」等于替平台作保。
+
+**为什么把编排搬进 judge，而不是给门禁登记放行**：`check-architecture.py` 有
+`FACTS_REGISTERED_CALLS` 登记制，登记一下 web 调 `Facts::of` 就能绿。没有走那条路：
+在调用方手拼事实，同一份数据会因代码分支不同得到不同结论，而且没有编译错误。把
+「没有目录输入时整张表怎么跑」写成 `checks::fires_without_catalog`，判定链就多一处
+唯一实现，而不是多一处豁免。judge 侧 2 条测试钉**精确清单**（`ds(3, 2)` 命中
+`schema-count` 与 `preview-header-only`，判不了的恰好是 `stopped-update` 与
+`overdue-claim`），不断言「命中数 + 判不了数 == 全表」——后者只在每项都命中时成立，
+而少判一项恰恰不会报错，只会安静地少一个命中。
+
+**实时代理地址必须印在页面上**：地址两个来源，地址栏 `?proxy=https://…` 优先于
+构建期 `ASSAY_PROXY_BASE`（`option_env!`）。印出来是因为「实时」这个说法依赖一台
+第三方服务器：读者有权知道这次是向谁取的，带 `?proxy=` 的链接也能让别人换一台代理
+复算。
+
+**实测**（`just web-budget`，`wasm-size` 档）：
+
+| 项 | 实测 gzip | 预算 | 余量 |
+|---|---|---|---|
+| wasm | 767,433 B | 786,432 B | **18,999 B（97%）** |
+| css（一份） | 90,979 B | 114,688 B | 23,709 B |
+| data.json | 240,607 B | 327,680 B | 87,073 B |
+
+接线前 wasm gzip 712,551 B → 接线后 766,978 B，**+54,427 B**（接线前的数是本分支
+加 UI 之前跑同一条命令量的；只有当前这一档有门禁复核）。比 D124 / D125 探针预测的
+判定链增量（约 9.2 KB gzip）大得多，差出的部分不在判定链里：`PreviewTable` 此前
+未接线（被 LTO 剥掉，文件末尾挂着 `const _` 标记），现在进产物；`http.rs` 的 POST
+分支与失败归类、`copy::live` 文案、`fired` / `undecidable` 带整条 `Check`（页面要印
+人话标题）都是探针没量的。本表数字已含双轨标注（见下方「后续修订」）：v6f 接线后
+是 766,978 B，双轨标注的两条文案与一枚徽标再加 455 B。
+
+**余量只剩 19,454 B，这是多源对比视图的硬约束**：D124 估那 8 个未接线组件（6,214 行）
+要约 21,328 B gzip，已经不够。接之前必须先做体积取舍（分片、砍组件、或把不在首屏的
+组件改成按需加载），不能先接了再看。
+
+**门禁复验**（全部 rc=0）：judge 207 / core 322 / web 919 测试、`cargo fmt`、
+`just clippy-wasm`（27 项 dead_code 全消）、`check-architecture`（11 个纯判定模块 +
+`Facts` 构造入口）、`check-thresholds`、`check-web-layers`、`check-web-platform`
+（110 文件）、`check-invariants`（16 条：自动 14 + 人工 2）、`check-proxy-parity`。
+
+**被否掉的方案**：① `#![allow(dead_code)]` 豁免 live 层——见背景；② 给门禁登记
+`FACTS_REGISTERED_CALLS` 放行 web 调 `Facts::of`——登记等于承认第二处拼事实；
+③ 新开第八段放实时面板——七段是信息架构，而且首屏就该能回答「现在还一样吗」；
+④ 判不了的项印「未命中」——见规矩 3；⑤ 认不出平台名就默认浙江——拿错源去请求会
+拿到一个「看起来正常」的响应，所以认不出就不给按钮；⑥ 代理地址只走构建期环境变量
+——换一台代理要重新构建，且读者无从知道这次是向谁取的。
+
+**边界**：本条只授权「浏览器现场算一条并与存证对账」，**不授权**实时结论进证据、
+报告或证明——它没有落盘、没有哈希。代理尚未部署（D123），所以实时代理地址目前只能靠
+`?proxy=` 指到本地 shim；部署之后要补一次线上真机走查。`live::fetch` 在 native 上必然
+以「发不出去」收口，不会假装成功。四条真浏览器门禁
+（`verify-ui` / `a11y` / `ui-shots` / `ui-geom`）不在 `just check` 里，首屏多了面板
+之后要手动补跑；`ui-geom` 基线若需 `--update`，要在提交说明里写清为什么变。
+
+**后续修订（2026-12-09）**：浏览器端到端实测跑通，并抓到四处门禁看不见的问题。
+`just live-e2e`（`scripts/live-e2e-check.sh` + `scripts/live-e2e-shim.mjs`）：真浏览器
+打开详情页点「实时核验」，自动挑两个空闲端口、起代理 shim 与站点服务、用完清探针页。
+当前 9 条判据，实测通过。**不进 `just check`**：要联网、要 Chrome、要两个空闲端口。
+体积：本段的 `reconcile` 条件与 `proxy_note` 文案改完后 `just web-budget` 实测 wasm gzip
+778,184 B、余量 8,248 B（D127 记的 8,436 B 扣掉这 188 B；之后 v10 降到 780,887 B、
+余量 5,545 B，见 D128）。`web-budget.sh` 只判预算内，
+文档里的余量数字没有门禁核对，靠人工同步。
+
+| 抓到的问题 | 现象 | 处置 |
+|---|---|---|
+| 代理白名单拿拼了 base 的路径去测 | 浙江三个端点永远 404，对账门禁全绿 | 已修，见 D123 的后续修订 |
+| `?proxy=` 的位置语义说不清 | 文案写「地址栏加 `?proxy=`」，照着写成 `?proxy=…#/detail/x` 读不到（`hash_query_string` 读的是 hash 里那截），页面只印「还没有配置实时代理地址」，不报错 | 文案与文档注释写清「在 `#` 之后」，并给出 `#/detail/abc?proxy=https://x` 的例子 |
+| `reconcile` 把口径差报成分叉 | 一条 `stopped` 的数据：实时 8 分、存证 9 分，面板印「这是我们自己的分叉」，可分叉的是「实时没读到 `updateCycle`」 | 存证命中实时判不了的项（`stopped` / `overdue`）时不再比 `score`；两侧口径相同时照比，权重改了仍抓得住 |
+| `source_from_label` 的注释把历史写法写成产物现状 | 注释说 `web/data.json` 的 `source` 中间多一个空格，实测当前产物不带（整个产物里没有任何夹空格的平台名） | 注释改成「标签是人写的、格式不保证，所以容忍空白」并点名当前产物不带空格；行为不变，测试照旧覆盖容忍空白 |
+
+写死端口会踩到本机已有的服务（实测时 8080 上是 `assay serve --dir .workbuddy/dist-demo`，
+curl 拿到 404，一度以为是自己探针页写错），所以两个端口都是动态挑的；站点端口不在
+`DEFAULT_ORIGINS` 里，shim 靠 `ALLOWED_ORIGINS` 收下它。
+
+**还没做的（已由 D128 决定）**：D126 曾把停更与逾期整项列为「实时判不了」，理由是
+「按 id 取单条拿不到目录分页」。**这个前提与平台实际不符**：详情响应
+`result.dopSourceInfo` 里就有 `updateCycle`（`-1`）与 `updateTime`
+（`2025-06-09 11:01:04`），与存证侧逐字相同，只是 `judge::zj` 的详情解析没读它们。
+口径怎么改（基准日、对账比什么、判不了清单）由 **D128** 决定，本段作废。
+
+**后续修订（双轨标注）**：实时面板印「实时·未存证」之后，结论段自己必须印对称的
+那一枚，否则读者只有一半信息——要么把整页当成「现场算的」不再去点证据，要么把实时
+结论当凭据引。所以结论段加 `verdict::STORED_BADGE`（「已存证·可复核」）与
+`verdict::STORED_NOTE`（「原始响应留在证据里并算过 SHA-256，报告里印的是同一份哈希，
+可以逐字节复核」），实时面板加 `live::TRACK_NOTE`（「上面那段结论已存证、可复核；
+这里现场算的不入存证，再取一次就可能变」）。`ui/verdict.rs` 逐条 re-export，并把两条
+新常量纳入「评价性措辞」扫描。测试断的是**两枚徽标同页且都在结论段里**；`.chip` 的
+命中数在 `ui-geom-diff.py` 里是 `DIAGNOSTIC_ONLY`、`.chip` 又在 `width_free` 清单里，
+所以加徽标不动几何基线（实测三档仍一致）。体积 +455 B gzip，余量 19,454 → 18,999 B。
+
+**后续修订（a11y 门禁自身的两个缺陷）**：第一次跑 `just a11y` 整轮 18 档全红
+（`dom_bytes=1`、「渲染出未替换的占位符」），而 `verify-ui` / `ui-geom` / `ui-zoom` /
+`ui-theme` / `ui-print` 在同一份 dist 上全绿。根因不在页面：① 端口写死 8098（其余
+浏览器门禁都随机取空闲端口），而就绪检查用 `curl -s`——**404 也是退出码 0**——于是
+端口被一个前一天遗留的孤儿 `python3 -m http.server` 占着时，它对着别人的服务器
+「就绪」，18 档全去取一份不存在的 `_a11y.html`；② 第二个 `trap ... EXIT` **覆盖**了
+`cleanup`，于是每次跑都泄漏一个服务器进程，还把 `_a11y.html` / `_axe.min.js` 留在
+`dist` 里——那个孤儿进程正是这么来的。修法：端口默认随机取空闲的；就绪要同时满足
+「自己那个服务器进程还活着」与「`curl -f` 取到探针页」，不满足按**环境错误**退出 2
+并指名占用者；只留一个 trap。修完实测：`--selftest` 与全量均绿（九个状态 × 亮暗
+violations=0），跑完无进程泄漏、`dist` 无残留；人为占住端口时按预期退出 2。
+
+## D127 多源对比：选择键带源名、`histories` 按源分组、跨源只给方向不给好坏；wasm 余量 8,436 B
+
+**背景**：要把第二个源接进来并排看，现有三处挡路，且每一处都不报错：① 前端
+`model::HistoryPoint` 没有 `platform` 字段，serde 对未知字段**静默丢弃**——导出侧早就
+写进去的源名在前端眼里不存在，两个不同平台的点只是「同一日期的两条」；② 一份历史日志
+只记一个源（`history::append` 拒绝把两个源写进同一份日志），多源只能靠多份日志，而
+导出只有一个 `--history`；③ 对比页的选择键是日期，`find` 认第一条，两个源同一批日期
+会撞成一条，读者看到的是「两批选的是同一批」。
+
+**决定**：
+
+| 改动 | 内容 |
+|---|---|
+| `model.rs` | `HistoryPoint.platform`（`None` = 身份未知，不猜）；`Data.histories: BTreeMap<String, Vec<HistoryPoint>>`；`all_history()` 两条规则：本批优先、身份未知不并入任何源 |
+| `compare.rs` | 选择键 = `源名@日期`，身份未知时**就是日期**；`choice_labels` 给下拉框带源名的文本；跨源时结论列只印方向 |
+| `export.rs` | `ExportOptions.other_history_paths`；取舍收进纯函数 `group_other_sources`（判定与打印分开，`ui::progress` 走 stdout 用例抓不到）；`data.json` 与 `index.json` 同形加 `histories` |
+| CLI | `--other-history` 可重复，一源一份 |
+
+四条跳过规则，都只跳过并说清、不猜：读不出源名的老日志、与本批同源的日志（同一批数字
+不存两处）、日志里混进别的源的记录（逐条排除并报数）、同一个源给了两份日志（后者覆盖
+前者并说清）。空日志既不嵌也不提示——「没有源标注」这句话在空文件上是假话。
+
+跨源与同源是两套读法：同源比「隔了一段时间变了多少」，结论列可以印「变好了 / 变坏了」；
+跨源比「同一套阈值下两个平台差多少」，没有前后关系，所以只印升 / 降 / 持平，表后补一段
+说明为什么这一列不给好坏。
+
+**实测**：单测 web 927 / core 330（导出侧 +8 条）/ cli 73 全绿；`clippy`（core / cli /
+judge / api 与 wasm）、`check-thresholds`、`check-invariants`（自动 14 + 人工 2）、
+`check-arch`、`check-web-layers`、`check-web-platform` 全绿；真浏览器门禁 `ui-geom`
+三档一致（144 条尺寸、0 跳过）、`verify-ui` 41 条、`verify-ui-keys`、`ui-zoom`、
+`ui-theme`、`ui-print`、`a11y`（九状态 × 亮暗 violations=0）全绿。体积：wasm gzip
+767,433 → 777,996 B（+10,563 B），余量 18,999 → 8,436 B（预算 786,432 B 的 98%）；
+css 与 data.json 未变。
+
+**被否掉的方案**：① 把两个源塞进一份日志——`history::append` 已经拒绝，两个源的计数
+画在同一条曲线上，涨跌是两种东西相减；② 身份未知时键也带 `@` 前缀（`@2026-11-14`）——
+`verify-ui` 当场报 7 条红：已经发出去的 `#/compare?a=2026-11-14&b=2026-11-21` 全部
+失效，而失效方式不报错、只安静退回缺省两批，读者只会以为链接坏了；③ 跨源仍印「变好了 /
+变坏了」——两个平台没有先后，印好坏等于替读者下结论；④ 抬 `WASM_BUDGET`——预算的作用
+就是逼人先量再接（D124），这一轮增量已量到并写进标题；⑤ 在实时侧做多源——实时结论
+不入存证（D126），横向对比要的是可复核的同一口径，那条链给不了。
+
+**边界**：本条只补能力，**不跑第二源批次**。现有产物仍只有浙江一个源，`histories` 缺
+字段时多源对比退化成单源、页面逐字不变（`ui-geom` 三档一致即证据）；hzdata 是赛事受限
+开放数据，公开展示需另行确认。`histories` 只进 `data.json` 与 `index.json`，不进证据、
+报告、证明——它是别家日志的镜像，不是本批的存证对象。跨源差值不是评分：两个平台的数据
+集构成不同，同一套阈值下的计数差只说明「读数不同」。后续接线前仍要先量体积（D124），
+余量只剩 8,436 B（v10 实测已降到 5,545 B，见 D128）。
+
+## D128 实时补判停更与逾期：详情响应里就有 `updateCycle` / `updateTime`；基准日取点击当天，对账撤掉 score 豁免；wasm 余量 5,545 B
+
+**背景**：D126 把停更与逾期整项列为「实时判不了」，前提是「按 id 取单条拿不到目录
+分页」。2026-12-09 实测这个前提不成立：浙江详情响应的 `result.dopSourceInfo` 里就有
+`updateCycle`（实测 `-1`）与 `updateTime`（实测 `2025-06-09 11:01:04`），与目录分页
+逐字相同，只是 `judge::zj` 的详情解析没读它们；hzdata 详情有 `metadata.updateCycle`，
+没有更新时间，只有抓取痕迹。留着不补的代价有两处，都不报错：① 面板上「实时未判定」
+长期挂着两项，而它印在「未命中」旁边，读者读成「这两项没问题」；② 为了不让口径差
+被报成「我们自己的分叉」，`reconcile` 加了「存证命中实时判不了的项时不比 `score`」的
+豁免——豁免留着，权重改动造成的分叉就再也抓不住。
+
+**决定**：
+
+| 改动 | 内容 |
+|---|---|
+| `judge::source::Timing` | `update_cycle` / `update_time` 两个 `Option<String>`，**不并进 `DatasetMeta`**：那份结构有约 15 处逐字构造，四个本地源压根不提供时效字段，加字段等于逼每个构造点多写一个 `None` |
+| `zj::timing_from_zj` | 读 `result.dopSourceInfo` 的 `updateCycle` / `updateTime` |
+| `hzdata::timing_from_detail` | 读 `metadata.updateCycle`；`update_time` **恒 `None`**——拿抓取时间冒充更新时间，等于把「我们什么时候取的」说成「平台什么时候更新的」 |
+| `judge::checks` | 新增 `Undecidable { check, reason }` 与 `fires_with_timing(d, update_time, base)`，返回「命中」与「判不了（带原因）」两张清单；**删除** `fires_without_catalog` / `decidable_without_catalog`，判定链只留一条入口 |
+| 三态分流放编排层 | `fires_core` / `PureFacts` / `lean/FiresSpec.lean` 一字未动。`PureFacts` 的 `overdue` / `stopped` 是薄壳算好的 Bool，动它等于动 6,400 条结论与 18 条阈值边界 |
+| 基准日 | 实时取**读者点这一下的当天**（`platform::clock::today`：wasm 走 `js_sys::Date` 本地时区，native 取 UTC）；存证仍取本批 `run.json` 的 `capturedAt`，不变量 4 一条不改 |
+| `reconcile` | 撤掉 `score` 豁免，无条件比；新增比 `updateCycle`（过 `judge::model::cycle_str_of`）与 `stopped`；**仍不比** `lagDays` / `overdue` / `updateTime` |
+| 面板 | 印两个基准日、平台详情给的周期与最后更新时间、判不了项的**原因**（`NoVerdict::reason_zh`，前端不写第二张原因表） |
+
+**为什么不沿用存证的 `capturedAt`**：沿用会把滞后天数算小，实时给出比存证**更宽松**
+的结论，而面板上没有任何地方能让人发现。「实时」这个词的全部价值就是比存证新，拿
+旧基准日换来的「两侧同口径」是假的同口径。代价是两侧 `lagDays` / `overdue` 本来就
+可能不同，所以对账不比它们；`updateTime` 也不比——它只在两侧都有时才有意义，而
+hzdata 详情恒缺，条件分支漏一侧就会安静地少报或误报。
+
+**为什么周期要进 `Dataset`**：`scoring::score` 与停更判定读的都是 `d.cycle_str()`，
+不进等于凭空少判一项、分数与存证不可比。`cycle_str_of` 是唯一实现：目录给数字 `7`、
+详情给字符串 `"7"` 是同一个说法，两处各写一遍三分支不会编译报错，只会让「平台两个
+接口对周期说法不一」这件事被漏报或误报——而那正是实时对账要报的事。
+
+**实测**：`just live-e2e` RESULT=PASS(9)。面板全文印出实时基准日 `2026-12-09`、存证
+基准日 `2026-12-08`、平台周期 `-1`、最后更新时间 `2025-06-09 11:01:04`、命中「平台
+自己标了停更」、判不了只剩「周期认得但没定阈值」，实时 9.0 分且 `reconcile` 判
+`Same`——正是 D126 后续修订里报「实时 8 分、存证 9 分」假分叉的那条数据。judge 214 /
+web 934 测试全绿；`cargo fmt`、`clippy`、`clippy-wasm`、`check-arch`、
+`check-web-layers`、`check-thresholds`、`check-invariants`（自动 14 + 人工 2）、
+`check-policy`、`check-unsafe`、`check-rule-parity`（6,400 + 18 条逐条一致）全绿。
+体积：wasm gzip 778,184 → 780,887 B（+2,703 B），余量 8,248 → **5,545 B**（预算
+786,432 B 的 99%）。
+
+**被否掉的方案**：① 沿用存证 `capturedAt` 当实时基准日——见上；② 给 `DatasetMeta`
+加时效字段——四个本地源不提供，构造点全要补 `None`；③ 保留 `fires_without_catalog`
+另开一条新函数——两条入口迟早分叉，判不了的清单要维护两遍；④ 保留 `score` 豁免
+——豁免的初衷（两侧口径差）已消除，留着就等于对权重改动关闭告警；⑤ 把 `updateTime`
+纳入对账——见上；⑥ 拿 hzdata 的抓取时间当更新时间——把我们的取数时刻说成平台的
+更新时刻。
+
+**边界**：实时结论仍不入存证（D126 未变）。不变量 4 **未破**：它管的是存证批次的
+基准日，那条链（`aggregate::base_date_of`）一字未动；实时侧没有批次，基准日来自点击
+当天。`platform::clock::today` 是全站唯一读系统日期的地方，判定链（`live::judge`）
+**不读时钟**——基准日由调用方传进去，同一份响应配同一个基准日结论逐字相同，native 上
+也能单测。native 分支取 UTC，页面永远走 wasm 的本地时区分支。余量只剩 5,545 B，下一
+次接线前仍要先量体积（D124）。
+
 ## D121 对外文档的头条数进门禁：「现在有多少」必须等于当前产物实测
 
 **背景**：2026-12-08 那轮对外材料对齐是手工做的——逐份读 `web/data.json` 与 `Justfile`，
@@ -3598,3 +4313,797 @@ SVG 里，换批次或并进一个碰代码的 PR 之后，漏改任何一处都
 - 门禁自己也被考：`check-headline-selftest` 断言五类破坏都抓得住，`gate-negative` 再补两条
   真文件用例（改错一个定理数、剥掉一处放行标注）。新加门禁若不带负向用例，
   只是把「没人核」换成「有个绿勾没人信」。
+
+## D129 拆出 `crates/gates`：trunk 的 post_build 钩子从内联 python3 搬进 Rust，迁移按产物字节对账
+
+**背景**：`crates/web/Trunk.toml` 里有两段 `stage = "post_build"`、`command = "python3"`
+的钩子，代码直接写在 TOML 的 `-c '''…'''` 里：一段给 `sw.js` 注入构建指纹（缓存名里
+那 12 位号），一段调 `scripts/concat-css.py` 拼 CSS 并清理子文件。于是 `just web`
+依赖仓库外的 python3 ≥ 3.10——破的不是抽象原则，是「装一套 Rust 工具链就能构建前端」
+这句对外承诺。另外两处实测毛病：
+
+- 旧 CSS 钩子在 `scripts/concat-css.py` 找不到时打印「跳过 CSS 拼接」然后
+  `sys.exit(0)`：产物退回拼接前的 68 份、首屏退回 67 个请求，构建仍是绿的。这条
+  兜底正是 D119 立「CSS 产物只允许一份」判据要抓的东西，却写在被抓的那段钩子里。
+- 两段内联 python 没有单测：占位符没被替换、暂存目录读不到、`@import` 的四种写法
+  少认一种，都要等产物错了才发现。而 `crates/web/src/platform/sw.rs` 的单测是逐字
+  钉住那段 python 文本的（断言里有 `(stage / "sw.js")`），实现一动它必红——
+  **文本即契约**，这是跨语言移植最容易撞的那条。
+
+**决定**：新建 workspace 成员 `assay-gates`（`publish = false`，949 行 / 3 个文件 /
+19 条单测），两个子命令 `sw-fingerprint` 与 `css-concat`；两段钩子改成
+`cargo run -q -p assay-gates -- <子命令>`；`scripts/concat-css.py` 删除，清理逻辑并入
+`css-concat`。
+
+| 取舍 | 决定 | 为什么 |
+|---|---|---|
+| 落点 | 独立 crate，不放 `crates/cli` | cli 是产品入口，gates 是构建期工具；混在一起后「这条命令用户能用吗」每次都要重新查 |
+| 依赖 | 只用 workspace 已有的 `sha2`，不引 `clap` | 钩子每次 `just web` 都要跑，依赖树越大意味着越多次编译；参数只有三四个，`parse(argv, allowed)` 手写几十行 |
+| 参数 | 拒位置参数与未知参数，退出码 0/1/2 | 「参数名拼错 → 静默按默认路径跑」会把产物写进别的目录而构建仍绿 |
+| 阶段目录 | 读 `TRUNK_STAGING_DIR`，空串按未设置回退 `dist` | 与迁移前逐字一致；写 `dist` 会被 trunk 下一次「applying new distribution」盖掉 |
+| 遍历顺序 | `walk_sorted()` 按 `components()` 排序 | 对齐 python `sorted(rglob("*"))`；文件系统返回顺序不参与哈希，两边顺序不同就会得到另一个号 |
+| 日志文案 | 两行逐字照搬 | 有人 grep 它；「换语言」不该顺手换对外契约 |
+| 钩子顺序 | 先指纹后拼接，照搬迁移前 | 换顺序会得到另一个缓存号——那是刻意的缓存失效，不属于「换语言」这一步 |
+
+**对账做法**（是一条可重跑的判据，不是这里抄的一次数字）：把主干那两段 python 钩子
+连同 `scripts/concat-css.py` 放回工作树跑一次 `just web` 留基线，换回本分支的钩子再跑
+一次，比整棵 `crates/web/dist` 的逐文件 sha256 清单。产物字节相同才算「只换了语言」，
+日志文案相同才算「没换对外契约」。
+
+**实测**（2026-12-10，已含 D122–D128 的树）：
+
+| 项 | python 钩子 | Rust 钩子 |
+|---|---|---|
+| 缓存版本 | `d4a1fa90d9a2` | `d4a1fa90d9a2` |
+| `dist/style/main.css` | 278,513 B / `cc9580227e1b0886…` | 同左 |
+| `dist/sw.js` | 7,654 B / `438a09252d2d2f48…` | 同左 |
+| 两行日志 | 「拼接完成：68 个源文件 → main.css（278,513 字节）」+「清理 67 个已拼接的子样式文件」 | 同左 |
+| 整棵 `dist` | 1,513 个文件，清单聚合 sha256 `c8a24bc733372726…` | 逐文件 diff 无差异 |
+
+断网复测：死代理（`HTTPS_PROXY=http://127.0.0.1:9`）+ `trunk build --release --offline`
+照常跑完，两个钩子照常输出，缓存版本仍是同一个号——钩子搬进 `cargo run` 之后没有引入
+任何联网步骤，这是「每次构建都要多跑一个 cargo」这个方案唯一的真实风险。
+
+**为什么不是「留着内联 python，只补测试」**：写在 TOML 字符串里的 python 不能单测、
+不进 clippy、不进 `just mutants`，改它时连语法错都要等到构建才看得见。
+
+**被否掉的方案**：① 搬进 `crates/cli`——见上表；② 用 `clap` 定义参数——为三四个参数
+拉进一整棵依赖树，而这棵树在 cli 里已经是另一份；③ 保留 `scripts/concat-css.py`、
+只让 Rust 去调 python——依赖没消除，只是换了个调用方；④ 把「找不到脚本就跳过」的
+兜底一起搬过来——那条兜底是本次要修的 bug，照搬等于把静默回退移植进 Rust；
+⑤ 把 web 侧那条断言改成 `include_str!("../../gates/src/sw.rs")`——会造出一条
+`Cargo.toml` 里看不见、`check-arch` 也不扫的隐式依赖边，最终改成「web 只钉钩子接上了，
+行为细节由 `crates/gates/src/sw.rs` 自己的单测钉」。
+
+**影响与边界**：
+
+- `just web` 不再需要仓库外的解释器。**D12 目前只对这一条链成立**：`just check` 里还有
+  二十来个 Python 门禁（21 个被跟踪的 `.py`、9,341 行），`scripts/` 与 `Justfile` 合起来
+  73 个文件里出现 283 处 `python3`（其中 `python3 xxx.py` 80 处），所以对外只许写
+  「`just web` 不再需要 python3」，不许写「仓库已无 Python 依赖」——后者是一句会自己烂掉
+  的承诺。
+- 接线清单：workspace `members`、`check-architecture.py` 的 `ALLOWED_EDGES`
+  （`gates` 不依赖任何内部 crate）、`Justfile` 的 `test`、CI 与 release 的 `-p` 清单、
+  `web-budget.sh` 的失败提示语、`check-headline.py` 把 `gates` 计入真源与
+  「合计行数 == 各 crate 之和」。`coverage.sh` 刻意不把 `assay-gates` 并进那组地板——
+  那两个数量的是产品判定链，把构建工具混进去会稀释它。
+- 登记为不变量 17（`invariants.toml`）：门禁与构建期步骤用 Rust，迁移必须逐字节对账。
+  自动门禁三道：`test`（gates 的 19 条）、`check-arch`（依赖方向）、`web-budget`
+  （`css-count == 1`，拦「钩子被删」与「静默回到旧口径」）。
+- 不覆盖的部分：`Trunk.toml` 里 `[build]` / `[serve]` 那几段仍是 trunk 的领域；
+  `crates/web/sw.js` 依然是 JS——service worker 只能是 JS，这是平台约束，不是没搬完。
+
+## D130 批次 2：两道前端边界门禁（layers / platform）搬进 `crates/gates`，对账靠变异树不靠「两边都绿」
+
+**背景**：D129 只搬了构建钩子，`just check` 的门禁链仍是 Python。批次 2 按
+`docs/PYTHON_PORT_PLAN_ZH.md` 的排序先挑「判据本身」：`scripts/check-web-layers.py`（389 行）
+与 `scripts/check-web-platform.sh`（308 行，shell 只是参数壳，判定全在里面内联的
+`python3 - <<'PY'`）。这两道扫的是同一批文件的同一份文本，且后者用 `importlib`
+复用前者的 `strip_noise`——注释里写着理由：**两道门禁对同一个文件给出不同答案，
+比一道都不给更坏**。所以它们必须同批搬，分开搬等于把同一份判据拆成两种语言。
+
+**决定**：新增 `crates/gates/src/layers.rs`（375 行）、`boundary.rs`（685 行）、
+`strip.rs`（260 行，剥离与遍历的共用底座，`sw.rs` 原来自己那份 `walk_sorted` 也并进来），
+子命令 `assay-gates check-web-layers` / `check-web-platform`；`Justfile` 两条 recipe 改指
+过去；两份原脚本删除。gates 从 949 行 / 3 文件 / 19 条单测长成 **2,309 行 / 6 文件 /
+29 条单测**；`just check` 的门禁条数不变（替换而非新增，仍是同一批）。
+
+**不引 `regex` crate**：python 侧的 `(?<![A-Za-z0-9_])` 是 lookbehind，Rust `regex` 不支持；
+`\b` 还是 unicode 语义而 lookbehind 是 ASCII 语义，两者不等价（`éwindow()` 要报、
+`mydocument()` 不报、`documentação()` 不报）。手写定位函数比「引依赖 + 换一种正则方言」
+便宜，而且把这两层语义差异显式摊开在代码里。gates 的依赖仍然只有 `sha2`。
+
+**对账做法**（这条是本节的主要产出）：真实树上两道门禁**都是零命中**，
+「两边都退 0」对两个都写错的实现同样成立——所以退出码一致不构成证据。分四层比：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| 自测输出 | 两边 `--selftest` 逐字 diff | layers 11/11、platform 15/15，输出逐字相同 |
+| 真实树结论 | stdout + stderr + 退出码 | 两边相同，都是「边界成立」（111 个文件） |
+| 中间量 | `--facts` 打逐文件「剥离后 sha256 前 16 位 + 各规则观测量」，与主干 python 现算的基线比 | 111 个文件的剥离结果逐个相同 |
+| 规则引擎 | 造一棵**变异树**：拷真实源码树，按 6 条规则各注入「该报」与「该放过」两种形态（限定路径、注释、字符串、字符字面量、跨行、同名方法），再往 `views/board.rs` 尾部追加一行验行号 | layers 5 处违规 / 13 行，platform 24 处命中 / 扫过 118 个文件 / 52 行；两边 stdout、stderr、退出码逐字相同（两份 stderr 同 md5） |
+
+变异树样本刻意混了放过形态：只注入越界的话，两边都红也算「一致」，挡不住
+「规则写松了」这种偏差。对账脚本 `.workbuddy/compare-gates2.sh` 从 git 取主干那份
+python（`PYREF=<删除前的提交>` 可重跑），因为它比「留一份 .py 副本」干净：副本会被改，
+提交不会。
+
+**照搬的行为差异，一条没抹**：
+
+| 差异 | 保留理由 |
+|---|---|
+| 源码目录不存在时 layers 退 **1**（当成一次越界，进违规列表），platform 退 **2**（环境问题） | 两边原本就不一致。「顺手统一」换的是判据不是语言，要改得单独一条 commit 与理由 |
+| `strip_noise` 认 `' '` / `'\n'` 是字符字面量，认 `'x'` 不是（判据是「第三个字符是引号且第二个不是字母数字」） | 原实现的判据如此。影响面为零（`'x'` 里没有可被判的标识符），改它只会让剥离哈希基线漂 |
+| 块注释把 `/*` 与 `*/` 四个字符整段吃掉，输出比输入短 | 行号靠换行数保住，不是靠等长替换。「以为等长」是拿输出反推源码偏移的坑，注释里写明 |
+| 命中顺序 = 文件（按路径组件排序）→ 规则表序 → 位置升序 | 是「规则分组序」不是位置序：`format/_mut_f.rs` 报 `4:web_sys,4:window,3:navigator,3:location,2:frame`。排序也不能省——python 的 `sorted(Path…)` 是按 `parts` 比，按整串比会因 `.` < `/` 得到另一个序（实测过） |
+
+**被否掉的方案**：① 只搬 layers、platform 继续 `importlib` 调它——依赖没消除，只是换了
+一半；② 引 `regex` / `fancy-regex`——为一个 lookbehind 拉进依赖树，且会把 ASCII 与 unicode
+那两层语义混进同一个方言里看不见；③ 在 `check-architecture.py` 里顺手扫前端目录——
+那是批次 2 剩下的活，且两道门禁的剥离规则不同（一个看模块 import，一个看浏览器全局），
+合在一起会得到一套谁也不准的判据；④ 把任务图 W007 / W073 的 `files` 改成新路径——
+`scripts/task-graph.py` 只校验路径前缀不校验存在性，而两个任务图里本来就有 6 + 12 条
+done 任务的 `files` 指向后来改名或删掉的文件；改验收原文等于重写历史，比留一条断链更坏。
+当前指针改在代码注释与 `docs/bugfix/008` 里补全，历史叙述不动。
+
+**影响与边界**：
+
+- 措辞口径不变：对外仍只许写「`just web` 不再需要 python3」。
+  搬完这两道后还剩 **20 个 `.py` / 8,952 行**（从 21 / 9,341 降下来），
+  `scripts/`、`Justfile`、workflows 合计 71 个文件里出现 276 处 `python3`。
+- 登记进不变量 17 的凭据链：`witness` 加 `layers.rs` / `boundary.rs` 各自的
+  `every_scenario_behaves_as_declared`；`unique` 加 `fn strip_noise(` ——原
+  importlib 那条单点复用关系在 Rust 里没有等价物，只有「这个字面量全仓只出现一次」
+  能机器核对它没被复制。
+- `gate-negative.sh` 的 `script_of` 现在同时搜 `scripts/`（.sh/.py）与 `crates/gates/src`（.rs），
+  并给两条门禁登了别名（`check-web-layers→layers`、`check-web-platform→boundary`）。
+  不登别名报的是「找不到脚本」，登了才会报「门禁没自测」——两种红含义不同，不能混。
+- 批次 2 未完：`check-architecture.py`（由 D131 搬掉）与 `check-proxy-parity.py` 还在 python 侧，
+  它们吃的是同一套搬迁方法（含变异树），但没有「两边零命中」这个特定陷阱。
+
+## D131 批次 2 第二子批：架构边界门禁搬进 `crates/gates/src/arch.rs`，Cargo.toml 用手写 `toml_min` 读
+
+**背景**：三道边界门禁里最后搬架构这道，因为它读的不是文本边界而是**结构**。
+`scripts/check-architecture.py`（775 行 / 29,980 字节）外面还套一层 28 行的 `.sh`，
+只负责 `cd` 到仓库根再 exec python。它判四件事：crate 依赖方向、纯判定模块有无 IO、
+前端是否绕过依赖声明直接引 core 符号、`Facts` 是否只在 `checks.rs` 构造。判错的表
+现和 D130 那两道一样：不报错，只让越界提交安静通过。
+
+**决定**：新增 `crates/gates/src/arch.rs`（1,406 行）与 `crates/gates/src/toml_min.rs`
+（498 行），子命令 `assay-gates check-architecture [--root] [--selftest] [--facts]`；
+`Justfile` 的 `check-arch` 与 CI 的「架构边界」步骤改指过去；两份原脚本删除。
+gates 从 6 文件 / 2,309 行 / 29 条单测长成 **8 文件 / 4,218 行 / 42 条单测**；
+门禁条数不变（替换而非新增）。
+
+**为什么不引 `toml` / `toml_edit`，而手写一份 TOML 小子集**：
+
+- `toml` **已经在锁文件里**（经 `config` 传递），所以「不引」省的不是全仓依赖树，
+  而是 `cargo run -p assay-gates` 这一条编译单元：`cargo tree -p assay-gates` 实测现在
+  11 个 crate，按锁文件里的闭包直接引 `toml 1.2.1` 要再进 10 个（toml / indexmap /
+  equivalent / hashbrown / serde_core / serde_spanned / toml_datetime / toml_parser /
+  toml_writer / winnow）。gates 每次 `just web` 都被 trunk 的 post_build 钩子调起一次，
+  在这条 hot path 上多十分之一的编译单元换不来任何判定能力——架构门禁只需要
+  「依赖表里有没有 `path` / `workspace = true`」，不需要整份 TOML 语义。守的还是
+  D129 那条立场：gates 的直接依赖只有 workspace 已有的 `sha2`。
+- 代价写清楚：**解析漏一种写法，方向检查就静默失效**——它不报错，只少几条边。
+  所以判据不是「读一遍觉得覆盖够了」，而是两处：`toml_min` 的单测钉住真实仓库
+  清单里出现过的每种写法（跨行内联表、带引号的表名、数组表 `[[bin]]`、行尾注释、
+  点号键），以及 `--facts` 的 WSPATH / EDGE 两类行与迁移前 python 逐项对账。
+- 失败模式对齐 python：`tomllib` 遇到解不了会抛异常、门禁给非 0；`toml_min` 遇到
+  未支持的写法一律 `Err` → 退 2，绝不静默当成「没有这条依赖」。
+
+**点号键是这次唯一的功能性发现**：第一版 `toml_min` 把 `version.workspace = true`
+报成「键 version 后面没有等号：第 3 行」，`check-architecture` 在真实树上直接退 2——
+而每个 `crates/*/Cargo.toml` 的第 3 行就是它。TOML 的语义是「沿路径建嵌套表」，
+表头 `[a.b]` 和键 `c.d = ...` 必须汇到同一条写入路径（`insert_path`）；写成两条就会出现
+「`[a]` 里的 `b.c` 落到根表」这种读不到也不报错的边。所以 `fn insert_path(` 登记进
+不变量 17 的 `unique`。
+
+**对账（四层，0 项差异）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| 自测输出 | 两边 `--selftest` 逐字 diff | 14 个场景（含 13 种越界）输出逐字相同 |
+| 真实树结论 | stdout + stderr + 退出码 | 两边都退 0，都输出「架构边界成立：6 个 crate 的依赖方向、11 个纯判定模块、前端独立性、Facts 构造入口」 |
+| 中间量 | `--facts` 逐文件表（剥离后 sha16 + 各规则观测量）与主干 python 现算的基线比 | **310 行逐字相同**：EDGE 6 / PURE 12 / WEB 111 / RS 181；WSPATH 0 条（根 `[workspace.dependencies]` 里没有 `path` 条目，这个「零」也是比出来的） |
+| 规则引擎 | **借 python 自己的 `selftest()` 造 14 棵变异树**（monkeypatch `run` 为 spy，每棵 `copytree` 到持久目录），逐棵比「结论」与「--facts 表」 | 14 棵全逐字相同；红场景退 1、绿场景退 0 |
+
+变异树不自己抄场景表，是刻意的：脚本一旦自带一份场景清单，python 侧改了规则而
+清单没跟，对账就退化成「比两份不同的输入」。让 python 自己的自测当造树方，
+清单永远和它同步。对账脚本在 `.workbuddy/arch-compare.py`（不入库），删脚本后要靠
+`git show 7ac5ed4d:scripts/check-architecture.py` 取回参照——这也正是结论表进本文而
+不只留在日志里的理由。
+
+**照搬的行为，一条没抹**：
+
+| 细节 | 为什么必须照搬 |
+|---|---|
+| `FACTS_PATTERNS` 是**两条独立 pattern，各报一条**：同一行 `Facts::of(&Facts { .. })` 在 python 侧出两条红 | 合并成「这行违规一次」不会报错，只会让「违规总数」这个可比较量对不上（`facts_hits` 因此返回 `Vec`，按 pattern 顺序扫两遍） |
+| `sanitize_rust` 把 `'x'` **三个字符一起抹**（python `j = i+1` 后 `j += 2` → `blank(i, i+3)`），且严格等长 | 测试块豁免靠行号掩码的下标对齐；不等长就错位。第一版我把单测断言写成「保留首引号」——**实现是对的、我的期望是错的**；先怀疑期望，再怀疑照搬的实现 |
+| `Path` 排序 = **逐段比较**（`PurePath.__lt__` 用 `_parts_normcase`，Python 3.15.2 实测） | 按整串比会因 `.` < `/` 得到另一个序（`/x/a/b.rs` 在 `/x/a.rs` 前）。`walk_sorted` 用 `components().cmp()`，与它等价 |
+| 嵌套 worktree 豁免、`{ workspace = true }` 逆推成路径、测试块里造 `Facts` 合法 | 都是判据本身，不是实现细节 |
+
+**刻意不同（就两条，其余差异均视为移植 bug）**：
+
+1. 跑不动 → 退 **2**（python 是异常退 1）。与 D130 里 platform 的「环境不对退 2」同口径：
+   用法/环境错和判据红必须是两个退出码，否则 CI 红了分不清是仓库越界还是机器没装对。
+2. 报错文案里的自指从「必须在 `check-architecture.py` 的 `ALLOWED_EDGES`」改为
+   `crates/gates/src/arch.rs`。对账脚本里这是**唯一一处归一化**（`NORM` 表），不是「顺手改文案」。
+
+**被否掉的方案**：① 引 `toml` crate——真实代价不是「依赖树变大」（它已在树里）而是
+「钩子热路径多 10 个编译单元」，写下来免得下一个人以为没算过；② 只支持「无点号键」
+的子集、把 `workspace = true` 用正则抠出来——正则方言问题 D130 已经付过一次学费
+（lookbehind 与 `\b` 不等价），而且同一个文件一半走解析器一半走正则，判据必分叉；
+③ 拆成「依赖方向」与「Facts 构造」两道门禁——两类事实行共用同一份遍历与剥离，
+拆开等于两份 `walk_sorted`；④ 留着 python 当「参照实现」——留一份等于留两套判据，
+而两套判据不会同时报错，只会给出两个答案。
+
+**影响与接线**：
+
+- 删 `scripts/check-architecture.py` / `.sh`；`invariants.toml` 不变量 17 的 `witness` 加
+  `arch.rs::every_scenario_behaves_as_declared` 与 `toml_min.rs::parses_dotted_keys`，
+  `unique` 加 `fn sanitize_rust(` 与 `fn insert_path(`。
+- `gate-negative.sh` 的 `SCRIPT_ALIAS` 加 `check-arch→arch`。不登别名，「登记为 selftest
+  的门禁必须真有 `--selftest`」会去指已删的脚本，报「找不到脚本」而不是「门禁没自测」（同 D130）。
+- 7 处指向 `scripts/check-architecture.py` 的**活指针**改到新文件（`AGENTS.md`、`README.md`、
+  `crates/web/Cargo.toml`、`crates/web/src/model.rs`、`crates/judge/src/checks.rs`、
+  `crates/judge/src/lib.rs`、`docs/architecture-modules.svg`）。历史叙述里提到的旧路径**不动**：
+  `DECISIONS.md` 那些条目是当时的事实；任务图 T015（done）的 `files` 也仍写旧路径，沿用
+  D130 的口径——改 done 任务的验收原文等于重写历史，而 `task-graph.py --check` 只校验路径
+  前缀不校验存在性（实测过：指针指向已删文件仍然「任务图 OK」），这条断链不会让门禁红。
+- 搬完剩 **19 个 `.py` / 8,177 行**（从 20 / 8,952 降下来），`scripts/`、`Justfile`、
+  workflows 里 `python3` 从 269 处降到 266 处（62 个文件）。对外口径仍只允许写
+  「`just web` 不再需要 python3」，D12 那句还不能写。
+- 批次 2 只剩 `check-proxy-parity.py`（488 行）：它比的是代理与两个适配器的根地址 /
+  Referer / User-Agent / 路径白名单是否逐字一致，判据横跨 `proxy/src/index.js`（JS），
+  搬它要连那份 JS 的读取一起搬，所以单独一子批。
+
+## D132 批次 2 收口：代理白名单对账搬进 `crates/gates/src/proxy.rs`，正则用手写小子集
+
+**背景**：批次 2 最后一份。`scripts/check-proxy-parity.py`（488 行 / 19,296 字节）守的是
+不变量 16：代理与 `crates/core/src/api.rs` / `crates/core/src/hzdata_source.rs` 必须逐字
+一致，且代理不碰字节。这类漂移的失败形态和 D30 / D57 / D58 / D60 一模一样——**不报错，
+只悄悄给出不可比的字节**：代理照样 200、页面照样出图，只有拿实时结果去对存证结果的人才
+发现两边不是同一类东西。
+
+**决定**：新增 `crates/gates/src/proxy.rs`（1,897 行），子命令
+`assay-gates check-proxy-parity [--root] [--selftest] [--facts]`；`Justfile` 的
+`check-proxy-parity` 与 CI 的「代理白名单对账」步骤改指过去；原脚本删除。gates 从
+8 文件 / 4,218 行 / 42 条单测长成 **9 文件 / 6,133 行 / 53 条单测**；门禁条数不变（60 条，
+替换而非新增）。批次 2 到此收口。
+
+**为什么不引 `regex`**：这条和 D130 / D131 不一样——这里要编译的不是我自己的 pattern，
+而是 `proxy/src/index.js` 里那五条 **JS 正则字面量**，看着正是 `regex` 的活。
+
+- `regex 1.13.1` 已在锁文件里（经 `leptos_config` 进 `assay-web`），所以代价不是「多出
+  一整棵树」而是给 gates 的编译闭包再拉 5 个编译单元（gates 现在连 `sha2` 一共 12 个节点），
+  而 gates 每次 `just web` 都被 post_build 钩子调起。守的还是同一条立场：直接依赖只有
+  workspace 已有的 `sha2`。
+- 真正的理由是**语义所有权**：白名单在运行时由 Cloudflare Workers 的 JS 引擎解释。用
+  `regex` 去编译它，等于在「JS 引擎」和「当初对账用的 python `re`」之外再引入第三种方言，
+  而 `regex` 会**安静地接受**它自己理解得不同的写法。手写子集只支持白名单实际用到的那一类
+  （`^` `$` 字面量 `/` 转义 `.` 字符类 `* + ?` 及惰性形），`( ) | { }` 与 `\d \w \s` 一律
+  判「看不懂」→ 退 2。**「看不懂就退 2」是这道门禁唯一的安全网**：把类外写法当字面字符继续
+  跑，探针会拿一个谁也没打算表达的正则得出「匹配 / 不匹配」，门禁于是给绿。
+- 回溯上限 `STEP_BUDGET = 200_000` 超了也退 2，不能当成「不匹配」——同样是把「不敢判」
+  伪装成「判过了」。
+
+**四处反直觉照搬，不当成已修好**：
+
+| 细节 | 后果与为什么不改 |
+|---|---|
+| 禁项报的是**剥离后**的行号：`strip_js_comments` 连块注释里的换行一起吃 | 真实树上 236 行剥成 192 行（差 44），报错里的行号会小于源码里的行号。改它等于换判据，四层对账当场红 |
+| `js_paths` 用 `/(?:\\.|[^/\\\n])+/` 切正则字面量 | 这个切法对 JS 语法是错的（`node --check` 实测接受 `[^/]`，它却在此处断掉）。后果仍安全：切坏 → 编成非法 pattern → 退 2，是红不是绿。修它要重造对账基准，收益只是让文案更准 |
+| 匹配语义取 `re.match`（只从串首开始），JS 运行时用的是 `re.test`（首尾都不锚） | 当前五条都以 `^` 开头，两者等价；哪天写一条不带 `^` 的，门禁看到的会比代理实际放行的**更窄**，而那条 pattern 会同时被 `MUST_REJECT` 的越权样本问倒，不至于静默 |
+| python 的真值判断 | `if api_ref and` 里空串是假；`\.user_agent\("([^"]*)"\)` 要收尾括号才算命中。Rust 侧写成 `is_some_and(|s| !s.is_empty())` 和带 `close` 参数的取串，否则「没有 UA」会被读成「UA 是空串」 |
+
+**对账（四层，0 项差异，一次通过）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| 自测输出 | 两边 `--selftest` 逐字 diff | 「14 组样本（1 干净 + 12 破坏 + 1 注释不误报）」逐字相同 |
+| 真实树结论 | stdout + stderr + 退出码 | 两边都退 0，都输出「两个源的根地址 / Referer / User-Agent 逐字一致，白名单覆盖 5 个真实端点且拒掉 10 个越权路径，字节透传纪律无违例」 |
+| 中间量 | `--facts` 逐文件表（STRIP / RUST / JS / BLOCK / FIELD / PATH / MATCH / FORBID / REQUIRE / ORIGINS / NODE） | **49 行逐字相同** |
+| 规则引擎 | 借 python 自己的 `selftest()` 现场造 14 棵变异树，逐棵比结论与事实表 | 14 棵全同（含 case-02 的 2 条、case-05 的 3 条违规文案） |
+
+**这道门禁逼出的一处 harness 差别**：`check-proxy-parity.py` 的 `main()` **不解析
+`--root`**，`ROOT = 脚本父目录的父目录` 是模块常量。所以逐棵变异树的驱动不能像
+arch / layers 那样传参，得另写一个 runner 覆盖 `ROOT / PROXY / WRANGLER / API_RS / HZ_RS`
+五个常量后原样调 `main([])`，判定本体一个字不碰（`.workbuddy/proxy-runner.py`，不入库）。
+`NORM` 归一化表是**空的**：python 侧报错文案不自指文件名，两侧本就该逐字相同——上一批
+（D131）那里有一条真归一化，这里一条都不需要，需要了就是移植出错。
+
+**刻意不同（就一条）**：跑不动 → 退 **2**（python 是异常退 1 加 traceback）。与 D130 /
+D131 同口径：用法/环境错和判据红必须是两个码。
+
+**被否掉的方案**：① 引 `regex` / `fancy-regex`——为一个只有五条同形 pattern 的白名单换
+来「第三种方言安静接受看不懂的东西」；② 用 `node` 直接跑 JS 正则当判据——`node --check`
+已经在跑（装了才跑，没装就在 stderr 声明这一项本轮没人守），但把**匹配**也交给 node 会让
+门禁结论取决于本机装了什么，且对账没有可 diff 的中间量；③ 把禁项行号改成真实行号（保长
+度剥离）——那是换判据，不在这次「只换语言」的授权里；④ 留着 python 当参照实现——同 D131。
+
+**影响与接线**：
+
+- 删 `scripts/check-proxy-parity.py`。`invariants.toml` 不变量 16 的 `witness` 由
+  `scripts/check-proxy-parity.py` 改指 `crates/gates/src/proxy.rs`（witness 必须与删文件同一批
+  改，否则门禁红在「凭据文件不存在」上，看不出真正的原因）；不变量 17 的 `witness` 加
+  `proxy.rs::matches_the_whitelist_subset`。
+- **扫描最小件收拢**：`is_word` / `skip_ws` / `match_token` 曾在 `arch.rs` 与 `proxy.rs` 各有
+  一份（proxy 里那个叫 `eat`），现在只在 `strip.rs` 一份，并登记为不变量 17 的 `unique`。
+  它们定的是「什么算词字符」——这个判据分叉不会报错，只会让两道门禁的 `\b` 不是同一个 `\b`。
+- `gate-negative.sh` 的 `SCRIPT_ALIAS` 加 `check-proxy-parity→proxy`，GATES 注册表里那句
+  「13 组样本里 11 组破坏」按实测改成「14 组样本（1 干净 + 12 破坏 + 1 注释不误报）」。
+- **9 处活指针**（7 个文件）改到新实现：`crates/core/src/api.rs`、`crates/judge/src/zj.rs`、
+  `crates/judge/src/source.rs`、`proxy/wrangler.toml`、`proxy/src/index.js`（3 处）、
+  `scripts/proxy-local-check.mjs`、`docs/ARCHITECTURE.md`。历史叙述里的旧路径不动
+  （`docs/bugfix/011` 与 DECISIONS 里那些提到旧路径的条目是当时的事实），沿用 D130 的口径。
+- 搬完剩 **18 个 `.py` / 7,689 行**（从 19 / 8,177 降下来），`scripts/`、`Justfile`、workflows
+  里 `python3` 从 266 处降到 262 处（62 个文件不变）。对外口径仍只允许写
+  「`just web` 不再需要 python3」，D12 那句还不能写。
+- 下一批是批次 3（`check-headline.py` 等文档数字类），排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D133 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs`
+
+**背景**：批次 3 开批改的是「读 Markdown 的门禁」。`scripts/decisions-index.py`（285 行）核
+`docs/DECISIONS.md` 开头那张索引表是否等于正文渲染结果，`scripts/check-gate-doc.py`（186 行）
+核 `docs/ARCHITECTURE.md` 5a 的「门禁全表」是否与 `Justfile` 的 `gates` 逐名一致。两份同批搬，
+不是凑巧：它们读的是同一类东西（行、空白、行锚、`\f`），分两批就会写两份「python 眼里什么算
+一行」——而这正是这批唯一会静默分叉的地方。011 号事故里 5a 那张表手写漂移两轮、`gates` 增删
+不会让任何门禁红，靠的就是后者。
+
+**决定**：新增 `crates/gates/src/decisions.rs`（722 行）、`crates/gates/src/gatedoc.rs`（645 行），
+加上一层共用的 `crates/gates/src/pyscan.rs`（220 行）；子命令 `check-decisions`
+（默认核对 / `--write` / `--selftest` / `--facts`）与 `check-gate-doc`（默认 / `--selftest` /
+`--facts` / `--root`）。gates 从 9 文件 / 6,133 行 / 53 条单测长成 **12 文件 / 7,727 行 / 75 条
+单测、八个子命令**；门禁条数不变（60 条，替换而非新增）。原脚本删除。
+
+**这批真正的发现：CRLF 那条红不是「判得更严」，是误判。** 首轮对账里 CRLF 样本两侧结论不同：
+python 退 0、Rust 退 1，`--facts` 上 `block_eq` 一格 python=`yes`、Rust=`no`。根因不在判据宽严：
+python 的 `Path.read_text(encoding="utf-8")` 走文本模式的 universal newlines，`\r\n` 与孤立的 `\r`
+都归一成 `\n`（`\v \f \x85 \u2028` **不动**），索引表也是按 LF 渲染的；Rust 读的是原始字节，段落
+里带着 `\r`，与渲染结果永不相等。后果不是「更保守」，是**对一份本来没坏的文档报「索引与正文
+不一致」**，把人支去改一个正确的文件。这和假绿一样不可接受，只是方向相反。修法是
+`pyscan::py_read_text`，四处读盘（decisions 一份、gate-doc 两份、写盘后重读一份）统一走它。
+
+**`pyscan.rs` 的存在理由：五处看着一样、实际不一样的语义**。
+
+| Python | Rust 里的直觉写法 | 差别，以及合并会坏在哪 |
+|---|---|---|
+| `str.splitlines()` | `str::lines()` | 边界集更宽（`\v \f \x85 \u2028 \u2029` 都切）。用它数「节内行数」会多数 |
+| `re.M` 的 `^` / `$` | 同上，复用切行结果 | **只认 `\n`**。所以 `py_splitlines` 与 `is_line_start/end` 是两个函数、两套边界集，看着像重复，合成一个就会让某道门禁在带 `\f` 的文档上换结论 |
+| `str.isspace()` / `\s` | `char::is_whitespace()` | python 多认 `\x1c-\x1f`（文件 / 组 / 记录分隔符） |
+| `Path.read_text()` | `std::fs::read_to_string` | CRLF 归一，就是上面那条 |
+| `\d` / `int()` | `char::is_ascii_digit()` | python 认 Unicode Nd，全角 `４` 读得出 |
+
+**`\d` 收窄：唯一被登记为「允许不同」的方向，且方向写死。** 全角数字样本里 python 绿（`int('４')==4`
+→ 项数对得上）、Rust 红。不改实现（不抽 Unicode Nd 区间表、不引 `unicode-general-category`），
+而是把方向写进 harness：`STRICTER` 集合要求**且只要求** python=0 且 rust=1，反向（python 红 /
+Rust 绿）当场判死。理由：这条判据管的是文档里手写的项数，写成全角本来就该被问一句；而收窄的
+后果只可能是更红，永远不会放行一个错结论。
+
+**刻意不同（三条，其余差异均视为移植 bug）**：
+
+1. **一条运行时检查变成类型约束**：python `structural()` 里「状态写法只认两种」那条分支是
+   死代码——`entries()` 的正则已经保证只会产出「有效」和「被 D<n> 取代」两种串。Rust 侧用
+   `Status` 枚举把同一件事挪到编译期，不再留一条永不触发的判断。
+2. **一处文案改指活文件**：跳号提示原文「要么在脚本的 GAPS 里写明为什么空着」，脚本即将删除，
+   这句会把人支去找不存在的文件，故改成 `crates/gates/src/decisions.rs` 的 GAPS。这是
+   `.workbuddy/doc-compare.py` 里 `NORM` 表**唯一一条**归一化（同 D131 的口径），别处一字不改。
+3. 跑不动 → 退 **2**（python 对非 UTF-8 与写盘失败是抛异常退 1）。与 D130–D132 同口径。
+
+**四处反直觉照搬，不当成已修好**：
+
+| 细节 | 为什么必须照搬 |
+|---|---|
+| `## D7 ␣␣`（两个空白、零个实词）在 python 里**命中**，标题 strip 后为空串；`## D7 ␣`（恰好一个空白）**不命中** | `\s+` 贪婪但有最小长度 1，`(.+?)` 至少吃一个字符。写成「跳过所有空白再取标题」两种都命中，判出的条目数当场就不同 |
+| `section_of` 的 `.*?$` 在 `re.S` 下吃的是**本行剩余**，捕获组随后从那个换行符开始（返回串以 `\n` 开头），再找到下一个以 `##` 开头的行首 | 少算这一格，表格首行变成 `n\| 段 \| 门禁 \|`，第二列全部错位，一个门禁名都读不出来——而这道题失败时是「表里漏了 60 道」，看着像文档坏了 |
+| 自测的失败文案打的是 python `repr`（单引号、只转义 `\\` 和 `'`、非 ASCII 原样） | `--selftest` 的输出是逐字比的第一层；复刻 `py_repr` 是为了让两侧**坏的时候也说一样的话** |
+| `--write` 的三条分支（替换 / 插入 / 缺 END 标记兜底）都得真走到 | 真实树上只有第一条会被执行。第五层因此特意造了「没有索引表」和「删掉引子空行」两种输入 |
+
+**对账（五层，0 项差异）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| ① 自测 | 两边 `--selftest` 的 stdout / stderr / 退出码逐字 | 「四类破法都会红」「五类破坏全红」两段结论文本逐字相同 |
+| ② 真实树 | stdout / stderr / 退出码 | 两侧都退 0：130 条决策索引一致、门禁全表 60 项一致 |
+| ③ 中间量 | `--facts` 逐条目表（entries / gap / block / row / problem；gates / title / count / section / name） | decisions **135 行**、gate-doc **125 行**逐字相同 |
+| ④ 变异样本 | 借 python 自己的 `selftest()` 现场录输入（monkeypatch `check`），加上手搭的 CRLF / `\f` / 无结尾换行 / 空标题 / 缺 END / 全角数字 | 完整违规文本与退出码逐条相同；`\d` 那条走 `STRICTER` 判方向 |
+| ⑤ 落盘字节 | `--write` 各写一份副本再 `cmp` | 真实树 333,737 B、CRLF 版 333,737 B（归一成 LF）、插入分支 333,737 B、删引子空行 333,735 B——**四份两侧逐字节相同**，且重写后再核对都退 0 |
+
+结论行：**逐字相同 79 项 / 登记在案的文本差异 3 项 / 登记在案的只红不绿 1 项 / 差异 0 项**。
+两份 python 脚本删掉后对账仍可重放：`.workbuddy/py_restore.py` 从删除前那个提交 `git show`
+原文到 `.workbuddy/py-restore/`，写死提交号而不是 `HEAD`——基准必须是「移植出发时那一份」，
+不是「恰好当前树里有什么」。
+
+**被否掉的方案**：① 抽 Unicode Nd 区间表或引 `unicode-general-category` 去补齐 `\d`——为一条
+只可能让人更红的判据换来第三个依赖，且要给 gates 的编译闭包（每次 `just web` 的 post_build
+钩子都要起它）加节点；② 引 `regex`——这批要匹配的是五个「字面前缀 + 数字捕获 + 可选后缀」，
+缺的不是引擎而是行锚与空白语义，那份语义在 `pyscan.rs` 里已经为它单独写过（同 D131 / D132）；
+③ 把 `py_splitlines` 与 `is_line_end` 合成一套切行——两者在 python 里本来就是两件事，合并等于
+自造一个两边都不是的方言；④ CRLF 那条改成「Rust 也判红、在文档里注明两侧不同」——那是误判
+不是严判，登记下来只会让人下次照着误判改文档；⑤ 留着 python 当参照实现——同 D131。
+
+**影响与接线**：
+
+- 删 `scripts/decisions-index.py` / `scripts/check-gate-doc.py`。`Justfile` 四条 recipe
+  （`decisions-index` / `check-decisions-selftest` / `check-decisions` / `check-gate-doc`）改
+  `cargo run -p assay-gates`；`check-gate-doc` 这条**新增一次 `--selftest`**——python 版自测
+  早就写好，却从没被任何 recipe 或 CI 调用过，等于那道自测无人跑。CI 的「门禁全表」那步同改。
+- `invariants.toml` 不变量 17：`gates` 加 `check-decisions` / `check-gate-doc`，`witness` 加
+  `decisions.rs::write_then_check_round_trips_on_disk`、`gatedoc.rs::check_orders_errors_title_then_body_then_names`、
+  `pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text`，`unique` 加六条 pyscan 单点函数
+  （`is_py_space` / `py_splitlines` / `py_strip` / `py_split` / `is_py_digit` / `normalize_newlines`）。
+  登记为 `unique` 的理由和 D132 一样：这些函数定的是「什么算一行、什么算空白」，分叉不报错，
+  只会让两道门禁的 `^` 不是同一个 `^`。
+- **移植途中又犯了一次 D132 记过的错，被门禁当场拦下**：`gatedoc.rs` 初版写了一个与
+  `strip.rs::match_token` 逐字相同的局部函数，`just check-invariants` 直接报「`fn match_token(`
+  出现 2 个文件」。改成 `use crate::strip::match_token`（行为不变，gates 因此是 7,727 行而不是
+  7,734）。写重复判据时不会编译报错，只有这条登记会红——这就是它存在的时刻。
+- `gate-negative.sh` 的 `SCRIPT_ALIAS` 加 `check-gate-doc→gatedoc`（`check-decisions` 是
+  covered-by，不需要别名）；`gate-timing.py` 两处预算注释改指新实现，预算值不变。
+- **活指针**：`AGENTS.md` 不变量 17 已搬清单、`docs/ARCHITECTURE.md` 5a 前言与 gates 段、
+  `docs/CAPABILITIES_ZH.md`、`docs/PYTHON_PORT_PLAN_ZH.md`、`docs/HANDOFF.md`（3 处
+  `decisions-index.py --write` → `just decisions-index`）、`docs/ENGINEERING_AGENT_GUARDAILS_ZH.md`、
+  `docs/bugfix/011` 与 `docs/bugfix/README.md`（按 008 的先例加「已搬进 …」注记，不改历史叙述）。
+- 搬完剩 **16 个 `.py` / 7,221 行**（从 18 / 7,689 降下来），`scripts/`、`Justfile`、workflows 里
+  `python3` 从 262 处降到 250 处、62 个文件降到 60 个。`just check` 里已有**六道**跑在
+  `crates/gates` 上（四道边界扫描 + 两道文档门禁）。对外口径仍只允许写「`just web` 与这六道
+  门禁不再需要仓库外解释器」，D12 那句「仓库内不再有 Python 运行时依赖」还不能写。
+  那两个端点是**本 PR 自己的净效果**：与之并行的 #408 同期新增了两份审计凭据脚本，所以合并后的
+  余量不是 16 而是 18 个 `.py` / 7,795 行（`python3` 261 处 / 62 个文件），门禁也从 60 项变 61 项。
+  本条不改写成「合并后的数」——它记的是这次搬迁换掉了多少；合并后的真实余量以
+  `docs/PYTHON_PORT_PLAN_ZH.md` 那四条命令为准，那里不抄第二份数。
+  顺手记一处自己的漏：搬完只刷了 `README` / `highlights` / `CAPABILITIES` 那一组由
+  `check-headline` 机器核对的数，`AGENTS.md` 里那句 python 余量没有门禁看着，当场就过期了——
+  解法不是记得更勤，是把它也换成「以命令输出为准」（见同一批改动）。
+- 批次 3 剩下六份（本批已完成其中一份，现余五份）：~~`check-links.py`~~（2026-12-11 由 D135 搬掉）
+  / ~~`check-terms.py`~~
+  （2026-12-10 由 D134 搬掉）/ `check-claims.py` 一批，`check-headline.py` / `check-style.py` /
+  `check-help-docs.py` 一批；排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D134 批次 3 第二子批：术语门禁搬进 `crates/gates/src/terms.rs`，词表第一次扫到自己
+
+**背景**：`scripts/check-terms.py`（231 行）是对外口径的唯一执法者——它扫 `crates/**/*.rs` 的
+字符串字面量与四份对外文档（README / PITCH / SUBMISSION / BOUNDARIES），命中「榜单 / 排名 /
+打分 / 评分」即退 1。001 号事故（PR 带着它的红合进主干）就是它引起的，`just pr-ready` 也因它而生。
+它是批次 3 里第一道**判据所在的目录 = 被扫目录**的门禁：词表从前在 `.py` 里（本门禁不扫 `scripts/`），
+搬进 `crates/` 之后，搬这个动作本身就会让门禁判红自己。
+
+**决定**：新增 `crates/gates/src/terms.rs`（739 行），子命令 `check-terms`
+（默认 / `--root` / `--list` / `--selftest` / `--facts`）。gates 从 12 文件 / 7,727 行 / 75 条单测
+长成 **13 文件 / 8,500 行 / 87 条单测、九个子命令**；门禁条数不变（61 条，替换而非新增）。
+原脚本删除。`pyscan.rs` 补一个 `py_read_text_lossy`（python 侧这里是 `errors="replace"`，
+与 decisions / gate-doc 的 strict 不同口径——同一层里两种读盘语义都得在，否则下一道门禁
+想选严格那种时得先重写一层）。
+
+**第一处翻案：我以为存在、其实不存在的差异。** 原实现的豁免范围写成依次
+`clause = clause.rsplit(sep, 1)[-1]` 套七个分隔符，看着像「切过之后剩下的段已经不是原来的位置，
+七个字符的先后顺序会改变结果」。上一轮据此在模块头写下「这条差异只在按直觉重写时才露馅」，
+并且据此编了一条单测。实际**可证等价**：每一步只把起点往后推，而轮到切全局最晚那条边界时，
+前面所有切割都切不到它，所以偏移量必然 ≤ 它。拿 python 穷举 55,987 个串（长度 ≤ 6，
+符号集 `{不, 甲, ，, 。, |, ：}`）实测 0 项不同；Rust 侧由单测 `sequential_cuts_equal_the_last_boundary`
+拿 3,906 个串钉同一件事。写错的代价不是判据，是**证据**：那条单测当时是绿的，因为它断言的是
+一个虚构的行为——编一条不存在的差异比不写测试更坏，读的人会以为那个形状已经被覆盖了。
+
+**第二处：原脚本的 docstring 与它自己的代码不符。** 文档字符串写着「分句内的否定（『不做排名』）
+放过，『不』能保三个词」。实测 `不做榜单、排名、打分` 只有「榜单」被豁免，「排名」「打分」照样
+报红——因为切片起点是第一个引号，词紧跟在边界之后时豁免段是**空串**。也就是说那句口号式的
+说明在描述一个不存在的宽松度。这里照搬**行为**而不是照搬叙述：改它（比如换成「词前 8 个字符内」）
+等于单方面放宽判据，与 D133「只允许更红、不许假绿」的方向相反，而且两侧一起改就不再是移植。
+
+**第三处：`quote_of` 先过滤 `-1` 再取 `min`。** python 写的是
+`min((p for p in (line.find('"'), line.find('r"')) if p >= 0), default=-1)`；少了 `if p >= 0`，
+「有引号但没有 `r"`」的行会算出 `min(-1, 8) == -1`，于是整行被 `continue` 跳过——**违例词安静地
+不再被扫**。这是假绿。顺带记一件否掉的顺手改：`find('r"')` 命中的下标指向 `r` 而不是引号，
+切片起点差一格；被跳过的那个字符固定是 `r`，既不是否定词也不是边界，因此这一格差异不可观测。
+仍按原样实现——「不可观测」是对当前词表的判断，不是对语言的保证。
+
+**门禁扫到自己：7 处白送的红，和三种修法里只有一种能用。** 词面直接写进 `crates/gates/src/terms.rs`
+的中文字符串，`just check-terms` 当场判红自己 7 处。三种「修法」里：
+
+| 方案 | 为什么不用 |
+|---|---|
+| 豁免这个文件 | 等于让词表所在文件可以随便写文案，而且是一条**更松**的允许差异，方向与 D133 相反 |
+| 把整行藏进 `/* */` | 那一行从此不再被扫，是同一个豁免换个写法 |
+| 词面写 Unicode 转义 | ✅ 采用。代价是这里读不出词面，由单测 `table_keys_are_the_documented_words` 钉「转义 == 那四个词」（`mod tests` 被扫描器跳过，所以那里可以写中文） |
+
+值列（「该怎么说」）里有两处写着违禁词（「本项目不做排名」「本项目不打分」），靠的正是被否掉的
+第三种豁免——同一行前面的「不做」。这不矛盾，两边风险不对称：键列写错是 **7 处白送的红**，
+修的人手头没有比「放宽扫描范围」更顺手的答案；值列写坏只多报 1 处，而把它改对的唯一动作就是把
+「不」加回去。（这句注释本身不会被扫：本门禁只看字符串字面量。）
+
+**第四处：对账 harness 可以完全没有牙，而两侧全绿。** 首跑 11 项 DIFF，根因不在判据——
+python 的 `def scan_all(root=ROOT)` 默认值在 **def 时绑定**，基准脚本只改了 `mod.ROOT`，于是
+`main([])` 扫的是真仓。症状很误导：`--facts` 两侧逐字相同、退出码差一格。修法是显式覆盖
+`mod.scan_all.__defaults__ = (root,)`，并写进脚本 docstring。
+
+修好之后仍有一个问题，是拿故障注入才看出来的：把 `rposition` 换成 `position`（取**最早**边界），
+真实树、19 棵变异树、`--selftest` **全部仍然通过**——没有任何一个样本里「最早边界」和「最晚边界」
+不同。补一条 `甲，不，榜单`（python 实测 = 报红）进单测、selftest ④ 与对账样本后，注入版在
+三处同时红。于是 D133 的第五条纪律要加一句：造了变异树也不等于有牙，**得拿一个错实现跑一遍
+自己的对账**，才知道那张表判得死什么。
+
+**对账（四层，0 项差异）**：
+
+| 比什么 | 怎么比 | 实测 |
+|---|---|---|
+| ① 自测 | 两侧 `--selftest` 的 stdout / stderr / 退出码逐字 | 结论文本逐字相同（都是「字符串 / 文档抓得住，注释 / 测试 / 否定句放得过」） |
+| ② 真实树 | 结论、`--list`、退出码 | 两侧都退 0，零命中 |
+| ③ 中间量 | `--facts` 逐文件 + 逐次出现表（`pos` / `neg` 分开打） | **207 行逐字相同**：111 个 `.rs` + 4 份文档 + 14 条出现（全为 `neg`，0 命中） |
+| ④ 变异样本 | 借 python 自己的 `selftest()` 现场录输入（monkeypatch `scan_all`），加手搭的 14 棵（CRLF / 坏字节 / BOM / 块注释跨行 / 声明式 `mod foo;` / `r"` 前缀 / 缺文档 / 同名边界夹『不』…） | 19 棵 × {结论、`--facts`} 共 38 项，完整违规文本与退出码逐条相同 |
+
+另有一棵没有 `crates/` 的树只比退出码（两侧都退 2；路径文本不可能逐字同）。第 ③ 层不是冗余：
+真实树零命中，只比结论的话，「整行被跳过」和「词出现了但被豁免」在命中表里长得一样，
+`--facts` 把 `neg` 单独打出来才能证明扫描器真的读到了那一行。
+
+**刻意不同（一条，其余差异均视为移植 bug）**：读盘失败退 **2** 而不是 1（python 抛异常退 1）。
+沿 D130–D132 的立场：读不到文件是环境不对，不是文案违例，把两者混在一个退出码里会让人去改
+一份没写歪的文档。
+
+**被否掉的方案**：① 上面那张表里的前两种豁免；② 把 `negated` 改成「更符合直觉」的语义
+（窗口取词前 N 字符 / 让『不』真的保三个词）——那是改判据不是移植；③ 把词表挪到 `crates/`
+之外的数据文件（`.toml` / 常量模块放在 `scripts/`）——只是给豁免换个门牌，且词表从此没有
+`[(&str, &str); 4]` 这个长度约束；④ 用 `HashMap` 存词表——python 用的是有序字典，同一行多个
+命中按词序而非列序打印，换 `HashMap` 会让 `--list` 与违规文本逐字变样，对账当场红；⑤ 引
+`regex` 写分句切分——这批要切的是七个固定字符，缺的不是引擎而是「什么算一个字符」的 Unicode
+语义（同 D131 / D132 / D133）。
+
+**影响与接线**：
+
+- 删 `scripts/check-terms.py`。`Justfile` 两条 recipe（`check-terms` / `check-terms-selftest`）改
+  `cargo run -p assay-gates`，**recipe 名不变**，所以 `check-local.sh` 与 ARCHITECTURE 5a 那张表
+  都不用动；CI 的术语 job 同改。`gate-negative.sh` 两条登记（`self` / `covered-by`）只改描述——
+  `self` 模式查的是 recipe 是否存在，不像 `selftest` 模式那样要 `SCRIPT_ALIAS` 指向脚本。
+- `invariants.toml` 不变量 17：`gates` 加 `check-terms`，`witness` 加
+  `terms.rs::sequential_cuts_equal_the_last_boundary`（选它而不是选判据本身，是因为要守的正是
+  「等价性被后人改成取最早边界」这一件事）。
+- **活指针**：`docs/GLOSSARY_ZH.md`（两处，顺带订正它写的「三份对外文档」——脚本早就在扫四份，
+  这句没门禁看着，属于 D133 末尾记的那类漏）、`docs/HANDOFF.md` 的「术语 / 中文写作门禁」行、
+  `docs/CAPABILITIES_ZH.md` 的 gates 段、`docs/PYTHON_PORT_PLAN_ZH.md` 批次 3 行、
+  `docs/bugfix/001`（按 008 / 011 先例加「已搬进 …」注记，不改历史叙述）。
+- 本批**净减 1 个 `.py` / 230 行**（脚本那 231 行减去 `gate-timing.py` 多出来的一行预算注释），
+  `scripts/`、`Justfile`、workflows 里 `python3` **净减 8 处 / 1 个文件**（口径：git 跟踪的文件，
+  `__pycache__` 不算）。**这里刻意不写余量的绝对数**：rebase 后在同一份改动上重测，两个绝对数
+  都随主干动了——#411 只改了 `check-headline.py` 的注释（+4 / −3），.py 总行数就从 7,799 变 7,800、
+  `python3` 处数从 260 变 257，而净变化仍是 230 行 / 8 处。把会自己过期的断言写进决策条目
+  等于埋一个坑，现测口径见 `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令。
+  `just check` 里已有**七道**跑在 `crates/gates` 上（四道边界扫描 + 三道文档门禁）。对外口径仍
+  只允许写「`just web` 与这七道门禁不再需要仓库外解释器」。**这条口径已被 D135 刷新**：现八道
+  （四道边界扫描 + 四道文档门禁）。
+- 批次 3 剩下五份（本批已完成其中一份，现余四份）：~~`check-links.py`~~（2026-12-11 由 D135 搬掉）
+  / `check-claims.py` 一批，`check-headline.py` / `check-style.py` / `check-help-docs.py` 一批；
+  排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D135 批次 3 第三子批：死链门禁搬进 `crates/gates/src/links.rs`，slug 判据第一次要靠 Unicode 版本表
+
+**背景**：`scripts/check-links.py`（321 行）管的是「改个文件名，读者点进去 404」——相对路径
+目标不存在，以及 `#锚点` 在本文件或目标 `.md` 里找不到对应标题。它是批次 3 里第一道判据落在
+**Unicode 字符属性**上的门禁：GitHub slug 的保留集是 `ch.isalnum() or unicodedata.category(ch)
+.startswith("M")`，而这正是 Rust std 里没有的东西。前几批对账的是「同一份文本两侧怎么切」，
+这一批对账的是「两侧认为什么算一个字母」。
+
+**决定**：新增 `crates/gates/src/links.rs`（2,074 行），子命令 `check-links`
+（默认 / `--root` / `--facts` / `--selftest`）。gates 从 13 文件 / 8,500 行 / 87 条单测 / 九个
+子命令长成 **14 文件 / 10,614 行 / 113 条单测 / 十个子命令**。门禁条数 **61 → 62**：
+`check-links` 本体是替换，多出来的是 `check-links-selftest`——这条不是凑数，理由见下。
+新增的直接依赖只有 `unicode-general-category` 1.1.0 一条（零子依赖，`cargo tree` 里它是叶子）。
+原脚本删除。
+
+**真实树上锚点这一层根本没跑**：实测 `113 个文件 / 227 条链接 / 0 条失效`，而 `](#...)` 形状的
+链接**一条都没有**，`slugs_of` 被调用 **0 次**（探针计数）。后果两条：① 真实树对账**证明不了**
+slug 层，那一层的对齐证据只能来自合成样本；② 所以 `--selftest` 必须自己占一条门禁——真实树
+全绿而 slug 层写错，在这道门禁上是能同时发生的。自测拿一棵 9 文件 / 41 链接的样本树把 slug 层
+逐字钉住（17 条报错 + 24 条反例）。
+
+**Unicode 判据：三条路里选了最长的那条**（下面每个数都是穷举 1,112,064 个码点实测）：
+
+| 方案 | 与基准（CPython 3.15.2 / unidata 17.0.0）的实测差 | 结论 |
+|---|---|---|
+| `char::is_alphanumeric()`，零依赖 | 单向多留 **14,343** 个码点（python 侧 0 个）：Cn 12,848 / Mn 927 / Mc 438 / So 130；且整层换成它会把组合标记整个丢掉 | 否。多留 = slug 变长；丢标记更坏——`e`＋`U+0301` 与 `e` 塌缩成同一 slug，是**假绿** |
+| 只用 crate 表（16.0.0），不补覆盖段 | 少判 LN **4,657** / M **42** 个码点，合成 **34 段**（全是 17.0 新增块：Sidetic、Tolong Siki、Beria Erfe，光 U+323B0.. 一段就 4,298 个） | 否 |
+| crate 表 + `ALNUM_HOLES`（26 段）/ `MARK_HOLES`（8 段） | `py_isalnum` 与 `is_mark` 对基准**双向 0 反例**；顺带一条：基准上 `isalnum ≡ 类别首字母 ∈ LN` 也是 0 反例（两条式子逐字同构，不是近似） | ✅ 采用 |
+
+覆盖表此刻是**保险而不是补漏**：真实树 113 个 md 的 2,005 个不同码点里没有一个落进那 34 段
+（实测）。它防的是将来有人拿 17.0 新字写标题；那时不补表只会多报红（把能点的锚点判死），
+不会假绿。方向性由 `override_table_is_one_directional` 钉住——表只往「多保留」一侧加，
+将来 crate 升到 17.0 这些行变冗余而不会变错。
+
+**版本这一列不能假装对齐**：`UNICODE_VERSION` 实测 16.0.0，而 CPython 的 `unidata_version`
+随解释器变（本机 3.15.2 = 17.0.0，CI runner 自带 3.12 = 15.0）。`--facts` 的 `UNICODE` 行因此
+是**刻意保留的已知差异行**，comparer 把它折成哨兵。这条要说死：对账证明的是「除 Unicode 表
+版本外两侧逐字相同」，不是「判据与版本无关」。把行为钉住的是 selftest 那张表——它记的是移植
+时点的基准行为，不随跑它的机器上装的是哪个 python 变。
+
+**三处必须照搬、不许「顺手写对」**（细节在模块头，这里只记后果）：① 反向引用的定界符要
+**从长往短**试——` ```a`` `（三开二闭）匹配的是整段吃掉，不是「留一个反引号」；② `<!-- -->`
+换成等长空格时把 `\n` 一起吞，于是跨行注释让后续标题行号整体前移：全树 70 处注释里有 **6 处
+跨行**、全在 `docs/PITCH.md`，所以这道门禁报出的行号本来就是塌缩后的坐标，「修好它」等于换掉
+227 条链接的坐标定义；③ `resolve_target` 的 `startswith("#")` 分支在生产路径上是死代码
+（`check` 提前 continue 了），分支要留着，但**不许**把那个提前分支合并进去——合并后纯锚点改走
+`partition("#")`，报错文案会从「本文件没有锚点」变成「目标文件里没有锚点」。
+
+**对账（四层，0 项差异）**：
+
+| 层 | 比什么 | 实测 |
+|---|---|---|
+| ① 真实树 | 结论 + `--facts` 逐条 | 两侧都退 0；**229 行 facts 只有 `UNICODE` 一行不同**，其余逐字相同 |
+| ② 样本树 | 直接 import `.workbuddy/links-selftree.py` 取 `FILES`（**不重抄场景**），两侧跑同一棵 | 结论同（9 / 41 / 17，退 1）；facts **73 行**逐字同 |
+| ③ 手搭 13 棵 | 仓库外 `/abs` 分支、`_split_target` 三形状、引用定义 + HTML 锚点、目录斜杠与 `.`/`..`、查询串与多重井号、去重第三四次与空 slug 标题、另一种围栏、坏字节、CRLF / 无结尾换行 / 空文件 / BOM、大写后缀与反斜杠、百分号编码与非 ASCII 名、图片同行去重、零链接树 | 13 棵 × {结论、facts} 全部逐字同 |
+| ④ 空树形状 | 空目录 / 不存在的根：只核对「python 退 0、Rust 退 2」这一差异本身 | 形状符合预期（不比 stdout） |
+
+外加 `assay-gates check-links --selftest` 一条：python 侧没有 selftest，所以第四层不比输出、
+只比退出码形状。基准原文由 `py_restore.py` 从 PIN 提交 `cc4d0eca` 复原（脚本删了 harness 仍能
+重放）；baseline 每次都用原版 `check()` 的返回值自检 `(files, total, warns)`，抄错的 harness
+只会自己红。坏字节那一路另有一处前置实测：`String::from_utf8_lossy` 与 python
+`errors="replace"` 对 9 组非法序列（截断的多字节、overlong、代理区、超 `0x10FFFF`）给出的
+U+FFFD 个数逐字相同，所以这个形状可以放心进表。
+
+**harness 有没有牙，是拿注入测的**（D134 那条纪律的第二次执行）：往 Rust 侧注入六个错实现，
+每个都跑满 selftest / 单测 / 对账三层再还原。
+
+| 注入 | selftest | 单测 | 对账 |
+|---|---|---|---|
+| 注释保留换行（「顺手修对」） | 红 | 红 | 红（4 项差异） |
+| 定界符改成从短往长 | 红 | 红 | 红（3 项） |
+| slug 去重后缀删掉 | 红 | 红 | 红（5 项） |
+| 只删 `ALNUM_HOLES` | 红 | 红 | 红（3 项） |
+| 只删 `MARK_HOLES` | 红 | 红 | 红（3 项） |
+| `py_isalnum` 换成 `char::is_alphanumeric()` | 首跑**绿** | 红 | 首跑**绿** |
+
+最后一行是本轮真正的发现。注入版与正确版在**当时全部样本字符**上判得一样，原因是包含关系
+单向：`基准的 LN ≡ crate 表 + 覆盖段 ⊆ std 的 alnum`，python 侧一个都不多（实测 `only_python = 0`），
+而样本里没有一个字符落进 std 多出来的那 14,343 个里。补一条 `U+208F` 的标题（两张表与基准 python
+都当它未分配，只有 `char::is_alphanumeric()` 认它是字母数字）进样本树，这个注入才在三层同时红。
+**「零依赖那条路更差」不能只靠穷举计数断言，还得让判据在门禁自己的样本上留下一格证据**；
+没有那个字符，把整层 Unicode 判据删掉在 `just check-links-selftest` 与对账上都看不见。
+
+**刻意不同（四条）**：① 读盘失败、根不存在、根里一个 `.md` 都没有，都退 **2**；python 后两种
+退 0（当成「0 条失效，通过」）。沿 D130–D132 的立场：`--root` 写错不该冒充检查通过。
+② `target == "#"` 在 python 侧提前 `continue` 不留痕，Rust 侧替它记一行 `hash` 事实——判定不变，
+只是让 facts 表能证明扫描器读到了那一行（零命中的门禁最容易被空扫描蒙过去）。③ `--facts` 多一
+条 `UNICODE` 行。④ 新增 `--selftest` 层。除此之外两侧任何差异都算移植 bug。
+
+**被否掉的方案**：① 上表第一行的零依赖近似；② 把两张覆盖段标成「crate 升级后就删」的 TODO
+——留着不会变错（只往多保留一侧加），删了才会，所以它不是债；③ 引 `regex` 或 Markdown 解析器
+（同 D131–D134，这批缺的不是引擎而是「什么算一个字符」的语义）；④ slug 换成现成的 `slug` crate
+——那是对 GitHub 算法的第三方复刻，而本批的基准是那份 python 实现，换它等于同时改判据和改基准；
+⑤ 让对账把 `UNICODE` 行也判成差异——那会让 harness 在 CI 的 python 3.12 上永久红，红久了就没人看。
+
+**影响与接线**：
+
+- 删 `scripts/check-links.py`。`Justfile` 里 `check-links` 改 `cargo run -q -p assay-gates`
+  （**recipe 名不变**），并新增 `check-links-selftest`。因为门禁从 61 条变 62 条，
+  `check-gate-doc` 的标题与正文项数、`ARCHITECTURE` 5a 表，以及 `README` / `highlights`
+  （md 与 svg）/ `DEMO_DAY_CARD_ZH` / `QA_POSITIONING_ZH` / 一篇 audit 笔记里抄过门禁数的地方
+  一并刷；工作区测试数 1,677 → **1,703**（+25 条 links 单测、+1 条 strip 单测）。
+- CI「文档死链与选项漂移」step 拆成 selftest + check 两条 cargo run（同一步里的
+  `check-help-docs` 仍是 python）。`gate-timing.py` 加 `check-links-selftest`（10 s 预算）。
+  `check-local.sh` 的 ALLOW 加一条。`gate-negative.sh` **保留** `check-links|local`
+  （真接线的现场证据：文档里插一条指向不存在文件的链接）并新增 `check-links-selftest|self`，
+  与 `check-style` / `check-help-docs` 的双登记同形。
+- `invariants.toml` 不变量 17：`gates` 加 `check-links`；`witness` 加
+  `links.rs::the_cli_selftest_passes` 与 `links.rs::override_table_is_one_directional`
+  （选后者是因为要守的正是「后人把覆盖表当冗余删掉」这一件事）；`unique` 加 `fn find_seq(` /
+  `fn skip_spaces(`，而 `starts_with` / `contains` **刻意不进**——`boundary.rs` 与 `proxy.rs`
+  各有一条同名、带下标参数的本地件，纳管它们不是这张表的职责，加进去只会红。
+- 码点下标这一层收进 `strip.rs`：python 的 `find` 与切片按**码点**、Rust 的 `&str` 按**字节**，
+  文档里全是中文，混用会静默切错一格（或 panic 在字符中间）。`find_seq` / `starts_with` /
+  `contains` / `skip_spaces` 四条建在同一件 `match_token` 上，字面比对只有一处，由单测
+  `the_index_layer_counts_codepoints_not_bytes` 钉住。
+- 活指针：`docs/WRITING_STYLE_ZH.md`、`docs/ENGINEERING_LESSONS_ZH.md`（排除表的证据行改指
+  `links.rs` 的 `EXCLUDE_DIR_NAMES` / `EXCLUDE_DIR_PREFIXES`）、`docs/ARCHITECTURE.md` 5a、
+  `docs/PYTHON_PORT_PLAN_ZH.md`、`PROGRESS.md`、`docs/CAPABILITIES_ZH.md`、`AGENTS.md` 不变量 17。
+- 本批**净减 1 个 `.py` / 320 行**（脚本 321 行，`gate-timing.py` 补一行预算注释），
+  `scripts/`、`Justfile`、workflows 里 `python3` **净减 5 处**（Justfile −1、ci.yml −1、
+  `gate-negative.sh` −1、被删脚本 −2）。绝对数仍刻意不记，理由见 D134。跑在 `crates/gates`
+  上的门禁从七道变**八道**，对外口径相应变为「`just web` 与这八道门禁不再需要仓库外解释器」。
+- 依赖代价实测：`cargo deny check`（带代理）1.6 s，四项 ok；`cargo build --release -p assay-gates`
+  冷编译 8.85 s → 9.38 s；产物 747,072 → 885,152 字节（+138,080 / +18.5%）。**门禁二进制的体积
+  不在任何产品预算里**（首屏另有 `web-budget` 守），记这三个数是为了下一次加依赖时有对比基准。
+- 批次 3 剩下四份：`check-claims.py`（下一子批，523 行）与 `check-audit-sources.py` 共用
+  「JSON 怎么读」的口径决定，那份决定没定之前两边都不动；`check-headline.py` / `check-style.py` /
+  `check-help-docs.py` 一批。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D136 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」
+
+**背景**：2026-12-11 拿 6 条 news 条目跑新闻线体检，`assay` 退出码 0，终端打出「6 条里只有 3 条带
+updateTime（50.0%），滞后中位数与『超 90 天』是在被削薄的样本上算的；目录接口多半正在降级」。
+这批源是 `news:` 适配器读磁盘上的 JSON，**没有目录接口可降级**——缺的 3 条是 GitHub 条目本身没带
+`published_at`。
+
+那句警告的阈值（90%）与措辞出自 `docs/bugfix/007` 的在线降级现场，归因在那边成立；它对不请求任何
+接口的本地源不成立，而同一句在 `fixture` 与 `csv` 上同样会出现。代价不是坏产物（那句话只在终端，
+`summary.json` 与报告里都没有），而是**排查方向被指错**：读者会去查一个不存在的接口，该补的字段没人提。
+
+判定链里当时没有「这批是哪种源」这个事实：`run.json` 只有 `platform`（人写的平台名）与 `api`
+（接口路径文案），两者都是文案。
+
+**决定**：
+
+1. 源契约加 `SourceKind`（`remote-api` / `local-file`）与 `CatalogSource::source_kind()`，**默认
+   `RemoteApi`**；`news` / `fixture` / `csv` 三个本地适配器显式覆盖成 `LocalFile`。带默认实现是为了让
+   22 处 `impl CatalogSource`（老适配器、测试桩、`examples/02_custom_source.rs`）零改动。
+2. `audit` 把 `sourceKind` 写进 `run.json`；`assay-run/v1` **不升版号**——老字段含义一个没动，只是多一个键。
+3. `aggregate::update_time_warning` 按源类型分三档：本地源说「没有目录接口可降级，缺的是条目自己的
+   时间字段」；在线源**逐字保持原措辞**；老批次没记这个字段时两种可能都写出来，不替它猜。
+4. `source_kind_of` **只认 `sourceKind` 这一个键**：键名写错不会报错，只会静默退回「老批次」那一档，
+   所以键名由单测钉住。
+
+默认必须给 `RemoteApi` 而不是 `LocalFile`：默认给本地源，`fixture` / `news` / `csv` 会继续误归因；
+默认给在线源，最坏只是某个本地源忘覆盖时少说一句，代价小得多。
+
+**被否掉的方案**：① 在 `aggregate` 里按 `platform()` / `api_label()` 的文案分支——文案改一次判据就
+静默失效，判据会长在措辞上；② 在聚合阶段嗅探「这批有没有请求过接口」——源类型是**跑批时**的事实，
+聚合阶段拿不到，只能由 `run.json` 带过来；③ 给老批次补一个默认值——那等于替它猜，正是这次要修的
+毛病；④ 顺手把在线源那句也改得更谨慎——不动，007 的现场仍然成立，改它等于把一件已修好的事重新
+变成待议。
+
+**影响与接线**：
+
+- 产物：`run.json` 多一个键；`summary.json` / `leaderboard.md` / 报告 / 证据一字不变，冻结产物不需要重跑。
+- 测试：`aggregate` 4 条（三档分流、在线源逐字不变、键名写错退回没记、空批不除零）、`audit` 1 条、
+  `assay-judge` 2 条（产物字符串与默认值）、`crates/core/tests/source_contract.rs` 第 11 条（逐源核对
+  声明，期望值写在 case 里，不由源自己反推）。定向复跑
+  `cargo nextest run -p assay-judge -p assay-core --all-features`：576 条通过、2 条跳过（含 D137 / D138
+  新增的 6 条）。
+- 四处注入都验过有牙（改完即还原，`git diff` 无残留）：`match` 恒取 `None`、键名写成 `source_kind`、
+  `audit` 写死 `remote-api`、`news` 改报 `RemoteApi`——四种都当场红。
+- `crates/judge/src/source.rs` 在 `.cargo/mutants.toml` 的 `examine_globs` 里，新增的默认实现与 `as_str`
+  会多出变异体，由上面那两条 judge 单测负责杀。
+- 事故记录：`docs/bugfix/013-local-source-warned-as-api-degradation.md`；`docs/ARCHITECTURE.md` 3.2 的
+  `run.json` 字段清单补 `sourceKind`。
+- `sourceKind` 不只给聚合那句警告用：开跑前守卫的归因见 D137，混源守卫的第二层比对见 D138。
+
+## D137 开跑前守卫按源类型归因：本地文件源同样拒跑，但不说「目录降级」
+
+**背景**：D136 之后，聚合阶段那句警告不再把本地源的「缺 `updateTime`」说成「目录接口降级」。同一类
+误归因在**更早一层**还有一处：`audit` 的开跑前守卫（`MIN_CATALOG_FOR_RATIO` /
+`MIN_UPDATE_TIME_RATIO`，出处 `docs/bugfix/007`）文案写死「目录降级：……出路：平台恢复后换了
+`--out` 重抓」。
+
+对本地文件源这句话两处都不成立：它们没有接口可降级，等平台恢复也无从谈起；而 `csv` 的 catalog
+模式不传 `--csv-time` 时 `update_time` 全空，目录 20 条以上直接被这道守卫**拒跑**——比聚合那句
+警告更重，它连产物都不让落。
+
+**决定**：
+
+1. 守卫的**判据不随源类型变**：覆盖率低于 90% 一律拒跑。它拦的是「滞后中位数与『超 90 天』会在
+   被削薄的样本上算」，这与源类型无关——本地源 30 条里 3 条带时间戳，中位滞后同样不代表这批数据。
+2. 变的只有成因与出路：在线源**逐字保持原措辞**（`目录降级` / `平台恢复后换了 --out 重抓`）；
+   本地源说「本地文件源缺时间字段……缺的是条目自己的时间字段（news 的 published_at、fixture 的
+   publishedAt、CSV 的 --csv-time 列）」，出路改成「补上时间字段再跑；这份数据本来就没有时间戳时
+   加 `--allow-thin-catalog`」。
+3. 措辞收进 `audit::thin_catalog_message` 一个函数，按 `SourceKind` 穷举分档。它与
+   `aggregate::update_time_warning` 是同一条分流的两处实现，两边都按 `SourceKind` 分。
+
+**被否掉的方案**：① 本地源只警告不拒跑——薄样本上的滞后指标照样不可信，放过去等于让一份
+「条数对、时效性对不准」的批次落盘，而那正是这道守卫存在的理由；② 在 `audit` 里按 `platform()`
+文案分支——与 D136 同一条理由，文案改一次判据就静默失效；③ 按源类型放宽 90% 这条线——阈值只在
+`checks.rs` 出现一次（不变量 10），为源类型开第二个阈值等于把一张表拆成两张。
+
+**影响与接线**：`AuditOptions.allow_thin_catalog` 的注释改成与源类型无关的表述；
+`docs/USER_GUIDE_ZH.md` 那节改标题并补本地源一段；事故记录并入 `docs/bugfix/013`（同一类误归因的
+第二处）。测试：`a_thin_local_catalog_is_refused_with_the_local_cause`（本地源拒跑且说对成因、
+不出现「目录降级」与「平台恢复」）与 `a_thin_online_catalog_still_says_degradation`（在线源措辞
+逐字不变）。
+
+## D138 混源守卫加比源类型：平台名对得上，源也得是同一类
+
+**背景**：`check_source_matches_run`（D83）只比 `run.json` 的 `platform` 与当前适配器的
+`platform()`。但 `fixture` / `csv` 的平台名是**运行时给的**——`CsvSource::open` 的 `platform` 参数、
+fixture 文件里的 `platform`——本地源完全可以叫成一个在线平台的名字。那时这道守卫等于没比，而它要
+拦的事（对方的「数据不存在」被原样存成证据、哈希照样对得上）照旧会发生。
+
+**决定**：守卫比两样，平台名之外再加 `sourceKind`（D136）；签名从 `platform: &str` 改成
+`client: &dyn CatalogSource`，两处调用（`audit` 续跑前、`evidence::capture`）跟着改。平台名不同
+仍然先拒——源类型那层是**追加**的，不是替掉原来那层。老批次没记 `sourceKind` 时只比平台名：
+没有记录比编一个更坏。
+
+**被否掉的方案**：① 只比源类型、不比平台名——浙江与 hzdata 同为 `remote-api`，照样会混源，那是
+这道守卫原本要拦的事；② 把「平台名 + 类型」拼成一个字符串去比——判据会长在一个没人维护的字符串
+上，两边各写一遍就会分叉。
+
+**影响与接线**：`docs/HANDOFF.md` 与 `docs/ARCHITECTURE.md` 3.2 的守卫描述同步；测试
+`mixing_a_local_source_into_an_online_batch_is_refused` / `the_same_kind_is_allowed` /
+`an_old_batch_without_source_kind_is_still_allowed` / `another_platform_is_still_refused` 四条。

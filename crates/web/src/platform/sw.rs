@@ -231,9 +231,15 @@ mod tests {
         );
         // 写的是**暂存目录**：post_build 之后 trunk 才把暂存目录整体顶替 dist，
         // 直接写 dist 会被下一次「applying new distribution」盖掉。
+        //
+        // 这段动作原先是 Trunk.toml 里的内联 python，断言因此能逐字钉住
+        // `(stage / "sw.js")`；实现搬进 `crates/gates` 后，这里钉的是**本模块拥有的
+        // 契约**（钩子被接上、子命令名字对），而「写暂存目录而不是 dist」「占位符
+        // 没换掉就报错」两条由 crates/gates/src/sw.rs 的单测守。不在这里 include 别
+        // 个 crate 的源码：那会造出一条 Cargo.toml 里看不见、架构门禁也不看的依赖边。
         assert!(
-            TRUNK.contains("__ASSAY_BUILD__") && TRUNK.contains("(stage / \"sw.js\")"),
-            "钩子没有把 sw.js 落进产物目录并替换占位符"
+            TRUNK.contains("assay-gates") && TRUNK.contains("sw-fingerprint"),
+            "Trunk.toml 的 post_build 没接上 sw 指纹注入"
         );
         // 缓存名必须真的带着构建号，否则换版本也不会失效。
         // 名字由 `CACHE_PREFIX` 前缀拼出（activate 就是按这个前缀删旧缓存的），

@@ -137,7 +137,7 @@ line(f"   超 90 天未更新：{summary.get('lagOver90Days', 0)} 条")
 line(f"   一致性错位：{summary.get('schemaMismatch', 0)} 条"
      + ("（声明列与实际列对得上）" if not summary.get("schemaMismatch") else "（上游声明与实际输出不一致）"))
 
-# 这里的 10 与 crates/core/src/checks.rs 的 DESC_MIN 是同一个口径：改了那边要同步改这里。
+# 这里的 10 与 crates/judge/src/checks.rs 的 DESC_MIN 是同一个口径：改了那边要同步改这里。
 # 万一忘了同步，下面的 noDescription 对不上会打一行「口径可能变过」，不会静默矛盾。
 short = sorted((r for r in rows if (r.get("descLen") or 0) < 10), key=lambda r: r.get("descLen") or 0)
 line("② 最该补说明的 5 条")

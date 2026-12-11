@@ -24,7 +24,7 @@
 | 前端 | `██████████` 100% | 八视图（榜单 / 判定规则 / 详情 / 证明 / 部门 / 部门索引 / 证明索引 / 批次对比）+ 部门榜可点进部门页 + 检查项清单 + 跑批曲线 + 浏览器内重算 SHA-256 + 复核命令与单条链接一键复制 + 分享卡片与 favicon；390px 窄视口无横向溢出；八视图 axe（WCAG 2.1 AA + best-practice）`violations=0`，地标 / 标题层级 / 控件名 / 键盘焦点 / 跳转链接齐备，门禁 `just a11y`；axe 的 `incomplete` 项已逐项量化（D54），其中环形图中心数字曾是真违规（墨迹 35.56 > 内半径 32，对比度 2.71–3.43），已修并由 `verify-ui` 的「墨迹不越内半径」断言守住。视觉依据是仓库根的 `DESIGN.md`：近黑仪器台（四级实体表面 / 发丝线 / 单一冰蓝强调 / 无无限循环动效），改颜色或加组件先读它 |
 | 前端改造（100 项） | 见 `docs/WEB_TASK_GRAPH_100.md` | 展示重构单独立线：11 波依赖图，同波次 `files` 两两不相交由 `just task-graph` 机器校验（见 D102）；逐项状态与计数只在那边（`--sync` 生成）。**本表不抄百分比**——手抄计数没有门禁核对，读到的总是过期那一份（2026-12-06 抓到过一次：表上写 3 项，任务图已经 9 项） |
 | 历史曲线 | `████░░░░░░` 40% | 日志（`history/summary.json`，git 内追加）+ 站点曲线已上线；**已有 11-14 / 12-08 两个点**，曲线可画；12-07 那一轮是旧代码短路的中间产物、从未发布，已从曲线移除（否则会画出 81.53% → 67.22% → 83.35% 的假 V 形），周度自动流程在 exit 2 时仍不追加（口径待定，见 HANDOFF） |
-| 第二平台 | `████████░░` 80% | 赛事受限数据接口（hzdata）已接成第二个适配器：目录 23,897 条 / 239 页全量枚举、30 条深检、671 条定理 PASS；`audit` / `aggregate` / `export` 零改动。上海/江苏仍挡在动态防护 |
+| 第二平台 | `████████░░` 80% | 赛事受限数据接口（hzdata）已接成第二个适配器：目录 23,897 条 / 239 页全量枚举、30 条深检、671 条定理 PASS；`audit` / `aggregate` / `export` 零改动。上海 2026-12-10 复测：**目录接口可 curl 直连**（10,768 条 / 1,077 页，免登录、无瑞数），挡的只是页面 HTML 与 `/zq/` 下的详情与样例行（瑞数一次性签名；浏览器过挑战能取到字段定义与样例行，但字节不可复现，见 D25）。江苏未复测 |
 | CI / 工程 | `██████████` 100% | 门禁全绿，清单以 `ci.yml` 为准：fmt(Rust+TOML)、clippy、nextest、cargo-deny、变异测试分片 + 判定、wasm 构建（含无头 Chrome 走查与 axe 扫描）、lean、规则规格对账、覆盖率地板、msrv、密钥扫描、文档 lint + 拼写 |
 | 文档 | `██████████` 100% | README / ARCHITECTURE / DECISIONS / HANDOFF / ROADMAP / 经验库 |
 
@@ -62,7 +62,8 @@
   「体检的表格」与「存证的快照」逐字同源。接口不给字段清单，声明取自样例表头
   （`DeclaredOrigin::SampleHeader`），schema 三项因此是重言式，报告按「样例级」口径写。
 - CSV 直连 + AI 选择器 + 前端引导（2026-12-08，D120「先 A 后 B」）：业务侧 `assay check --csv` 把
-  自己的表接进同一套判定内核——`csv_source.rs` 的 `CsvSource` 只实现那七个 `CatalogSource` 方法，
+  自己的表接进同一套判定内核——`csv_source.rs` 的 `CsvSource` 只实现那七个 `CatalogSource` 方法
+  （外加显式声明自己是本地文件源，见 D136），
   快照走 `raw_table` 的同一份编解码（不变量 15），`source_contract` 把它纳入逐源契约核对、
   `rows_from_raw(preview_raw())` 与 `rows()` 逐字节一致；两种语义 `table`（整份一个数据集）/
   `catalog`（每行一个数据集，`--csv-*` 列映射）。CSV 解析收成唯一一处 `parse_csv`（`invariants.toml`
@@ -128,6 +129,92 @@
   `bash scripts/verify-live.sh` 四项全 OK：线上 SHA 与仓库冻结版逐字节一致；500 条榜单 /
   10 项检查 / 曲线 1 点；抽 `HuZoVx_QGmxtyEgbHu_Ulw==` 重算 `0edd12c6…41d6` 与页面一致；
   `reports/…md`、`favicon.svg`、`og.png` 均 200。
+- 前端构建链去 Python（2026-12-10）：`crates/web/Trunk.toml` 的两段 post_build 内联
+  python3 搬进新 crate `assay-gates`（949 行 / 19 条单测），`scripts/concat-css.py` 删除，
+  `just web` 不再需要仓库外的解释器。迁移不是「读一遍代码觉得等价」：把主干的 python 钩子
+  放回工作树跑一次 `just web` 留基线，换回 Rust 钩子再跑一次，整棵 `crates/web/dist` 的
+  1,513 个文件逐文件 sha256 **完全一致**（缓存名 `d4a1fa90d9a2`、`main.css` 278,513 B /
+  `cc958022…`、两行日志文案全同）；死代理 + `--offline` 重跑仍是同一个号。顺带修掉旧钩子
+  「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
+  已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」当时只对 `just web` 成立**：
+  `just check` 里还剩 20 个 `.py`（8,952 行），正在按「先搬边界判据」逐批移植。
+- 批次 2 第一子批（2026-12-10）：`check-web-layers.py`（389 行）与 `check-web-platform.sh`
+  （308 行，判定全在 shell 里内联的 python）一起搬进 `assay-gates` 的 `layers.rs` /
+  `boundary.rs`，共用的 `strip_noise` 落在 `strip.rs`（必须同批：原先后者用 `importlib`
+  复用前者的剥离实现）。gates 长成 2,309 行 / 6 文件 / 29 条单测；`just check` 门禁条数不变。
+  对账没拿「两边都退 0」当证据——这两道在真实树上本来就是零命中。四层都过：
+  `--selftest` 输出逐字同（11/11 与 15/15）、真实树 stdout/stderr/退出码同（111 个文件）、
+  `--facts` 的 111 个剥离 sha256 全同、**变异树**（注入 6 条规则的红/放过两种形态）
+  layers 5 处违规 / platform 24 处命中，两边报告逐字相同（两份 stderr 同 md5）。
+  两处原本就不一致的行为（目录缺失时 layers 退 1 / platform 退 2）照搬不改，
+  取舍与完整对账见 D130。
+- 批次 2 第二子批（2026-12-10）：`check-architecture.py`（775 行 / 29,980 字节）连同那层
+  28 行的 shell 包装搬进 `arch.rs`（1,406 行）。它要读 `Cargo.toml`，所以多了一个手写的
+  TOML 小子集 `toml_min.rs`（498 行）——不直接引 `toml` crate：它已经在锁文件里（经
+  `config` 传递），真正多付的是 `just web` 钩子热路径上 10 个编译单元。gates 现
+  **4,218 行 / 8 文件 / 42 条单测**；`just check` 仍是 60 条门禁（替换而非新增）。<!--headline-ok: 迁移当时的实数，替换而非新增；第 61 道是之后新增的 check-audit-sources-->
+  四层对账 0 项差异：`--selftest` 的 14 个场景逐字同、真实树 stdout / stderr / 退出码同、
+  `--facts` 的 310 行逐字同（EDGE 6 / PURE 12 / WEB 111 / RS 181，WSPATH 零条也是比出来的）、
+  **借 python 自己的 `selftest()` 现场造的 14 棵变异树**逐棵结论与事实表全同。
+  真实树上第一次跑直接退 2：`toml_min` 不支持点号键，而每个 `crates/*/Cargo.toml` 的第 3 行
+  就是 `version.workspace = true`；补上 `insert_path` 让表头段与键段汇到同一条写入路径
+  （登记为不变量 17 的 `unique`）。搬完剩 **19 个 `.py` / 8,177 行**，批次 2 只剩
+  `check-proxy-parity.py`。取舍见 D131。
+- 批次 2 第三子批（2026-12-10，收口批次 2）：`check-proxy-parity.py`（488 行 / 19,296 字节）
+  搬进 `proxy.rs`（1,897 行）。白名单在 JS 侧是正则字面量，所以又多一个手写的正则小子集（
+  只支持字面字符 / 转义 / 锚点 / `.` / 字符类 / `* + ?` 及其惰性形，类外写法一律退 2，不引
+  `regex`）；扫描的三个最小件 `is_word` / `skip_ws` / `match_token` 被 arch 与 proxy 各写过
+  一份，收拢到 `strip.rs` 单点并登记为不变量 17 的 `unique`。gates 现
+  **6,133 行 / 9 文件 / 53 条单测**；`just check` 仍是 60 条门禁<!--headline-ok: 同上，迁移当时的实数；第 61 道是之后新增的 check-audit-sources-->。四层对账 **0 项差异**（
+  `--selftest` 逐字同、真实树 stdout / stderr / 退出码同、真实树 `--facts` 的 49 行逐字同、
+  借 python 自己的 `selftest()` 现场造的 14 棵变异树逐棵结论与事实表全同）。这道门禁与
+  前三个不一样：它的 `main()` 不读 `--root`，路径是模块常量，所以对账驱动多了一个只覆盖
+  五个路径常量的 runner，判定本体一个字不碰。搬完剩 **18 个 `.py` / 7,689 行**，批次 2 收口。
+  取舍见 D132。
+- 批次 3 第一子批（2026-12-10）：两道读 Markdown 的门禁 `decisions-index.py`（285 行）与
+  `check-gate-doc.py`（186 行）搬进 `decisions.rs`（722 行）/ `gatedoc.rs`（645 行），并新建
+  一层共用的 `pyscan.rs`（220 行）对齐 Python 的文本语义（`str::lines()` 与 `splitlines()`、
+  `char::is_whitespace()` 与 `isspace()`、`read_to_string` 与 `read_text` 看着一样、实际不同）。
+  gates 现 **7,727 行 / 12 文件 / 75 条单测 / 八个子命令**；`just check` 仍是 61 条门禁<!--headline-ok: 迁移当时的实数，替换而非新增；第 62 道是之后 D135 新增的 check-links-selftest-->，
+  其中**六道**跑在 `crates/gates` 上（四道边界扫描 + 两道文档门禁）。**五层**对账 0 项差异
+  （逐字相同 79 项 / 登记在案的文本差异 3 项 / 只红不绿 1 项）：`--selftest` 逐字同、真实树同、
+  `--facts` 的 135 + 125 行逐字同、变异样本完整违规文本同，第五层比 `--write` 的**落盘字节**
+  （333,737 / 333,735 两档，替换与插入两条分支都真走到）。抓到唯一一条真 bug：python 的
+  `read_text` 做 universal newlines，Rust 读原始字节，于是对一份本来正常的 CRLF 文档报「索引与
+  正文不一致」——那是误判不是严判，由 `py_read_text` 修掉并钉一条单测。`\d` 只认 ASCII 是
+  唯一被登记为「允许不同」的方向，harness 写死成「必须 python 绿 / Rust 红」，反向当场判死。
+  `check-gate-doc` 这条 recipe 顺手补上 `--selftest`：python 版自测早就写好，从没被任何 recipe
+  或 CI 调用过。本 PR **净减 2 个 `.py` / 468 行**（`python3` 调用点 262→250 处、62→60 个文件）；
+  与之并行的 #408 同期加回两份审计凭据脚本，合并后余量 **18 个 / 7,795 行**——绝对数不在这里抄第二份，
+  现测口径见 `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令。取舍见 D133。
+- 批次 3 第二子批（2026-12-10）：术语门禁 `check-terms.py`（231 行）搬进 `terms.rs`（739 行）。
+  gates 现 **8,500 行 / 13 文件 / 87 条单测 / 九个子命令**；`just check` 仍是 61 条门禁<!--headline-ok: 同上，迁移当时的实数；62 是 D135 那一批的事-->，
+  其中**七道**跑在 `crates/gates` 上（四道边界扫描 + 三道文档门禁）。四层对账 0 项差异
+  （`--selftest` 逐字同、真实树结论与 `--list` 同、`--facts` 的 207 行逐字同、19 棵变异树的
+  完整违规文本同）。**它是批次 3 里第一道词表在被扫目录里的门禁**，搬进来当场判红自己 7 处，
+  三种修法里只有「词面写 Unicode 转义」不是豁免（豁免 = 更松的允许差异，与 D133 方向相反）。
+  这一子批抓到两件：① 原脚本 docstring 写着「『不』能保三个词」，而它自己的代码只会保第一个
+  （词紧跟在分句边界之后时豁免段是空串），照搬行为不照搬叙述；② 上一轮自己写的「七个边界有
+  顺序差异」根本不存在（python 穷举 55,987 个串 0 差异），那条单测断的是虚构行为——**编一条不存
+  在的差异比不写测试更坏**。另记一条对账纪律的加强：拿故障注入（`rposition`→`position`）一试，
+  真实树 + 19 棵变异树 + 自测全部仍绿，补一条 `甲，不，榜单` 才让三处同时红——**造了变异树也不等于
+  有牙**。本 PR 净减 1 个 `.py` / 230 行（脚本 231 行，`gate-timing.py` 补了一行预算注释），
+  `python3` 调用点净减 8 处 / 1 个文件；余量的**绝对数刻意不记**——#411 只改了
+  `check-headline.py` 的注释就把基线抬了一行，绝对数是会自己过期的断言，要数就跑
+  `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令。取舍见 D134。
+- 批次 3 第三子批（2026-12-11）：死链门禁 `check-links.py`（321 行）搬进 `links.rs`（2,074 行）。
+  gates 现 **10,614 行 / 14 文件 / 113 条单测 / 十个子命令**；`just check` 从 61 条变 **62 条**，
+  多出来的是 `check-links-selftest`——它不是凑数：真实树 `113 个文件 / 227 条链接 / 0 条失效`，
+  而 `](#...)` 形状的链接**一条都没有**、`slugs_of` 被调用 **0 次**，slug 层在真树上根本不跑，
+  只有样本树钉得住。跑在 `crates/gates` 上的门禁到**八道**。四层对账 0 项差异（真实树 229 行
+  facts 只有 `UNICODE` 一行不同、样本树 41 条链接 / 13 条 slug 行、13 棵手搭形状、空树只比退出码
+  形状）。**唯一新增依赖** `unicode-general-category` 1.1.0（零子依赖；deny 1.6s 四项 ok、release
+  产物 747,072 → 885,152 字节、冷编译 +0.53s）：slug 的保留集得按 Unicode 码点类别判，
+  `char::is_alphanumeric()` 近似实测单向多留 14,343 个码点。本批最值得记的一件事：往 Rust 侧注入
+  六个错实现，五个在 selftest / 单测 / 对账三层同时红，而「把整层 Unicode 判据换成 std 谓词」
+  首跑在 selftest 与对账上**全绿**——差集是单向的，样本里没有一个字符落进那 14,343 个；补一条
+  `U+208F`（两张表与基准 python 都当它未分配）的标题进去才咬住。本 PR 净减 1 个 `.py` / 320 行，
+  `python3` 调用点净减 5 处。取舍与注入矩阵见 D135。
 
 ## 阻塞项
 

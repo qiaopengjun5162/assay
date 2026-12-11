@@ -8,10 +8,11 @@
 //! 只落 items 不落目录快照，是新环境跑 `report` 时时效性整块为空的原因。
 //! 不落 `run.json`，是页头日期只能写死、然后和证据里的 `fetchedAt` 对不上的原因。
 
-use crate::api::{CatalogSource, DeclaredOrigin};
-use crate::matrix;
+use crate::api::{CatalogSource, SourceKind};
 use crate::model::{CatalogRecord, Dataset};
 use crate::{Error, Result};
+use assay_judge::measure;
+use assay_judge::source::PREVIEW_SIZE;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
@@ -81,8 +82,9 @@ pub struct AuditOptions {
     pub resume: bool,
     /// 目录里 `updateTime` 覆盖率低于下限也照跑。
     ///
-    /// 默认拒跑：降级目录会落一份「条数都对、滞后指标在被削薄的样本上算」的批次，
-    /// 事后只有 drift 能认出来。确有来源本身不带时间戳时，用这个显式放行。
+    /// 默认拒跑：时间戳覆盖率过低的目录会落一份「条数都对、滞后指标在被削薄的样本上算」
+    /// 的批次，事后只有 drift 能认出来——这条与源类型无关，本地文件源同样如此。
+    /// 确有来源本身不带时间戳时（本地文件源很常见），用这个显式放行。
     pub allow_thin_catalog: bool,
 }
 
@@ -286,7 +288,12 @@ fn repair_progress(jsonl: &Path, done: &Path) -> Result<(usize, bool, bool)> {
 ///
 /// 缺 `run.json`（早期产物）时不判：那时没有「这批是哪个源」的记录，
 /// 编一个源名比没有更坏。
-pub fn check_source_matches_run(out_dir: &str, platform: &str) -> Result<()> {
+///
+/// 比两样：平台名与**源类型**（D136）。只比平台名不够——`fixture` / `csv` 的平台名
+/// 是运行时给的（`CsvSource::open` 的 `platform` 参数、fixture 文件里的 `platform`），
+/// 本地源完全可以叫成一个在线平台的名字，那时平台名对得上、源却换了一类。
+/// 老批次没记 `sourceKind` 时只比平台名：没有记录比编一个更坏。
+pub fn check_source_matches_run(out_dir: &str, client: &dyn CatalogSource) -> Result<()> {
     let path = Path::new(out_dir).join("run.json");
     let Ok(text) = fs::read_to_string(&path) else {
         return Ok(());
@@ -297,12 +304,25 @@ pub fn check_source_matches_run(out_dir: &str, platform: &str) -> Result<()> {
     let Some(recorded) = v.get("platform").and_then(Value::as_str) else {
         return Ok(());
     };
-    if recorded == platform {
+    let platform = client.platform();
+    if recorded != platform {
+        return Err(Error::Other(format!(
+            "{} 是「{recorded}」跑出来的，当前数据源是「{platform}」——\
+             同一个产物目录里混两个源，会把对方的错误响应当成证据存下来\
+             （哈希照样对得上）。补上对应的 `--source`，或换一个 --out。",
+            path.display()
+        )));
+    }
+    let Some(recorded_kind) = v.get("sourceKind").and_then(Value::as_str) else {
+        return Ok(()); // 老批次没记源类型：只比平台名
+    };
+    let kind = client.source_kind().as_str();
+    if recorded_kind == kind {
         return Ok(());
     }
     Err(Error::Other(format!(
-        "{} 是「{recorded}」跑出来的，当前数据源是「{platform}」——\
-         同一个产物目录里混两个源，会把对方的错误响应当成证据存下来\
+        "{} 是「{recorded}」（源类型 {recorded_kind}）跑出来的，当前数据源同名却是\
+         「{kind}」——同一个产物目录里混两类源，会把对方的错误响应当成证据存下来\
          （哈希照样对得上）。补上对应的 `--source`，或换一个 --out。",
         path.display()
     )))
@@ -381,6 +401,42 @@ fn done_ids(jsonl: &Path) -> Result<BTreeSet<String>> {
         .collect())
 }
 
+/// 开跑前守卫的措辞：成因与出路跟着源类型走，**判据本身不跟**。
+///
+/// 为什么拒跑与源类型无关：守卫拦的是「滞后指标会在被削薄的样本上算」，
+/// 本地文件源同样如此——30 条里 3 条带时间戳，中位滞后照样不代表这批数据。
+/// 变的只是成因与出路：在线源等平台恢复后重抓，本地源补条目自己的时间字段。
+///
+/// 聚合阶段那句警告（`aggregate::update_time_warning`）是同一条分流的两处实现，
+/// 两边都按 [`SourceKind`] 分；改一处记得改另一处。
+fn thin_catalog_message(
+    kind: SourceKind,
+    catalog_total: usize,
+    with_time: usize,
+    ratio: f64,
+) -> String {
+    let head = format!(
+        "{catalog_total} 条里只有 {with_time} 条带 updateTime（{:.1}%，\
+         低于 {}%）。滞后中位数与「超 90 天」会在这一小撮上算，看着像变好；\
+         继续跑会落一份像样、但对不准的批次。\n",
+        ratio * 100.0,
+        crate::checks::MIN_UPDATE_TIME_RATIO * 100.0
+    );
+    match kind {
+        SourceKind::RemoteApi => format!(
+            "目录降级：{head}出路：平台恢复后换了 `--out` 重抓；\
+             平台本身就该大面积没有时间戳时，加 `--allow-thin-catalog` 显式放行。"
+        ),
+        SourceKind::LocalFile => format!(
+            "本地文件源缺时间字段：{head}这一批没有目录接口可降级——\
+             缺的是条目自己的时间字段（news 的 published_at、fixture 的 publishedAt、\
+             CSV 的 --csv-time 列）。\n\
+             出路：补上时间字段再跑；这份数据本来就没有时间戳时，\
+             加 `--allow-thin-catalog` 显式放行。"
+        ),
+    }
+}
+
 /// 跑一次体检。`done.txt` 记录已完成条数，用于续跑（跳过按 ID 判，见 [`done_ids`]）。
 pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOutcome> {
     let t0 = Instant::now();
@@ -445,15 +501,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     if catalog_total >= crate::checks::MIN_CATALOG_FOR_RATIO {
         let ratio = with_time as f64 / catalog_total as f64;
         if ratio < crate::checks::MIN_UPDATE_TIME_RATIO {
-            let msg = format!(
-                "目录降级：{catalog_total} 条里只有 {with_time} 条带 updateTime（{:.1}%，\
-                 低于 {}%）。滞后中位数与「超 90 天」会在这一小撮上算，看着像变好；\
-                 继续跑会落一份像样、但对不准的批次。\n\
-                 出路：平台恢复后换了 `--out` 重抓；平台本身就该大面积没有时间戳时，\
-                 加 `--allow-thin-catalog` 显式放行。",
-                ratio * 100.0,
-                crate::checks::MIN_UPDATE_TIME_RATIO * 100.0
-            );
+            let msg = thin_catalog_message(client.source_kind(), catalog_total, with_time, ratio);
             if opts.allow_thin_catalog {
                 crate::ui::progress(format_args!("⚠ {msg}（已按 --allow-thin-catalog 放行）"));
             } else {
@@ -521,7 +569,7 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     if done_before > 0 {
         // 续跑前先把「是不是同一批、同一个源」问清楚。两项都查在**任何写入之前**：
         // 混进来的那批只要落了一行，事后就只能靠人眼分辨哪行是哪批的。
-        check_source_matches_run(&opts.out_dir, client.platform())?;
+        check_source_matches_run(&opts.out_dir, client)?;
         check_batch_matches_run(&opts.out_dir, opts.limit, opts.ids.as_deref())?;
     }
 
@@ -584,6 +632,10 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
             // 以前 `export` 把它写死成浙江平台的 `/dopServer/dataCatalog/...`，
             // 赛事批次也跟着印那串路径——产物谎报了它根本没调过的接口。
             "api": client.api_label(),
+            // 源类型：在线目录接口还是本地文件。聚合阶段靠它决定「大批缺 updateTime」
+            // 往哪个方向归因——本地源没有接口可降级（见 `aggregate::update_time_warning`）。
+            // 老批次没有这个字段，聚合阶段会如实说「分不清」，不猜。
+            "sourceKind": client.source_kind().as_str(),
             "catalogTotal": catalog_total,
             // —— 以下按「怎么跑出来的」补齐（T036）——
             // 复核者拿到产物要能回答四件事：哪一版程序、哪一版规则、哪个源、
@@ -685,34 +737,6 @@ pub fn audit(opts: &AuditOptions, client: &dyn CatalogSource) -> Result<AuditOut
     })
 }
 
-/// 声明从哪来：外部目录 > 详情接口 > 样例表头。
-///
-/// 返回 `(字段清单, 来源)`，调用方只负责把来源写进产物。做成纯函数是为了能
-/// 直接断言优先级——藏在 `audit_one` 里的 `match` 只有跑网络才验得到。
-///
-/// 三条规则：
-/// 1. 外部目录给了非空清单 → 这是独立基准，最可信，用它；
-/// 2. 否则退回详情接口的 `meta.columns`，来源照实标（浙江是 `detail`，
-///    赛事接口是 `sample-header`——后者是重言式，产物必须能自证）；
-/// 3. 适配器把「回退来源」报成 `catalog-csv` 是自相矛盾：回退路径根本拿不到
-///    外部目录。这时按**最弱**的一条算（`sample-header`），宁可低估对照强度，
-///    也不许给自己贴一个没发生过的独立基准。
-#[must_use]
-pub fn pick_declaration(
-    baseline: Option<Vec<String>>,
-    fallback: &[String],
-    fallback_origin: DeclaredOrigin,
-) -> (Vec<String>, DeclaredOrigin) {
-    if let Some(fields) = baseline.filter(|f| !f.is_empty()) {
-        return (fields, DeclaredOrigin::CatalogCsv);
-    }
-    let origin = match fallback_origin {
-        DeclaredOrigin::CatalogCsv => DeclaredOrigin::SampleHeader,
-        other => other,
-    };
-    (fallback.to_vec(), origin)
-}
-
 /// `run.json` 的格式版本。改产物字段含义时 +1，别复用旧号。
 pub const RUN_SCHEMA: &str = "assay-run/v1";
 
@@ -721,17 +745,7 @@ fn audit_one(
     index: usize,
     client: &dyn CatalogSource,
 ) -> (Dataset, Option<FailKind>) {
-    let mut d = Dataset {
-        i: Some(index),
-        id: rec.id.clone(),
-        name: rec.source_name.clone(),
-        dept: rec.private_dept.clone(),
-        open_type: rec.open_type.clone(),
-        update_cycle: rec.update_cycle.clone().map(serde_json::Value::String),
-        data_size: rec.data_size.clone(),
-        area_type: rec.area_type.clone(),
-        ..Default::default()
-    };
+    let mut d = measure::base_from_record(rec, Some(index));
 
     let meta = match client.meta(&rec.id) {
         Ok(m) => m,
@@ -740,18 +754,15 @@ fn audit_one(
             return (d, Some(FailKind::of_error(&e)));
         }
     };
-    // 三处都可能给「声明」，优先级写死在一处：外部目录 > 详情接口 > 样例表头。
-    // 不写死就会随调用顺序变——同一批数据前后两次跑出不同的 declaredSource，
-    // 而那个字段正是读者判断「有没有得比」的唯一依据。
-    let (cols, origin) = pick_declaration(
+    // 三处都可能给「声明」，优先级写死在一处（`measure::pick_declaration`）：
+    // 外部目录 > 详情接口 > 样例表头。不写死就会随调用顺序变——同一批数据前后
+    // 两次跑出不同的 declaredSource，而那个字段正是读者判断「有没有得比」的唯一依据。
+    let (cols, origin) = measure::pick_declaration(
         client.declared_fields(&rec.id),
         &meta.columns,
         client.declared_origin(),
     );
-    d.declared_source = Some(origin.as_str().to_string());
-    d.declared_cols = cols.len();
-    d.has_preview = if meta.has_preview { 1 } else { 0 };
-    d.desc_len = meta.description_len;
+    measure::apply_meta(&mut d, &meta, &cols, origin);
 
     // 平台标志只记不判：`has_preview` 忠实保留「平台怎么说」（前端据此区分
     // 平台接口与实拿数据），但「有没有样例」必须看实际能不能取到数据行。
@@ -760,47 +771,20 @@ fn audit_one(
     // 样例覆盖率假性暴跌触发跑批不可信。需求 §4.5 本来就要求「标志 == 1
     // **且**预览返回表头」两个条件，旧代码在第一个条件不满足时就提前返回，
     // 等于把 AND 实现成了短路。这里补上被漏掉的第二次探测。
-    let table = match client.rows(&rec.id, 10) {
+    let table = match client.rows(&rec.id, PREVIEW_SIZE) {
         Ok(t) => t,
         Err(e) => {
             d.preview_error = Some(e.to_string());
             return (d, Some(FailKind::of_error(&e)));
         }
     };
-    if table.is_empty() {
-        return (d, Some(FailKind::Empty));
+    // 「表为空 / 表头一列都没有」是失败（整批要能看出跑不完）；「只有表头」是事实，
+    // 读者需要看到它，而不是让它悄悄把整批变成「跑不完」。三种结局由
+    // `measure_table` 分，判据只有那一处（实时模式在浏览器里走的是同一份）。
+    match measure::measure_table(&mut d, &cols, &table) {
+        measure::TableOutcome::Nothing => (d, Some(FailKind::Empty)),
+        measure::TableOutcome::HeaderOnly | measure::TableOutcome::WithRows => (d, None),
     }
-    let header = &table[0];
-    let body = &table[1..];
-    let ncols = header.len();
-    d.sample_cols = ncols;
-    d.sample_rows = body.len();
-    if ncols == 0 {
-        // 表头都没有，等于什么都没给
-        return (d, Some(FailKind::Empty));
-    }
-    // 只有表头没有数据行不算失败：那是 `preview-header-only` 这条**事实**，
-    // 读者需要看到它，而不是让它悄悄把整批变成「跑不完」。
-    if body.is_empty() {
-        return (d, None);
-    }
-    d.empty_rate = matrix::empty_rate(body, ncols);
-    d.all_empty_cols = matrix::all_empty_columns(body, ncols);
-
-    // 保持声明顺序 / 表头顺序，和旧版产物的数组顺序一致
-    let declared: BTreeSet<&str> = cols.iter().map(|s| s.as_str()).collect();
-    let actual: BTreeSet<&str> = header.iter().map(|s| s.as_str()).collect();
-    d.missing_fields = cols
-        .iter()
-        .filter(|c| !actual.contains(c.as_str()))
-        .cloned()
-        .collect();
-    d.extra_fields = header
-        .iter()
-        .filter(|h| !declared.contains(h.as_str()))
-        .cloned()
-        .collect();
-    (d, None)
 }
 
 /// 读回 items.jsonl；**坏行报错，不跳过**。
@@ -842,7 +826,7 @@ pub fn read_items(path: &str) -> Result<Vec<Dataset>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::DatasetMeta;
+    use crate::api::{DatasetMeta, DeclaredOrigin, SourceKind};
 
     // ---- T038：目录 0 条不落产物 ----
 
@@ -905,11 +889,16 @@ mod tests {
     struct ThinCatalog {
         n: usize,
         with_time: usize,
+        /// 源类型：在线源说「目录降级」，本地源说「缺条目自己的时间字段」。
+        kind: SourceKind,
     }
 
     impl CatalogSource for ThinCatalog {
         fn platform(&self) -> &str {
             "降级测试源"
+        }
+        fn source_kind(&self) -> SourceKind {
+            self.kind
         }
         fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
             Ok((self.n, 1, Vec::new()))
@@ -958,6 +947,7 @@ mod tests {
             &ThinCatalog {
                 n: 30,
                 with_time: 3,
+                kind: SourceKind::RemoteApi,
             },
         ) {
             Ok(_) => panic!("九成没有时间戳的目录被当成可用批次"),
@@ -982,6 +972,7 @@ mod tests {
             &ThinCatalog {
                 n: 30,
                 with_time: 3,
+                kind: SourceKind::RemoteApi,
             },
         )
         .expect("放了行还拒，逃生口等于没有");
@@ -993,9 +984,200 @@ mod tests {
     fn a_small_catalog_is_not_judged() {
         let dir = crate::testtmp::TmpDir::new("audit-small-catalog");
         let opts = opts_for(&dir.to_string_lossy(), 0, false);
-        let o =
-            audit(&opts, &ThinCatalog { n: 5, with_time: 0 }).expect("小目录被覆盖率闸门拦住了");
+        let o = audit(
+            &opts,
+            &ThinCatalog {
+                n: 5,
+                with_time: 0,
+                kind: SourceKind::LocalFile,
+            },
+        )
+        .expect("小目录被覆盖率闸门拦住了");
         assert_eq!(o.audited, 5);
+    }
+
+    /// 本地文件源同样拒跑（薄样本上的滞后指标照样不可信），但成因与出路必须说对：
+    /// 没有目录接口可降级，要补的是条目自己的时间字段。
+    #[test]
+    fn a_thin_local_catalog_is_refused_with_the_local_cause() {
+        let dir = crate::testtmp::TmpDir::new("audit-thin-local");
+        let opts = opts_for(&dir.to_string_lossy(), 0, false);
+        let err = match audit(
+            &opts,
+            &ThinCatalog {
+                n: 30,
+                with_time: 3,
+                kind: SourceKind::LocalFile,
+            },
+        ) {
+            Ok(_) => panic!("本地源九成没有时间戳也被当成可用批次"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, Error::Unusable(_)), "要归到「不可用」：{err}");
+        let text = err.to_string();
+        assert!(text.contains("本地文件源缺时间字段"), "要点名成因：{text}");
+        assert!(!text.contains("目录降级"), "本地源没有接口可降级：{text}");
+        assert!(
+            !text.contains("平台恢复"),
+            "等平台恢复对本地源没有意义：{text}"
+        );
+        assert!(text.contains("30 条里只有 3 条"), "要把数报出来：{text}");
+        assert!(text.contains("--allow-thin-catalog"), "要给逃生口：{text}");
+        assert!(!dir.join("items.jsonl").exists(), "一条详情都不该抓");
+    }
+
+    /// 在线源的措辞逐字不变：老批次与线上读者靠这句话认「目录降级」。
+    #[test]
+    fn a_thin_online_catalog_still_says_degradation() {
+        let dir = crate::testtmp::TmpDir::new("audit-thin-online-wording");
+        let opts = opts_for(&dir.to_string_lossy(), 0, false);
+        let err = match audit(
+            &opts,
+            &ThinCatalog {
+                n: 30,
+                with_time: 3,
+                kind: SourceKind::RemoteApi,
+            },
+        ) {
+            Ok(_) => panic!("九成没有时间戳的目录被当成可用批次"),
+            Err(e) => e,
+        };
+        let text = err.to_string();
+        assert!(text.contains("目录降级"), "在线源仍是降级：{text}");
+        assert!(
+            text.contains("平台恢复后换了 `--out` 重抓"),
+            "在线源仍给出路：{text}"
+        );
+        assert!(!text.contains("本地文件源"), "在线源不该提本地源：{text}");
+    }
+
+    // ---- 混源守卫：平台名对得上，源类型也要对得上 ----
+
+    /// 平台名对得上、源类型不同：只比平台名时这道守卫等于没有。
+    ///
+    /// `fixture` / `csv` 的平台名是运行时给的，本地源完全可以叫成一个在线平台的名字。
+    #[test]
+    fn mixing_a_local_source_into_an_online_batch_is_refused() {
+        let dir = crate::testtmp::TmpDir::new("audit-mixed-kind");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"platform":"本地源类型测试源","sourceKind":"remote-api"}"#,
+        )
+        .unwrap();
+        let err = check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource)
+            .expect_err("同名但不同类的源必须拒");
+        let text = err.to_string();
+        assert!(text.contains("remote-api"), "要报出记的是哪类：{text}");
+        assert!(text.contains("local-file"), "要报出当前是哪类：{text}");
+    }
+
+    /// 源类型一致就放行：同一类源续跑 / 取证据是常态。
+    #[test]
+    fn the_same_kind_is_allowed() {
+        let dir = crate::testtmp::TmpDir::new("audit-same-kind");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"platform":"本地源类型测试源","sourceKind":"local-file"}"#,
+        )
+        .unwrap();
+        check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource).expect("同类源不该被拦");
+    }
+
+    /// 老批次没记 `sourceKind`：只比平台名，不替它猜。
+    #[test]
+    fn an_old_batch_without_source_kind_is_still_allowed() {
+        let dir = crate::testtmp::TmpDir::new("audit-old-batch-kind");
+        fs::write(dir.join("run.json"), r#"{"platform":"本地源类型测试源"}"#).unwrap();
+        check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource)
+            .expect("老批次没记 sourceKind 时只比平台名");
+    }
+
+    /// 平台名不同仍然拒：源类型那层是**追加**的，不是替掉原来那层。
+    #[test]
+    fn another_platform_is_still_refused() {
+        let dir = crate::testtmp::TmpDir::new("audit-other-platform");
+        fs::write(
+            dir.join("run.json"),
+            r#"{"platform":"别的平台","sourceKind":"local-file"}"#,
+        )
+        .unwrap();
+        let err = check_source_matches_run(&dir.to_string_lossy(), &LocalFileSource)
+            .expect_err("平台名不同必须拒");
+        assert!(err.to_string().contains("别的平台"), "要点名：{err}");
+    }
+
+    // ---- 源类型：run.json 要如实记下这批是本地文件还是在线接口 ----
+
+    /// 一个声明自己是**本地文件**的最小源：只用来验 `run.json` 记下了 `sourceKind`。
+    ///
+    /// 为什么单独造一个而不是改 `FakeSet`：默认实现是 `RemoteApi`，要验「覆盖之后
+    /// 真的写进产物」就必须有一个显式覆盖的源。
+    struct LocalFileSource;
+
+    impl CatalogSource for LocalFileSource {
+        fn platform(&self) -> &str {
+            "本地源类型测试源"
+        }
+        fn source_kind(&self) -> SourceKind {
+            SourceKind::LocalFile
+        }
+        fn catalog_page(&self, _current: usize) -> Result<(usize, usize, Vec<CatalogRecord>)> {
+            Ok((1, 1, self.catalog_all(1)?))
+        }
+        fn catalog_all(&self, _threads: usize) -> Result<Vec<CatalogRecord>> {
+            Ok(vec![CatalogRecord {
+                id: "id000".into(),
+                source_name: "数据集".into(),
+                ..Default::default()
+            }])
+        }
+        fn meta(&self, _id: &str) -> Result<DatasetMeta> {
+            Ok(DatasetMeta {
+                columns: vec!["字段一".to_string()],
+                has_preview: true,
+                description_len: 12,
+            })
+        }
+        fn rows(&self, _id: &str, _size: usize) -> Result<Vec<Vec<String>>> {
+            Ok(vec![vec!["字段一".to_string()], vec!["值".to_string()]])
+        }
+        fn rows_from_raw(&self, _raw: &[u8]) -> Result<Vec<Vec<String>>> {
+            self.rows("x", 10)
+        }
+        fn detail_raw(&self, _id: &str) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+        fn preview_raw(&self, _id: &str, _size: usize) -> Result<Vec<u8>> {
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    /// `run.json` 必须记下源类型：聚合阶段靠它决定「大批缺 updateTime」往哪归因，
+    /// 本地文件源没有目录接口可降级。字段缺了只能按老批次处理（两种可能都写出来）。
+    #[test]
+    fn run_json_records_whether_the_source_is_a_local_file() {
+        let local = crate::testtmp::TmpDir::new("audit-source-kind-local");
+        let out = local.to_string_lossy().into_owned();
+        audit(&opts_for(&out, 0, false), &LocalFileSource).expect("本地源应能跑完");
+        let run: Value =
+            serde_json::from_str(&fs::read_to_string(format!("{out}/run.json")).unwrap()).unwrap();
+        assert_eq!(
+            run["sourceKind"].as_str(),
+            Some("local-file"),
+            "本地源必须如实记成 local-file：{run}"
+        );
+
+        // 不覆盖的源走默认实现：浙江与 hzdata 都是在线接口。
+        let remote = crate::testtmp::TmpDir::new("audit-source-kind-remote");
+        let out = remote.to_string_lossy().into_owned();
+        audit(&opts_for(&out, 0, false), &FakeSet { ids: vec!["a"] }).expect("在线源应能跑完");
+        let run: Value =
+            serde_json::from_str(&fs::read_to_string(format!("{out}/run.json")).unwrap()).unwrap();
+        assert_eq!(
+            run["sourceKind"].as_str(),
+            Some("remote-api"),
+            "默认实现必须是 remote-api：{run}"
+        );
     }
 
     // ---- T054：续跑按 ID 跳过，不按位置 ----
@@ -1201,60 +1383,6 @@ mod tests {
         let f = crate::testtmp::TmpFile::new("items-empty", "items.jsonl");
         f.write_str("\n\n");
         assert!(read_items(f.to_str().unwrap()).unwrap().is_empty());
-    }
-
-    /// 三处同时有值必须取外部目录——它是唯一独立基准。
-    #[test]
-    fn catalog_wins_over_detail_and_sample() {
-        let (cols, origin) = pick_declaration(
-            Some(vec!["序号".into(), "名称".into()]),
-            &["序号".into(), "名称".into(), "备注".into()],
-            DeclaredOrigin::Detail,
-        );
-        assert_eq!(origin, DeclaredOrigin::CatalogCsv);
-        assert_eq!(cols, vec!["序号", "名称"], "必须用目录那份，不许merge");
-
-        // 详情接口也是独立声明，但优先级低于外部目录。
-        let (_, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::Detail);
-        assert_eq!(origin, DeclaredOrigin::Detail);
-    }
-
-    /// 缺一级降一级：没有目录清单就用详情，两者都没有才落到样例表头。
-    #[test]
-    fn missing_a_level_drops_a_level() {
-        let (cols, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::Detail);
-        assert_eq!(
-            (cols, origin),
-            (vec!["序号".to_string()], DeclaredOrigin::Detail)
-        );
-
-        let (cols, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::SampleHeader);
-        assert_eq!(cols, vec!["序号"]);
-        assert_eq!(origin, DeclaredOrigin::SampleHeader);
-    }
-
-    /// 空清单等于没有声明：不能因为 `Some(vec![])` 就宣布拿到了独立基准。
-    #[test]
-    fn an_empty_baseline_is_no_baseline() {
-        let (cols, origin) =
-            pick_declaration(Some(vec![]), &["序号".into()], DeclaredOrigin::Detail);
-        assert_eq!(cols, vec!["序号"]);
-        assert_eq!(
-            origin,
-            DeclaredOrigin::Detail,
-            "空清单被当成独立基准，schema 对照会被读成有效"
-        );
-    }
-
-    /// 适配器把回退来源报成 `catalog-csv` 属于自相矛盾，按最弱的算。
-    #[test]
-    fn a_fallback_claiming_to_be_a_catalog_is_downgraded() {
-        let (_, origin) = pick_declaration(None, &["序号".into()], DeclaredOrigin::CatalogCsv);
-        assert_eq!(
-            origin,
-            DeclaredOrigin::SampleHeader,
-            "回退路径不可能拿到外部目录，报 catalog-csv 必须降级"
-        );
     }
 
     /// 一个只会回固定答案的桩：用来把优先级钉在 `audit_one` 这个真实入口上。

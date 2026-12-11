@@ -28,7 +28,7 @@
 //!    「已复制」时，读屏念到的名字若也跟着变，同一个按钮在两次播报里就成了两个东西。
 //!
 //! 业务层不摸 `web_sys`：写剪贴板走 `platform::clipboard`，选中走 `platform::selection`
-//! （分层见 `scripts/check-web-layers.py`）。
+//! （分层见 `crates/gates/src/layers.rs`，`just check-web-layers` 跑的就是它）。
 
 use leptos::html::Span;
 use leptos::prelude::*;

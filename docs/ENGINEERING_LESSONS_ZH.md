@@ -1085,7 +1085,7 @@ mode，一律按 `100644` 建，于是 `check-mutants.sh` 落库后失去可执�
 **防复发：** 任何“0 个文件 / 0 条命中”的结果都要当成可疑，先确认扫描范围，再当成通过。
 
 **证据：** `scripts/check-invariants.sh` 第 87 行 `if "target" in p.parts`；
-`scripts/check-links.py` 的排除表含 `target`、`vendor` 与 `out-` 前缀。
+`crates/gates/src/links.rs` 的排除表（`EXCLUDE_DIR_NAMES` / `EXCLUDE_DIR_PREFIXES`）含 `target`、`vendor` 与 `out-` 前缀。
 
 ### 结论能复现，输入不能复现：只把产物入库，等于只保住了一半
 
@@ -1465,3 +1465,55 @@ issue 正文据此写「源头不再返回样例」。但实测 3706 个被判 e
 > 没有随批提交，全仓不存在；3576 / 3706 这个数字因此**不能由仓库内产物复核**，
 > 只能重跑一次 3706 个 id 的探测才能复现。D114 的判定不依赖它——规则只用「平台标志」
 > 与「实拿行数」两个字段，仍被 `check-rule-parity` 的 6400 条结论覆盖。
+
+## 拆 crate 之后，门禁的测量范围与路径基准不会自己跟着走
+
+**现象：** 2026-12-09 第一次在 `feat/judge-crate` 上跑整条 `just check`，前 21 项全绿之后连着两道红：`web-coverage` 报「表里一条数据行都没有：测量没跑到，或被 clean 掉了」，`check-doctest` 报「只有 2 条示例（下限 6）」。两条都不是被测对象坏了——934 条前端单测当时全过，覆盖率表也真的量出来了。
+
+**原因：** 判定链拆进 `assay-judge`（D122–D125）之后，有两处「门禁自己的输入」跟着变了，而门禁没跟着改：
+
+1. `assay-web` 依赖 judge 之后，`cargo llvm-cov` 的报告把 judge 的文件也算了进来。报告里的文件名取的是**这一轮被测文件的公共前缀**，公共前缀从 `crates/web/src/` 退到 `crates/`，web 的行于是变成 `web/src/charts/a11y.rs`。`web-coverage.sh` 的 `filter_table` 拿原样名字去拼 `crates/web/src/` 判存在，整张表被清空——而空表的报错文案写的是「测量没跑到」，指向的是环境。
+2. 文档示例跟着模块搬了家：core 剩 2 条、judge 6 条，而门禁只跑 `-p assay-core`，于是在 2 条上「通过」——正是它自己设下限要防的那种假绿。
+
+**修法：**
+
+- `filter_table` 先归一（剥掉 `*web/src/` 前缀）再核存在，老基准与新基准都认，judge 的行照旧被丢掉；自测补一条证明两种形状都归一、judge 的行被丢、归一后判定照旧绿。
+- `check-doctest.sh` 改成 `-p assay-core -p assay-judge`，`count_passed` 从「取最后一行」改成**求和**（多包各印一行），并保留「没有任何 result 行 → 解析不到条数」与「跑到 0 条」是两件事的区分；自测加 2 + 4 = 6 与 2 + 2 = 4 两例。
+
+**顺带证伪了一条怀疑：** 我一开始以为是 `just fmt` 里的 taplo 把超 80 列的中文注释折行、在词中间插了空格（`.cargo/mutants.toml` 里有 5 处汉字之间夹了空格，而主干是 0 处）。实测把空格去掉之后 `taplo fmt --check` 直接 rc=0——taplo 根本不折注释，那 5 处是手改注释时带进去的。**怀疑格式化器时先做一次可逆实验**，别照着记忆里的结论改。
+
+**可迁移的判断：**
+
+- 拆 crate、加依赖之后，凡是把**外部工具输出的路径或包名**写进判定的门禁都要重新看一眼：路径基准会随「被测集合的公共前缀」变，条数会随「示例搬去哪个包」变。
+- 判据是**门禁报错文案指向的方向**：「测量没跑到」「只有 N 条」这类文案描述的是门禁自己的输入，不是被测对象。先证伪尺子再动被测物。
+- **负例的破坏样本造不出来时必须当场判红。** `gate-negative.sh` 的 `threshold-drift` 就是这么哑掉的：它替换 `pub const DESC_MIN: usize = 10;`，而 web 早已改成 re-export，python 抛了「样本不成立」却没人看它的退出码，门禁接着在**没被破坏**的文件上跑出 rc=0。修法两条：样本换成新语义（web 侧再写一份字面量 / 撤掉 re-export），并且把 `python3` 的失败接到 `bad` 上——造不出样本与门禁没红是同一类假绿。
+
+**证据：** `just web-coverage` 实测 charts 98.96%（3,761 行）、format 99.15%（235 行）、select 97.78%（992 行），地板 95%；`just check-doctest` 实测 8 条（core 2 + judge 6），下限 6；两条自测全绿。`just gate-negative` 30 通过 / 0 失败（新增 `threshold-duplicated` 与 `threshold-no-reexport` 两条）。
+
+### 2026-12-10：同一条道理又中了四次，最严重的一次是门禁在空转
+
+PR #402 推上去之后 CI 的 mutants 8 个分片与判定 job 在 7~25 秒内集体红，退出码 2 —— 不是变异存活，是**取样范围自检**。顺着它往下查，查出四处「门禁自己的输入没跟着走」：
+
+1. **`check-headline` 把 crate 名单写死成 `("core", "cli", "api", "web")`。** 拆出 judge 之后 `loc` / `files` 静默少算 7,511 行 / 17 个文件，而「合计 == 各分项之和」那条等式**照旧成立**——分项也漏了它，所以等式查不出。修法：crate 名单从 `crates/` 现场发现（判据是「目录下有 `.rs`」而不是「有 Cargo.toml」——自测的假树里没有 manifest），并补 `loc_judge` / `files_judge` / `mods_judge` 三条真源。
+
+2. **`check-mutants` 的范围守卫报 5 个模块「既不在 examine_globs 也不在 EXCLUDED」。** 这是**它该红的**：搬进 judge 的 `measure` / `fingerprint` / `source` / `zj` / `hzdata` 没人表态。分片秒红 + 退出码 2 就是这条的指纹，别当变异存活去补测试。
+
+3. **存活白名单的键带路径，模块一搬家整批过期。** `.cargo/mutants-survivors.txt` 里 `checks.rs` / `guard.rs` / `policy.rs` 的 9 条键仍是 `crates/core/src/...`，而这三个模块已在 judge。过期条目是硬红，所以得先改路径，才轮到「谁活下来」。
+
+4. **最严重的一条：命令里写死 `-p assay-core`，judge 的变异体一个都没生成。** 实测（`cargo mutants --list`，秒级、不编译）：
+
+   | 命令 | 变异体总数 | 其中 `crates/judge` |
+   |---|---|---|
+   | `-p assay-core` | 543 | **0** |
+   | `-p assay-core -p assay-judge` | 975 | 432 |
+
+   那 432 个里装着阈值登记表 `checks.rs`、字段分类与问题分 `scoring.rs`、数字护栏 `guard.rs`——也就是这道门禁存在的全部理由。**失配不报错也不警告**：cargo-mutants 不碰没选中的包，而取样范围守卫、杀死率、存活白名单都只看「跑出来的那些」，于是四条判定全部照旧成立、门禁一路绿。修法：`MUTATE_PACKAGES` 常量 + `package_problems()` 逐条核对「`examine_globs` 里的路径属于哪个包、那个包在不在被选中的集合里」；自测补「登记了却没选上的包要红」与「两个入口的 `-p` 都要带全」两例。
+
+**可迁移的判断（补）：**
+
+- **登记 ≠ 会被执行。** 登记表只证明「人表态过」，不证明「工具真的碰了它」。凡是用 `-p` / `--package` / 目录名单 / include 路径划范围的工具，都要有一处核「登记的每个对象都在被选中的集合里」；否则登记表越长，错觉越深。
+- **白名单与基线里的路径是隐式依赖。** 模块搬家要同时改白名单键，否则过期条目硬红——而过期报错的措辞指向的是清单，不是搬家这件事。
+- **「等式成立」不能证明「范围对」。** `loc == 各分项之和` 在分项也漏了同一个 crate 时照样成立；自洽的等式只能防内部矛盾，防不了整块缺失。
+- **先看门禁的退出码与文案形状，再决定改什么。** 这次 8 个分片 7~25 秒红、退出码 2、判定 job 10 秒红，一眼可判是范围自检而非变异存活；把变异跑完才发现 `-p` 写死，就要多等一轮。
+
+**证据（2026-12-10）：** `cargo mutants -p assay-core --list | wc -l` = 543、`grep -c crates/judge` = 0；`-p assay-core -p assay-judge` 分别为 975 / 432。`./scripts/check-mutants.sh --static` 报「22 个模块在闸门内，20 个显式排除且理由都够长」；`--selftest` 21 例全绿（含新增的包覆盖与包选择两例）。CI run 48,470,879,481：mutants 8 片 + 判定 job 全红（分片耗时 7 / 8 / 9 / 10 / 11 / 13 / 17 / 25 秒，判定 job 10 秒），其余 job 全绿。

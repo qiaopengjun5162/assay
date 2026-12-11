@@ -79,7 +79,7 @@ python3 scripts/check-style.py --fix        # 就地改写无歧义的部分，�
 
 - `scripts/lint-docs.sh`（markdownlint）：管**结构**——列表前后空行、标题层级、行尾空格。
 - `scripts/check-style.py`：管**字面**——数字、单位、标点、字间空格。
-- `scripts/check-links.py`：管**引用**——相对路径与锚点是否还存在。
+- `assay-gates check-links`：管**引用**——相对路径与锚点是否还存在（原 `scripts/check-links.py`，见 D135）。
 
 三者互不重叠。结构问题交给通用工具，中文排版规则只有这里管，因为它们和这个项目的
 数字口径绑在一起（同一份材料会被人工逐个核对，写法不统一就是把核对成本翻倍）。

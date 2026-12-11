@@ -13,10 +13,16 @@
 当前进度：**完成 100 / 100（100%）**，待办 0，受阻 0；此刻可开工 0 项 —— 无。另 0 项卡在外部条件（无）。
 <!-- PROGRESS:END -->
 
-> 上面这行是**后端任务图**（T001–T100）的计数。前端另有 100 项任务图（W001–W100，
-> `tasks/web_task_graph.json`），当前 100 / 100，剩 0 项，进度与依赖用
-> `python3 scripts/web-task-graph.py --status` 看、明细见
-> `docs/WEB_TASK_GRAPH_100.md`。两张图分开算，别拿一行当全项目的进度。
+> 上面这块是**后端任务图**（T001–T100）的计数。前端另有 100 项任务图（W001–W100，
+> `tasks/web_task_graph.json`）：
+
+<!-- WEBPROGRESS:BEGIN 由 scripts/web-task-graph.py --sync 生成，别手改 -->
+前端进度：**完成 91 / 100**，进行中 9，待办 0；波次深度 11。未完成的 9 项 —— W034 W042 W050 W057 W058 W059 W060 W061 W070。
+<!-- WEBPROGRESS:END -->
+
+> 两块都由各自的脚本生成、逐字对齐 `tasks/*.json`，手改即红。前端明细见
+> `docs/WEB_TASK_GRAPH_100.md`，波次与依赖用 `python3 scripts/web-task-graph.py --status` 看。
+> 两张图分开算，别拿一行当全项目的进度。
 
 ## 0. 三十秒判断这里是不是你要的
 

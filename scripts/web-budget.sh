@@ -86,14 +86,17 @@ check_budget() {
 
 # CSS 产物只允许一份：这是「构建期拼接」（D119）到底跑没跑的【唯一】机器可见信号。
 #
-# 为什么不靠体积预算兜住：Trunk.toml 的 post_build hook 在 scripts/concat-css.py
+# 为什么不靠体积预算兜住：迁移前 Trunk.toml 的 post_build hook 在 scripts/concat-css.py
 # 找不到时打印「跳过」并 `exit 0`——不报错、不红。那时产物退回 67 份、首屏退回 67 个
 # 请求，而合计 gzip 只差几百字节（实测 90,318 B vs 拼接前 91,109 B），预算判定完全看不出来。
+# 钩子换成 `cargo run -p assay-gates` 后，那条静默回退已经没了（二进制编不出来就构建失败），
+# 但按条数判要留着：它还拦得住「拼了一半」和「钩子被从 Trunk.toml 里顺手删掉」——
+# 体积对这两类同样不敏感。
 # 体积能拦住「变胖」，拦不住「静默回到旧口径」——后者只能按条数判。
 check_css_count() {
   local actual="$1"
   if (( actual != 1 )); then
-    printf 'FAIL  %-12s 文件数=%s / 期望=1（拼接钩子没跑：查 crates/web/Trunk.toml 的 post_build 与 scripts/concat-css.py）\n' \
+    printf 'FAIL  %-12s 文件数=%s / 期望=1（拼接钩子没跑：查 crates/web/Trunk.toml 的 post_build 与 crates/gates/src/css.rs）\n' \
       'css-count' "$actual"
     return 1
   fi

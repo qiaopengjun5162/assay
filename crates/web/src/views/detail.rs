@@ -14,6 +14,7 @@ use crate::verify::{
 };
 use crate::views::detail_evidence;
 use crate::views::detail_explain;
+use crate::views::detail_live::LiveCheck;
 use crate::views::detail_schema::SchemaCompare;
 use crate::views::proof::Theorem;
 use crate::views::proof_links::TheoremJumps;
@@ -187,6 +188,11 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
     let proof = r.proof.clone();
     let report = r.report;
     let source = source_badge(r.declared_source.as_deref());
+    // 实时核验要问「这一批来自哪个平台」，而平台名只在批次层的 `Data::source` 上。
+    let batch_source = data.source.clone();
+    // 实时面板要印两个基准日（实时：点击当天；存证：这一批的批次日）。先克隆出来，
+    // `data` 随后会被下面那些 `move ||` 闭包拿走。
+    let batch_date = data.generated_at.clone();
 
     let report_href = r.report_path();
 
@@ -280,7 +286,11 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
             <div class=verdict_class>
                 <b>{verdict}</b>
                 {(!why.is_empty()).then(|| view! { <span>"：" {why.clone()}</span> })}
+                // 存证轨的徽标：这一段的数字都落过盘、算过哈希。它与下面实时面板的
+                // 「实时·未存证」是一对——两条轨各带各的，读者才分得清哪句能拿去复核。
+                <span class="chip ok">{verdict::STORED_BADGE}</span>
                 <span class="verdict-scope">{verdict::SCOPE_NOTE}</span>
+                <p class="hint">{verdict::STORED_NOTE}</p>
                 <p class="verify">
                     <button class="btn btn-primary" on:click=move |_| scroll_to_evidence()>{verdict::EVIDENCE_ACTION}</button>
                     <ShareLinkButton />
@@ -290,6 +300,8 @@ pub(crate) fn detail_view(data: Data, id: &str, route: RwSignal<Route>) -> impl 
                     })}
                 </p>
             </div>
+            // 实时核验挂在结论段里（不新开第八段）：首屏就该能回答「现在还一样吗」。
+            <LiveCheck row=r.clone() batch_source=batch_source captured_at=batch_date />
         </section>
 
         // ② 六维。结论的「为什么」在这里，五张有依据的卡各自带一条核对入口：
@@ -1072,6 +1084,43 @@ mod layout_tests {
         }
         // 落点必须可聚焦，否则跳过去焦点还留在原处。
         assert_eq!(out.matches("tabindex=\"-1\"").count(), Section::ALL.len());
+    }
+
+    /// 双轨标注：存证那一段带「已存证·可复核」，实时那一块带「实时·未存证」。
+    ///
+    /// 断的是两枚徽标同页、且都落在结论段里：只印实时那枚，读者会把整页都当成
+    /// 「现场算的」，于是不再去点证据；只印存证那枚，实时面板的结论会被当凭据引。
+    /// 实时面板要 `Data::source` 认得出来才渲染得出按钮与徽标，所以这里自己造
+    /// `Data`——`html_of` 用的是 `Data::default()`，源是空的，面板只会印「不可用」。
+    #[test]
+    fn both_tracks_carry_their_own_badge() {
+        use crate::ui::copy::live as live_text;
+        let _ = leptos::task::Executor::init_local_custom_executor(DropExecutor);
+        let out = Owner::new().with(|| {
+            let data = Data {
+                generated_at: "2026-11-14".to_string(),
+                source: Some("浙江省 公共数据开放平台".to_string()),
+                datasets: vec![row()],
+                ..Data::default()
+            };
+            let route = RwSignal::new(Route::Detail("a+b/c=".to_string()));
+            detail_view(data, "a+b/c=", route).into_any().to_html()
+        });
+        let at = |id: &str| out.find(&format!("id=\"{id}\"")).unwrap_or(0);
+        let block = &out[at("d-verdict")..at("d-dims")];
+        assert!(
+            block.contains(verdict::STORED_BADGE),
+            "存证轨缺徽标：{block}"
+        );
+        assert!(
+            block.contains(verdict::STORED_NOTE),
+            "存证轨缺「凭什么可复核」：{block}"
+        );
+        assert!(block.contains(live_text::BADGE), "实时轨缺徽标：{block}");
+        assert!(
+            block.contains(live_text::TRACK_NOTE),
+            "实时轨缺与存证轨的对照：{block}"
+        );
     }
 
     /// 五张有依据的维度卡各带一条核对入口，准确性那一张不带。

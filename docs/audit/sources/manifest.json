@@ -1,0 +1,259 @@
+{
+  "schema": "assay-audit-sources-manifest/v1",
+  "generatedAt": "2026-12-10T12:43:21Z",
+  "entries": [
+    {
+      "url": "http://ifopendata.cn/static/report/%E6%95%B0%E6%9E%97c_2026.pdf",
+      "snapshot": "snapshots/f16faa9698db43bb.pdf",
+      "status": 200,
+      "contentType": "application/pdf",
+      "bytes": 2879450,
+      "sha256": "415237e80203af4baaa46419439b8d8b2e6c7eb35834e3f76f418ac9620d3187",
+      "fetchedAt": "2026-12-10T12:43:13Z"
+    },
+    {
+      "url": "http://ifopendata.cn/static/report/%E6%95%B0%E6%9E%97p_2026.pdf",
+      "snapshot": "snapshots/52cc39792a8e5280.pdf",
+      "status": 200,
+      "contentType": "application/pdf",
+      "bytes": 2266929,
+      "sha256": "f7e9f15345a79489b10b334b8165cbc1bf1ab598f54dbe653152a715e7df5a1a",
+      "fetchedAt": "2026-12-10T12:43:19Z"
+    },
+    {
+      "url": "https://data.sh.gov.cn/assets/data/%E4%B8%8A%E6%B5%B7%E5%B8%82%E5%85%AC%E5%85%B1%E6%95%B0%E6%8D%AE%E5%BC%80%E6%94%BE%E5%B9%B3%E5%8F%B0%E6%93%8D%E4%BD%9C%E6%8C%87%E5%8D%9720250527V3.0.0.pdf",
+      "snapshot": "snapshots/c93f8927e71a1372.pdf",
+      "status": 200,
+      "contentType": "application/pdf",
+      "bytes": 10762022,
+      "sha256": "2edb1bd38c19f73e6f8e3db1958db7c99ebc33d0314514361103891013ef342f",
+      "fetchedAt": "2026-12-10T12:43:21Z"
+    },
+    {
+      "url": "https://data.sh.gov.cn/assets/data/%E6%8E%A5%E5%8F%A3%E8%B0%83%E7%94%A8%E6%8C%87%E5%8D%97V2025.pdf",
+      "snapshot": "snapshots/8dd832c830517852.pdf",
+      "status": 200,
+      "contentType": "application/pdf",
+      "bytes": 871833,
+      "sha256": "21096c94e83ba0861440e1f0abd20e8d7a5d695fb6d217a61174eb97df700e85",
+      "fetchedAt": "2026-12-10T12:43:21Z"
+    },
+    {
+      "url": "https://www.ce.cn/cysc/newmain/yc/jsxw/202507/t20250717_2411538.shtml",
+      "snapshot": "snapshots/3ff6e360d905a931.html",
+      "status": 200,
+      "contentType": "text/html",
+      "bytes": 22681,
+      "sha256": "cac4e19b1caa460152ebb83eb62879bf4087bc5de73554be57d38977627400ca",
+      "fetchedAt": "2026-12-10T12:43:07Z"
+    },
+    {
+      "url": "https://www.gov.cn/zhengce//202411/content_6989064.htm",
+      "snapshot": "snapshots/ba3c48f0610d8a04.html",
+      "status": 200,
+      "contentType": "text/html",
+      "bytes": 28005,
+      "sha256": "37256fd7fb7d843745f9931736def0ddaa0e9631d5b599db13f3cbb7ccad4032",
+      "fetchedAt": "2026-12-10T12:43:07Z"
+    },
+    {
+      "url": "https://www.gov.cn/zhengce/zhengceku/202411/P020250105293637969784.pdf",
+      "snapshot": "snapshots/f3dce0727e6dd1d3.pdf",
+      "status": 200,
+      "contentType": "application/pdf",
+      "bytes": 526321,
+      "sha256": "bec6050e6e604f76935461b06a890001abe97ed7ba4359563c988e74e071d654",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/swdt/mtsy/0717/20250717195900434310206_pc.html",
+      "snapshot": "snapshots/fdc17b355252bead.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 5138,
+      "sha256": "ede3af2a1cde65620ef1c701b1cc3f17e7c5a6c3181696ed3a0af3ac359bab88",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/swdt/mtsy/1125/20241125094617793258063_pc.html",
+      "snapshot": "snapshots/c1f89f8c72ed3a50.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 11733,
+      "sha256": "c2f08920579d66aac9d78b75eec75e1ccbbe3c4b8d88cae58c2d8879a45bae12",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/swdt/mtsy/1125/20241125094900216201523_pc.html",
+      "snapshot": "snapshots/086a6b3a3bbea26b.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 4996,
+      "sha256": "6197ecf42d9cfba0baa3fb1ebf648bbb970d76de9baf31e1faeb4cdbee700b68",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzg/1103/20251103193423466344130_pc.html",
+      "snapshot": "snapshots/38bdc28c16770174.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 6490,
+      "sha256": "c05d61ba40733197e46954ced8723a24684ec8de0104be8989c1d4c87429df63",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0113/20260113101740585471283_pc.html",
+      "snapshot": "snapshots/b65a008f16b0e1d9.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 11595,
+      "sha256": "15ab67a1918cc399f13915dc245f101bb90834f943edc2162d906dbecbe9ff91",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0115/20260115170341659736314_pc.html",
+      "snapshot": "snapshots/c5194c4d38f4bb17.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10874,
+      "sha256": "b3597f9f6a429b5b90d753434e1facd931761e06e158da21d06b269b740027d9",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0119/20260119090956496597471_pc.html",
+      "snapshot": "snapshots/77faffaf3e739781.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 12507,
+      "sha256": "76a47556cf8b96d49fec35dd525238251ac410bc25013425722154d41e0c94a0",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0120/20260120173512028965424_pc.html",
+      "snapshot": "snapshots/deb07bdc61097d3f.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 11448,
+      "sha256": "1bcb73d04694c9cf840546b95736c926035220c5588c6cf9c4447c17a9622c6f",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0122/20260122184841288955353_pc.html",
+      "snapshot": "snapshots/fa509f7bcb23c868.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10762,
+      "sha256": "3249575794eab66ad7a8bc68e6a2ee8b1aba7a8704a3556922ad94a8ee96a6db",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0123/20260123211347316394985_pc.html",
+      "snapshot": "snapshots/3f158794bea9d597.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10622,
+      "sha256": "ccde6aca0c6511d6b4d0390849b46fa3c8ce16218342bcdd52ab8c03a19f908c",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/0830/20240830193007408340601_pc.html",
+      "snapshot": "snapshots/e47863a312621be8.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10887,
+      "sha256": "8ef3fdfb6b4582321833677deceb5488a32cd7f55345cb73050217940e364f97",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/1111/20251111202015026919665_pc.html",
+      "snapshot": "snapshots/d6d02fe749def024.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 12234,
+      "sha256": "bf0d1984e611afefc1444df50aaef637b702cf6c6ed6a11cdafd2c4cce3db67a",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/1113/20251113163353833059710_pc.html",
+      "snapshot": "snapshots/e2e9ded5fd345e15.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 11167,
+      "sha256": "b8da8fc39dc4f93d7b82755155f4038d43573a806333c58d0d7fc6e866985cd9",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/1114/20251114164509713862344_pc.html",
+      "snapshot": "snapshots/e8410f1076c428f3.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10783,
+      "sha256": "fc51a718362158e582847e0f88568b1e497684e65971380adf8e84ed19b60610",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/1118/20251118112749884990482_pc.html",
+      "snapshot": "snapshots/cdef51ac237f552c.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10517,
+      "sha256": "3302941433101c274f2c01027c0225e3868b4db5445cda749f7f5a39ca1c11cb",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/1119/20251119142834994996513_pc.html",
+      "snapshot": "snapshots/2365c61536196be0.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 11404,
+      "sha256": "42f59c880426e78c89b3c59bc9ed7c45f38c3f8a9e26422d697afd4b791a7fef",
+      "fetchedAt": "2026-12-10T12:43:08Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/sjzy/1120/20251120145615308479478_pc.html",
+      "snapshot": "snapshots/a8140b5bec81d8d2.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 11187,
+      "sha256": "07e35152f87793d31f51fb667067d73968dd4e10910c3cfd7c1c2521a4e67b99",
+      "fetchedAt": "2026-12-10T12:43:09Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/ywpd/szkjyjcss/1126/20251126150948216723826_pc.html",
+      "snapshot": "snapshots/2f58fed70c6aa0bf.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 8411,
+      "sha256": "bbccfeddf767bf7a3853eccd10cc03063fa520cea4f82b4cc852c803cd225b09",
+      "fetchedAt": "2026-12-10T12:43:09Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/zwgk/tzgg/0613/20250613202723101895576_pc.html",
+      "snapshot": "snapshots/8fc5fda55b630a4f.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 10572,
+      "sha256": "d241823c23574452dfafe9f22b0c13d4d25f5deb9e8a6ff49da3a86460d59c61",
+      "fetchedAt": "2026-12-10T12:43:09Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/zwgk/tzgg/0716/20250716205501357780564_pc.html",
+      "snapshot": "snapshots/073252eef969d36f.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 7267,
+      "sha256": "6097b961680010f61bd5df4b361d5cbc2fe0bc57566cccbe1d345e356defc66c",
+      "fetchedAt": "2026-12-10T12:43:09Z"
+    },
+    {
+      "url": "https://www.nda.gov.cn/sjj/zwgk/zjjd/1206/20241206152818928349710_pc.html",
+      "snapshot": "snapshots/6d7c7fc62cd08cc8.html",
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "bytes": 13527,
+      "sha256": "a5d84af4e64596a6e3ba17f76e727c253d0945ef5cf56ce767c6591113083350",
+      "fetchedAt": "2026-12-10T12:43:09Z"
+    }
+  ],
+  "digest": "92b08e98f38902d7f3d78c5828f0b4b8607c28041072c948d6755aa9385b92c8"
+}

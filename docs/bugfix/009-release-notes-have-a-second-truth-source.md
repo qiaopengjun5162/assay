@@ -78,3 +78,37 @@ $ ./scripts/check-release-pr.sh 387 | tail -4
 - 同步后的线上终检：`bash scripts/verify-live.sh` 四步全 OK，线上 `data.json`
   SHA-256 `b2126c98…` == 仓库冻结版（直连会在 672 KB 处超时，必须带代理；
   无代理报的是「取不到」，属环境不属判据）。
+
+## 2026-12-09 复测：上面的根因第 1 条站不住，机制未定
+
+v0.2.28 走了同一条路（发版 PR 合主干 → 改 `CHANGELOG.md` → 同步 main → release-please 建 draft），
+量到的结论相反：
+
+| 量 | 实测 |
+|---|---|
+| 发版提交 `f311f72d` 上 0.2.28 段 | 4 条，含重复的 `6422d4b`，**无** `check-headline` |
+| `main` 顶端 `818ac0b2` 上同一段 | 4 条，已去重，**含**手写补记的 `check-headline` |
+| draft `v0.2.28` 正文 | 与 `main` 顶端那段逐字一致，只差一个行尾空行 |
+
+关键在于那条 `check-headline`：draft 里写的是
+`**gates:** 新增 check-headline —— 对外文档的头条数必须等于当前产物实测 ([#394]) ([e0b4c30])`，
+而 #394 的提交与 PR 标题逐字是「`chore(gates): 新增 check-headline 机核对外文档头条数，并修掉它抓出的错数`」——
+**两个句子不一样**，前者只存在于我手写进 `CHANGELOG.md` 的文本里。按本文第 30 行
+「用 commits 算出的 notes」，那句话根本不该长那样。
+
+而本次又把 v0.2.27 那侧重量：`git show 9ca42bd0:CHANGELOG.md` 的 0.2.27 段实测 **3 条**，
+draft 是 246 条——**又与「读 `main` 顶端」矛盾**。两个版本两个方向，本文不能再声称知道它读哪一份。
+
+能站住的是那句改写后的结论：**release 正文来源不单一、机制未定**；因此第 44 行「不动 release-please 配置」
+的处置不变——根治手段从来不是相信机器人算得对，而是**点火前逐字核对**。
+本文第 30 行「不读 `CHANGELOG.md`」当作已否定的旧推断读，不要据此安排修法。
+
+## 复测换掉一条判据（比机制有用）
+
+`RELEASE_CHECKLIST.md` 2.1 节原本让「比条目数」。0.2.28 就是个反例：去重前后都是 **4 条**
+（删一条重复 `product` 的同时补进一条 `check-headline`），**只比数会假绿**。
+已改成 `diff /tmp/sec.md /tmp/draft.md`（尾部多一个空行可接受），
+`docs/bugfix/README.md` 索引表第 42 行同步改了。
+
+不受影响的结论仍成立：tag 不前移就会反复开假发版 PR——本次 `#400 release 0.2.29` 又是同一形状
+（53 条早在 0.2.26 发过），已带 `check-release-pr.sh` 输出关掉；`v0.2.28` 于 05:19Z 发布，锚点前移。

@@ -155,7 +155,7 @@ pub(crate) fn print_checks(
         );
     }
     println!();
-    println!("权重 0 = 只做标注、不影响排序；阈值与权重全部在 crates/core/src/checks.rs，");
+    println!("权重 0 = 只做标注、不影响排序；阈值与权重全部在 crates/judge/src/checks.rs，");
     println!("改那里就是改结论，站点上的清单与这里同源。");
     println!("规则集只挑检查项子集，不改阈值；default 与线上默认同源。");
     Ok(())

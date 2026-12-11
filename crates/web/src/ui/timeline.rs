@@ -24,6 +24,7 @@
 use crate::format::num::fmt_num;
 use crate::ui::copy::timeline as text;
 use crate::ui::copy_button::CopyButton;
+use assay_judge::util::days_from_civil;
 use leptos::either::Either;
 use leptos::prelude::*;
 
@@ -583,21 +584,6 @@ fn leap(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
-/// 公历 → 纪元日（Hinnant）。
-///
-/// 前端刻意不依赖 core（core 带 ureq/rustls，进 wasm 不值当），与
-/// `core::util::days_from_civil` 同一个算法。`check-invariants` 的 `unique` 钉的是
-/// core 里那一行原文（`+ d - 1`），这里写成 `(d - 1)` 才不会被判成第二份实现。
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + (d - 1);
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 // 接线：组件由 `views/detail_evidence.rs` 调用，纯函数与常量有一部分只有单测在用。
 // 编译期引用一遍，让 clippy 知道它们不是死代码，又不加 `allow(dead_code)`。
 #[cfg(not(test))]
@@ -848,6 +834,29 @@ mod tests {
             days_from_civil(2026, 11, 18) * 86_400 + 14 * 3600 + 33 * 60 + 46 - 8 * 3600
         );
         assert_eq!(days_from_civil(1970, 1, 1), 0);
+    }
+
+    /// 接线：时间戳解析走的是判定库那一份公历算法（不变量 14：只有一处实现）。
+    /// 闰年与世纪边界往返一次——谁再在这里写一份本地副本，这里会先红。
+    #[test]
+    fn stamp_epoch_round_trips_through_judge_calendar() {
+        for (y, mo, d) in [
+            (1970, 1, 1),
+            (1900, 3, 1),
+            (2000, 2, 29),
+            (2024, 2, 29),
+            (2026, 12, 10),
+            (2100, 3, 1),
+        ] {
+            let stamp = format!("{y:04}-{mo:02}-{d:02}T00:00:00Z");
+            let epoch = Stamp::parse(&stamp).epoch().expect("合法时间戳");
+            assert_eq!(epoch, days_from_civil(y, mo, d) * 86_400, "{stamp}");
+            assert_eq!(
+                assay_judge::util::civil_from_days(epoch.div_euclid(86_400)),
+                (y, mo, d),
+                "{stamp} 往返后不是同一天"
+            );
+        }
     }
 
     /// 验收点：哈希能一键复制（按钮 + 可读名称），每一环键盘可达且有可读名称。

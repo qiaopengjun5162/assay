@@ -3,6 +3,30 @@
 本项目所有值得记录的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，
 版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.29](https://github.com/qiaopengjun5162/assay/compare/v0.2.28...v0.2.29) (2026-12-11)
+
+
+### Features
+
+* **gates:** 政策来源凭据门禁，四篇一手实测笔记随快照落盘 ([#408](https://github.com/qiaopengjun5162/assay/issues/408)) ([aabdf86](https://github.com/qiaopengjun5162/assay/commit/aabdf864c80b0698d8d385c1d25d02d645ccb9d5))
+
+
+### Bug Fixes
+
+* **core:** 本地文件源的「缺 updateTime」不再归因成目录接口降级 ([#416](https://github.com/qiaopengjun5162/assay/issues/416)) ([5492ab9](https://github.com/qiaopengjun5162/assay/commit/5492ab939d83e8283d48d5e05cb68b369160f817))
+
+
+### Refactoring
+
+* **gates:** 两道前端边界门禁从 python 搬进 crates/gates ([#405](https://github.com/qiaopengjun5162/assay/issues/405)) ([5488f74](https://github.com/qiaopengjun5162/assay/commit/5488f743cd51fbc137860016a9f34bf17f854ac5))
+* **gates:** 两道文档门禁从 python 搬进 crates/gates，文本语义收拢成 pyscan ([#409](https://github.com/qiaopengjun5162/assay/issues/409)) ([5dc3b72](https://github.com/qiaopengjun5162/assay/commit/5dc3b725c398cfad7054fa748588af9db2733b99))
+* **gates:** 代理白名单对账从 python 搬进 crates/gates ([#407](https://github.com/qiaopengjun5162/assay/issues/407)) ([cc4d0ec](https://github.com/qiaopengjun5162/assay/commit/cc4d0ecae94f85fb5b940106a48659c67e790b25))
+* **gates:** 把 trunk 的 post_build 钩子从 python3 搬进 crates/gates ([#404](https://github.com/qiaopengjun5162/assay/issues/404)) ([0fc6290](https://github.com/qiaopengjun5162/assay/commit/0fc62901c277b361630a051eaf755ab26d688f71))
+* **gates:** 术语门禁从 python 搬进 crates/gates/src/terms.rs ([#412](https://github.com/qiaopengjun5162/assay/issues/412)) ([0e67d7a](https://github.com/qiaopengjun5162/assay/commit/0e67d7a59e9f9d522618a023ffba5b0a78912d1d))
+* **gates:** 架构边界门禁从 python 搬进 crates/gates ([#406](https://github.com/qiaopengjun5162/assay/issues/406)) ([4b3155d](https://github.com/qiaopengjun5162/assay/commit/4b3155d88b77133b77dab5a39e00d0f83c7e5404))
+* **gates:** 死链门禁从 python 搬进 crates/gates/src/links.rs ([#415](https://github.com/qiaopengjun5162/assay/issues/415)) ([dd1face](https://github.com/qiaopengjun5162/assay/commit/dd1face6899df9c4662063aa5af5f8fe33b89edd))
+* **judge:** 拆出 assay-judge 纯判定 crate，并接上浏览器实时核验 ([#402](https://github.com/qiaopengjun5162/assay/issues/402)) ([ca89445](https://github.com/qiaopengjun5162/assay/commit/ca8944556a361941df554e7c8cf187f2b6bd6fbb))
+
 ## [0.2.28](https://github.com/qiaopengjun5162/assay/compare/v0.2.27...v0.2.28) (2026-12-09)
 
 

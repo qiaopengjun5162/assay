@@ -2,7 +2,7 @@
 
 > 来源：<https://data.sh.gov.cn/view/developer-center/index.html>（开发者中心）、
 > <https://data.sh.gov.cn/view/data-resource/index.html>（数据资源）、
-> <https://data.sh.gov.cn/view/detail/index.html>（详情页，实测 13 条：接口 9 条、产品 4 条）。主办单位：上海市数据局。
+> <https://data.sh.gov.cn/view/detail/index.html>（详情页，实测 13 条：接口 9 条、产品 4 条；2026-12-11 另复核 2 条产品）。主办单位：上海市数据局。
 >
 > 指南原文：<https://data.sh.gov.cn/assets/data/%E4%B8%8A%E6%B5%B7%E5%B8%82%E5%85%AC%E5%85%B1%E6%95%B0%E6%8D%AE%E5%BC%80%E6%94%BE%E5%B9%B3%E5%8F%B0%E6%93%8D%E4%BD%9C%E6%8C%87%E5%8D%9720250527V3.0.0.pdf>
 > （《上海市公共数据开放平台操作指南》V3.0.0：66 页、A4、PDF 1.7、CreationDate 2025-05-27、
@@ -32,6 +32,10 @@
 > 逐条打开详情页取的值。平台数据在涨：同一批口径下 10,765 → 10,768、无条件开放
 > 5,669 → 5,672、数据接口 6,488 → 6,491、教育科技 794 → 796、文化休闲 547 → 548。
 > **引用数字必须带时点。**
+>
+> 2026-12-11 复核（第四节、第五节末的小节）：目录层换两种 `sort` 各扫一遍，`totalCount` 恒
+> **10,764**；详情层另取 2 条产品。复核**改掉了第四节「`datasetId` 42.9% 为空」那句**（别再引
+> 6,147），并发现**逐页扫会重复也会漏条**——单次全量扫不是全集。
 
 ## 一、一句话
 
@@ -139,7 +143,14 @@ body 是 JSON 字符串、却要用 form 的 Content-Type——页面自己的 `
 
 - **`pageSize` 被硬限为 10**：50 / 100 / 200 / 500 / 1000 / 5000 全部返回 10 条、字节数与
   `pageSize=10` 完全相同。**全量 10,768 条要 1,077 次请求。**
-- **翻页正常**：`pageNum=1077` 返回 8 条（最后一页），`1078` 越界返回 `content: []` 且 `code=200`。
+- **翻页正常，但并列值上顺序不稳定**：`pageNum=1077` 返回 8 条（最后一页），`1078` 越界返回
+  `content: []` 且 `code=200`。**同一条会出现在相邻两页，另一条会被跳过**——
+  2026-12-11 实测 `openDate:asc` 扫 10,764 行、去重后 **10,762**（`AC5002015039` 在第 14/15 页、
+  `AC5002015025` 在第 16/17 页各出现两次，两行除页号外逐字段相同）；换 `updateDate:asc`
+  再扫一遍同样 10,764 行、去重后 **10,759**；两次的**并集才等于 `totalCount` 10,764**
+  （第一次独有 5 条、第二次独有 2 条）。机制是 `openDate` 大量并列（同一 epoch 几十条），
+  并列内顺序每次请求都可能不同。**接这个源不能假设一次全量扫就是全集**：
+  要么取多次扫描的并集，要么按 `datasetId` 逐条补。
 - **`sort` 只认 `<字段>:<asc|desc>`**：`openDate:desc` / `openDate:asc` / `updateDate:desc` /
   `updateDate:asc` 都可用；写不存在的字段或不带冒号（`openDate:descending`）→
   **`{"code":200,"data":null}`（24 字节），不报错、静默返回空**。
@@ -153,20 +164,37 @@ body 是 JSON 字符串、却要用 form 的 Content-Type——页面自己的 `
   - 越界一页（`pageNum=1078`）→ `data.content: []`，`totalCount` 仍是 10,768；
   - 关键词 0 命中（含关键词与 `openResType` 组合）→ `data.content: null` + `totalCount=0`；
   - `isHighQuality=1` → `{"code":200,"data":null}`。
-- **`datasetCode` / `datasetId` 有 42.9% 是空串**：4,621 条空、6,147 条非空（不同值 6,148）。
-  空的那批全是旧数据（空批 `updateDate` 最早 2021-12-24，非空最早 2025-04-29），
-  **构造不出 `/zq/api/data_set/{datasetId}/`**——详情层最多只能覆盖非空那 6,147 条。
+- **`datasetCode` 有 42.9% 是空串，`datasetId` 恒非空**（2026-12-11 全量 10,764 行，程序判定）：
+  `datasetCode` 空 4,621 / 非空 6,143；`datasetId` 空 **0** / 非空 10,764；两者都非空的 6,143 行
+  **逐条相等**（不等 0 行），`datasetId` 非空而 `datasetCode` 空 4,621 行。
+  **详情层覆盖率是 100%**：`AA4002016032` 正是 `datasetCode` 为空的那批，
+  `/zq/api/data_set/AA4002016032/` 照样 200（2,695 字节）。
+  （2026-12-10 那版写的是「`datasetCode` / `datasetId` 有 42.9% 是空串……详情层最多只能覆盖
+  非空那 6,147 条」——空的那批 4,621 一字不差，错的是「哪个字段空」与由此推出的覆盖率。）
+  空的那批全是旧数据（2026-12-10 实测：空批 `updateDate` 最早 2021-12-24，非空最早 2025-04-29）。
 - **`previewCount` 会漂**：两集交集 1,430 条里有 4 条不同。它是浏览量（第五节），不是稳定字段。
 - **未知键被静默忽略**：请求体里加 `companyFlag=1` / `companyFlag=0`，`totalCount` 都是 10,768；
   `openResUseType=无条件开放` 同样不筛。**不能靠「传了没报错」判某个键有效。**
+- **`companyFlag` 同时是行字段**（请求体里传它不筛，见上一条）：全量 10,764 行里 `0` → 10,707 行、
+  `1` → **57 行**（`0` 的 `orgName` 前八全是区政府）。`1` 也**不等于「企业资源」**——57 行里含
+  **上海图书馆 5 行**（事业单位）、上海随申行智慧交通科技 20、上海库帕思科技 12、
+  中国电信上海分公司 9、上海数据集团 6、中国移动上海 1、中国联合网络通信上海 1、
+  智元创新(上海)科技 1，以及两条联名（库帕思 + 松应、飞来飞去 + 上海戏剧学院）。
+  这 57 行里无条件开放 53 / 有条件开放 4，数据产品 53 / 数据接口 4。
 - **`openResType` 只认两个值**：数据接口 / 数据产品；`数据应用` / `应用` / `数据资源` 都是
   `totalCount=0` + `content: null`。
 - **`filter-box`（POST）按当前筛选返回 `dataarea` / `datatype` / `opentype` 三个 facet**，
   口径与 `es-search` 不同（第三节）。它由页面驱动，`sort` 传空串。
 
-每条资源带：名称、类型、领域、开放属性、描述（`openListAbstract`）、**数据来源部门**、
-浏览 / 下载 / 调用次数、格式（`resFileTypes`）、更新时间（`updateDate`，秒级 epoch）、
-**`fieldList`（字段名 + `fieldId`）**、`dataResources`（资源文件清单）。
+每条资源带 **35 个键**：名称、类型、领域、开放属性、描述（`openListAbstract`）、
+**数据来源部门**、浏览 / 下载 / 调用次数、格式（`resFileTypes`）、更新时间（`updateDate`，
+秒级 epoch）、**`fieldList`（字段名 + `fieldId`）**、`dataResources`（资源文件清单）；此外还有
+`appScenarios`、`companyFlag`、`couThemeCls`、`createDate`、`dataLabel`、`dataSourceOrgId`、
+`datasetCode`、`datasetId`、`datasetOrderName`、`deptThemeCls`、`generalScore`、`hasMap`、
+`isHighQuality`、`keyword`、`openDate`、`openRate`、`openResUseType`、`orgId`、`orgPriority`、
+`status`、`tableToFileStatus`。
+`datasetId` 的形态（2026-12-11 全量）：`O+数字` 6,145、纯数字 3,747、`AA+数字` 108、
+32 位十六进制 60、其余 704 行是 `AC5002…` / `AH1002…` / `AQ2002…` 这类短前缀（702 种取值）。
 
 ## 五、详情与样例行：curl 进不去，浏览器三件套都拿得到
 
@@ -199,7 +227,7 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
 | 资源 | 样例在哪 | 实测 |
 |---|---|---|
 | 数据接口（`open_res_type=2`） | 详情接口的 `sample_data`（JSON 字符串） | 9 条里 8 条有，**行数 10 / 12 / 16 / 20 不固定**；1 条（`8915`）`total_rows=0`、`total_size='-'`、无样例 |
-| 数据产品且 `senior_preview='1'` | `data_set_senior_preview` | 200，`{columns, index: [0..10], data: 11 行}` |
+| 数据产品且 `senior_preview='1'` | `data_set_senior_preview` | 200，`{columns, index, data, count}`；行数不固定（实测 11 行，以及 4 行含表头即 3 行数据） |
 | `senior_preview='0'`（文件型产品、接口） | 无 | 该接口返 **400「该资源不存在!」**；`res_url` 写「通过实名认证并登录状态下才可查看」 |
 
 `senior_preview` 请求**发不发由 URL 的 `type` 参数决定，不由资源决定**：`type=cp` 发
@@ -214,10 +242,16 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
 | `8591` 虹口区医院信息 | 序号 / 名称 / 类别 / 医疗机构 / 地址 | 集合一致（5/5） | `columns` |
 | `O1928138412025016` 徐汇区历史积水表 | 5 列，含 `1-30年一遇2-50年一遇3-100年一遇` | 集合一致（5/5） | `columns` |
 | `5682` 义务教育招生咨询 | `2021年上海市义务教育阶段入学报名服务信息` + `Unnamed: 1` 到 `Unnamed: 5` | **交集 0/6** | **`data[0]`**（与 `open_list_fields` 集合完全一致） |
+| `AA4002016032` 上海第二工业大学图书资源信息 | `上海第二工业大学图书资源信息` + `Unnamed: 1` / `Unnamed: 2` | **交集 0/5** | **`data[0]`**（`序号` / `数据项` / `" 值（2020）"`，**表头单元格带前导空格**） |
 
 第三条是 pandas 未指定 header 的产物：标题行被当成列名，其余列叫 `Unnamed: N`，真表头在
 `data[0]`，**实际数据只有 10 行**。**表头一致性判定必须用 `data[0]` 与 `open_list_fields`
 交叉，不能信 `columns`。**
+
+第四条是**转置表**：`data[0]` 的三列是「序号 / 数据项 / 值」，`open_list_fields` 的 5 个字段名
+（`报刊数量` / `电子文献资源数量` / `图书册数` / `生均图书册数` / `去年图书流通率`）出现在**数据
+单元格里**而不是表头里，**只有 3 行数据**（`count=4` 含表头行），5 个字段里只出现 3 个。
+**这条按列名比必然判「不一致」，而它其实是一致的**——表头一致性判定在这里失效。
 
 徐汇区那条的 55 个样例单元格里 **34 个是纯星号**（脱敏），对空值率与一致性判定没有信息量。
 
@@ -229,6 +263,9 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
   `field_desc` 与 `field_name` 在政府资源上**全是复制**（5/5、14/14、21/21、2/2）；
   只有企业资源是英文 `field_name`（remark / title / category / url）配中文 `field_desc`
   （评论 / 标题 / 发布时间 / 网址）。
+  2026-12-11 另见**第三种形状：整列 `null`**（`AA4002016032` 5/5，`field_length` 也全 `null`），
+  而 `companyFlag=1` 的 `O6411220982026004`（上海图书馆）仍是 6/6 复制——**「企业资源才不是复制」
+  这条推论不成立**，`companyFlag` 与字段说明的写法没有对应关系。
 - **`api[].output_param`** = `{中文名称, 英文名称, 定义说明, 数据类型, 数据长度}`。
   数据类型 100% 是「字符型」、长度 100% 是 `100`——**模板占位**，与 `open_list_fields` 的
   真实长度互相矛盾。接口资源 `api` 恒有 2 项（`url_type` = XML 与 JSON）。
@@ -254,6 +291,38 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
 字段描述与接口样本文档是平台自己的检索维度，也就是说它们存在、且被索引；我们拿不到是因为
 `/zq/` 在瑞数后面（过挑战靠浏览器，**不需要登录**）。
 
+### 2026-12-11 复核的两条（产品）
+
+用 `type=cp` 打开，两条都发出 7 个请求、详情接口都是 200（curl 仍是 412）：
+
+| | `AA4002016032` | `O6411220982026004` |
+|---|---|---|
+| 标题 | 上海第二工业大学图书资源信息（上海市教育委员会） | 上海图书馆用户与借阅数据（上海图书馆） |
+| `dataset_code` | **`''`（空）** | `= dataset_id` |
+| 开放属性 | 无条件开放，`level=A0+B0+C0` | **有条件开放**，`level=A1+B1+C1` |
+| 样例行 | `senior_preview='1'` → 200 / 232 字节，**只有 3 行数据** | `senior_preview='0'` → **400「该资源不存在!」** |
+| 规模 | `total_rows=10` / `total_size='10 KB'` | **`total_rows=0` 但 `total_size='133 MB'`** |
+| 文件 | `docType` 2 项，`file_type` 是 `csv,json,rdf,xlsx,xml` 数组，`file_row=5` | 单项 **`rar`**，`file_row=0` |
+| 字段定义 | 5 项，`field_desc` / `field_length` 全 `null` | 6 项，`field_desc` = `field_name` 复制 |
+| `sample_data` | `''`（空串） | `None` |
+| `res_url` | 通过实名认证并登录状态下才可查看 | 申请通过后在登录状态下才可查看 |
+| 其它 | `reason='数据为B类单位高校数据，后续数据不再更新。'`、`open_list=701`、`is_typical=True` | `reason='静态数据'`、`open_list=23875`、`is_typical=True`、`open_condition` 是一长串使用条件（含「不得用于挖掘个人敏感信息」） |
+
+三条新证据：
+
+- **`total_rows=0` 不等于「没有数据」**：`O6411220982026004` 写 0 行却有 133 MB，且只有 `rar`
+  一种格式、没有标准化附件（第十一节说标准化附件会自动生成 csv / xls / json / xml / rdf）。
+  第五节那条 `8915`（`total_rows=0`、`total_size='-'`）是另一种形状，**两种都得认**。
+- **目录层与详情层的 `dataLabel` 会分叉**：目录层 `dataLabel=''`，详情层 `data_label='其他'`；
+  而 `AA4002016032` 两侧一致（`SODA2022,教育,SODA2023`）。
+- **第九节那两行 `datasetName` 计数本轮复算逐字对上**（前导 8 / 尾随 26 / 中间含空格 38），
+  只是「汉字夹空格」这个说法偏宽：38 条里两侧都是汉字的只有 1 条，其余是汉字与数字 / 括号
+  之间的空格。`dataDomain` / `openResType` / `openType` / `orgName` / `resFileTypes` 仍是
+  0 条带空白（程序判定，用 `ascii()` 转义后判，不看终端渲染）。
+
+复核方式与 2026-12-10 那批相同（第十四节的 CDP 三步）。两条的打开参数：
+`AA4002016032`（`type=cp`、`companyFlag=0`）、`O6411220982026004`（`type=cp`、`companyFlag=1`）。
+
 ## 六、响应会被随机截断（接源时的硬约束）
 
 `es-search` 用 `Transfer-Encoding: chunked`、**没有 `Content-Length`**，大响应会随机断在中途：
@@ -278,7 +347,7 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
 | 声称周期已逾期 | **够**（`openRate` + `updateDate`） | — | |
 | 无列清单 | **够**（`fieldList` 给字段名） | **够**（`open_list_fields` 给类型 / 长度 / 说明） | `fieldList` 空只有 19 条 |
 | 停更词表 | **够**（`status` / `openRate`） | — | `status` 全为「已发布」 |
-| 字段一致性（表头 vs 样例） | **不够** | **够，但表头要用 `data[0]`** | `senior_preview.columns` 可能是 pandas 假表头（`Unnamed: N`）；接口侧对齐要走 `output_param` 的 `英文名称` |
+| 字段一致性（表头 vs 样例） | **不够** | **够，但表头要用 `data[0]`** | `senior_preview.columns` 可能是 pandas 假表头（`Unnamed: N`）；接口侧对齐要走 `output_param` 的 `英文名称`；**转置表（字段名在数据单元格里）按列名比不出来**，见第五节末 |
 | 空值率 | **不够** | **够，但占位值要算空** | 样例里有字符串 `"null"`（7 处 / 16 处）与 `"-"`，只认空串会低估 |
 | 样例覆盖率 | **不够** | **不够** | `previewCount` 已确认是浏览量，`total_rows` 才是记录数；覆盖率仍无代理 |
 | 类型一致性 | **不够** | **不够** | `open_list_fields.field_type` 侧有三种类型，`output_param` 侧 100% 是模板「字符型」；两侧不能互证 |
@@ -332,6 +401,7 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
 | 详情层 `sample_data` | 同列混编码 | `unit_nature` 同时是 `"03"` 与 `"民营企业"` |
 | 详情层 `sample_data` | 字段名拼写错误 | `institution_adderss`、`office_adderss`（address 拼错） |
 | 详情层 `senior_preview` | 假表头 | `Unnamed: 1` 到 `Unnamed: 5`，标题行当列名（`5682`） |
+| 详情层 `senior_preview` | 表头单元格带前导空格 | `data[0][2]` 是 `" 值（2020）"`（`AA4002016032`） |
 | 详情层 `senior_preview` | 全脱敏 | 55 个单元格里 34 个纯星号（`O1928138412025016`） |
 
 **`dataDomain` 是干净的**（程序判定：全量 10,768 条里带前后空白或中间空格的为 0），筛选口径
@@ -355,9 +425,13 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
    调试语句。影响面：详情页把 `dataset_name` 当搜索关键词回填
    （`datasetKeyword: decodeURIComponent(href.split("dataset_name=")[1])`），埋点
    `log_target` 的 `target_name` 变成同一个脏值，微博 / QQ / QQ 空间的分享链接把它原样带出去。
+   2026-12-11 抓到的 `log_target` 请求体里 `target_name=%5Bobject+HTMLHeadingElement%5D`
+   逐字出现——这条脏值不止停在页面上，已经进了埋点。
    **但详情页照常渲染**——取数只靠 `id`，`type` / `companyFlag` / `dataset_name` 都只是展示参数：
    `type` 三值是 `cp` 数据产品 / `jk` 数据接口 / `yy` 数据应用，`companyFlag` 来自列表项的
    `data-company`（企业资源为 1），而 `es-search` 不认 `companyFlag`（传 1 或 0 都是 10,768）。
+   2026-12-11 补测：`companyFlag` 同时是**目录行字段**（`0` → 10,707 行、`1` → 57 行），而 `1`
+   **不等于「企业资源」**——57 行里有上海图书馆 5 行（事业单位），见第四节。
 
 这四个地址故意不写 scheme：它们是平台泄露的内网与测试地址，不是我们的来源，不该被
 `check-audit-sources` 当成待登记的 URL。
@@ -438,7 +512,7 @@ query 与 header 里，**而且每个请求的值都不同**（同一次页面�
 | 可机器读取的目录 | **有**：`es-search` 分页（pageSize 硬限 10）+ 目录 xlsx 一次下载；全量 10,768 条 / 1,077 页 |
 | 数据接口（`openResType=数据接口` 6,491 条） | **有但要凭据**：实名认证 + token 写 http header、个人 token 3 个月手动续期；分页是 `limit` / `offset`（默认 20 / 0），不是目录那套 `pageNum` / `pageSize` |
 | 字段定义 | **有**：字段名在目录层（`fieldList`），类型 / 长度 / 说明在详情层 `open_list_fields`（三种类型、真实长度），过浏览器即可、不需登录；但 `api[].output_param` 的类型与长度是模板占位（100% 字符型 / 100），两侧不能互证 |
-| 样例行 | **有**：接口资源在详情接口的 `sample_data`（行数 10 / 12 / 16 / 20 不固定，9 条里 1 条没有），产品资源在 `senior_preview`（11 行，`senior_preview='0'` 的返 400）；过浏览器即可 |
+| 样例行 | **有**：接口资源在详情接口的 `sample_data`（行数 10 / 12 / 16 / 20 不固定，9 条里 1 条没有），产品资源在 `senior_preview`（行数不固定：实测 11 行与 3 行数据，`senior_preview='0'` 的返 400）；过浏览器即可 |
 | 原始字节可取（不变量 3） | **目录层成立**，详情与样例**不成立**（瑞数签名一次性，无法重放）；且平台接口的失败模式是**静默成功 + 空数据**（指南写明），抓取必须校验 `data` 非空 |
 | 样例级可行性 | **数据上成立、存证上不成立**——三件套都拿得到，但拿到的字节不可复现 |
 | 同一批重跑逐字相同 | **不成立**：响应随机截断、瑞数挑战每次字节都不同、`previewCount` 会漂 |

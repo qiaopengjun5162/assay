@@ -93,6 +93,16 @@ jobs:
           cargo run -q -p assay-gates -- check-links
           python3 scripts/check-help-docs.py
 
+      # 提交材料里的每个数字都要有交代：能机核的当场从**入库产物**重算比对。
+      # 引用指向的是仓库里的 web/data.json、docs/ARTIFACT_FACTS.json、web/TopProofs.lean
+      # 与证据 / 报告目录，检出树就够跑，不需要先跑 just all（同下面「证据复核」的口径）。
+      # 缺产物退 2、数字对不上退 1，两个码不合并计数——「没跑」不许被读成「跑过且一致」。
+      # 迁自 scripts/check-claims.py，数值格式化（千分位 / :g / 平局取偶）的口径见 D139。
+      - name: 提交材料数字核对
+        run: |
+          cargo run -q -p assay-gates -- check-claims --selftest
+          cargo run -q -p assay-gates -- check-claims
+
       # 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。纯读文件、亚秒级。
       # 漏登记一个来源不会有任何报错——笔记照常写、别的门禁照常绿，只有复核方去点
       # 那个 URL 时才发现凭据不在。先自测（七类破坏都要红），再核真树。
@@ -432,9 +442,11 @@ jobs:
           # Cargo.lock 里 assay* 各包的 version 行、.release-please-*。版本号是常量，
           # 不参与任何判定逻辑，这类改动不可能改变 core 变异体的捕获结论；而每轮白跑
           # 8 片 × ~20 分钟，占的是全仓库共享的 runner 配额（实测把并行 PR 挤到
-          # 40 分钟以上）。判据是**内容级**不是路径级：Cargo.lock 里任何非 assay 包的
-          # version / name / checksum 变化（依赖升级、新增依赖）一律照跑——换依赖等于
-          # 换代码形态，那正是最该跑变异的情形。实现与 8 例自测：scripts/version-only-diff.py。
+          # 40 分钟以上）。判据是**内容级**不是路径级：Cargo.lock 里 workspace 成员之外
+          # 任何包的 version / name / checksum 变化（依赖升级、新增依赖）一律照跑——换依赖
+          # 等于换代码形态，那正是最该跑变异的情形。成员名单从 head 的 Cargo.toml 现读，
+          # 不在 workflow 或脚本里写死：写死的那份漏了 assay-judge / assay-gates，见 D140
+          # 与 docs/bugfix/014。实现与自测：scripts/version-only-diff.py。
           if [ -n "$non_doc" ] && [ -n "$base_rev" ]; then
             version_files=$(printf '%s\n' "$non_doc" \
               | grep -cE '^(Cargo\.toml|Cargo\.lock|\.release-please-manifest\.json|\.release-please-version)$' || true)

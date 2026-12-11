@@ -22,6 +22,11 @@
 - `.markdownlint-cli2.yaml` + `scripts/lint-docs.sh`：文档 lint
 - `.githooks/commit-msg` + `scripts/install-git-hooks.sh`：Conventional Commits 检查
 - `_typos.toml`：拼写检查豁免
+- `.release-please-config.json`：发版版本号的载体清单（根 `Cargo.toml`、`ROADMAP.md`，加上
+  `Cargo.lock` 里**每个 workspace 成员**一条 jsonpath）。新增 crate 要补一条，否则发版 PR
+  只抬一部分版本，CI 的 `cargo check --locked` 当场红（见 `docs/bugfix/014`）。两把发版尺子
+  （`scripts/check-release-pr.sh`、`scripts/version-only-diff.py`）都不再抄名单，一律从
+  workspace 成员现读，见 D140
 - `docs/ENGINEERING_LESSONS_ZH.md`：工程经验库
 - `docs/PYTHON_PORT_PLAN_ZH.md`：Python → Rust 的移植排期（批次顺序与逐批对账方法）
 - `docs/bugfix/`：回归事故记录（一条事故一份，含根因与防复发，索引在 `README.md`）
@@ -146,8 +151,8 @@
     Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
     `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
     代理白名单对账、`decisions-index` 决策索引与 `check-gate-doc` 门禁全表、`check-terms`
-    对外术语、`check-links` 死链与锚点，见 D129 与其后续
-    D130 / D131 / D132 / D133 / D134 / D135；拼接本身的动机见 D119）。
+    对外术语、`check-links` 死链与锚点、`check-claims` 提交材料的数字，见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135 / D139；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，

@@ -215,6 +215,33 @@
   首跑在 selftest 与对账上**全绿**——差集是单向的，样本里没有一个字符落进那 14,343 个；补一条
   `U+208F`（两张表与基准 python 都当它未分配）的标题进去才咬住。本 PR 净减 1 个 `.py` / 320 行，
   `python3` 调用点净减 5 处。取舍与注入矩阵见 D135。
+- 批次 3 第四子批（2026-12-11）：数字核对门禁 `check-claims.py`（523 行）搬进 `claims.rs`（2,547 行）
+  加共用件 `json_min.rs`（801 行）。gates 现 **14,012 行 / 16 文件 / 142 条单测 / 十一个子命令**，
+  工作区单测 1,716 → **1,745**；**门禁条数仍 62**——两条 recipe 在 python 时代就在 `gates` 清单里，
+  本批是替换不是新增，但实测 CI 此前 `grep -c claims` = **0**，这道门禁第一次进 CI。**零新增依赖**
+  （`cargo tree` 仍 13 个 crate，`Cargo.toml` 没动）：「JSON 怎么读」在这里定完——手写 `json_min`
+  而不引 `serde_json`，理由是 D131 那笔账（多付的是编译单元不是依赖树），`check-audit-sources` 共用同一件。
+  真实树上三条路全死（`path#theorems` 的数组语义、`%g` 打印、`\d` 的 Nd 分支各跑 0 次），所以判据证据
+  只能来自合成样本：真树实测 46 令牌 / 30 标注 / 0 不一致 / facts 78 行。四层对账 0 项差异（真实树
+  2 + 32 + 78 行逐字同、63 条样本其中 7 条 DIVERGENT 只比方向、6 棵手搭树、空树只比退出码形状）。
+  注入八个错实现 **8/8 有牙**，其中「平局改成上行」**只有单测抓得住**——真树值全是整数、样本里也没有
+  真平局，而 python 侧同样取偶，改错方向时基准两侧一起绿；那条单测因此是判据唯一的守门人，不是冗余。
+  取舍、四处「不许顺手写对」与被否方案见 D139。
+- 发版链修洞（2026-12-11）：0.2.29 的发版 PR #419 被 CI 的 `cargo +1.88.0 check --locked` 退 101
+  拦下——`Cargo.lock` 里 `assay-judge` / `assay-gates` 还停在 0.2.28。根因不在 CI，在三份手写名单：
+  `.release-please-config.json` 的 jsonpath 只登记四个包，`scripts/check-release-pr.sh` 又抄了同一份，
+  于是 `just release-check 419` 当时报「可以合并」——尺子和被审对象共享同一处缺失。这两个 crate 是
+  #402 / #404 才进 lock 的，逐条核过 0.2.10–0.2.28 二十次 bump 都不存在，所以是**首次触发**不是回归。
+  修三处：config 补两条 jsonpath（现六条，与 `members` 一一对应），尺子改成从**该 PR 头部提交**的
+  `Cargo.toml` 现读 members → 各 crate 的 `[package] name`，读不到退 2。验牙两向都做：新尺子跑 #419
+  退 1（两条 ✗），改前的尺子跑同一 PR 退 0；历史四条已合并发版 PR #104 / #100 / #95 / #91 复跑仍退 0，
+  无误伤。第三份是 `scripts/version-only-diff.py`（判「纯版本 bump 就跳过变异」）：它写死了五个
+  包名，`assay-cli` 不存在、judge / gates 不在列——config 一补齐，每次发版都会被它误判成非 bump
+  而白跑 8 片变异。同法改成从 head 的 workspace 成员现读，读不到退 1（变异照跑）；自测 11 例
+  judge + 3 例名单推导全过，补锁那一笔由退 1 翻成退 0，历史两次 bump 提交改前改后同退 0。
+  本地取证用 `cargo metadata --locked`（rc=101，秒级）与 `cargo metadata --offline`（重算后
+  diff 恰好那两行）——`--locked` 判整个 workspace，`-p` 里没 `assay-gates` 也照样红，所以「收窄 `-p`」
+  不是出路。刻意**不**再加主干侧对齐门禁，理由与重开条件写在事故记录里。见 D140 与 `docs/bugfix/014`。
 
 ## 阻塞项
 

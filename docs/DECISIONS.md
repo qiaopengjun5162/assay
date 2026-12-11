@@ -142,6 +142,8 @@
 | D136 | 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」 | 有效 |
 | D137 | 开跑前守卫按源类型归因：本地文件源同样拒跑，但不说「目录降级」 | 有效 |
 | D138 | 混源守卫加比源类型：平台名对得上，源也得是同一类 | 有效 |
+| D139 | 批次 3 第四子批：数字核对门禁搬进 `crates/gates/src/claims.rs`，「JSON 怎么读」在这里定一次 | 有效 |
+| D140 | 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -5107,3 +5109,214 @@ fixture 文件里的 `platform`——本地源完全可以叫成一个在线平�
 **影响与接线**：`docs/HANDOFF.md` 与 `docs/ARCHITECTURE.md` 3.2 的守卫描述同步；测试
 `mixing_a_local_source_into_an_online_batch_is_refused` / `the_same_kind_is_allowed` /
 `an_old_batch_without_source_kind_is_still_allowed` / `another_platform_is_still_refused` 四条。
+
+## D139 批次 3 第四子批：数字核对门禁搬进 `crates/gates/src/claims.rs`，「JSON 怎么读」在这里定一次
+
+**背景**：`scripts/check-claims.py`（523 行）管的是「`docs/SUBMISSION.md` 里的每个数字有没有交代」——
+值得核的数字后面必须有 `<!--claim: 来源-->` / `<!--claim-manual: 出处-->` / `<!--claim-skip: 理由-->`，
+能机核的当场从**入库产物**重算比对。它是批次 3 里第一道判据落在**数值格式化语义**上的门禁：
+前三批对账的是「两侧认为什么算一个字符 / 一行」，这一批对账的是「两侧怎么把一个数打成字符串」。
+`check-claims` 与 `check-headline` 的分工不同（那份管对外头条数，这份管正文单个数字的出处），
+两条各自独立，合并会把「文档整体规模」和「某一行的某个数」判成一件事。
+
+**决定**：新增 `crates/gates/src/claims.rs`（2,547 行）与共用件 `crates/gates/src/json_min.rs`
+（801 行），子命令 `check-claims`（默认 / `--root` / `--list` / `--facts` / `--selftest`）。gates 从
+**14 文件 / 10,614 行 / 113 条单测 / 十个子命令**长成 **16 文件 / 14,012 行 / 142 条单测 / 十一个
+子命令**；工作区单测 1,716 → **1,745**（+17 claims、+11 json_min、+1 pyscan 的 keepends）。原脚本删除。
+**直接依赖没动**（`cargo tree` 仍是 13 个 crate），这是批次 2–3 以来第一次「加了一整个解析器而不加依赖」。
+
+**门禁条数 62 不变，但 CI 覆盖是净增**：`check-claims` 与 `check-claims-selftest` 两条 recipe 在
+python 时代就都在 `Justfile` 的 `gates` 里，本批是替换不是新增，所以 5a 表项数不动（`check-gate-doc`
+复跑仍是 62 项一致）。真正变的是：实测 `git show HEAD:.github/workflows/ci.yml | grep -c claims` =
+**0**——这道门禁此前只活在本地 `just check`，CI 从没跑过。本批补一个「提交材料数字核对」步骤，
+它是六处接线里唯一一处「行为变化」而不是「口径同步」。
+
+**「JSON 怎么读」的口径在这里定一次**（D135 末尾留的那个决定，同时管 `check-audit-sources`）：
+**手写 `json_min.rs`，不给 `gates` 引 `serde_json`**。账与 D131 一模一样——多付的不是依赖树大小
+（`serde_json` 早在 `Cargo.lock` 里，core / judge / cli / web / api 都在用），而是
+`cargo build -p assay-gates` 这一条编译单元：直接引它要再进 itoa / memchr / ryu / serde / serde_core
+五条，而本门禁对 JSON 的用法只有「取字段、取长度、按下标、按等值过滤计数」，`Value` 的任意精度与
+序列化能力一条都不用。`check-audit-sources` 搬的时候调同一件，不再重开这个决定。
+**收窄的方向必须是「更红」**（D133 的立场）：`NaN` / 大整数 / Nd 数字 / 落单代理一律 `Err` →
+调用方记一条「引用解析失败」→ 退 1；对象重复键取最后一个、顶层标量照收，这两条是逐字相同而非更红。
+
+**真实树上死掉的三条路**（每条都是实测，不是推断）：
+
+| 死路 | 实测 | 后果 |
+|---|---|---|
+| `path#theorems` 的**顶层是数组**语义 | 被引的 `docs/ARTIFACT_FACTS.json#theorems` 顶层是对象，`web/proofs.json` 根本不存在 | 那条 `sum(int(x["cols"]))` 特例分支只能由自测钉住 |
+| `f"{v:g}"` 那条打印 | 三份被引产物的每个被引字段**全是整数**，`is_integer()` 恒真 → 永远走千分位分支 | `%g` 的六位有效与平局取偶在真树上零证据 |
+| `\d` 的 Unicode Nd 分支 | 正文里非 ASCII 数字 **0 个** | 令牌切分的这一支没跑过 |
+
+真树跑出来是 `46` 个令牌（34 需交代 / 5 年份 / 7 豁免）、`30` 条标注（机核 21 / 一次性 3 / 非我方 6）、
+退 0、`--facts` 78 行。和 D135 的锚点层同一个形状：**真实树全绿而这三条写错，是能同时发生的**。
+
+**四处必须照搬、不许「顺手写对」**（细节在模块头，这里只记后果）：① 同一个数在两条路上打印不同——
+单值 `f"{int(v):,}"` 带千分位、比值 `f"{a}/{b}"` **不带**，给比值「统一一下更整齐」会直接把 21 条机核
+里的比值全判红；② 覆盖判定是 `covered` 与 `marker_spans` **两个区间集合**，少用后一个会把标注理由里
+的数字判成没交代（真树第 73 行那条 `claim-manual` 的理由里正好有三个数）；③ 标注正则的 `(.+?)` 不跨
+`\n` 而它两侧的 `\s*` 跨，这是 python `str` 模式 `.` 的默认语义，「修成允许换行」会让一批排版塌掉的
+标注悄悄生效；④ `strip_code` 按 `splitlines(keepends=True)` 逐行、行号却按 `\n` 数——同一份脚本里两套
+「行」的口径同时在场，含 `\f` 的文档里它们不是同一套。为此 `pyscan.rs` 单开一条
+`py_splitlines_keepends`（不给已有的 `py_splitlines` 加开关：两版返回元素长度不同，合成一个就有人传错参数）。
+
+**与基准的已知差异只有两条**（写死在对账脚本里，形状一变就判死）：
+
+1. `NDEXTRA`：`odd_digits` 会对每个非 ASCII Nd 数字补一条 PROB，python 没有这条。方向是**更红**；
+   真树实测 0 条，所以今天两侧同一张表。
+2. `json_broken` / `json_trailing_comma` 两条的**消息文本**：python 打 CPython 的
+   `Expecting property name enclosed in double quotes: line 1 column 2 (char 1)`，`json_min` 打自己
+   那句「第 1 行的键不是字符串」。**只折这一句尾巴**——行号、`引用解析失败：` 前缀、`引用坏了` 归类、
+   退出码 1 仍逐字比；表外的消息变了就是红。复刻 CPython 的错误文案不在讨论范围内：那是一句
+   给人看的解释，不是判据。
+
+另有一处字符属性差：`is_ignored` 的 `SHA-256` 那条用到 python `str.isalpha()`，这里用 D135 的
+`category_abbr` 首字母 ∈ L 判且**不带覆盖段**——crate 表少认的新码点会判成「不是字母」→ 不豁免 →
+要求标注 → 方向是**红**。真树上四条命中全是 ASCII 的 `SHA-256`，零影响。
+
+**对账（四层，0 项差异）**：
+
+| 层 | 比什么 | 实测 |
+|---|---|---|
+| ① 真实树 | 结论（默认 + `--list`）+ `--facts` | 两侧都退 0；**结论 2 行 / `--list` 32 行 / facts 78 行逐字相同**（含 STRIP 哈希） |
+| ② 样本层 | 直接 import `.workbuddy/claims-cases.py` 取 `CASES`（**不重抄场景**），两侧跑同一棵 | **63 条**用例；其中 **7 条 DIVERGENT 只比方向**（python 崩或 python 能算而我们刻意不数），「我们更绿」当场判死，「标了 DIVERGENT 却已完全一致」也判死（标签该摘） |
+| ③ 手搭 6 棵 | 缺产物、glob 落在文档自己身上、百分数平局、`%g`、CRLF / `\f` / `\u2028`、`.lean` 定理行首 | 6 棵 × {结论、facts} 全部逐字同 |
+| ④ 空树形状 | 空目录 / 不存在的根 / 空文档：只核「python 退 0、Rust 退 2」这一差异本身 | 形状符合预期（不比 stdout） |
+
+基准由 `.workbuddy/claims-baseline.py` 统一载入：它带 `CLAIMS_TREE` 与删除后的 PIN 回退，所以脚本删了
+harness 还能重放（D135 立的规矩，这批一开始就按它写）。
+
+**harness 有没有牙，是拿注入测的**（第三次执行这条纪律）：往 Rust 侧注入八个「顺手写对」的错实现，
+每个跑满 selftest / 单测 / 对账三层再还原。
+
+| 注入 | selftest | 单测 | 对账 |
+|---|---|---|---|
+| 千分位拼接顺序反了 | 红（59 条不对） | 红 | 红（55 处） |
+| `tail_token` 用原文下标取文本 | 红（4 条） | 红 | 红（11 处） |
+| 比值也加千分位 | 红（5 条） | 红 | 红（2 处） |
+| 「没有标注」这条判据不发（**假绿**） | 红（10 条） | 红 | 红（16 处） |
+| 围栏行不保留换行（行号塌缩） | 红（5 条） | 红 | 红（6 处） |
+| glob 隐藏名规则反向 | 红（9 条） | 红 | 红（4 处） |
+| 分组要求「恰好三位」（本轮真修掉的错） | 红（5 条） | 红 | 红（2 处） |
+| 平局改成上行（ties-to-even → half-up） | **绿** | 红 | **绿** |
+
+最后一行是本批最值得记的一条，方向和 D135 相反。D135 那次是「注入六个，五个全红，一个在 selftest
+与对账上全绿」——原因是样本里缺一个字符，补上就有牙。这一次「平局改成上行」在 selftest 与对账上
+**结构性地看不见**：真实树上取到的值全是整数，`%g` 那条打印一次都不跑（见上表），而 `:.1f` 的百分数
+在两侧 63 条样本里恰好没有一条落在真平局上（12.75 那种在二进制里偏上，两侧都给 `12.8`）。所以这一条
+**只能由单测钉**，它不是「补一个样本就能咬住」的形状——补样本要造一个比值使 `a/b*100` 精确等于 `.x5`
+（`51/400` 是），而对账基准那侧是 python 在算，python 也取偶，于是**改错方向时两侧一起绿**：这正是
+D135 说的「阈值写反时两侧会一起对上」在格式化层的翻版。`fixed_one_decimal_rounds_half_to_even` 里那张
+平局表（12.75 / 12.65 / 0.25 / 0.35 / 2.675 / 1.005 / -0.05）因此不是冗余测试，它是这条判据唯一的守门人。
+
+顺带两条 harness 自身的实测教训（都写进了注入脚本）：① 单测那列第一轮跑出来对每个注入都是红，
+因为命令写的是 `cargo nextest run -q`——nextest 不认 `-q`，进程以用法错误退出，**牙是假的**；现在多了
+一道「命令本身跑不起来」的守卫。② 摘要必须按关键字取行，不能取「最后一行」：`subprocess` 分开返回
+stdout 与 stderr，最后一行永远是 stderr 那堆提示。
+
+**刻意不同（四条）**：① 根不存在、根里没有 `docs/SUBMISSION.md`、被引用的产物缺失，一律退 **2**；
+python 侧后两种是抛 `FileNotFoundError`（崩），空根则退 0 当成「0 个数字，通过」。沿 D130–D135 的立场：
+「没跑成」不许冒充「跑过且一致」，也不许和环境崩溃共用一个码。② 新增 `--facts`（python 没有）：真树
+结论是「0 条不一致」，而「一个令牌都没扫到」「`strip_code` 把整篇抹成空白」与「全绿」共用退出码 0，
+这张表把三件事分开。③ 新增 `odd_digits` 那条 PROB（已知差异第 1 条，方向更红）。④ 新增 `--selftest`
+层，且它此前就在 `gates` 清单里——本批不改门禁条数，只把它第一次接进 CI。除此之外两侧任何差异都算
+移植 bug。
+
+**被否掉的方案**：① 引 `serde_json`——理由与账见上文，且用户明确否过对 `crates/gates/Cargo.toml` 的改动；
+② 让 `gates` 依赖 `core` / `judge` 复用现成的 `serde_json::Value`——那会破 `check-arch` 的依赖方向
+（gates 不在产品依赖图里，反向也不许成立），是为了一条 IO 便利去改架构边界；③ 复用 `links.rs` 的
+`strip_inline_code`——两条**不是同一条规则**（那条是 CommonMark 的 `` (`+)(.+?)\1 ``，这条是
+`` `[^`\n]*` ``），合用会让 `` ``a`` `` 从「吃中间两个」变成「吃整段」，判据当场换结论；④ 引 `regex`
+写 `TOKEN`（同 D131–D135，这批缺的不是引擎而是「哪个候选先匹配」的交替顺序语义）；⑤ 打印直接交给
+`format!("{:.1}")`——std 的舍入方向没有任何文档承诺，而 `f"{a/b*100:.1f}%"` 是判据本体；⑥ 大整数
+`as i64` 饱和或截断字符串——那会**打出一个错数**，是假绿；宁可 `Err` 退红。
+
+**影响与接线**：
+
+- 删 `scripts/check-claims.py`（523 行）。`Justfile` 两条 recipe 改走 `cargo run -q -p assay-gates`
+  （**recipe 名不变**）。本批净减 1 个 `.py`，`python3` 调用点净减 4 处（Justfile −2、
+  `gate-negative.sh` −2）；绝对数刻意不记，理由见 D134。
+- **CI 新增「提交材料数字核对」步骤**（selftest + check 两条 cargo run）：这道门禁此前 CI 从没跑过。
+  引用指向的是入库产物（`web/data.json`、`docs/ARTIFACT_FACTS.json`、`web/TopProofs.lean`、
+  `web/evidence/`、`web/reports/`），检出树就够跑，不需要先 `just all`——同下方「证据复核（入库的 500 份）」
+  的口径。
+- `gate-negative.sh`：两处 `run_expect` 换成 cargo 命令，`self` 那条的描述按 assay-gates 的实测口径
+  重写（63 条样本 / 剥离 4 例 / glob 22 行 / 空树退 2）。`check-local.sh` 早已按门禁名分类，无需改。
+- `gate-timing.py`：两条预算 10 s 不动，补实测注释。静止机器上直接跑 debug 二进制：真树
+  **0.73 s**（首跑 1.64 s 是页缓存冷）、selftest **0.19 s**；python 基准是 1.4 s / 0.15 s——
+  真树快一倍，selftest 慢 0.04 s。`just check` 里这两条 recipe 实测 1.0 s / 0.4 s，多出来的是
+  `cargo run` 的新鲜度检查。中途曾记过一组 2.7–3.5 s / 1.5–1.8 s 的「搬迁后变慢」，那是后台
+  并行跑注入与构建时取的，同条件复测不成立，已按复测值改写——计时注释错一次，下次真慢就没人信它。
+- `invariants.toml` 不变量 17：`gates` 加 `check-claims`；`witness` 加 `claims.rs::the_cli_selftest_passes`
+  （真树上三条路全死，自测是它唯一的现场证据）、`claims.rs::expected_text_three_print_paths`（三条打印
+  路径分叉就是「正文与来源各打一个数」）与 `json_min.rs::fixed_one_decimal_rounds_half_to_even`
+  （注入矩阵最后那一行证明只有它能守住平局方向）；`unique` 加五条签名（`fn parse(text: &str) ->
+  Result<Json, String>` 带返回类型是刻意的——`fn parse(` 在 `toml_min.rs` 里也有，只钉函数名会当场误报）。
+  **这道门禁抓出一个真撞名**：`fn skip_ws(` 在 `json_min.rs` 与 `strip.rs` 各有一份且语义不同（JSON
+  只认四个空白字符 vs Unicode 全宽），改名 `skip_json_ws` 并写明为什么不许互换。第二次仍红是因为新写的
+  注释里复述了 needle 字面量——`count_literal` 按字面计数，不区分代码与散文。
+- `docs/ARCHITECTURE.md`：gates 段 14,012 行 / 16 文件 / 十一个子命令，文档门禁四道改**五道**并写清
+  `check-claims` 的定位与 D139，新增 `json_min` 段落。`check-gate-doc` 复跑仍是 **62 项一致**。
+- 活指针：`AGENTS.md` 不变量 17、`docs/HANDOFF.md`（表格那行 + 2026-12-05 那段的路径）、
+  `docs/SUBMISSION.md`（「规则见 …」那行）、`docs/WRITING_STYLE_ZH.md`、`docs/PYTHON_PORT_PLAN_ZH.md`
+  （顺手纠一处假陈述：它写 `check-audit-sources.py`「已进 `gates`」，实测磁盘上没有对应模块、`Justfile`
+  仍调 python，已改回真实状态）、`docs/CAPABILITIES_ZH.md`、`docs/highlights.md`、`README.md`。
+- 依赖代价：**本轮零新增依赖**，`cargo tree -p assay-gates` 仍 13 个 crate。release 产物 885,152 →
+  1,008,528 字节（+123,376 / +13.9%），体积仍不在任何产品预算里（首屏另有 `web-budget` 守）。
+  编译时长本轮**刻意不记**：并行工作树抢同一个 target 锁，实测挂钟 73–107 s / 用户态 12–15 s，
+  与 D135 记的 9.38 s 不可比，记了就是假数据。
+- 批次 3 剩下四份：`check-audit-sources.py`（JSON 口径已由本批定完，可直接调 `json_min`）、
+  `check-headline.py` / `check-style.py` / `check-help-docs.py` 一批。排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D140 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单
+
+**背景**：0.2.29 的发版 PR #419 被 CI 的 `cargo +1.88.0 check --locked` 以 exit 101 拦下：
+`Cargo.lock` 里 `assay` / `assay-core` / `assay-api` / `assay-web` 抬到 0.2.29，`assay-judge` 与
+`assay-gates` 还停在 0.2.28（现象、取证与逐层根因见 `docs/bugfix/014`）。问题不在 CI，在三份
+**手写名单**：`.release-please-config.json` 的 `Cargo.lock` jsonpath 只登记四条，
+`scripts/check-release-pr.sh` 又抄了同一份——于是唯一还活着的判据与被审对象共享同一处缺失，
+它报「可以合并」只是因为它没看那两个包。第三份写死的名单在 `scripts/version-only-diff.py`
+（判「纯版本 bump 就跳过变异」的那把尺子）：五个包名里那个 `assay-cli` 根本不存在，
+`assay-judge` / `assay-gates` 又不在其中。
+
+**决定**：
+
+1. **三份名单都以 workspace 成员为准**（config 的 jsonpath、`check-release-pr.sh` 的锁核对、
+   `version-only-diff.py` 的放行名单），不以文档里抄的数字为准。config 现在是六条 jsonpath，
+   与根 `Cargo.toml` 的 `members` 一一对应；新增 crate 要同时补一条（`AGENTS.md`「相关工程文件」
+   已带这条活指针）。
+2. **尺子的输入从被审对象现读**：`check-release-pr.sh` 第 4 节读**该 PR 头部提交**的
+   `Cargo.toml` → `members` → 各 `<member>/Cargo.toml` 的 `[package] name`。三个刻意的选择：
+   读 head SHA 而非分支名（合并 `--delete-branch` 后分支名查 contents 会 404，PR #104 踩过）；
+   读远端那一版而非本地工作树（本地可能停在别的分支，那量的是另一份现实）；
+    读不到一律退 2 而不是退 0（「没量到」不许被读成「发版 PR 没问题」）。
+   `version-only-diff.py` 守同一条规矩，名单从 `--head` 那一版现读，读不到退 1（变异照跑）——
+   两个脚本的「没量到」都走更严的方向，只是一个退 2 一个退 1。
+3. **不在主干侧再加一道自动门禁**（例如让 `check-arch` 核「members ↔ jsonpath 一一对应」），
+   理由与被否方案一起写在下条。
+
+**被否掉的方案**：① 把 jsonpath 写成通配、或让 release-please 自己发现 crate——
+`release-type: simple` 的 `extra-files` 就是显式清单，而换 `rust` 策略在虚拟 workspace +
+`version.workspace = true` 上跑不通（D36）；② CI 里加 `cargo update --workspace` 自动补锁——
+`Cargo.lock` 是产物的一部分，自动改锁会把版本 bump 和依赖漂移混进同一笔提交，对照系就不干净
+（同一立场见 D19）；③ 把 `--locked` 的 `-p` 名单收窄到那四个包——`--locked` 判的是整个
+workspace，本次 `-p` 里根本没有 `assay-gates` 也照样红，收窄只是把症状藏起来；④ 加主干侧对齐
+门禁——config 只被外部工具在发版那一步消费、不参与构建，塞进 `check-arch` 会把「模块边界」和
+「发版载体登记」判成一件事，而 CI msrv + `just release-check` 已能在合并前拦住，这次缺的是
+登记动作被人知道，不是缺一道机器核对。**重开条件**：再出现一次「加了 crate 却在 msrv 之前
+没人发现」，这条决定作废，改做成机器门禁。
+
+**影响与接线**：`.release-please-config.json`（+2 条 jsonpath）、`scripts/check-release-pr.sh`
+（`LOCK_PACKAGES` 改空数组 + members 推导）、`scripts/version-only-diff.py`（删 `ASSAY_PACKAGES`，
+  改 `workspace_package_names()` 现读）、`.github/workflows/ci.yml` 的 changes job 注释、
+  `AGENTS.md`（相关工程文件加一条）、
+`docs/RELEASE_CHECKLIST.md` §0 与 §2 判据 4、`docs/HANDOFF.md` 那条 2026-11-20 的历史快照
+保留原话只注「当时四条，2026-12-11 起六条」、事故记录 `docs/bugfix/014` 与其索引行。
+**验牙两向**：新尺子跑 #419 退 1（两条 `✗`，并打印「按 workspace 成员要核对 6 个包」），
+改前的尺子跑同一 PR 退 0——证明改尺子带来增量判定；历史四条已合并发版 PR（#104、#100、#95、#91）用新
+尺子复跑仍退 0，各自现读出当时的四个成员，无误伤。跳过变异那把尺子同法验：自测 11 例 judge
+加 3 例名单推导全过，真实样本里补锁那一笔（lock 首次出现六个包）由退 1 翻成退 0，而历史两次
+bump 提交改前改后同退 0——现读没有把老形状误判成非 bump。发版 PR #419 的锁由本次修复后单独补那两行，
+用 `build(...)` 前缀提交推到 release-please 分支（`build` 在 changelog-sections 里 hidden，
+不污染下一条 CHANGELOG）。

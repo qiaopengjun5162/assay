@@ -73,9 +73,9 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
-构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（10,614 行、14 个文件，
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（14,012 行、16 个文件，
 `publish = false`，除 workspace 已有的 `sha2` 外只多 `unicode-general-category` 一条）。
-十个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+十一个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
 `post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
 `check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
 `.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
@@ -85,22 +85,31 @@
 `check-proxy-parity` 是代理与两个 Rust 适配器的字面量对账（原先是
 `scripts/check-proxy-parity.py`，白名单在 JS 侧是正则字面量，所以又多一个只支持所需子集的
 手写匹配器，类外的写法一律退 2）；`check-decisions` / `check-gate-doc` / `check-terms` /
-`check-links` 是四道文档门禁
+`check-links` / `check-claims` 是五道文档门禁
 （前两道重写 / 核对 `docs/DECISIONS.md` 开头那张索引表与上面 5a 表的对账本体；`check-terms` 扫
 `crates/**/*.rs` 的字符串字面量与四份对外文档里的违禁词，它是第一道**词表本身就在被扫目录里**
 的门禁，所以词面写成 Unicode 转义，理由与否掉的方案见 D134；`check-links` 查相对路径目标与
 `#锚点` 还在不在，它是第一道判据落在 **Unicode 字符属性**上的门禁——GitHub slug 的保留集要按
 码点类别判，std 没有这个谓词（`char::is_alphanumeric()` 不认组合标记，会把不同标题塌缩成同一个
-slug），所以按类别判再补两张版本差覆盖段，取舍与注入实测见 D135）。这几道搬进来时多了一个共用件
-`pyscan.rs`：它们判的是「Python 眼里的行与空白」，而
+slug），所以按类别判再补两张版本差覆盖段，取舍与注入实测见 D135；`check-claims` 核
+`docs/SUBMISSION.md` 里每个数字有没有交代、能机核的当场从**入库产物**重算比对，它是第一道
+判据落在**数值格式化语义**上的门禁——`f"{int(v):,}"` 的千分位、`f"{a}/{b}"` 的**不带**分组、
+`f"{v:g}"` 的六位有效与平局取偶，任何一条写歪都会让正文与来源各打一个数，见 D139）。
+这几道搬进来时多了一个共用件 `pyscan.rs`：它们判的是「Python 眼里的行与空白」，而
 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（前者不认 `\f \u2028`，
 后者不算 `\x1c-\x1f`），所以切行 / 去空白 / 行首行尾锚点 / 读盘的 universal newlines 各只允许
 一份，登记在不变量 17 的 `unique` 里。`is_word` / `skip_ws` / `match_token` 这三个扫描最小件
 曾在 arch 与 proxy 各写一份，现在由 `strip.rs` 单点提供；`terms` 也用它们，读盘则用
 `py_read_text_lossy`（那个门禁在 python 侧是 `errors="replace"`，与文档门禁的 strict 不同口径）。
+`check-claims` 另外带一件手写的 `json_min.rs`：它的引用指向 `.json` 产物，而 gates 的依赖表
+**不引 serde_json**（13 个 crate 一条没加，理由与否掉的方案见 D139），所以只实现 `json.loads`
+所需的那个子集，读到没写的写法一律记「引用解析失败」判红，不当成「字段不存在」、也不静默给绿。
+里面的 `skip_json_ws` 与 `strip::skip_ws` 是**两条不同语义**（前者只认 JSON 语法的四个空白字符，
+后者认 Unicode 全宽），名字刻意分开——登记在 `unique` 里的那条签名会把撞名当场拦下来，这一批就
+被拦过一次。
 它不进产品二进制、不被任何 crate import。别和
 `crates/cli/src/gates.rs` 混：后者是 `just check` 红灯的唯一发出处，前者是构建与门禁工具。
-见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135）。
+见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139）。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。

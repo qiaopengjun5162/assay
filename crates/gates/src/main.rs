@@ -22,6 +22,7 @@ mod proxy;
 mod pyscan;
 mod strip;
 mod sw;
+mod terms;
 mod toml_min;
 
 use std::collections::BTreeMap;
@@ -41,14 +42,15 @@ const USAGE: &str = "\
   assay-gates check-proxy-parity [--root <仓库根>] [--selftest] [--facts]
   assay-gates check-decisions [--file <路径>] [--write] [--selftest] [--facts]
   assay-gates check-gate-doc [--root <仓库根>] [--selftest] [--facts]
+  assay-gates check-terms [--root <仓库根>] [--list] [--selftest] [--facts]
 
 前两个是 trunk 的 post_build 钩子（`crates/web/Trunk.toml`），不带参数即可：
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-后六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
-判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），两道扫文档
-（decisions 核索引表，gate-doc 核 5a 的门禁全表）。不带参数时以 cwd 为仓库根。
+后七个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
+判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），三道扫文档
+（decisions 核索引表，gate-doc 核 5a 的门禁全表，terms 扫用户可见文案里的禁用词）。不带参数时以 cwd 为仓库根。
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
 各规则观测量），给「换语言而结论不变」这件事一个比退出码更强的对账面。
 
@@ -75,6 +77,7 @@ fn run(argv: &[String]) -> u8 {
         "check-proxy-parity" => proxy::cli(&argv[2..]),
         "check-decisions" => decisions::cli(&argv[2..]),
         "check-gate-doc" => gatedoc::cli(&argv[2..]),
+        "check-terms" => terms::cli(&argv[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0

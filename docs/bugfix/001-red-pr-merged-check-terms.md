@@ -29,7 +29,8 @@ crates/web/src/views/proof_links.rs:31: 「榜单」→ 改成 数据集目录 /
 
 ## 根因
 
-不是门禁漏扫。`scripts/check-terms.py` 的扫描范围明确包含 `crates/**/*.rs` 的字符串
+不是门禁漏扫。`scripts/check-terms.py`（2026-12-10 已搬进 `crates/gates/src/terms.rs`，见 D134）
+的扫描范围明确包含 `crates/**/*.rs` 的字符串
 字面量，`proof_links.rs` 在范围内；字符串是更早的 `f796314`（模块骨架重构）搬进
 `views/` 时带来的，那次同样没有把这条红当阻塞。
 

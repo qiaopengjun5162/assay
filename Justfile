@@ -398,15 +398,16 @@ check-gate-doc:
 dup-check *PATHS:
     python3 scripts/dup-check.py {{PATHS}}
 
-# 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与三份对外文档里。
+# 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与四份对外文档里。
 # 定位就一句话——对照，不是判断；出现这几个词，后面写多少「不评好坏」都救不回来。
-# 只扫读得到的东西：注释、mod tests、历史文档不算；分句内带否定词（「不做排名」）放过。
+# 只扫读得到的东西：注释、mod tests、历史文档不算；词前最后一条边界之后的「不」放过。
+# 迁自 scripts/check-terms.py；判据里两处反直觉的地方与「门禁扫到自己」的处置见 D134。
 check-terms:
-    python3 scripts/check-terms.py
+    cargo run -q -p assay-gates -- check-terms
 
 # 负向自测：字符串里的词必须抓到；注释 / 测试代码 / 否定句 / 干净文档必须放过。
 check-terms-selftest:
-    python3 scripts/check-terms.py --selftest
+    cargo run -q -p assay-gates -- check-terms --selftest
 
 # 文档死链：相对路径目标不存在、#锚点在本文件或目标 .md 里不存在。
 # 只查相对链接与锚点；外链、代码块内、行内反引号内都不算。

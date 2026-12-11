@@ -59,6 +59,7 @@ BUDGET_S: dict[str, int] = {
     "check-audit-sources": 10,
     "check-help-docs-selftest": 10,
     "check-help-docs": 10,
+    # 术语门禁：同样走 assay-gates，实测 0.3s / 0.7s（扫 111 个 .rs + 4 份文档）。
     "check-terms-selftest": 10,
     "check-terms": 10,
     "check-claims-selftest": 10,

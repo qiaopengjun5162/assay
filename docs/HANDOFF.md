@@ -314,7 +314,8 @@
   `version.workspace = true`，rust 策略会报 `value at path package.version is not tagged`。
   改用 `simple` + 单独的 `.release-please-version` 作版本源，根 `Cargo.toml` 与
   ROADMAP 的版本行带 `x-release-please-version` 标记，由 `generic` extra-files
-  只改那一行；并用 4 条 `toml` extra-files 抬 `Cargo.lock` 里的 assay 版本，
+  只改那一行；并用 `toml` extra-files 抬 `Cargo.lock` 里 assay 各包版本（**当时四条，2026-12-11 起六条**——
+  漏登记 `assay-judge` / `assay-gates` 让 0.2.29 的发版 PR 被 CI 的 `--locked` 拒跑，见 `docs/bugfix/014`），
   才能守住 CI 的 `--locked`。⚠️ `version-file` **不能**指到 `Cargo.toml`：
   simple 策略的 DefaultUpdater 会把整个文件替换成一行（PR #37 的教训）。
 - ⚠️ 本机调试 `release-please release-pr --local --local-path .` 会执行

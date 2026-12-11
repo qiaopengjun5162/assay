@@ -143,6 +143,7 @@
 | D137 | 开跑前守卫按源类型归因：本地文件源同样拒跑，但不说「目录降级」 | 有效 |
 | D138 | 混源守卫加比源类型：平台名对得上，源也得是同一类 | 有效 |
 | D139 | 批次 3 第四子批：数字核对门禁搬进 `crates/gates/src/claims.rs`，「JSON 怎么读」在这里定一次 | 有效 |
+| D140 | 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -5267,3 +5268,55 @@ python 侧后两种是抛 `FileNotFoundError`（崩），空根则退 0 当成�
 - 批次 3 剩下四份：`check-audit-sources.py`（JSON 口径已由本批定完，可直接调 `json_min`）、
   `check-headline.py` / `check-style.py` / `check-help-docs.py` 一批。排序与判据见
   `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D140 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单
+
+**背景**：0.2.29 的发版 PR #419 被 CI 的 `cargo +1.88.0 check --locked` 以 exit 101 拦下：
+`Cargo.lock` 里 `assay` / `assay-core` / `assay-api` / `assay-web` 抬到 0.2.29，`assay-judge` 与
+`assay-gates` 还停在 0.2.28（现象、取证与逐层根因见 `docs/bugfix/014`）。问题不在 CI，在三份
+**手写名单**：`.release-please-config.json` 的 `Cargo.lock` jsonpath 只登记四条，
+`scripts/check-release-pr.sh` 又抄了同一份——于是唯一还活着的判据与被审对象共享同一处缺失，
+它报「可以合并」只是因为它没看那两个包。第三份写死的名单在 `scripts/version-only-diff.py`
+（判「纯版本 bump 就跳过变异」的那把尺子）：五个包名里那个 `assay-cli` 根本不存在，
+`assay-judge` / `assay-gates` 又不在其中。
+
+**决定**：
+
+1. **三份名单都以 workspace 成员为准**（config 的 jsonpath、`check-release-pr.sh` 的锁核对、
+   `version-only-diff.py` 的放行名单），不以文档里抄的数字为准。config 现在是六条 jsonpath，
+   与根 `Cargo.toml` 的 `members` 一一对应；新增 crate 要同时补一条（`AGENTS.md`「相关工程文件」
+   已带这条活指针）。
+2. **尺子的输入从被审对象现读**：`check-release-pr.sh` 第 4 节读**该 PR 头部提交**的
+   `Cargo.toml` → `members` → 各 `<member>/Cargo.toml` 的 `[package] name`。三个刻意的选择：
+   读 head SHA 而非分支名（合并 `--delete-branch` 后分支名查 contents 会 404，PR #104 踩过）；
+   读远端那一版而非本地工作树（本地可能停在别的分支，那量的是另一份现实）；
+    读不到一律退 2 而不是退 0（「没量到」不许被读成「发版 PR 没问题」）。
+   `version-only-diff.py` 守同一条规矩，名单从 `--head` 那一版现读，读不到退 1（变异照跑）——
+   两个脚本的「没量到」都走更严的方向，只是一个退 2 一个退 1。
+3. **不在主干侧再加一道自动门禁**（例如让 `check-arch` 核「members ↔ jsonpath 一一对应」），
+   理由与被否方案一起写在下条。
+
+**被否掉的方案**：① 把 jsonpath 写成通配、或让 release-please 自己发现 crate——
+`release-type: simple` 的 `extra-files` 就是显式清单，而换 `rust` 策略在虚拟 workspace +
+`version.workspace = true` 上跑不通（D36）；② CI 里加 `cargo update --workspace` 自动补锁——
+`Cargo.lock` 是产物的一部分，自动改锁会把版本 bump 和依赖漂移混进同一笔提交，对照系就不干净
+（同一立场见 D19）；③ 把 `--locked` 的 `-p` 名单收窄到那四个包——`--locked` 判的是整个
+workspace，本次 `-p` 里根本没有 `assay-gates` 也照样红，收窄只是把症状藏起来；④ 加主干侧对齐
+门禁——config 只被外部工具在发版那一步消费、不参与构建，塞进 `check-arch` 会把「模块边界」和
+「发版载体登记」判成一件事，而 CI msrv + `just release-check` 已能在合并前拦住，这次缺的是
+登记动作被人知道，不是缺一道机器核对。**重开条件**：再出现一次「加了 crate 却在 msrv 之前
+没人发现」，这条决定作废，改做成机器门禁。
+
+**影响与接线**：`.release-please-config.json`（+2 条 jsonpath）、`scripts/check-release-pr.sh`
+（`LOCK_PACKAGES` 改空数组 + members 推导）、`scripts/version-only-diff.py`（删 `ASSAY_PACKAGES`，
+  改 `workspace_package_names()` 现读）、`.github/workflows/ci.yml` 的 changes job 注释、
+  `AGENTS.md`（相关工程文件加一条）、
+`docs/RELEASE_CHECKLIST.md` §0 与 §2 判据 4、`docs/HANDOFF.md` 那条 2026-11-20 的历史快照
+保留原话只注「当时四条，2026-12-11 起六条」、事故记录 `docs/bugfix/014` 与其索引行。
+**验牙两向**：新尺子跑 #419 退 1（两条 `✗`，并打印「按 workspace 成员要核对 6 个包」），
+改前的尺子跑同一 PR 退 0——证明改尺子带来增量判定；历史四条已合并发版 PR（#104、#100、#95、#91）用新
+尺子复跑仍退 0，各自现读出当时的四个成员，无误伤。跳过变异那把尺子同法验：自测 11 例 judge
+加 3 例名单推导全过，真实样本里补锁那一笔（lock 首次出现六个包）由退 1 翻成退 0，而历史两次
+bump 提交改前改后同退 0——现读没有把老形状误判成非 bump。发版 PR #419 的锁由本次修复后单独补那两行，
+用 `build(...)` 前缀提交推到 release-please 分支（`build` 在 changelog-sections 里 hidden，
+不污染下一条 CHANGELOG）。

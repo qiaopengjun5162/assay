@@ -341,7 +341,7 @@ ANCHORS = [
     ("docs/BOUNDARIES_ZH.md", rf"`claimedCycleOverdue` (?P<overdue3>{NUM})、`noDescription` (?P<no_desc3>{NUM})"),
     # --- docs/CAPABILITIES_ZH.md：能力清单 ---
     ("docs/CAPABILITIES_ZH.md", rf"`crates/judge`（(?P<loc_judge2>{NUM}) 行）"),
-    ("docs/CAPABILITIES_ZH.md", rf"`crates/gates`（(?P<loc_gates2>{NUM}) 行）"),
+    ("docs/CAPABILITIES_ZH.md", rf"`crates/gates`（(?P<loc_gates2>{NUM}) 行、(?P<files_gates>{NUM}) 个文件）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/core` (?P<loc_core2>{NUM}) 行"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/cli`（(?P<loc_cli2>{NUM}) 行）"),
     ("docs/CAPABILITIES_ZH.md", rf"`crates/api`（(?P<loc_api2>{NUM}) 行）"),

@@ -86,9 +86,11 @@ jobs:
 
       # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
       # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。
+      # 死链那道已迁进 assay-gates（slug 的 Unicode 口径与对账法见 D135），帮助那道还是 python。
       - name: 文档死链与选项漂移
         run: |
-          python3 scripts/check-links.py
+          cargo run -q -p assay-gates -- check-links --selftest
+          cargo run -q -p assay-gates -- check-links
           python3 scripts/check-help-docs.py
 
       # 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。纯读文件、亚秒级。

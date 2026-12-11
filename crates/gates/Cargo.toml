@@ -14,12 +14,19 @@ publish = false
 # 理由见 AGENTS.md 的分层边界——`crates/cli` 只解析参数与编排，业务落 core；
 # 而门禁解析的是仓库自身的文档与产物，既不是产品逻辑也不该进发布资产。
 #
-# 只依赖 sha2（workspace 已有），不引 clap：子命令是给 trunk 的 post_build 钩子
-# 调的，每次 `just web` 都要跑一次，依赖树越大意味着越多次编译；而子命令只有一个
-# match，手写参数解析比多一条编译依赖更便宜，也更少一处「版本不一致」。
+# 依赖只有两份，且都得有理由。不引 clap：子命令是给 trunk 的 post_build 钩子调的，
+# 每次 `just web` 都要跑一次，依赖树越大意味着越多次编译；而子命令只有一个 match，
+# 手写参数解析比多一条编译依赖更便宜，也更少一处「版本不一致」。
+# `sha2` 是 workspace 已有的。`unicode-general-category` 是本批新加的唯一一条直接依赖：
+# 死链门禁要算 GitHub slug，保留判据是 `ch.isalnum() or category(ch).startswith("M")`，
+# 而 Rust std 里没这两个谓词：`char::is_alphanumeric()` 不认组合标记（两个不同标题会
+# 塌缩成同一个 slug = **假绿**），又多认 14,343 个基准 python 不认的码点（单向，实测）。
+# 所以按码点**类别**判，再加两张覆盖段补 crate 16.0 相对基准 17.0 的 34 段版本差。
+# 零子依赖、编译增量（+0.53s）与体积增量（+138,080 字节）均已实测，取舍见 D135。
 [[bin]]
 name = "assay-gates"
 path = "src/main.rs"
 
 [dependencies]
 sha2 = { workspace = true }
+unicode-general-category = { workspace = true }

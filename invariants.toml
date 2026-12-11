@@ -226,7 +226,7 @@ witness = ["proxy/src/index.js", "crates/gates/src/proxy.rs"]
 id = 17
 title = "门禁与构建期步骤用 Rust，迁移必须逐字节对账"
 kind = "auto"
-# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs / terms.rs 顶部
+# 对账不是口号：css.rs / sw.rs / layers.rs / boundary.rs / arch.rs / proxy.rs / terms.rs / links.rs 顶部
 # 钉着迁移前的实测值，
 # assay-gates 的单测与 `--selftest` 钉住行为，web-budget 按「css 计数 == 1」拦住
 # 「钩子被删」与「静默回到旧口径」。
@@ -241,6 +241,9 @@ kind = "auto"
 # is_word / skip_ws / match_token 同样只一份：它们定的是「什么算词字符」这个判据
 # （决定 `\bmod tests` 抓不抓得到 `amod tests`），arch 与 proxy 原本各写一份，
 # 分叉时两侧不会互相报错，只会给出两个答案。
+# find_seq / skip_spaces 是同一族里的另两条：python 的 find / 切片下标按码点，Rust 的 &str 按
+# 字节，文档门禁扫的全是中文，两套下标混用会静默切错一格。starts_with / contains 刻意不进
+# unique——boundary.rs 与 proxy.rs 各有一条同名但**带下标参数**的本地件，那是另一件事。
 # pyscan 是批次 3 新加的那一层：文档门禁全靠「Python 眼里的行 / 空白 / 换行」三个语义，
 # 而 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（`\r` 留在行尾、
 # `\x1c-\x1f` 不算空白）。每个模块自己补一份，五道文档门禁就会对同一份 Markdown 给出
@@ -252,6 +255,7 @@ gates = [
   "check-decisions",
   "check-gate-doc",
   "check-terms",
+  "check-links",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -264,6 +268,8 @@ witness = [
   "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
   "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
   "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
+  "crates/gates/src/links.rs::the_cli_selftest_passes",
+  "crates/gates/src/links.rs::override_table_is_one_directional",
   "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
@@ -276,6 +282,8 @@ unique = [
   "fn is_word(",
   "fn skip_ws(",
   "fn match_token(",
+  "fn find_seq(",
+  "fn skip_spaces(",
   "fn is_py_space(",
   "fn py_splitlines(",
   "fn py_strip(",

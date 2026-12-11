@@ -42,7 +42,8 @@
 //! - `tests_depth` 会跑到**负数**（`#[cfg(test)] mod foo;` 这种声明式写法把深度设成 1，之后
 //!   只减不加）。python 的 `if tests_depth:` 对负数同样为真，所以那之后的整份文件都不再扫——
 //!   这是既有行为，照搬（见单测 `declared_test_mod_freezes_the_walker`）。
-//! - `\s` 用 [`is_py_space`]（含 `\x1c-\x1f`），`\w` 用 [`is_word`]（Unicode 字母数字加下划线）。
+//! - `\s` 走 [`skip_spaces`]（空白集是 [`crate::pyscan::is_py_space`]，含 `\x1c-\x1f`），
+//!   `\w` 用 [`is_word`]（Unicode 字母数字加下划线）。
 //!
 //! 退出码：0 零命中 / 1 有命中 / 2 环境问题（仓库根下没有 `crates/`）。python 在读盘失败时
 //! 抛异常退 1，这里归到 2——沿 D130–D132 的立场：读不到文件是环境不对，不是文案违例，
@@ -50,8 +51,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::pyscan::{is_py_space, py_read_text_lossy, py_splitlines, py_strip};
-use crate::strip::{is_word, rel_to, rs_files};
+use crate::pyscan::{py_read_text_lossy, py_splitlines, py_strip};
+use crate::strip::{contains, find_seq, is_word, rel_to, rs_files, skip_spaces, starts_with};
 
 /// 词 → 该怎么说。**顺序即输出顺序**：python 用的是有序字典，同一行里的多个命中按词序
 /// 而不是按列序打印。换成 `HashMap` 会让 `--list` 的输出逐字变样，对账当场红。
@@ -108,35 +109,14 @@ struct Occ {
     negated: bool,
 }
 
-// ── 字符下标层：python 的 find / slice 都按码点，Rust 的 &str 按字节 ──────────
-
-/// `hay.find(needle)`，从 `from` 起，返回**码点**下标。
-fn find_seq(hay: &[char], needle: &[char], from: usize) -> Option<usize> {
-    if needle.is_empty() || from + needle.len() > hay.len() {
-        return None;
-    }
-    (from..=hay.len() - needle.len()).find(|&i| &hay[i..i + needle.len()] == needle)
-}
-
-fn starts_with(hay: &[char], needle: &str) -> bool {
-    let pat: Vec<char> = needle.chars().collect();
-    hay.len() >= pat.len() && hay[..pat.len()] == pat[..]
-}
-
-fn contains(hay: &[char], needle: &str) -> bool {
-    let pat: Vec<char> = needle.chars().collect();
-    find_seq(hay, &pat, 0).is_some()
-}
+// ── 字符下标层：剩下两条本模块专用，通用的 find / startswith 在 `strip.rs` ──────
+//
+// `find_seq` / `starts_with` / `contains` / `skip_spaces` 原本是这里私有的，死链门禁（links）
+// 需要同一批件——「一个码点怎么算」写两处就会分叉（D30 / D58 的同一个形状），所以收进
+// `strip.rs` 只留一份。
 
 fn count_char(hay: &[char], c: char) -> i64 {
     hay.iter().filter(|x| **x == c).count() as i64
-}
-
-fn skip_spaces(line: &[char], mut i: usize) -> usize {
-    while line.get(i).is_some_and(|c| is_py_space(*c)) {
-        i += 1;
-    }
-    i
 }
 
 fn skip_word(line: &[char], mut i: usize) -> usize {
@@ -168,16 +148,16 @@ fn negated(line: &[char], at: usize) -> bool {
 fn occurrences_in(line: &[char]) -> Vec<Occ> {
     let mut out = Vec::new();
     for (ti, (term, _)) in TERMS.iter().enumerate() {
-        let pat: Vec<char> = term.chars().collect();
+        let width = term.chars().count();
         let mut start = 0usize;
-        while let Some(at) = find_seq(line, &pat, start) {
+        while let Some(at) = find_seq(line, term, start) {
             out.push(Occ {
                 file: String::new(),
                 line: 0,
                 term: ti,
                 negated: negated(line, at),
             });
-            start = at + pat.len();
+            start = at + width;
         }
     }
     out
@@ -188,7 +168,7 @@ fn occurrences_in(line: &[char]) -> Vec<Occ> {
 /// 那个 `if p >= 0` 是判据的一部分，不是装饰：见模块头第 2 条。
 fn quote_of(line: &[char]) -> Option<usize> {
     let direct = line.iter().position(|c| *c == '"');
-    let raw = find_seq(line, &['r', '"'], 0);
+    let raw = find_seq(line, "r\"", 0);
     direct.into_iter().chain(raw).min()
 }
 

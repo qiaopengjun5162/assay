@@ -27,7 +27,7 @@ ALLOW=(
   check-doc-facts check-decisions-selftest check-decisions check-invariants
   check-arch check-web-layers check-web-platform check-unsafe test check-doctest-selftest check-doctest
   verify-evidence verify-reports verify-bundle
-  task-graph task-graph-web check-proxy-parity check-gate-doc check-links check-audit-sources check-style-selftest check-style
+  task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources check-style-selftest check-style
   check-help-docs-selftest check-help-docs clean-out-selftest
   check-readme-selftest check-readme
   check-cli-json-selftest check-cli-json check-terms-selftest check-terms

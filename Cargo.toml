@@ -29,6 +29,10 @@ clap = { version = "4", features = ["derive"] }
 # 补全脚本由 clap 的命令定义生成，不另抄一份子命令表——
 # 抄一份的话，新增子命令时补全会安静地缺一项，而「少了什么」没人会发现。
 clap_complete = "4"
+# 只给 `crates/gates` 的死链门禁用：GitHub slug 的保留判据要按 Unicode General Category 判
+# 组合标记（Mn / Mc / Me），而 Rust std 没有 category 谓词。为什么不用 `char::is_alphanumeric()`
+# 近似、也不用自建区间表，见 docs/DECISIONS.md D135。
+unicode-general-category = "1.1"
 
 [profile.release]
 codegen-units = 1

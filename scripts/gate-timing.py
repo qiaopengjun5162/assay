@@ -77,6 +77,7 @@ BUDGET_S: dict[str, int] = {
     # 实测 < 0.2s；真正可能超时的是本轮第一次 `cargo run` 要编译 assay-gates，
     # 那一下与 check-arch / check-web-layers 共享同一个成品，谁先到谁付。
     "check-gate-doc": 10,
+    "check-links-selftest": 10,
     "check-links": 10,
     "offline-selftest": 10,
     "clean-out-selftest": 10,

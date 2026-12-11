@@ -70,7 +70,7 @@ TypeScript 不做全面支持，只取子集：「我们还是说就做一个很
 | 演讲的做法 | assay 的对应物 |
 |---|---|
 | 两条实现逐字对账 | `check-rule-parity`（640 组 × 10 条）、`check-safe-id`、`check-evidence-marker`、`artifact_parity`、`source_contract` |
-| 编译期 / 门禁期拒绝 | 61 道门禁；`check-invariants`、`check-arch`、`check-thresholds` |
+| 编译期 / 门禁期拒绝 | 62 道门禁；`check-invariants`、`check-arch`、`check-thresholds` |
 | 依赖必须显式声明，否则拒绝 | `sources/registry.json` 的 fetch / exempt，漏登记即红 |
 | 状态显式建模（含空态） | `views/detail.rs`、`detail_live.rs` 的 `enum State`；`ui/empty.rs` + `pager.rs` 空态带测试 |
 | 编译器当产品 / 受控子集 | 无对应——我们用「样例级 + 10 条规则」替代，是另一种取舍 |

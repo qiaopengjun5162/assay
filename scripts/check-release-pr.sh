@@ -37,8 +37,12 @@ ALLOWED_FILES=(
   "Cargo.lock"
   "ROADMAP.md"
 )
-# 锁定版本号必须同步的四个 package（见 .release-please-config.json 的 extra-files）。
-LOCK_PACKAGES=("assay" "assay-core" "assay-api" "assay-web")
+# 锁定版本号必须同步的 package：**合并前从 PR 头部提交的 workspace 成员现读**（见第 4 节），
+# 这里只留空数组。写死 `("assay" "assay-core" "assay-api" "assay-web")` 的那一行是这次的根因：
+# `assay-judge`（#402 判定链拆包）与 `assay-gates`（批次 3 门禁移植）是那之后加进 workspace 的，
+# 写死的清单不会跟着长，于是 0.2.29 的发版 PR 只抬了四个版本、msrv 的 `cargo check --locked`
+# 当场 exit 101。判据与防复发见 docs/bugfix/014 与 D140。
+LOCK_PACKAGES=()
 
 BLOCKERS=0
 WARNINGS=0
@@ -149,8 +153,8 @@ else
   fail "Cargo.toml 没改，但发版必须更新版本号"
 fi
 
-# ---------- 4. 版本号在四处必须一致 ----------
-# .release-please-version / manifest / Cargo.toml / Cargo.lock(4 包)。
+# ---------- 4. 版本号在若干处必须一致 ----------
+# .release-please-version / manifest / Cargo.toml / ROADMAP / Cargo.lock(全部 workspace 成员)。
 # 漏一处不会立刻报错，只会让 `cargo --locked` 或下载到的二进制版本对不上。
 echo "4) 版本号一致性"
 # 用 raw Accept 直接取该 PR 头部提交的文件内容，不切工作区。
@@ -177,7 +181,33 @@ check_version ".release-please-manifest.json" "$V_MANIFEST" "$VERSION"
 check_version "Cargo.toml [workspace.package]" "$V_TOML" "$VERSION"
 check_version "ROADMAP.md" "$V_ROADMAP" "$VERSION"
 
+# Cargo.lock 要查哪些包，从**这个提交**的 workspace 成员现读，不从本地树、也不抄常量表：
+# 本地工作树可能停在别的分支，而常量表正是本次踩的坑（新增 crate 不会自己长进去）。
+# 读不到就退 2——「没量到」不许被读成「发版 PR 没问题」。
+CARGO_ROOT_TOML="$(raw_file "Cargo.toml")"
+[[ -n "$CARGO_ROOT_TOML" ]] || die_net "读根 Cargo.toml"
+MEMBERS="$(printf '%s\n' "$CARGO_ROOT_TOML" | awk '
+  /^members[[:space:]]*=[[:space:]]*\[/ { inlist = 1 }
+  inlist { print }
+  inlist && /\]/ { exit }
+' | grep -oE '"[^"]+"' | tr -d '"' || true)"
+if [[ -z "$MEMBERS" ]]; then
+  die_net "根 Cargo.toml 里没读到 workspace members（写法变了？解析要跟着改）"
+fi
+while IFS= read -r member; do
+  [[ -z "$member" ]] && continue
+  MEMBER_TOML="$(raw_file "$member/Cargo.toml")"
+  [[ -n "$MEMBER_TOML" ]] || die_net "读 $member/Cargo.toml"
+  # [package] 的 name 是文件里第一个 `^name =`；[[bin]] 之类的在后面，-m1 取不到它们。
+  pkg_name="$(printf '%s\n' "$MEMBER_TOML" | grep -m1 -E '^name[[:space:]]*=' \
+    | sed -E 's/.*"([^"]*)".*/\1/' || true)"
+  [[ -n "$pkg_name" ]] || die_net "$member/Cargo.toml 里没有 package name"
+  LOCK_PACKAGES+=("$pkg_name")
+done <<<"$MEMBERS"
+ok "按 workspace 成员要核对 ${#LOCK_PACKAGES[@]} 个包：${LOCK_PACKAGES[*]}"
+
 LOCK_CONTENT="$(raw_file "Cargo.lock")"
+[[ -n "$LOCK_CONTENT" ]] || die_net "读 Cargo.lock"
 LOCK_VERSIONS="$(printf '%s\n' "$LOCK_CONTENT" | awk -v want="$(printf '%s ' "${LOCK_PACKAGES[@]}")" '
   BEGIN { nw = split(want, arr, " "); for (i = 1; i <= nw; i++) if (arr[i] != "") want_set[arr[i]] = 1 }
   /^\[\[package\]\]/ { if (n in want_set) print n "=" v; n = ""; v = ""; next }

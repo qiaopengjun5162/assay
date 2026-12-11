@@ -442,9 +442,11 @@ jobs:
           # Cargo.lock 里 assay* 各包的 version 行、.release-please-*。版本号是常量，
           # 不参与任何判定逻辑，这类改动不可能改变 core 变异体的捕获结论；而每轮白跑
           # 8 片 × ~20 分钟，占的是全仓库共享的 runner 配额（实测把并行 PR 挤到
-          # 40 分钟以上）。判据是**内容级**不是路径级：Cargo.lock 里任何非 assay 包的
-          # version / name / checksum 变化（依赖升级、新增依赖）一律照跑——换依赖等于
-          # 换代码形态，那正是最该跑变异的情形。实现与 8 例自测：scripts/version-only-diff.py。
+          # 40 分钟以上）。判据是**内容级**不是路径级：Cargo.lock 里 workspace 成员之外
+          # 任何包的 version / name / checksum 变化（依赖升级、新增依赖）一律照跑——换依赖
+          # 等于换代码形态，那正是最该跑变异的情形。成员名单从 head 的 Cargo.toml 现读，
+          # 不在 workflow 或脚本里写死：写死的那份漏了 assay-judge / assay-gates，见 D140
+          # 与 docs/bugfix/014。实现与自测：scripts/version-only-diff.py。
           if [ -n "$non_doc" ] && [ -n "$base_rev" ]; then
             version_files=$(printf '%s\n' "$non_doc" \
               | grep -cE '^(Cargo\.toml|Cargo\.lock|\.release-please-manifest\.json|\.release-please-version)$' || true)

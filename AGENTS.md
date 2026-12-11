@@ -22,6 +22,11 @@
 - `.markdownlint-cli2.yaml` + `scripts/lint-docs.sh`：文档 lint
 - `.githooks/commit-msg` + `scripts/install-git-hooks.sh`：Conventional Commits 检查
 - `_typos.toml`：拼写检查豁免
+- `.release-please-config.json`：发版版本号的载体清单（根 `Cargo.toml`、`ROADMAP.md`，加上
+  `Cargo.lock` 里**每个 workspace 成员**一条 jsonpath）。新增 crate 要补一条，否则发版 PR
+  只抬一部分版本，CI 的 `cargo check --locked` 当场红（见 `docs/bugfix/014`）。两把发版尺子
+  （`scripts/check-release-pr.sh`、`scripts/version-only-diff.py`）都不再抄名单，一律从
+  workspace 成员现读，见 D140
 - `docs/ENGINEERING_LESSONS_ZH.md`：工程经验库
 - `docs/PYTHON_PORT_PLAN_ZH.md`：Python → Rust 的移植排期（批次顺序与逐批对账方法）
 - `docs/bugfix/`：回归事故记录（一条事故一份，含根因与防复发，索引在 `README.md`）

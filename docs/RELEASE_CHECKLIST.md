@@ -24,8 +24,11 @@ Conventional Commits，自己算出下一个版本号并开 PR。发布以**那�
 **不能把 `version-file` 指到 `Cargo.toml`**：simple 策略用 DefaultUpdater 更新版本文件，
 会把整个文件替换成一行，实测发版 PR 差点把 workspace 清单清空（PR #37 已关）。
 根 `Cargo.toml` 与 ROADMAP 的版本行都带 `x-release-please-version` 标记，由 `generic`
-extra-files 只改那一行；`Cargo.lock` 里 4 个 assay 包靠 `toml` extra-files 同步。
-rust 策略处理不了虚拟 workspace + `version.workspace = true`，原因见 D36。
+extra-files 只改那一行；`Cargo.lock` 里每个 workspace 成员的包靠 `toml` extra-files 同步
+（当前六条：`assay` / `assay-core` / `assay-judge` / `assay-api` / `assay-web` / `assay-gates`）。
+**新增 crate 必须同时加一条 jsonpath**：那个清单不会跟着 workspace 长，少一条就是发版 PR
+只抬一部分版本，而 `cargo check --locked` 对半新半旧的锁文件直接拒跑（0.2.29 实测，见
+`docs/bugfix/014`）。rust 策略处理不了虚拟 workspace + `version.workspace = true`，原因见 D36。
 
 仓库设置：`Settings → Actions → General → Workflow permissions` 要勾上
 **Allow GitHub Actions to create and approve pull requests**，否则 release-please
@@ -183,8 +186,10 @@ just release-check <num>        # 等价于 ./scripts/check-release-pr.sh <num>
    或 `crates/` 就说明这不是纯发版 PR；
 3. `Cargo.toml` 增删各不超过 1 行，且改的确实是 `version` 行（整文件替换 = `version-file`
    配错，曾差点清空 workspace 清单，见 PR #37）；
-4. 版本号在 `.release-please-version`、manifest、`Cargo.toml`、`ROADMAP.md`、
-   `Cargo.lock` 四个包共 8 处完全一致（漏 `Cargo.lock` 会让 CI 的 `--locked` 立刻红）；
+4. 版本号在 `.release-please-version`、manifest、`Cargo.toml`、`ROADMAP.md` 四处，再加
+   `Cargo.lock` 里**每一个 workspace 成员**（当前六个）。要查的包名从该 PR 头部提交的
+   `Cargo.toml` 现读，**脚本里没有写死的名单**——写死四个是 0.2.29 那次红的一半根因（另
+   一半是 config 少登记两条，见 `docs/bugfix/014`）；漏 `Cargo.lock` 会让 CI 的 `--locked` 立刻红；
 5. 版本号必须高于 `latest`（版本号不可重用，这是假发版最硬的判据）；
 6. 新增 CHANGELOG 条目引用的 PR 号，逐个查它在 `origin/main` 的 CHANGELOG 里是否已归属
    更早的版本——命中即内容重复。
@@ -213,6 +218,11 @@ gh pr diff <num> -- CHANGELOG.md | grep '^+'
 |---|---|---|---|
 | #104 / #100 / #95 / #91 | MERGED | 通过 | 全部 `exit=0` |
 | #97 / #92 / #88 / #71 | CLOSED（假发版） | 拦住 | 全部 `exit=1` |
+
+2026-12-11 把「要查哪些包」从写死的四个改成按 workspace 现读后，上面四行全部复跑：
+`exit=0` 不变，新读的名单是当时那一版的四个包——**改尺子没有误伤历史**。同一轮拿 #419
+（0.2.29）验牙：改前四条锁检查全 ✓、坏锁被放行；改后拦住 `assay-judge` 与 `assay-gates`
+两条 0.2.28。
 
 ### 2.1 点火前逐字对一次 draft 正文：它读哪一份，两次实测相反
 

@@ -25,6 +25,7 @@
 use crate::model::Data;
 use crate::platform::{dom, file, http, url};
 use crate::shell::{fmt_num, Route};
+use crate::ui::copy::status as status_text;
 use crate::ui::error_panel::{ErrorPanel, Failure, SITE_FILE};
 use crate::ui::footer::SiteFooter;
 use crate::ui::modal::ModalDemo;
@@ -129,41 +130,38 @@ pub(crate) fn SiteHeader(
     }
 }
 
-/// 顶栏之下的仪表状态行：状态灯 + 本批规模 + 存证 / 证明条数 + 批次日期。
+/// 顶栏之下的口径行：本批规模、存证 / 证明条数、批次日期。
 ///
 /// 位置在顶栏**之后**，不在之前。顶栏在宽屏下用一层 `position: fixed` 的
 /// `::before` 铺满视口顶部 56px 做吸顶背景（`topbar.css` 那套出血方案），
 /// 放在它前面的东西会被这层背景盖住——实测第一版就是这么消失的。
 ///
-/// 滚动时它随内容一起滚走，顶栏留在顶部：这是对的，状态行是页面的抬头，
+/// 滚动时它随内容一起滚走，顶栏留在顶部：这是对的，口径行是页面的抬头，
 /// 不是常驻控件。
 ///
 /// `aria-hidden` 是刻意的：这四个数在下面的 KPI 区和正文里各有一份，读屏用户
-/// 不需要在页头再听一遍。它在这里的职责不是传达信息，而是让页面看起来**在运行**
-/// ——一条持续存在的状态行，比任何一处大字号都更能说明「这是一台仪器，不是一份 PDF」。
+/// 不需要在页头再听一遍。
+///
+/// 这一行曾经是全大写英文的 `SYSTEM ONLINE` 状态行，带一盏呼吸灯与一个静态光标
+/// 方块。它们表达的是「有进程在跑」，而这是一台静态站，没有进程可跑；装出来的
+/// 运行态是 AI 生成的后台模板最常见的特征。数据没进来时整行不出现——抬头印的是
+/// 这一批的数，没有数就没有抬头。
 #[component]
-fn StatusRow(
-    /// 还没有数据时只留「SYSTEM ONLINE」这一截，其余随数据出现。
-    data: RwSignal<Option<Data>>,
-) -> impl IntoView {
+fn StatusRow(data: RwSignal<Option<Data>>) -> impl IntoView {
     view! {
         <div class="instrument" aria-hidden="true">
-            <span class="inst-led"></span>
-            <span class="inst-pair"><b>"SYSTEM"</b>"ONLINE"</span>
-            <span class="inst-sep"></span>
             {move || data.get().map(|d| {
                 let s = &d.summary;
                 view! {
-                    <span class="inst-pair"><b>"RECORDS"</b>{fmt_num(s.audited)}</span>
+                    <span class="inst-pair"><b>{status_text::RECORDS}</b>{fmt_num(s.audited)}</span>
                     <span class="inst-sep"></span>
-                    <span class="inst-pair"><b>"EVIDENCE"</b>{fmt_num(s.evidence_count as u64)}</span>
+                    <span class="inst-pair"><b>{status_text::EVIDENCE}</b>{fmt_num(s.evidence_count as u64)}</span>
                     <span class="inst-sep"></span>
-                    <span class="inst-pair"><b>"PROOF"</b>{fmt_num(s.proof_count as u64)}</span>
+                    <span class="inst-pair"><b>{status_text::PROOF}</b>{fmt_num(s.proof_count as u64)}</span>
                     <span class="inst-sep"></span>
-                    <span class="inst-pair"><b>"BATCH"</b>{d.generated_at.clone()}</span>
+                    <span class="inst-pair"><b>{status_text::BATCH}</b>{d.generated_at.clone()}</span>
                 }
             })}
-            <span class="inst-tail"><span class="inst-caret"></span></span>
         </div>
     }
 }

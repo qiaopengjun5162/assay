@@ -33,12 +33,15 @@ fn cycle_label(key: &str) -> String {
     }
 }
 
-/// 环形图分段数上限：多于 6 类时后面的归到「其他」，避免屏幕上出现彩虹。
+/// 环形图槽位数：前 `SLICE_CLASSES - 1` 个给真类别，最后一个**只**给「其他」。
+///
+/// 槽位数与槽位算法都取自 `charts::donut`（唯一实现），这里不另写一份取模——
+/// 两处各写一次时，「其他」会安静地拿回第一个槽位，与首类同色。
 ///
 /// 颜色不在这里定：扇区拿 `class="slice s1..s6"`，由 `charts/donut.css` 映射到
-/// `--chart-*` 令牌。写死 hex 的话，深色模式下这六个色会亮得刺眼，而 CSS 里
-/// 根本看不到有人在用它们。
-const SLICE_CLASSES: usize = 6;
+/// 令牌。写死 hex 的话，深色模式下这几个色会亮得刺眼，而 CSS 里根本看不到
+/// 有人在用它们。
+const SLICE_CLASSES: usize = charts::donut::SLOT_COUNT;
 
 /// 环形图几何：外半径 52、内半径 36。
 ///
@@ -54,7 +57,7 @@ const DONUT_R_IN: f64 = 36.0;
 /// 所有数据来自 `data.json`，前端不自己造数；图只是把已有聚合画出来。
 #[component]
 pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
-    // 环形图：更新周期分布。按计数降序取前 6，其余合并成「其他」。
+    // 环形图：更新周期分布。按计数降序取前 SLICE_CLASSES - 1 类，其余合并成「其他」。
     let mut cycles: Vec<(String, u64)> = data
         .summary
         .update_cycle
@@ -62,19 +65,24 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
         .map(|(k, v)| (cycle_label(k), *v))
         .collect();
     cycles.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    if cycles.len() > SLICE_CLASSES {
-        let rest: u64 = cycles[SLICE_CLASSES..].iter().map(|(_, v)| *v).sum();
-        cycles.truncate(SLICE_CLASSES);
+    // 真类别最多占前 SLICE_CLASSES - 1 个槽位，「其他」永远落在最后一个（中性灰）。
+    // 早先这里是「截 6 再追加」：第 7 项取模回到 s1，与首类同色。
+    if cycles.len() > SLICE_CLASSES - 1 {
+        let rest: u64 = cycles[SLICE_CLASSES - 1..].iter().map(|(_, v)| *v).sum();
+        cycles.truncate(SLICE_CLASSES - 1);
         cycles.push((text::CYCLE_OTHER.to_string(), rest));
     }
     let cycle_slices = charts::slices(&cycles);
     let cycle_bounds = charts::arc_bounds(&cycle_slices);
-    let cycle_arcs: Vec<String> = cycle_slices
+    // 带上原始下标：零长度段（计数为 0）没有可画的弧，会被滤掉；滤掉之后若重新
+    // 从 0 编号，环上的颜色就会比图例整体错位一档。
+    let cycle_arcs: Vec<(usize, String)> = cycle_slices
         .iter()
         .zip(cycle_bounds.iter())
-        .filter_map(|(_, (a, b))| {
+        .enumerate()
+        .filter_map(|(i, (_, (a, b)))| {
             let d = charts::donut_arc(60.0, 60.0, DONUT_R_OUT, DONUT_R_IN, *a, *b);
-            (!d.is_empty()).then_some(d)
+            (!d.is_empty()).then_some((i, d))
         })
         .collect();
     let cycle_legend: Vec<(String, String, String)> = cycle_slices
@@ -82,7 +90,7 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
         .enumerate()
         .map(|(i, s)| {
             (
-                format!("s{}", i % SLICE_CLASSES + 1),
+                format!("s{}", charts::donut::slot_of(i)),
                 s.label.clone(),
                 kpi::percent_text(s.pct),
             )
@@ -130,8 +138,8 @@ pub(crate) fn Dashboard(data: Data, route: RwSignal<Route>) -> impl IntoView {
                     <h3>{text::CARD_CYCLE}</h3>
                     <div class="donut-row">
                         <svg class="donut" viewBox="0 0 120 120" role="img" aria-label=text::CARD_CYCLE_LABEL>
-                            {cycle_arcs.into_iter().enumerate().map(|(i, d)| view! {
-                                <path d=d class=format!("slice s{}", i % SLICE_CLASSES + 1) />
+                            {cycle_arcs.into_iter().map(|(i, d)| view! {
+                                <path d=d class=format!("slice s{}", charts::donut::slot_of(i)) />
                             }).collect_view()}
                             <text x="60" y="56" text-anchor="middle" class="donut-num">{fmt_num(data.summary.audited)}</text>
                             <text x="60" y="70" text-anchor="middle" class="donut-cap">{text::DONUT_UNIT}</text>

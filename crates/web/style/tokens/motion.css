@@ -213,13 +213,13 @@ html[data-theme="dark"] .row:hover {
   padding-left: var(--p-20);
 }
 
-/* 顶栏的底与模糊**归 layout/topbar.css 管**，不在这里再写一遍。
+/* 顶栏的底**归 layout/topbar.css 管**，不在这里再写一遍。
  *
  * 之前这里有一层 `html[data-theme="dark"] .topbar { background; backdrop-filter;
  * z-index: 20 }`，而 topbar.css 又在 `::before` 上写了同一套（那边是为了处理
  * 出血与 100vw 的滚动条暗坑）。结果是两层底色叠加、blur 做两次，而且这里的
  * `z-index: 20` 特异性更高，静默地把 topbar.css 的 30 压掉了。
- * 一个元素只在一处定义外观。 */
+ * 一个元素只在一处定义外观。（那边现在也不做 blur 了：顶栏是实底。） */
 
 /* ---------- 4. 关掉 ---------- */
 

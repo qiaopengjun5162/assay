@@ -1,17 +1,12 @@
-/* instrument.css：仪表层的**静态**装饰。
- *
- * 这个文件只回答一个问题：怎么让页面看起来「在运行」，而不是「印好的」。
+/* instrument.css：抬头那一行与首屏的同心环。
  *
  * 三条硬约束，往里加任何东西之前先读：
  *
- *   1. **没有无限循环的动效。** 唯一例外是状态灯（2.4s 呼吸）——它表达的是
- *      「进程在跑」这个真实状态，不是装饰。
- *
- *      扫描带（9s）、旋转环（26s）、数字流动（8s）、光标闪烁（1.15s）、
- *      环形图呼吸（5s）在这个文件的第一版里都有，全部移除了。理由是
- *      tokens/motion.css 文件头第 12 行自己写的那条：无限循环在第一分钟好看、
- *      第三分钟碍事，而且截图与录屏会截到一半的状态。交付物是 PPT 和视频，
- *      靠循环动画才好看的设计在那里全是破绽。
+ *   1. **没有无限循环的动效。** 状态灯（2.4s 呼吸）、扫描带（9s）、旋转环（26s）、
+ *      数字流动（8s）、光标闪烁（1.15s）、环形图呼吸（5s）都曾经在这个文件里，
+ *      全部移除了。理由是 tokens/motion.css 文件头第 12 行自己写的那条：无限循环
+ *      在第一分钟好看、第三分钟碍事，而且截图与录屏会截到一半的状态。交付物是
+ *      PPT 和视频，靠循环动画才好看的设计在那里全是破绽。
  *
  *   2. **全部落在伪元素或 aria-hidden 容器里。** 不改变任何真实文本的布局，
  *      也不给读屏用户增加需要多听一遍的东西。
@@ -19,20 +14,35 @@
  *   3. **不产生可滚动溢出。** 负定位的装饰必须被父级的 overflow: hidden 裁住
  *      ——`clip-path` 只影响绘制，不改 scrollWidth（390px 下实测溢出过）。
  *
- * 所以气质的来源改成「结构」：取景框、刻度、同心环、状态行。它们都是静态的，
- * 截图里、PPT 里、暂停的视频里全都成立。
+ * 这一轮又删掉三件，记在这里是为了下一个 agent 不必重新发现它们：
+ *
+ *   - 抬头行的呼吸灯（`.inst-led`）与右端那个静态光标方块（`.inst-caret`）。
+ *     这是一台静态站，没有进程在跑；「装出来的运行态」是 AI 生成的后台模板
+ *     最常见的特征。
+ *   - 深色下 KPI 面板与榜单的四角取景框（`.stats::after` / `.board::after`）。
+ *     八条 linear-gradient 拼出来的 L 形角不携带任何信息，只让每一块都像一张
+ *     取样框。
+ *   - 深色下图表卡左缘的刻度（`.dcard::after` / `.dim::after` / `.spark::after`）。
+ *     它暗示这里有一条纵轴，而这几张图里没有一条轴对应它——假刻度比没有刻度更糟。
+ *
+ * 后两件只在 `html[data-theme="dark"]` 下画，浅色从来没有它们：两套主题
+ * 不该差出一整层装饰。删掉之后 `.stats` / `.board` / `.dcard` / `.dim` /
+ * `.spark` 上那几条 `position: relative` 也一并撤了——它们只为这几个伪元素
+ * 而存在，而这几个容器里没有任何 `position: absolute` 的后代靠它们定位
+ * （`.chart-a11y`、`.seg-btn`、`.tl-node` 各自带自己的 relative）。
  */
 
 /* ==========================================================================
-   1. 顶部状态行
+   1. 抬头口径行
    ==========================================================================
-   顶栏之上的一条 26px 高状态行：状态灯 + 分类 + 数值。
-   等宽 11px、大写、0.09em 字距 —— 仪器面板上印丝印的写法。
+   顶栏之下的一条 26px 小字行：本批 / 存证 / 证明 / 批次。
+
+   中文，不大写、不加字距、不用等宽。这一行印的是「这一页是哪一批」，是一句
+   抬头，不是一块面板上的丝印；`text-transform: uppercase` + `0.09em` 字距 +
+   `--mono` 那套只对英文有效，套在四个汉字上只是把它们拉散。
 
    `aria-hidden` 是刻意的：这四个数在下面 KPI 区和正文里各有一份，
-   读屏用户不需要在页头再听一遍。它在这里的职责不是传达信息，
-   是让页面看起来**在运行** —— 一条持续存在的状态行，比任何一处大字号
-   都更能说明「这是一台仪器」。
+   读屏用户不需要在页头再听一遍。
    ========================================================================== */
 
 .instrument {
@@ -41,34 +51,11 @@
   gap: var(--s-3);
   height: 26px;
   padding: var(--p-0) var(--p-1);
-  font-family: var(--mono);
   font-size: var(--fs-px-11);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   color: var(--ink-2);
   border-bottom: 1px solid var(--line);
-}
-
-.inst-led {
-  flex: 0 0 6px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ok);
-  /* 全站唯一的无限循环。它表达的是真实状态（进程在跑），不是装饰。 */
-  animation: inst-pulse 2.4s var(--ease-out) infinite;
-}
-
-@keyframes inst-pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgb(61 220 151 / 45%);
-  }
-  70%,
-  100% {
-    box-shadow: 0 0 0 7px rgb(61 220 151 / 0%);
-  }
 }
 
 /* 键比比值弱一档，但**不能弱在 opacity 上**。
@@ -93,23 +80,6 @@
   flex: 0 0 1px;
   width: 1px;
   height: 9px;
-  background: var(--line-strong);
-}
-
-.inst-tail {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-}
-
-/* 原本这里是一个 1.15s 闪烁的光标。删掉了：闪烁的方块是终端模拟器的装饰，
- * 不是仪器的。仪器上常亮的是指示灯，不闪的是铭牌。
- * 留一个静态暗色小方块，让这条状态行的右端有个「收口」。
- * 用 --line-strong 而不是 --accent-dim：后者在纯黑上太跳，会把视线从左边
- * 的真实读数拉到一个没有含义的方块上。 */
-.inst-caret {
-  width: 6px;
-  height: 11px;
   background: var(--line-strong);
 }
 
@@ -171,102 +141,4 @@
   .hero::before {
     display: none;
   }
-}
-
-/* ==========================================================================
-   3. 取景框：KPI 面板与榜单
-   ==========================================================================
-   四角 L 形括注。它说明「这一块是一个被取样/被框定的读数区」，
-   是这一页唯一允许的装饰性边框。
-
-   八条 linear-gradient 拼出来：每条是一段 14×1 或 1×14 的实线，
-   用 `background-position` 钉在四个角。比四个伪元素少三次层叠，
-   也不会因为圆角而错位。
-   ========================================================================== */
-
-html[data-theme="dark"] .stats,
-html[data-theme="dark"] .board {
-  position: relative;
-}
-
-html[data-theme="dark"] .stats::after {
-  --corner: rgb(255 255 255 / 30%);
-  content: "";
-  position: absolute;
-  /* 必须在内侧：`.stats` 有 overflow: hidden，inset: 0 的话线会被裁掉一半 */
-  inset: 9px;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--corner) 0 0) left top / 14px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) left top / 1px 14px no-repeat,
-    linear-gradient(var(--corner) 0 0) right top / 14px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) right top / 1px 14px no-repeat,
-    linear-gradient(var(--corner) 0 0) left bottom / 14px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) left bottom / 1px 14px no-repeat,
-    linear-gradient(var(--corner) 0 0) right bottom / 14px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) right bottom / 1px 14px no-repeat;
-}
-
-html[data-theme="dark"] .board::after {
-  --corner: rgb(255 255 255 / 22%);
-  content: "";
-  position: absolute;
-  inset: 7px;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--corner) 0 0) left top / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) left top / 1px 18px no-repeat,
-    linear-gradient(var(--corner) 0 0) right top / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) right top / 1px 18px no-repeat,
-    linear-gradient(var(--corner) 0 0) left bottom / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) left bottom / 1px 18px no-repeat,
-    linear-gradient(var(--corner) 0 0) right bottom / 18px 1px no-repeat,
-    linear-gradient(var(--corner) 0 0) right bottom / 1px 18px no-repeat;
-}
-
-/* ==========================================================================
-   4. 图表卡左边缘刻度
-   ==========================================================================
-   一条 9px 周期的细刻度，两头用 mask 渐隐。它给每张图表卡一个「纵轴」的暗示，
-   让卡片读起来像仪表读数区而不是内容卡片。
-
-   位置要避开卡片的 padding（16px 24px 24px）：top: 30px 从标题下开始，
-   bottom: 26px 停在底边留白上方。
-   ========================================================================== */
-
-html[data-theme="dark"] .dcard,
-html[data-theme="dark"] .dim,
-html[data-theme="dark"] .spark {
-  position: relative;
-}
-
-html[data-theme="dark"] .dcard::after,
-html[data-theme="dark"] .dim::after,
-html[data-theme="dark"] .spark::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 30px;
-  bottom: 26px;
-  width: 4px;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    180deg,
-    rgb(255 255 255 / 14%) 0 1px,
-    transparent 1px 9px
-  );
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    #000 22%,
-    #000 78%,
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    180deg,
-    transparent 0%,
-    #000 22%,
-    #000 78%,
-    transparent 100%
-  );
 }

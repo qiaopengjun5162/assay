@@ -1007,6 +1007,18 @@ pub mod topbar {
     pub const NAV_COMPARE: &str = "对比";
 }
 
+/// 顶栏之下的口径行：本批规模与产物条数。
+///
+/// 四个数在下面的 KPI 区与正文里各有一份，这一行只把「这一页是哪一批」提前摆在
+/// 抬头。它不是运行状态：静态站没有进程在跑，印一行全大写英文、装一盏呼吸灯，
+/// 只会让页面读起来像后台模板。
+pub mod status {
+    pub const RECORDS: &str = "本批";
+    pub const EVIDENCE: &str = "存证";
+    pub const PROOF: &str = "证明";
+    pub const BATCH: &str = "批次";
+}
+
 /// 页脚：批次时间、两条口径、复现命令与出口。
 ///
 /// 这一块把站点的可信度押在「你能自己验」上，所以时间必须说清是数据那批的、

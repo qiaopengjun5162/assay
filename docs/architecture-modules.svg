@@ -56,7 +56,7 @@
 
   <!-- ============ core 大框 ============ -->
   <rect x="48" y="272" width="1104" height="482" rx="10" fill="#fbfaf8" stroke="#8f96a3" stroke-width="1.4"/>
-  <text x="68" y="298" font-size="14" font-weight="800" fill="#14161a">crates/core · 20,736 行 · 25 个模块 · 零内部依赖</text>
+  <text x="68" y="298" font-size="14" font-weight="800" fill="#14161a">crates/core · 20,774 行 · 25 个模块 · 零内部依赖</text>
   <text x="470" y="298" font-size="10.5" fill="#5a6270">谁能依赖谁：core 不依赖任何内部 crate；cli / api 只依赖 core；web 一个都不依赖</text>
 
   <!-- 层1 纯判定 -->

@@ -17,17 +17,22 @@
 
 use super::{arc_bounds, donut_arc, slices, Slice};
 
-/// 扇区颜色槽位数：`--chart-1..5` 加一个中性色，与 `donut.css` 的 `.s1..s6` 对齐。
+/// 扇区颜色槽位数：前五个是同一色相的明度阶梯，第六个是中性灰（只给「其他」）。
 ///
-/// 槽位只回答「这是第几类」，不承载语义；超出的段循环回第一个槽位。
+/// 与 `donut.css` 的 `.s1..s6` 对齐。
 pub const SLOT_COUNT: usize = 6;
 
 /// 空标签的兜底名称。图例与提示框都不能只剩一个色块。
 pub const UNNAMED: &str = "未分类";
 
 /// 原始下标对应的颜色槽位（1 基，直接拼成 `s{n}` 类名）。
+///
+/// 超出槽位数的下标**钉在最后一个槽位**，不循环回第一个：循环回去会让第 7 段
+/// 与第 1 段同色，而这两段在环上隔着整整一圈，读者会以为它们是同一类。调用方
+/// 应当先把尾部合并成「其他」（`views::dashboard` 就是这么做的），钉住只是保证
+/// 「忘了合并」不会退化成同色。
 pub fn slot_of(index: usize) -> usize {
-    index % SLOT_COUNT + 1
+    index.min(SLOT_COUNT - 1) + 1
 }
 
 /// 图例的一项。`hidden` 为真时扇区不画，但这一项仍留在图例里——否则点掉就再也点不回来。
@@ -425,6 +430,24 @@ mod tests {
         assert_eq!(legend[3].slot, 4);
         let slots: std::collections::HashSet<usize> = legend.iter().map(|i| i.slot).collect();
         assert_eq!(slots.len(), legend.len(), "槽位互不重复");
+    }
+
+    /// 超出的段钉在最后一个槽位，不循环回第一个：循环回去会与首类同色。
+    #[test]
+    fn extra_slices_pile_into_the_last_slot_instead_of_wrapping() {
+        let items: Vec<(String, u64)> =
+            (0..SLOT_COUNT + 2).map(|i| (format!("类{i}"), 1)).collect();
+        let legend = Donut::new(&items).legend();
+        assert_eq!(legend[0].slot, 1);
+        assert_eq!(legend[SLOT_COUNT - 1].slot, SLOT_COUNT);
+        for item in &legend[SLOT_COUNT..] {
+            assert_eq!(
+                item.slot,
+                SLOT_COUNT,
+                "第 {} 段不能回到槽位 1（与首类同色）",
+                item.index + 1
+            );
+        }
     }
 
     /// 验收点：扇区带可读名称；空标签落回兜底名，图例不出现空字符串。

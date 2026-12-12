@@ -3,7 +3,8 @@
  * 顶栏吸顶，但不是靠给 .topbar 加背景——它嵌在 .wrap 里（居中、1180 宽），
  * 直接上背景会得到一条「悬在中间的横条」。背景条交给 ::before 出血。
  *
- * 顶部一条发丝线 + 轻微模糊：滚动时内容从下面穿过去，不遮住任何一个字。
+ * 顶部一条发丝线 + **不透明实底**：滚动时内容从它下面穿过去，被盖住，而不是
+ * 隔着一层雾继续读。
  *
  * 出血刻意**不用** `100vw`：`100vw` 把经典滚动条的宽度也算进去（Linux/Windows
  * 约 15px），居中铺开时右侧多出半个滚动条宽，直接生出横向滚动条。macOS 是覆盖式
@@ -21,7 +22,14 @@
   /* 吸顶后不再继承 .wrap 的上下留白，用自高度把内容撑开 */
   margin-bottom: var(--s-2);
 }
-/* 窄屏：.wrap 的左右留白（--gutter）就是元素到屏幕边缘的全部距离，
+/* 实底，**不**用 `color-mix(... 86%)` + `backdrop-filter: blur(12px)`。
+ *
+ * 半透明加模糊的吸顶栏是玻璃拟态的标配，也是「AI 生成的后台」最容易认出来的
+ * 一处：滚到它下面的字隔着一层雾仍然可读，读起来像两层字叠在一起；而且
+ * backdrop-filter 在无 GPU 渲染下不生效，本地截图比 CI 暗，门禁结论就不可信。
+ * 实底把这一条变成一条干净的边界：上面是导航，下面是内容，没有第三种状态。
+ *
+ * 窄屏：.wrap 的左右留白（--gutter）就是元素到屏幕边缘的全部距离，
    两边各推一个 gutter 正好贴边；这是真实盒子，不产生溢出。
    纵向跟随元素自身高度——≤820px 顶栏会换成两行（见 responsive.css）。 */
 .topbar::before {
@@ -31,8 +39,7 @@
   left: calc(var(--gutter) * -1);
   right: calc(var(--gutter) * -1);
   z-index: -1;
-  background: color-mix(in srgb, var(--bg) 86%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 /* 宽屏：.wrap 被 max-width 卡住，出血量不再是 gutter，于是把这一层改成 fixed——
@@ -76,11 +83,24 @@
   align-items: center;
   gap: var(--s-1);
   font-size: var(--fs-13);
+  /* 放不下时导航自己横向滚，链接不折行。
+   *
+   * 顶栏是定高 `--topbar-h` 的，吸顶背景条（上面的 ::before）在宽屏下是 fixed 的
+   * 56px——它跟不住一个变高的顶栏，所以顶栏不能靠长高来容纳放不下的东西。
+   * 而链接里的字是可以折的：文字放大到 200% 时，五个链接会被挤成五根竖排的字柱，
+   * 从 56px 里溢出去，压在下面那一行上（scripts/ui-zoom.sh 的 text2x 抓到过：
+   * 导航的「数据集目录」压住抬头口径行）。
+   *
+   * 溢出归导航自己管（auto 可滚，门禁不判成截断），链接保持一行。1x 下五个链接
+   * 一行放得下，盒子与几何基线一字不差。 */
+  overflow-x: auto;
 }
 .top-nav a {
   padding: var(--p-6) var(--p-10);
   border-radius: var(--radius);
   color: var(--ink-2);
+  white-space: nowrap;
+  flex: 0 0 auto;
   transition:
     background var(--dur-1) var(--ease-out),
     color var(--dur-1) var(--ease-out);

@@ -2,14 +2,14 @@
  *
  * 两段并存，优先级不同，别把它们当成重复：
  *   1. `@media (prefers-color-scheme: dark)` —— 跟随系统那一套（原 #209 的令牌层）。
- *      它只在 <html> 没有 data-theme 时才有意义；index.html 现在默认写死了
- *      data-theme="dark"，所以这一段实际不生效，保留是因为 W013 的三态切换
- *      （auto 档就是「不带 data-theme」）接上时不用重写。
+ *      它只在 <html> 没有 data-theme 时才有意义，而 `ui/theme.rs` 的三态在正常
+ *      路径上总会写上 `data-theme`（自动档也解析成 light / dark），所以这一段
+ *      实际不生效；保留是因为启动脚本被拦或读者关了 JS 时页面仍得有颜色。
  *   2. `html[data-theme="dark"]` —— 默认生效的那一套。特异性 (0,1,1) 高于 :root
  *      的 (0,1,0) 和 @media 里的 :root，所以它一定赢。
  *
  * 两套配色不同是有意的：跟随系统那套走「深灰蓝 + 蓝强调」，照抄系统偏好；
- * data-theme 这套走「近黑 + 青紫」，是产品自己的脸。别为了「一致」把它们合并成
+ * data-theme 这套走「近黑 + 单一冰蓝」，是产品自己的脸。别为了「一致」把它们合并成
  * 一套——跟随系统时的用户期望是「和我的系统一样」，不是「和你的品牌一样」。
  *
  * 覆盖面分两层：
@@ -88,12 +88,10 @@ html[data-theme="dark"] {
 
   --ink: #f2f3f5;
   --ink-2: #b8bcc4;
-  /* --muted 提到 #8b98b6：这一色的下限不是算在纯背景上的，而是算在
-   * **卡片吸了光晕之后**的背景上。卡片有 backdrop-filter，会把身后那层
-   * 青紫光晕模糊着吸上来，最亮处背景约 #112329，4.5:1 对应的亮度上限很紧。
-   * 本地 --disable-gpu 截图里 backdrop-filter 不生效，看上去很暗——所以
-   * 本地绿不等于 CI 绿：CI 的 axe 扫描报过 .stat .lbl / .row .meta。
-   * 别再往回调暗，也别把下面的光晕强度调高。 */
+  /* --muted 的下限是 4.5:1，算在 --panel（卡片底）与 --bg 上，而这两处现在
+   * 都是**实底**：第 3 段的氛围层与第 4 段的 backdrop-filter 都已删掉，
+   * 背景不随位置浮动，所以这一色的对比度是常数。
+   * 别再往回调暗——CI 的 axe 扫描报过 .stat .lbl / .row .meta。 */
   --muted: #8b9099;
   /* 第四级文字，**只给装饰**（分隔符、刻度、占位）。3.6:1，不得用于需要阅读的文字。 */
   --muted-2: #6b7078;
@@ -155,50 +153,23 @@ html[data-theme="dark"] {
   --shadow-4: 0 32px 80px -24px rgb(10 18 42 / 92%);
 }
 
-/* ---------- 3. 页面氛围：一层中性网格，没有光晕 ----------
+/* ---------- 3. 页面氛围：没有了 ----------
  *
- * 以前这里是「两团青紫 radial-gradient + 青蓝网格」。那两团光是整页「AI 味」
- * 最主要的来源：它们让画布的实际底色随位置浮动，于是同一个 --muted 在左上角
- * 和在右下角的对比度不一样——a11y 门禁只能按最坏处留余量把灰调亮，
- * 而灰一调亮，「近黑」就变成了「深蓝」。删掉两团光之后，画布才真的是 #010102。
+ * 这里原来有两层，都删了。
  *
- * 网格留着，改成中性白 2.8%。它是唯一还能说明「这是一个坐标系」的东西，
- * 而且颜色是常数——不会让任何一处背景的对比度变化。
+ * 第一层是「两团青紫 radial-gradient」。那两团光是整页「AI 味」最主要的来源：
+ * 它们让画布的实际底色随位置浮动，于是同一个 --muted 在左上角和在右下角的
+ * 对比度不一样——a11y 门禁只能按最坏处留余量把灰调亮，而灰一调亮，「近黑」
+ * 就变成了「深蓝」。删掉之后画布才真的是 #010102。
  *
- * 这一层是 position: fixed 且 pointer-events: none，只在视觉上存在。
- * 不做成 body 的 background 是因为 background-attachment: fixed 在移动端
- * Safari 上会随地址栏伸缩抖动；固定定位的伪元素没有这个问题。
+ * 第二层是 2.8% 的中性白网格（48px 一格，mask 到上半屏）。它在这一轮删掉：
+ * 一层没对应任何坐标轴的网格读起来像设计稿的辅助线，而这一页是报告，不是
+ * 稿子。留着它的唯一理由是「它颜色是常数，不会拉对比度」——不拉对比度的东西
+ * 并不构成理由。
+ *
+ * 删掉之后 `.wrap` 也不再需要为了压在氛围层之上而抬 z-index；`position:
+ * relative` 由 layout/shell.css 自己给（`.skip` 靠的正是那一条）。
  */
-html[data-theme="dark"] body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgb(255 255 255 / 2.8%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 2.8%) 1px, transparent 1px);
-  background-size:
-    48px 48px,
-    48px 48px;
-  /* 网格只在上半屏可见，往下渐隐——整页满格会像设计稿的辅助线 */
-  -webkit-mask-image: radial-gradient(
-    ellipse 88% 62% at 50% 0%,
-    #000 26%,
-    transparent 80%
-  );
-  mask-image: radial-gradient(
-    ellipse 88% 62% at 50% 0%,
-    #000 26%,
-    transparent 80%
-  );
-}
-
-/* 内容必须压在氛围层之上，否则网格会盖在字上 */
-html[data-theme="dark"] .wrap {
-  position: relative;
-  z-index: 1;
-}
 
 /* ---------- 4. 卡片：实体底 + 发丝边 ----------
  *

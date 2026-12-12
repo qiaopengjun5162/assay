@@ -133,6 +133,15 @@ jobs:
           cargo run -q -p assay-gates -- check-terms --selftest
           cargo run -q -p assay-gates -- check-terms
 
+      # 中文写作的四条字面规则（千分位 / 单位空格 / 全角标点 / 字间空格）：只读 docs/*.md 与
+      # README，亚秒级。写歪了不会让任何东西报错，只会让同一个数在两份材料里长得不一样。
+      # 迁自 scripts/check-style.py（D145）：`\d` 认整个 Nd 类、列号按码点、豁免行号用
+      # splitlines 口径，这三处与 Rust 直觉相反，搬错只会安静地换一个结论。
+      - name: 中文写作门禁
+        run: |
+          cargo run -q -p assay-gates -- check-style --selftest
+          cargo run -q -p assay-gates -- check-style
+
       # 「零容忍」里的每一个例外都要留姓名和理由。散落的 unsafe / #[allow] 不登记，
       # 等于零容忍悄悄开了口子——而且开的口子没人知道在哪。
       - name: unsafe 与 allow 登记表
@@ -833,6 +842,29 @@ jobs:
           ./scripts/check-pr-target.sh --selftest
           ./scripts/check-pr-target.sh
 
+  pr-body:
+    name: pr · 正文先说清目标 / 路径 / 通过标准
+    # 正文只存在于 PR 上：push 与 schedule 都没有这个事实，整份 job 跳过。
+    # 模板的说明在 HTML 注释里，所以原样提交的模板在这里是红的。
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # 写成文件再传 --body-file：正文为空时表达式可能干脆不设 PR_BODY，
+      # 那会走成「配置错」退 2，而不是「空正文该红」退 1。
+      - name: 校验正文三段
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "${PR_BODY:-}" > /tmp/pr-body.md
+          cargo run -q -p assay-gates -- check-pr-body --selftest
+          cargo run -q -p assay-gates -- check-pr-body --body-file /tmp/pr-body.md
+
   docs:
     name: docs · Markdown lint
     runs-on: ubuntu-latest
@@ -921,7 +953,9 @@ jobs:
       # 漏一处不是「数字旧了」，是「读者怀疑全部」。真源当场算（web/data.json、
       # TopProofs.lean、Justfile 的 gates、crates/**.rs），脚本里不写死真值。
       # 先跑 --selftest：改错数 / 删锚点 / 空理由 / 破等式都要红，缺产物单独报环境。
+      # 迁自 scripts/check-headline.py（D146），走 cargo run 而不是 just check-headline：
+      # CI 这一串步骤逐条列命令，为的是红了能一眼看出是哪道。
       - name: 文档头条数（对齐当前产物）
         run: |
-          python3 scripts/check-headline.py --selftest
-          python3 scripts/check-headline.py
+          cargo run -q -p assay-gates -- check-headline --selftest
+          cargo run -q -p assay-gates -- check-headline

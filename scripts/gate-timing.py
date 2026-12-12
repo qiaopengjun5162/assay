@@ -53,6 +53,10 @@ BUDGET_S: dict[str, int] = {
     "check-decisions": 10,
     "check-invariants": 10,
     "check-invariants-selftest": 10,
+    # 中文写作门禁：迁进 assay-gates 后同样走 cargo run；14 组自测样本纯内存、不读盘，
+    # 真树那趟要读 docs/*.md 与 README（40 多份）。实测都在 1s 内（含一次已增量的 cargo run），
+    # 给 10s 下限——真正可能超时的是本轮第一次 `cargo run` 要编 assay-gates，那一下与
+    # check-arch / check-web-layers / check-claims 共享同一个成品，谁先到谁付。
     "check-style-selftest": 10,
     "check-style": 10,
     # 读 24 个快照（约 791 KB）并扫 27 份笔记里的 URL：实测亚秒级，给 10s 下限。
@@ -69,7 +73,11 @@ BUDGET_S: dict[str, int] = {
     # 曾在并行负载下记过一组 2.7–3.5s / 1.5–1.8s 的「搬迁后变慢」，同条件复测不成立，已改写。
     "check-claims-selftest": 10,
     "check-claims": 10,
-    # 真源当场算（扫 crates/**.rs 与 web/ 产物）：实测 0.28s / 0.08s，统一给 10s 下限。
+    # 真源当场算（扫 crates/**.rs 与 web/ 产物）：原 python 实测 0.28s / 0.08s；迁进 assay-gates
+    # 后直接跑 debug 二进制实测真树 1.9s / selftest 0.03s，release 二进制 0.36s——比 python 慢的
+    # 那截是旧值表那 360 趟全文档扫描（模式以零宽断言开头时没有预筛，6.3s），预筛修好后回到
+    # 亚秒级（D146）。下面量到的是 recipe 全程（含一次已增量的 cargo run）：1.90s / 0.28s。
+    # 统一给 10s 下限，扛住冷启动与磁盘抖动。
     "check-headline-selftest": 10,
     "check-headline": 10,
     "task-graph": 10,
@@ -93,6 +101,8 @@ BUDGET_S: dict[str, int] = {
     # 实测都在 1s 内（0.08–0.51s），统一给 10s 下限；og-check 要读整张 78KB PNG，给 15s。
     "check-web-layers": 10,
     "check-pr-target": 10,
+    # 纯判断 + 16 组内存样本，不起 gh、不读网络；真跑只读模板一个文件。
+    "check-pr-body": 10,
     "merge-guard-selftest": 10,
     # 纯判断 + 造 12 份内存快照，不起 gh、不起子进程
     "check-main-selftest": 10,

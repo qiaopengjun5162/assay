@@ -131,7 +131,7 @@
     .wrap { max-width: var(--page-max); margin: 0 auto; padding: var(--p-0) var(--gutter) var(--s-8); position: relative; }
     /*s:layout/topbar.css*/
     .topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--s-3); height: var(--topbar-h); margin-bottom: var(--s-2); }
-    .topbar::before { content: ""; position: absolute; inset: 0; left: calc(var(--gutter) * -1); right: calc(var(--gutter) * -1); z-index: -1; background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom: 1px solid var(--line); }
+    .topbar::before { content: ""; position: absolute; inset: 0; left: calc(var(--gutter) * -1); right: calc(var(--gutter) * -1); z-index: -1; background: var(--bg); border-bottom: 1px solid var(--line); }
     .brand { font-size: var(--fs-17); font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
     .brand .mark { color: var(--bad); }
     .top-nav { margin-left: auto; display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-13); }

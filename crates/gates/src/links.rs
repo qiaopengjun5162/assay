@@ -112,7 +112,10 @@ pub(crate) fn category_abbr(c: char) -> &'static str {
 
 /// `ch.isalnum()`。按码点**类别**判而不是按 Rust 谓词：`①`（No）与`〇`（Nl）在 python 里是
 /// 字母数字，`char::is_alphanumeric()` 也给 true，但 `U+0301`（Mn）两边都该是 false。
-fn py_isalnum(c: char) -> bool {
+///
+/// `pub(crate)` 是因为 `style.rs` 的 `\w` 判据（`isalnum() or '_'`）也走这一条：
+/// `check-style` 的 R1 前后置断言全是 `[\w,.\-]`，另写一份类别判定就是第二张会过期的表。
+pub(crate) fn py_isalnum(c: char) -> bool {
     let a = category_abbr(c);
     a.starts_with('L') || a.starts_with('N') || in_holes(&ALNUM_HOLES, c as u32)
 }

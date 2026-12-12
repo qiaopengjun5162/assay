@@ -5,7 +5,11 @@
 //! `Result`——`just check` 只看退出码，把失败折成 Err 再统一打印会丢掉「哪一条红」。
 
 use assay_core::bundle;
-use assay_core::lean::{LeanRunner, RealLean, Verdict};
+use assay_core::lean::{
+    audit_axioms, axiom_audit_appendix, AxiomAudit, LeanRunner, RealLean, Verdict,
+    AXIOM_AUDIT_MAX_THEOREMS,
+};
+use assay_core::proof::theorem_names;
 use std::path::Path;
 
 /// 产物自检：拿到别人给的一批产物，先回答「缺什么、能不能复核」。
@@ -526,7 +530,13 @@ pub(crate) fn verify_reports(
 }
 
 /// 证明门禁：等价于原 ci/check_proofs.sh，但用 Rust 实现。
-/// 规则：拒绝 sorry/admit；只有 lean 退出码 0 才算 PASS。
+/// 规则：拒绝 sorry/admit/native_decide；只有 lean 退出码 0 才算 PASS；
+/// **并且**每条定理的公理足迹都只能在 `propext` / `Classical.choice` / `Quot.sound` 之内。
+///
+/// 为什么要有第三条：退出码 0 只说明「内核认了」，不说明「信任基没被扩张」。
+/// 实测含 `native_decide` 的证明退出码就是 0——判定被外包给了编译器，
+/// `Lean.ofReduceBool` / `Lean.trustCompiler` 进了公理足迹，而门禁看不见。
+/// 自定义 `axiom` 同理：自己造的前提，内核照单全收。
 ///
 /// 传文件就查那一份；传**目录**就按 `proofs/index.json` 逐片查并汇总（T023）。
 /// 为什么要支持目录：`prove` 现在按数据集分片输出，接口却仍只收单文件，等于逼
@@ -544,12 +554,38 @@ pub(crate) fn check_proofs(targets: &[String]) -> i32 {
     fail
 }
 
-/// 「假证明」的判定：把文本切成词，逐个比 `sorry` / `admit`。
+/// 「假证明」的判定：把文本切成词，逐个比 `sorry` / `admit` / `native_decide`。
 ///
 /// 不用子串匹配：`nosorry` 这种标识符、注释里的英文句子都会被误杀。
+///
+/// `native_decide` 在文本层就拒，是因为它一定会在公理足迹里留下
+/// `Lean.ofReduceBool` / `Lean.trustCompiler`——先拒掉省一次内核。
+/// 它与 [`audit_axioms`] 不是同一判据的两份实现：文本层只认得这三个词，
+/// 自定义 `axiom`、`@[implemented_by]` 这类写法文本层认不出来，只有审计能抓。
 fn forbidden_proof_word(text: &str) -> bool {
     text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .any(|w| w == "sorry" || w == "admit")
+        .any(|w| matches!(w, "sorry" | "admit" | "native_decide"))
+}
+
+/// 跑内核之前就该拒的两种情况，单文件与目录模式共用一份口径。
+///
+/// 零条定理：空集合上的门禁通过是最典型的假绿（`plan_shards` 拒空清单是同一条理由）。
+/// 超上限：实测给 9715 条定理逐条追加 `#print axioms` 会让 lean 以
+/// `Stack overflow detected. Aborting.` 退出（退出码 134），所以合并入口不能这样审——
+/// 传产物目录走分片模式，每片都审，合并入口靠 `shards_cover_merged` 逐条比对传递。
+fn audit_refusal(names: &[String]) -> Option<String> {
+    if names.is_empty() {
+        return Some("一条定理都没有：零集合上的门禁通过是假绿".to_string());
+    }
+    if names.len() > AXIOM_AUDIT_MAX_THEOREMS {
+        return Some(format!(
+            "{} 条定理，超过逐条审计上限 {AXIOM_AUDIT_MAX_THEOREMS}\
+             （实测给合并入口的 10767 条逐条审计会让 lean 栈溢出）：传产物目录走分片模式，\
+             每片都审，合并入口靠定理集合比对传递",
+            names.len()
+        ));
+    }
+    None
 }
 
 fn print_capped(msg: &str) {
@@ -564,6 +600,10 @@ fn check_one(path: &Path) -> bool {
 
 /// 单文件模式的判定本体。`runner` 是给单测留的：`sorry` 拒收之后不该再问内核，
 /// 这条短路径只能用假内核验。
+///
+/// 校验与审计是**同一次**内核运行：把模块原文加上 `#print axioms` 一起从标准输入
+/// 喂进去，退出码判「内核认不认」，stdout 判「信任基有没有被扩张」。
+/// 跑两次进程既让耗时翻倍，也多一份「两次看到的不是同一份模块」的风险。
 fn check_one_with(path: &Path, runner: &dyn LeanRunner) -> bool {
     println!("== {}", path.display());
     let text = match std::fs::read_to_string(path) {
@@ -574,14 +614,29 @@ fn check_one_with(path: &Path, runner: &dyn LeanRunner) -> bool {
         }
     };
     if forbidden_proof_word(&text) {
-        println!("   FAIL 含 sorry/admit，拒绝接受");
+        println!("   FAIL 含 sorry/admit/native_decide，拒绝接受");
         return false;
     }
-    match runner.check(path) {
-        Verdict::Pass => {
-            println!("   PASS 内核校验通过");
-            true
-        }
+    let names = theorem_names(&text);
+    if let Some(why) = audit_refusal(&names) {
+        println!("   FAIL {why}");
+        return false;
+    }
+    let source = format!("{text}\n{}", axiom_audit_appendix(&names));
+    let run = runner.run_source(&source);
+    match run.verdict {
+        Verdict::Pass => match audit_axioms(&run.stdout, &names) {
+            AxiomAudit::Clean { theorems } => {
+                println!("   PASS 内核校验通过");
+                println!("   PASS 公理足迹干净（{theorems} 条定理）");
+                true
+            }
+            AxiomAudit::Violations(v) => {
+                println!("   FAIL 公理足迹越界:");
+                print_capped(&v.join("\n"));
+                false
+            }
+        },
         Verdict::Kernel(msg) => {
             println!("   FAIL 内核拒绝:");
             print_capped(&msg);
@@ -730,17 +785,44 @@ fn check_proof_dir_with(dir: &Path, runner: &dyn LeanRunner) -> i32 {
     let mut texts = Vec::new();
     for s in &plan.shards {
         declared += s.theorems;
-        if !plan.root.join(&s.rel).is_file() {
+        let shard = plan.root.join(&s.rel);
+        if !shard.is_file() {
             continue;
         }
-        match runner.check(&plan.root.join(&s.rel)) {
-            Verdict::Pass => {
-                passed += 1;
-                println!("   OK   {}（{} 条定理）", s.rel, s.theorems);
-                if let Ok(t) = std::fs::read_to_string(plan.root.join(&s.rel)) {
-                    texts.push(t);
-                }
+        let text = match std::fs::read_to_string(&shard) {
+            Ok(t) => t,
+            Err(e) => {
+                println!("   FAIL {} 读不了：{e}", s.rel);
+                fail = 1;
+                continue;
             }
+        };
+        if forbidden_proof_word(&text) {
+            println!("   FAIL {} 含 sorry/admit/native_decide，拒绝接受", s.rel);
+            fail = 1;
+            continue;
+        }
+        let names = theorem_names(&text);
+        if let Some(why) = audit_refusal(&names) {
+            println!("   FAIL {} {why}", s.rel);
+            fail = 1;
+            continue;
+        }
+        let source = format!("{text}\n{}", axiom_audit_appendix(&names));
+        let run = runner.run_source(&source);
+        match run.verdict {
+            Verdict::Pass => match audit_axioms(&run.stdout, &names) {
+                AxiomAudit::Clean { .. } => {
+                    passed += 1;
+                    println!("   OK   {}（{} 条定理，公理足迹干净）", s.rel, s.theorems);
+                    texts.push(text);
+                }
+                AxiomAudit::Violations(v) => {
+                    println!("   FAIL {} 公理足迹越界:", s.rel);
+                    print_capped(&v.join("\n"));
+                    fail = 1;
+                }
+            },
             Verdict::Kernel(msg) => {
                 println!("   FAIL {} 内核拒绝:", s.rel);
                 print_capped(&msg);
@@ -755,6 +837,9 @@ fn check_proof_dir_with(dir: &Path, runner: &dyn LeanRunner) -> i32 {
 
     // 合并入口必须还在，而且定理集合要**恰好**等于分片并集。
     // 这一步不跑内核：它是跨文件的记账问题，纯文本就能判。
+    // 也**不审计**：合并入口有 10767 条定理，逐条 `#print axioms` 会让 lean 栈溢出
+    // （实测退出码 134）。审计靠 `shards_cover_merged` 传递——它按整行定理语句做
+    // 多重集比较，分片里审过的每一条语句都在合并入口里逐字出现。
     //
     // 只在「前面一片都没红」时才比：缺片或内核拒绝时，定理集合当然对不上，
     // 再报一条「不一致」只是把真正的原因埋在第二行。
@@ -976,8 +1061,10 @@ mod gate_tests {
     use super::{
         check_one_with, check_proof_dir_with, doctor, evidence_json, forbidden_proof_word,
         numeric_theorem_value, plan_shards, shard_summary, tamper_rewrite, toolchain_lines,
-        LeanRunner, Verdict,
+        LeanRunner, Verdict, AXIOM_AUDIT_MAX_THEOREMS,
     };
+    // `Run` 只有假内核用得到，顶层不引——引了就是一条 unused import 警告。
+    use assay_core::lean::Run;
 
     /// 定理名不再写死：换一批数据、名字变了，照样能篡改。
     #[test]
@@ -1380,11 +1467,19 @@ mod gate_tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// 假内核：按文件名决定裁决。目录模式原先只能起真 lean 才能跑，
+    /// 假内核：按**源码里的标记**决定裁决与 stdout。目录模式原先只能起真 lean 才能跑，
     /// 于是「一片红算不算整体红」这条规则从来没被验过。
+    ///
+    /// 标记从文件名改成源码内容：门禁现在把模块从标准输入喂给内核（校验与公理审计
+    /// 是同一次运行），假内核得按同一份输入判，否则测的就不是被测的那条路径。
     struct FakeLean {
+        /// 源码里出现这些标记就判内核拒绝。
         reject: Vec<&'static str>,
         no_lean: bool,
+        /// 内核报出的公理；空 = 每条定理「不依赖任何公理」。
+        axioms: Vec<&'static str>,
+        /// 内核对 `#print axioms` 一声不吭。
+        silent: bool,
     }
 
     impl FakeLean {
@@ -1392,39 +1487,93 @@ mod gate_tests {
             FakeLean {
                 reject: Vec::new(),
                 no_lean: false,
+                axioms: Vec::new(),
+                silent: false,
             }
         }
 
-        fn rejecting(name: &'static str) -> Self {
+        fn rejecting(marker: &'static str) -> Self {
             FakeLean {
-                reject: vec![name],
-                no_lean: false,
+                reject: vec![marker],
+                ..FakeLean::passing()
             }
         }
 
         fn missing() -> Self {
             FakeLean {
-                reject: Vec::new(),
                 no_lean: true,
+                ..FakeLean::passing()
+            }
+        }
+
+        /// 每条定理都报同一组公理（测越界）。
+        fn with_axioms(axioms: &[&'static str]) -> Self {
+            FakeLean {
+                axioms: axioms.to_vec(),
+                ..FakeLean::passing()
+            }
+        }
+
+        /// 内核认了，但对公理足迹什么都不说（测「读不到就是没审过」）。
+        fn silent() -> Self {
+            FakeLean {
+                silent: true,
+                ..FakeLean::passing()
             }
         }
     }
 
     impl LeanRunner for FakeLean {
-        fn check(&self, path: &std::path::Path) -> Verdict {
+        fn check(&self, _: &std::path::Path) -> Verdict {
+            panic!("门禁不该再按路径跑内核：校验与公理审计必须是同一次运行");
+        }
+
+        fn run_source(&self, source: &str) -> Run {
             if self.no_lean {
-                return Verdict::NoLean("No such file or directory".into());
+                return Run {
+                    verdict: Verdict::NoLean("No such file or directory".into()),
+                    stdout: String::new(),
+                };
             }
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            if self.reject.iter().any(|r| name.contains(r)) {
-                Verdict::Kernel(format!("error: unsolved goals in {name}"))
-            } else {
-                Verdict::Pass
+            if let Some(marker) = self.reject.iter().find(|m| source.contains(**m)) {
+                return Run {
+                    verdict: Verdict::Kernel(format!("error: unsolved goals near {marker}")),
+                    stdout: String::new(),
+                };
             }
+            let mut stdout = String::new();
+            if !self.silent {
+                for line in source.lines() {
+                    let Some(name) = line.strip_prefix("#print axioms ") else {
+                        continue;
+                    };
+                    if self.axioms.is_empty() {
+                        stdout.push_str(&format!("'{name}' does not depend on any axioms\n"));
+                    } else {
+                        stdout.push_str(&format!(
+                            "'{name}' depends on axioms: [{}]\n",
+                            self.axioms.join(", ")
+                        ));
+                    }
+                }
+            }
+            Run {
+                verdict: Verdict::Pass,
+                stdout,
+            }
+        }
+    }
+
+    /// 文本层就该拒收的证明，用它证明「真的没问内核」。
+    struct NeverAsked;
+
+    impl LeanRunner for NeverAsked {
+        fn check(&self, _: &std::path::Path) -> Verdict {
+            panic!("文本层就该拒收的证明，不该再交给内核");
+        }
+
+        fn run_source(&self, _: &str) -> Run {
+            panic!("文本层就该拒收的证明，不该再交给内核");
         }
     }
 
@@ -1454,7 +1603,7 @@ mod gate_tests {
         let ds0 = std::fs::read_to_string(d.join("proofs/ds0.lean")).unwrap();
         std::fs::write(d.join("TopProofs.lean"), ds0).unwrap();
         assert_eq!(
-            check_proof_dir_with(&d, &FakeLean::rejecting("ds1")),
+            check_proof_dir_with(&d, &FakeLean::rejecting("rows_1")),
             1,
             "片越过了内核却被当成通过"
         );
@@ -1491,12 +1640,6 @@ mod gate_tests {
     /// `sorry` 在文本层就拒收，不必再起内核——用一个会炸的 runner 证明没问。
     #[test]
     fn a_sorry_proof_is_refused_before_the_kernel_is_asked() {
-        struct NeverAsked;
-        impl LeanRunner for NeverAsked {
-            fn check(&self, _: &std::path::Path) -> Verdict {
-                panic!("含 sorry 的证明不该再交给内核");
-            }
-        }
         let d = tmp("run-sorry");
         let f = d.join("sorry.lean");
         std::fs::write(&f, "theorem t : 1 = 1 := by sorry\n").unwrap();
@@ -1510,8 +1653,83 @@ mod gate_tests {
         let d = tmp("run-single");
         let f = d.join("t.lean");
         std::fs::write(&f, "theorem t : 1 = 2 := by decide\n").unwrap();
-        assert!(!check_one_with(&f, &FakeLean::rejecting("t.lean")));
+        assert!(!check_one_with(&f, &FakeLean::rejecting("1 = 2")));
         assert!(check_one_with(&f, &FakeLean::passing()));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 公理足迹越界：内核认了（退出码 0），但信任基被扩张——门禁必须红。
+    /// 这条就是新判据存在的理由：含 `native_decide` 的证明退出码就是 0。
+    #[test]
+    fn an_axiom_outside_the_list_goes_red_even_when_the_kernel_accepts() {
+        let d = tmp("run-axiom");
+        let f = d.join("t.lean");
+        std::fs::write(&f, "theorem t : 1 = 1 := by decide\n").unwrap();
+        assert!(
+            !check_one_with(
+                &f,
+                &FakeLean::with_axioms(&["Lean.ofReduceBool", "Lean.trustCompiler"])
+            ),
+            "退出码 0 不等于信任基没变"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 内核对 `#print axioms` 一声不吭：读不到就是没审过，判绿等于把没审的当审了。
+    #[test]
+    fn a_theorem_the_kernel_never_reported_goes_red() {
+        let d = tmp("run-silent");
+        let f = d.join("t.lean");
+        std::fs::write(&f, "theorem t : 1 = 1 := by decide\n").unwrap();
+        assert!(!check_one_with(&f, &FakeLean::silent()));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 零条定理不能算通过：空集合上的门禁通过是最典型的假绿。
+    #[test]
+    fn a_module_without_theorems_is_refused_before_the_kernel_is_asked() {
+        let d = tmp("run-no-theorem");
+        let f = d.join("t.lean");
+        std::fs::write(&f, "-- 只有注释\ndef x := 1\n").unwrap();
+        assert!(!check_one_with(&f, &NeverAsked));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 超过逐条审计上限：实测 9715 条定理会让 lean 栈溢出（退出码 134），
+    /// 所以先拒并指路分片模式，而不是硬跑一次必炸的审计。
+    #[test]
+    fn too_many_theorems_are_refused_before_the_kernel_is_asked() {
+        let d = tmp("run-huge");
+        let f = d.join("t.lean");
+        let body: String = (0..=AXIOM_AUDIT_MAX_THEOREMS)
+            .map(|k| format!("theorem t_{k} : 1 = 1 := by decide\n"))
+            .collect();
+        std::fs::write(&f, body).unwrap();
+        assert!(!check_one_with(&f, &NeverAsked));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `native_decide` 在文本层就拒收，不必再起内核。
+    #[test]
+    fn native_decide_is_refused_before_the_kernel_is_asked() {
+        let d = tmp("run-native");
+        let f = d.join("t.lean");
+        std::fs::write(&f, "theorem t : 1 = 1 := by native_decide\n").unwrap();
+        assert!(!check_one_with(&f, &NeverAsked));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// 分片里有一片公理越界：整体必须红，结论行不许再说「合并入口一致」。
+    #[test]
+    fn dir_mode_goes_red_when_a_shard_leaves_the_axiom_list() {
+        let d = proof_batch("run-axiom-dir", 2);
+        assert_eq!(
+            check_proof_dir_with(&d, &FakeLean::with_axioms(&["sorryAx"])),
+            1,
+            "分片越过了公理清单却整体通过"
+        );
+        let line = shard_summary(0, 2, 2, 1);
+        assert!(!line.contains("合并入口一致"), "失败了还宣称一致：{line}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1521,7 +1739,11 @@ mod gate_tests {
     fn forbidden_word_matching_is_whole_word_only() {
         assert!(forbidden_proof_word("theorem t : 1 = 1 := by sorry"));
         assert!(forbidden_proof_word("admit"));
+        assert!(forbidden_proof_word(
+            "theorem t : 1 = 1 := by native_decide"
+        ));
         assert!(!forbidden_proof_word("def nosorry := 1"));
+        assert!(!forbidden_proof_word("def not_native_decide := 1"));
         assert!(forbidden_proof_word("-- we do not admit anything here"));
     }
 }

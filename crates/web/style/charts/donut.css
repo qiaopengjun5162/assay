@@ -1,8 +1,8 @@
 /* 环形图与图例。归 W054 问题构成环形图 所有。
  *
  * 这里只管「怎么读」：扇区不抢戏、图例可点、关掉的段看得出来关掉了。
- * 角度与百分比由 charts/donut.rs 算，颜色由类名 `.s1..s6` 映射到 `--chart-*` 令牌——
- * CSS 不复制一套几何规则，也不写死任何色值（深色模式要能整体换掉）。
+ * 角度与百分比由 charts/donut.rs 算，颜色由类名 `.s1..s6` 映射到令牌（见文件末尾
+ * 那一节）——CSS 不复制一套几何规则，也不写死任何色值（深色模式要能整体换掉）。
  *
  * 中心数字的字号不是随便定的：它必须整套落在环的内半径里，否则会压到扇区上，
  * 对比度掉到 3 以下。改字号之前先看 dashboard.rs 的 DONUT_R_IN 注释。
@@ -57,9 +57,15 @@
   stroke-linecap: round;
 }
 
-/* 扇区：悬停只提亮，不放大。放大会让相邻段互相盖住，接缝处出现一道假缺口。 */
+/* 扇区：悬停只提亮，不放大。放大会让相邻段互相盖住，接缝处出现一道假缺口。
+ *
+ * `stroke` 是扇区之间的细缝：单色相阶梯里最淡的两档只靠颜色差分不开，缝把边界
+ * 画出来。整圈（只剩一段可见）时 path 是两个闭合的同心圆，没有径向边，所以这条
+ * 缝不会在 12 点方向留一道接缝——只把环收窄 0.5 个单位。 */
 .slice {
   transition: opacity var(--dur-2) var(--ease-out);
+  stroke: var(--panel);
+  stroke-width: 1;
 }
 .slice:hover {
   opacity: 0.85;
@@ -148,9 +154,25 @@
   box-shadow: inset 0 0 0 var(--p-1) var(--line-strong);
 }
 
-/* 六个分类色。扇区与图例共用一套 s1..s6：颜色写在 CSS 里而不是 Rust 常量里，
- * 深色模式才能整体换掉（写死 hex 的图在深底上会亮得刺眼，而样式表里看不出
- * 有人在用它）。分类色不承载语义，但也不能是彩虹——它们要安静到让形状说话。
+/* 六个槽位：前五个走**同一色相的明度阶梯**，第六个（永远是「其他」）走中性灰。
+ *
+ * 为什么不是六个色相：分类色不承载语义，但六个色相并排就是彩虹，而彩虹是模板感
+ * 最强的图表配色。更新周期本身是有序的（每日 → 每周 → 每月 → 每年 → 长期停更），
+ * 单色相阶梯正好把「有序」画出来。
+ *
+ * 为什么不用红：浅色下 --chart-2 与 --bad 同值（#b3261e），深色下也一样
+ * （#ff6b81）。红在这一页只表示「声明与实际不一致」，而环形图里没有任何一类是
+ * 不一致——抢走那唯一红，KPI 里的红就降级成装饰。原来的 `.s2` 就是这么用的。
+ *
+ * 阶梯用 `color-mix` 往面板色里褪，不写死色值：浅色褪成浅蓝，深色褪成暗蓝，
+ * 两套主题不用各配一份。相邻两档差 14–18 个百分点；最淡的两档靠扇区之间那条
+ * 面板色细缝（`.slice` 的 stroke）分开，不靠颜色差。图例的名字与百分比就在旁边，
+ * 颜色不是唯一编码。
+ *
+ * 第六槽用 --chart-3（图表中性灰）而不是 --muted：--muted 是正文辅助色，两套
+ * 主题下深浅方向相反（浅色里它比阶梯最淡一档还暗，深色里比它还亮），会读成
+ * 「不知哪一档」；--chart-3 两套都是同一块中灰，与蓝阶梯在色相上分得开。
+ *
  * 槽位跟原始下标绑死（donut.rs 的 slot_of），隐藏中间一段时后面的颜色不挪位。 */
 .slice.s1,
 .sw.s1 {
@@ -159,26 +181,26 @@
 }
 .slice.s2,
 .sw.s2 {
-  fill: var(--chart-2);
-  background: var(--chart-2);
+  fill: color-mix(in srgb, var(--chart-1) 82%, var(--panel));
+  background: color-mix(in srgb, var(--chart-1) 82%, var(--panel));
 }
 .slice.s3,
 .sw.s3 {
-  fill: var(--chart-3);
-  background: var(--chart-3);
+  fill: color-mix(in srgb, var(--chart-1) 64%, var(--panel));
+  background: color-mix(in srgb, var(--chart-1) 64%, var(--panel));
 }
 .slice.s4,
 .sw.s4 {
-  fill: var(--chart-4);
-  background: var(--chart-4);
+  fill: color-mix(in srgb, var(--chart-1) 48%, var(--panel));
+  background: color-mix(in srgb, var(--chart-1) 48%, var(--panel));
 }
 .slice.s5,
 .sw.s5 {
-  fill: var(--chart-5);
-  background: var(--chart-5);
+  fill: color-mix(in srgb, var(--chart-1) 34%, var(--panel));
+  background: color-mix(in srgb, var(--chart-1) 34%, var(--panel));
 }
 .slice.s6,
 .sw.s6 {
-  fill: var(--muted);
-  background: var(--muted);
+  fill: var(--chart-3);
+  background: var(--chart-3);
 }

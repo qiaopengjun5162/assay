@@ -200,7 +200,10 @@ pub(crate) enum Command {
         output: Option<String>,
     },
 
-    /// 证明门禁：拒绝 sorry/admit，只接受 Lean 内核 PASS
+    /// 证明门禁：拒绝 sorry/admit/native_decide，只接受内核 PASS 且公理足迹干净
+    ///
+    /// 公理足迹只许 `propext` / `Classical.choice` / `Quot.sound`：退出码 0 只说明
+    /// 内核认了，不说明信任基没被扩张（`native_decide` 与自定义 `axiom` 都拿得到 0）。
     ///
     /// 传单个 `.lean` 就查那一份；传产物目录（或 `proofs/` 目录）就按
     /// `proofs/index.json` 逐片校验并汇总，缺一片、多一片都算失败。

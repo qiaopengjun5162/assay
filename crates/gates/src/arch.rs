@@ -5,7 +5,7 @@
 //! 第一次。`core` 里多一句 `std::fs::read`、前端多引一个 `assay-core`，都编译通过、
 //! 测试通过，只是「纯函数」与「前端不共享 core 类型」这两个前提没了。
 //!
-//! 只回答四个能一票否决的问题：
+//! 只回答五个能一票否决的问题：
 //!
 //! 1. **crate 依赖方向**（[`check_layering`]）：每个 crate 的内部依赖必须落在
 //!    [`ALLOWED_EDGES`] 里。读的是 `Cargo.toml` 的 `path` 与 `workspace = true` 两条线索
@@ -18,6 +18,9 @@
 //! 4. **`Facts` 只在 checks.rs 构造**（[`check_facts_construction`]）：判定吃的是
 //!    `PureFacts`，而它只能由 `Facts` 派生。别处手拼事实，同一批数据会因代码分支不同
 //!    得到不同结论，且没有编译错误。
+//! 5. **前端与 CI 不直连上游平台**（[`check_no_upstream`]）：[`UPSTREAM_HOSTS`] 只许出现在
+//!    存证侧（`crates/core`）与代理（`proxy/`）。这条是 CLAUDE.md 硬约束 8 / 9 唯一可判定
+//!    的内核（那两条原先一条是假陈述、一条没有门禁，见 D143）。
 //!
 //! 刻意不检查：命名风格、注释质量、依赖版本、`unsafe` 用量。那些不是边界问题，混进来
 //! 只会让这道门禁变成又一个「改一行文案就红」的噪声源。
@@ -139,6 +142,23 @@ const EXCLUDED_DIR_PARTS: &[&str] = &[
     ".git",
     "node_modules",
     ".worktrees",
+];
+
+/// 上游平台域名。只有存证侧（`crates/core`）与代理（`proxy/`）可以出现它们。
+///
+/// 为什么这条要机器守：前端一旦直连上游，浏览器现场算哈希的对象就不是代理转过来的那串
+/// 字节（不变量 16 的前提），而且浏览器发不出 `Referer`，取到的会是另一类响应；
+/// CI 一旦直连，门禁结果就取决于对方服务当天好不好，「同一提交重跑结论相同」没了。
+/// 两处今天都是零命中，所以这道规则的价值全在负向自测上——见 [`scenarios`]。
+const UPSTREAM_HOSTS: &[&str] = &["data.zjzwfw.gov.cn", "hzdata.coze.site"];
+
+/// 不许出现上游域名的两处。**目录不存在也判红**：把目录整个删掉等于让规则消失，
+/// 那是躲门禁不是修门禁。
+const NO_UPSTREAM_DIRS: &[&str] = &["crates/web", ".github/workflows"];
+
+/// 扫哪些后缀。`dist` / `target` / `vendor` 由 [`EXCLUDED_DIR_PARTS`] 排除。
+const UPSTREAM_SCAN_EXTS: &[&str] = &[
+    "rs", "toml", "js", "mjs", "json", "yml", "yaml", "html", "css",
 ];
 
 /// 越界清单：`(位置, 人话说明)`。空表表示边界成立。
@@ -765,6 +785,63 @@ fn check_web_independence(root: &Path) -> Vec<Violation> {
     bad
 }
 
+/// 规则 5：前端与 CI 都不直连上游平台。
+///
+/// 注释只剥一半，是刻意的：`.rs` 走 [`strip_line_comments`]（Rust 字符串是双引号，
+/// `https://` 里的 `//` 落在字符串内，不会被当成注释起点），所以文档里正当提到域名不算
+/// 越界；其余后缀**扫原文**——`strip_line_comments` 认不出 JS 的单引号字符串，
+/// `'https://data.zjzwfw.gov.cn'` 里的 `//` 会被当成注释起点、域名被整段吃掉，
+/// 那是「该红的没红」。代价是 yml / js 的注释里提到域名会红，那种情况本来就值得看一眼。
+fn check_no_upstream(root: &Path) -> Vec<Violation> {
+    let mut bad: Vec<Violation> = Vec::new();
+    for dir in NO_UPSTREAM_DIRS {
+        let base = root.join(dir);
+        if !base.is_dir() {
+            bad.push((
+                (*dir).to_string(),
+                "目录不在了：这条规则会跟着消失，先确认是不是有意删的".to_string(),
+            ));
+            continue;
+        }
+        for path in crate::strip::walk_sorted(&base) {
+            if !path.is_file() {
+                continue;
+            }
+            let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+                continue;
+            };
+            if !UPSTREAM_SCAN_EXTS.contains(&ext) {
+                continue;
+            }
+            let rel = crate::strip::rel_to(&path, root);
+            // 排除表按目录段判（`dist` 同时覆盖 crates/web/dist），与规则 4 同一份口径。
+            if is_excluded_rs(&rel) {
+                continue;
+            }
+            let Ok(src) = read(&path) else { continue };
+            let code = if ext == "rs" {
+                strip_line_comments(&src)
+            } else {
+                src
+            };
+            for host in UPSTREAM_HOSTS {
+                if code.contains(host) {
+                    bad.push((
+                        rel.clone(),
+                        format!(
+                            "出现了上游平台域名 {host}：这里只许读同源静态产物，实时取数走 \
+                             proxy/ 代理（路径与请求体由 check-proxy-parity 对账）。前端直连会让 \
+                             浏览器算的哈希不是代理转过来的那串字节；CI 直连则让门禁结果取决于 \
+                             对方服务当天好不好。"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    bad
+}
+
 /// 全仓 `.rs` 文件，按 python `sorted(root.rglob("*.rs"))` 的同一顺序。
 fn all_rs_files(root: &Path) -> Vec<PathBuf> {
     crate::strip::rs_files(root)
@@ -823,6 +900,7 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
     violations.extend(check_pure_modules(root));
     violations.extend(check_web_independence(root));
     violations.extend(check_facts_construction(root));
+    violations.extend(check_no_upstream(root));
     Ok(violations)
 }
 
@@ -863,7 +941,8 @@ pub fn cli(argv: &[String]) -> u8 {
 fn report(violations: &[Violation]) -> u8 {
     if violations.is_empty() {
         println!(
-            "架构边界成立：{} 个 crate 的依赖方向、{} 个纯判定模块、前端独立性、Facts 构造入口。",
+            "架构边界成立：{} 个 crate 的依赖方向、{} 个纯判定模块、前端独立性、Facts 构造入口、\
+             前端与 CI 不直连上游。",
             ALLOWED_EDGES.len(),
             PURE_MODULES.len(),
         );
@@ -1066,6 +1145,11 @@ fn fixture() -> Vec<Seed> {
             "pub fn f() -> &'static str { \"https://example.com/x\" }\n",
         ),
         ("crates/web/src/app.rs", "pub fn view() -> u8 { 0 }\n"),
+        (
+            // 规则 5 要求 `.github/workflows` 必须在：目录不在也判红，所以骨架里得有一份。
+            ".github/workflows/ci.yml",
+            "name: ci\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n",
+        ),
     ]);
     files
 }
@@ -1207,10 +1291,38 @@ fn scenarios() -> Vec<Scenario> {
             false,
             "",
         ),
+        (
+            "前端直连上游平台",
+            vec![(
+                "crates/web/src/live.rs",
+                "pub const URL: &str = \"https://data.zjzwfw.gov.cn/dopServer/x\";\n",
+            )],
+            true,
+            "data.zjzwfw.gov.cn",
+        ),
+        (
+            "CI 直连上游平台",
+            vec![(
+                ".github/workflows/ci.yml",
+                "name: ci\njobs:\n  smoke:\n    steps:\n      - run: curl https://hzdata.coze.site/api/tables\n",
+            )],
+            true,
+            "hzdata.coze.site",
+        ),
+        (
+            // 文档里正当提到域名不是越界：Rust 侧剥掉行注释，字符串照样扫得到。
+            "Rust 注释里提到上游域名不算越界",
+            vec![(
+                "crates/web/src/live.rs",
+                "//! 实时取数不直连 data.zjzwfw.gov.cn，只走代理。\npub fn f() -> u8 { 0 }\n",
+            )],
+            false,
+            "",
+        ),
     ]
 }
 
-/// 负向自测：十四组场景逐个证明「该红的会红、该放过的会放过」。
+/// 负向自测：十七组场景逐个证明「该红的会红、该放过的会放过」。
 ///
 /// 输出格式与迁移前 python 逐字同（含前两格缩进与「OK」后那两格空格）：对账比的是
 /// 两份 stdout 的字节，格式改了就成了假差异。
@@ -1384,5 +1496,12 @@ mod tests {
             .and_then(Path::parent)
             .expect("crates/gates 上面就是仓库根")
             .to_path_buf()
+    }
+
+    /// 真实仓库今天零命中——但「零命中」得由这条规则自己说出来，不能靠「没报错」。
+    #[test]
+    fn real_repo_never_reaches_upstream_from_web_or_ci() {
+        let bad = super::check_no_upstream(&repo_root());
+        assert!(bad.is_empty(), "前端与 CI 不得出现上游平台域名：{bad:?}");
     }
 }

@@ -170,16 +170,38 @@ struct Piece {
     sha256: String,
 }
 
-/// 抽出模块里的定理行。
+/// 一行是不是定理声明。
 ///
 /// 只认行首 `theorem `——定理一定从行首开始（`lean::count_empty_theorem` 不缩进），
 /// 而注释里的示例哪怕长得像定理也不会顶格。用行而不是正则，是为了让
 /// 「分片与合并入口一致」这条断言本身能被读明白。
+///
+/// 抽成谓词是因为两处都要用：整行比较（[`theorem_lines`]）与取名字
+/// （[`theorem_names`]）。两处各写一遍 `starts_with` 就是两份口径，
+/// 改一处不会编译报错，只会安静地给出另一个答案。
+fn is_theorem_line(line: &str) -> bool {
+    line.starts_with("theorem ")
+}
+
+/// 抽出模块里的定理行。
 fn theorem_lines(module: &str) -> Vec<String> {
     module
         .lines()
-        .filter(|l| l.starts_with("theorem "))
+        .filter(|l| is_theorem_line(l))
         .map(|l| l.trim_end().to_string())
+        .collect()
+}
+
+/// 模块里每条定理的名字（`theorem <name> : …` 里的 `<name>`）。
+///
+/// 公理审计靠它决定问内核哪几条。漏一条就是那条没审过，所以口径必须与
+/// [`theorem_lines`] 完全一致——同一个 [`is_theorem_line`] 判定。
+pub fn theorem_names(module: &str) -> Vec<String> {
+    module
+        .lines()
+        .filter(|l| is_theorem_line(l))
+        .filter_map(|l| l["theorem ".len()..].split_whitespace().next())
+        .map(String::from)
         .collect()
 }
 
@@ -904,6 +926,44 @@ mod tests {
 
         // 同一条出现两次：集合比较会放过，多重集比较必须红。
         assert!(!shards_cover_merged(&[shard.clone(), shard], &merged));
+    }
+
+    /// 公理审计问内核「哪几条定理」全靠 [`theorem_names`]：名字认错，问的就是别的定理，
+    /// 内核照常报出一份足迹、门禁照常判绿——漏审的那条没人会发现。
+    ///
+    /// 这个函数此前只被 `crates/cli` 用，而 `cargo mutants` 的 `test_package` 只有
+    /// `assay-core` 与 `assay-judge`（见 `.cargo/mutants.toml`），等于没有一条断言看过它：
+    /// 「返回空集 / 返回一个假名字 / 返回空串」三条变异体因此全部存活。
+    /// 补断言而不是登记白名单——它们活下来会让公理审计审错对象。
+    #[test]
+    fn theorem_names_list_every_top_level_theorem_and_nothing_else() {
+        let module = "\
+-- 数据集 abc
+def rows_0 : List (List Nat) := [[0]]
+theorem empty_0_0 : rows_0 0 = 0 := by decide
+  theorem indented : True := trivial
+-- theorem commented_out : True := trivial
+theorem   spaced_name   : True := trivial
+theorem second : rows_0 1 = 1 := by decide
+";
+        assert_eq!(
+            theorem_names(module),
+            vec![
+                "empty_0_0".to_string(),
+                "spaced_name".to_string(),
+                "second".to_string(),
+            ],
+            "只认行首 `theorem `，名字按空白切，顺序照原样"
+        );
+        assert_eq!(
+            theorem_names(module).len(),
+            theorem_lines(module).len(),
+            "取名字与取整行必须同一条口径：漏一条就是那条没审过"
+        );
+        assert!(
+            theorem_names("def rows_0 : List (List Nat) := [[0]]\n").is_empty(),
+            "没有定理的模块不该凭空报出名字"
+        );
     }
 
     /// T030：全量账本。每条数据集必须落到四个格子之一，加起来等于全量。

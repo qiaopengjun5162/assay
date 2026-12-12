@@ -173,7 +173,9 @@ web-budget:
 web-budget-selftest:
     ./scripts/web-budget.sh --selftest
 
-# 证明门禁：拒绝 sorry，内核必须 PASS
+# 证明门禁：拒绝 sorry/admit/native_decide，内核必须 PASS，且公理足迹只能在
+# propext / Classical.choice / Quot.sound 之内——退出码 0 只说明内核认了，
+# 不说明信任基没被扩张（native_decide 与自定义 axiom 都拿得到 0，见 D142）
 proofs file="fixtures/expected.lean":
     cargo run --release -q -p assay -- check-proofs {{file}}
 
@@ -280,7 +282,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target check-pr-body test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -328,15 +330,17 @@ check-claims-selftest:
 
 # 头条数机核：README / 亮点页 / 边界表 / 三张 SVG 里那些「现在有多少」的数，
 # 必须等于当前产物的实测值。真源当场算（web/data.json、TopProofs.lean、Justfile
-# 的 gates、crates/**.rs……），脚本里不写死任何真值。口径见脚本顶部注释。
+# 的 gates、crates/**.rs……），脚本里不写死任何真值。口径见判据本体顶部注释。
 # 与 check-claims 的分工：那份管「提交材料每个数字有没有出处」，这份管
 # 「对外文档的数字有没有跟上当前批次」——后者是换批次与并进代码 PR 后必漏的那类。
+# 迁自 scripts/check-headline.py；正则子集（rxmin）、四层对账与两处刻意差异见 D146，
+# 判据本体在 crates/gates/src/headline.rs。
 check-headline:
-    python3 scripts/check-headline.py
+    cargo run -q -p assay-gates -- check-headline
 
 # 负向自测：改错数会红、删整句锚点会红、空理由不放行、等式破坏会红、缺产物报环境。
 check-headline-selftest:
-    python3 scripts/check-headline.py --selftest
+    cargo run -q -p assay-gates -- check-headline --selftest
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。
@@ -429,13 +433,15 @@ check-links-selftest:
 check-audit-sources:
     python3 scripts/check-audit-sources.py
 
-# 中文写作的三条字面规则（千分位 / 单位空格 / 全半角标点），见 docs/WRITING_STYLE_ZH.md。
-# 先自测（三条抓得住、代码与 ID 不误伤），再扫全仓 40 份文档。
+# 中文写作的四条字面规则（千分位 / 单位空格 / 全半角标点 / 字间空格），见 docs/WRITING_STYLE_ZH.md。
+# 迁自 scripts/check-style.py：`\d` 认整个 Nd 类、列号按码点、豁免行号用 splitlines 口径
+# 这三处与 Rust 直觉相反，手写匹配器与对账法见 D145。
+# 先自测（14 组样本：四条抓得住、代码与 ID 不误伤），再扫全仓文档。
 check-style-selftest:
-    python3 scripts/check-style.py --selftest
+    cargo run -q -p assay-gates -- check-style --selftest
 
 check-style:
-    python3 scripts/check-style.py
+    cargo run -q -p assay-gates -- check-style
 
 # 文档里让人敲的选项/子命令，CLI 里必须真的有，而且得属于那条子命令。
 # 反方向只有「子命令没人提」判红（just 配方算覆盖）；选项级只提示不计错。
@@ -472,6 +478,13 @@ check-unsafe:
 check-pr-target:
     ./scripts/check-pr-target.sh --selftest
     ./scripts/check-pr-target.sh
+
+# PR 正文必须先说清「目标 / 路径 / 通过标准」：模板的说明在 HTML 注释里，原样提交会红。
+# 本地没有正文这个事实，实跑只查模板（缺段就红）；判定逻辑由 --selftest 的 16 组样本提供，
+# 真跑在 CI 的 pr-body job 里——正文只在 GitHub 上，本地永远拿不到。
+check-pr-body:
+    cargo run -q -p assay-gates -- check-pr-body --selftest
+    cargo run -q -p assay-gates -- check-pr-body
 
 # 合并前置：CI 没全绿就不许合。`gh pr merge` 只看冲突面、不看 checks，
 # 于是「带着红合入」在单人仓库里是默认行为（#281 就是这样把 check-terms 的红

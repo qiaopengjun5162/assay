@@ -170,16 +170,38 @@ struct Piece {
     sha256: String,
 }
 
-/// 抽出模块里的定理行。
+/// 一行是不是定理声明。
 ///
 /// 只认行首 `theorem `——定理一定从行首开始（`lean::count_empty_theorem` 不缩进），
 /// 而注释里的示例哪怕长得像定理也不会顶格。用行而不是正则，是为了让
 /// 「分片与合并入口一致」这条断言本身能被读明白。
+///
+/// 抽成谓词是因为两处都要用：整行比较（[`theorem_lines`]）与取名字
+/// （[`theorem_names`]）。两处各写一遍 `starts_with` 就是两份口径，
+/// 改一处不会编译报错，只会安静地给出另一个答案。
+fn is_theorem_line(line: &str) -> bool {
+    line.starts_with("theorem ")
+}
+
+/// 抽出模块里的定理行。
 fn theorem_lines(module: &str) -> Vec<String> {
     module
         .lines()
-        .filter(|l| l.starts_with("theorem "))
+        .filter(|l| is_theorem_line(l))
         .map(|l| l.trim_end().to_string())
+        .collect()
+}
+
+/// 模块里每条定理的名字（`theorem <name> : …` 里的 `<name>`）。
+///
+/// 公理审计靠它决定问内核哪几条。漏一条就是那条没审过，所以口径必须与
+/// [`theorem_lines`] 完全一致——同一个 [`is_theorem_line`] 判定。
+pub fn theorem_names(module: &str) -> Vec<String> {
+    module
+        .lines()
+        .filter(|l| is_theorem_line(l))
+        .filter_map(|l| l["theorem ".len()..].split_whitespace().next())
+        .map(String::from)
         .collect()
 }
 

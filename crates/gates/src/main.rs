@@ -18,12 +18,16 @@ mod claims;
 mod css;
 mod decisions;
 mod gatedoc;
+mod headline;
 mod json_min;
 mod layers;
 mod links;
+mod prbody;
 mod proxy;
 mod pyscan;
+mod rxmin;
 mod strip;
+mod style;
 mod sw;
 mod terms;
 mod toml_min;
@@ -48,15 +52,23 @@ const USAGE: &str = "\
   assay-gates check-terms [--root <仓库根>] [--list] [--selftest] [--facts]
   assay-gates check-links [--root <仓库根>] [--selftest] [--facts]
   assay-gates check-claims [--root <仓库根>] [--list] [--selftest] [--facts]
+  assay-gates check-pr-body [--root <仓库根>] [--body <正文>] [--body-file <路径>] [--selftest]
+  assay-gates check-style [--root <仓库根>] [--list] [--fix] [--selftest] [--facts]
+  assay-gates check-headline [--root <仓库根>] [--list] [--selftest] [--facts]
 
 前两个是 trunk 的 post_build 钩子（`crates/web/Trunk.toml`），不带参数即可：
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-后九个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
-判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），五道扫文档
+后十二个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
+判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），六道扫文档
 （decisions 核索引表，gate-doc 核 5a 的门禁全表，terms 扫用户可见文案里的禁用词，
-links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代）。不带参数时以 cwd 为仓库根。
+links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代，
+headline 核对外文档里的头条数是否等于当前产物的实测），一道核 PR 正文
+（pr-body：目标 / 路径 / 通过标准三段，缺段或空段就红；本地没有正文这个事实时只查模板），
+一道核中文写作的四条数字/标点规则（style：千分位 / 单位空格 / 半角标点 / 字间空格；
+`--fix` 就地改写无歧义的部分，`--list` 只打文件:行）。
+不带参数时以 cwd 为仓库根。
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
 各规则观测量），给「换语言而结论不变」这件事一个比退出码更强的对账面。
 
@@ -86,6 +98,9 @@ fn run(argv: &[String]) -> u8 {
         "check-terms" => terms::cli(&argv[2..]),
         "check-links" => links::cli(&argv[2..]),
         "check-claims" => claims::cli(&argv[2..]),
+        "check-pr-body" => prbody::cli(&argv[2..]),
+        "check-style" => style::cli(&argv[2..]),
+        "check-headline" => headline::cli(&argv[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0

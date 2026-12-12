@@ -623,7 +623,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 检查项（GB/T 36344 十项） | `crates/judge/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
 | 正文数字的出处 | `crates/gates/src/claims.rs`（`just check-claims`，标注就在 `docs/SUBMISSION.md` 正文里；数值格式化与「JSON 怎么读」的口径见 D139） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
-| 术语 / 中文写作门禁 | `crates/gates/src/terms.rs`（`just check-terms`）、`scripts/check-style.py`、`docs/GLOSSARY_ZH.md`、`docs/WRITING_STYLE_ZH.md` |
+| 术语 / 中文写作门禁 | `crates/gates/src/terms.rs`（`just check-terms`）、`crates/gates/src/style.rs`（`just check-style`，四条规则全文在 `docs/WRITING_STYLE_ZH.md`，取舍见 D145）、`docs/GLOSSARY_ZH.md` |
 | 文档死链与锚点 | `crates/gates/src/links.rs`（`just check-links`，slug 口径与排除表见模块头，取舍见 D135） |
 | 前端 JSON | `crates/core/src/export.rs` |
 | 单数据集报告 | `crates/core/src/single.rs` |

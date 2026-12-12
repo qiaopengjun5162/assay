@@ -60,13 +60,14 @@ GATES=(
   "web-budget|selftest|门禁自带 --selftest：恰好等于预算放过、超 1 字节 / wasm / css / data.json 超限各判红，零字节不除零，超限样本必须打出 FAIL 标记；CSS 产物不是 1 份也要红（拼接静默跳过的唯一可见信号）"
   "check-unsafe|local|往 lib.rs 尾加一行未登记的 allow"
   "check-pr-target|selftest|门禁自带 --selftest：7 组输入里 4 组非法必须红（本地无 base 时实跑跳过）"
+  "check-pr-body|selftest|门禁自带 --selftest：16 组样本（缺段 / 只剩注释 / 占位符 / 标题写在围栏或注释里 / 未勾选的框 / 11 字边界 / 模板缺段 / 模板读不到）都要按预期红绿（本地无正文时实跑只查模板）"
   "test|tool|nextest：一条测试失败即红"
   "deny|tool|依赖许可 / 安全公告 / 重复 crate"
   "verify-evidence|local|证据改一个字节、整份消失"
   "verify-reports|local|改掉报告里印的 SHA-256"
   "verify-bundle|local|孤儿文件、被改、缺失，三种都要红"
   "og-check|selftest|门禁自带 --selftest：五个用例（过期 / 无摘要块 / 尺寸不对 / meta 不同步 / 干净卡）前四条必须红"
-  "proofs|local|往证明里塞一行 sorry"
+  "proofs|local|往证明里塞 sorry / native_decide / 自定义 axiom——后两者内核都给退出码 0，只有公理足迹审计能抓"
   "gate-negative|self|本脚本就是负向自测"
   "task-graph|local|把同波两项任务的 files 改成一样 / 手改第一页的后端进度数字"
   "task-graph-web|local|手改第一页的前端进度数字 / 整块换成手写"
@@ -75,7 +76,7 @@ GATES=(
   "check-links-selftest|self|即 assay-gates check-links --selftest（样本树 17 条报错逐字对上 / 24 条反例不误报 / Unicode 覆盖表两侧都有牙 / 空树不凭空判出文件）"
   "check-links|local|文档里插一条指向不存在文件的链接"
   "check-audit-sources|selftest|门禁自带 --selftest：清单有磁盘没有（缺失）/ 磁盘有清单没有（孤儿）/ 快照被改（哈希对不上）/ 清单被手改（digest 对不上）/ 笔记引了没登记的 URL / 豁免理由太短 / 登记了但没抓，七类破坏全红，干净样本不误杀"
-  "check-style-selftest|self|即 check-style.py --selftest"
+  "check-style-selftest|self|即 assay-gates check-style --selftest（14 组样本逐字对上原 python 实测 / 全角与混排 Nd 数字照报 / 两套行口径豁免不掉）"
   "check-style|local|真文档里插一个没分组的五位数"
   "check-help-docs-selftest|self|即 check-help-docs.py --selftest"
   "check-help-docs|local|真文档里插一个不存在的子命令"
@@ -90,7 +91,7 @@ GATES=(
   "check-terms|covered-by|反例由 check-terms-selftest 覆盖"
   "check-claims-selftest|self|即 assay-gates check-claims --selftest（63 条样本逐字对上原 python 实测 / 剥离等长 4 例 / glob 计数 22 行 / 空树退 2 不退 0）"
   "check-claims|local|真材料里把一个数字改错一位，并删掉一条标注"
-  "check-headline-selftest|self|即 check-headline.py --selftest：改错数 / 删锚点 / 空理由 / 等式破坏 / 缺产物五类反例"
+  "check-headline-selftest|self|即 assay-gates check-headline --selftest：改错数 / 删锚点 / 空理由 / 等式破坏 / 缺产物五类反例"
   "check-headline|local|真 README 里添一句写错的定理数；删掉 ARCHITECTURE 的 headline-ok，旧值必须回红"
   "check-doctest-selftest|self|即 check-doctest.sh --selftest（零集合 / 编译失败 / 格式漂移）"
   "check-doctest|local|真源码里把一条示例的断言改错"
@@ -159,7 +160,7 @@ registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }';
 # arch.rs / proxy.rs / gatedoc.rs）：不登这几条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
 # 一个已删掉的脚本，报的是「找不到脚本」而不是「门禁没自测」——
 # 两种红的含义不同，别把它们混成一个。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" ["check-proxy-parity"]="proxy" ["check-gate-doc"]="gatedoc" )
+declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" ["check-proxy-parity"]="proxy" ["check-gate-doc"]="gatedoc" ["check-pr-body"]="prbody" )
 
 script_of() {
   local gate="$1"
@@ -410,6 +411,22 @@ PY
   run_expect proofs-sorry 1 "sorry" -- \
     "$BIN" check-proofs "$TMP/proofs-sorry.lean"
 
+  # ④b 把判定外包给编译器：`native_decide` 照样拿得到退出码 0。
+  #     文本层先拒（省一次内核），所以这条不装 lean 也会红。
+  LOCAL_CASES+=("proofs")
+  cp "$PROOFS" "$TMP/proofs-native.lean"
+  printf '\ntheorem sneak : 1 = 1 := by native_decide\n' >> "$TMP/proofs-native.lean"
+  run_expect proofs-native 1 "native_decide" -- \
+    "$BIN" check-proofs "$TMP/proofs-native.lean"
+
+  # ④c 自定义 axiom：文本层认不出来，内核也照单全收（退出码 0），
+  #     只有公理足迹审计能抓——这条是审计链路本身的反例。
+  LOCAL_CASES+=("proofs")
+  cp "$PROOFS" "$TMP/proofs-axiom.lean"
+  printf '\naxiom cheat : 1 = 1\ntheorem sneak : 1 = 1 := cheat\n' >> "$TMP/proofs-axiom.lean"
+  run_expect proofs-axiom 1 "cheat" -- \
+    "$BIN" check-proofs "$TMP/proofs-axiom.lean"
+
   # ⑤⑥⑦ 产物清单：三种破法各一条（孤儿只有这道门禁发现得了）
   LOCAL_CASES+=("verify-bundle")
   clone_site bundle-orphan
@@ -583,7 +600,7 @@ PY
   LOCAL_CASES+=("check-style")
   protect docs/WRITING_STYLE_ZH.md
   printf '\n本次共 24322 条。\n' >> docs/WRITING_STYLE_ZH.md
-  run_expect style-big-number 1 "24322" -- python3 scripts/check-style.py
+  run_expect style-big-number 1 "24322" -- cargo run -q -p assay-gates -- check-style
   restore docs/WRITING_STYLE_ZH.md
 
   # ⑭ 真材料里的数字：改错一位要红、少一条标注也要红（两条路分两次验）
@@ -633,7 +650,7 @@ PY
   LOCAL_CASES+=("check-headline")
   protect README.md
   printf '\n本批共 9,999 条定理。\n' >> README.md
-  run_expect headline-wrong-number 1 "theorems" -- python3 scripts/check-headline.py
+  run_expect headline-wrong-number 1 "theorems" -- cargo run -q -p assay-gates -- check-headline
   restore README.md
 
   protect docs/ARCHITECTURE.md
@@ -649,7 +666,7 @@ if n != 1:
     raise SystemExit("没找到 headline-ok 标注，样本不成立")
 p.write_text(t2, encoding="utf-8")
 PY
-  run_expect headline-marker-gone 1 "旧值" -- python3 scripts/check-headline.py
+  run_expect headline-marker-gone 1 "旧值" -- cargo run -q -p assay-gates -- check-headline
   restore docs/ARCHITECTURE.md
 
   # ⑯ 真源码里的文档示例：改错一条断言，示例必须跑不过

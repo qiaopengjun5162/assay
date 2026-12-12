@@ -54,7 +54,7 @@
 |---|---|---|
 | `evidence` | 落盘接口原始响应，逐份算 SHA-256 | `evidence/<id>/{detail,preview}.json` + `evidence.json` |
 | `prove` | 生成 Lean 定理并跑内核校验 | `TopProofs.lean` / `proofs.json` / `proofs_skipped.json` |
-| `check-proofs` | 证明门禁：拒绝 `sorry` / `admit`，只接受内核 PASS | 退出码 + `verify.txt` |
+| `check-proofs` | 证明门禁：拒绝 `sorry` / `admit` / `native_decide`，只接受内核 PASS 且公理足迹干净 | 退出码 + `verify.txt` |
 | `tamper` | 篡改演示：把一条定理的计数 +1，确认内核会拒绝 | stdout |
 | `eval` | AI 解读评测台：用生产同一把尺子重判已有解读 | stdout / `--json` |
 | `explain` | 解释层：模型写人话，数字必须过护栏 | `explanations.json` |
@@ -100,17 +100,18 @@
 | ⑤ 合规与 AI（`assay-core`） | `provenance` `explain` `eval` `aigc` `ui` | 确权/合规清单、解释层与护栏、解读评测 |
 
 `crates/judge`（7,593 行）是纯判定层，不 import 文件、进程、网络与环境变量，编得到 wasm；
-`crates/core` 20,477 行；`crates/cli`（5,763 行）只解析参数与编排；
-`crates/api`（1,216 行）是只读查询服务；`crates/web`（43,755 行、111 个文件）是
+`crates/core` 20,736 行；`crates/cli`（5,988 行）只解析参数与编排；
+`crates/api`（1,216 行）是只读查询服务；`crates/web`（43,796 行、111 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
-无障碍全在这里；`crates/gates`（14,012 行、16 个文件）是构建与门禁期的十一个子命令：前端
+无障碍全在这里；`crates/gates`（18,884 行、20 个文件）是构建与门禁期的十四个子命令：前端
 post_build 的两段钩子（CSS 拼接、service worker 指纹）与 `just check` 的四道
-边界扫描（layers / platform / architecture / proxy），外加五道文档门禁（decisions 索引表 / gate-doc 门禁全表 / terms 对外术语 / links 死链与锚点 / claims 正文数字）。原先它们分别是 `Trunk.toml` 里的
+边界扫描（layers / platform / architecture / proxy），外加七道文档门禁（decisions 索引表 / gate-doc 门禁全表 / terms 对外术语 / links 死链与锚点 / claims 正文数字 / style 中文写作四条规则 / headline 对外文档头条数）与一道 PR 正文门禁（pr-body：目标 / 路径 / 通过标准三段）。原先它们分别是 `Trunk.toml` 里的
 内联 python3、`scripts/` 下的一份 `.py` 与一份 shell 里内联的 python（两者靠
 `importlib` 共用一份剥离实现）、`scripts/check-architecture.py` 加一层 shell 包装、
 `scripts/check-proxy-parity.py`，以及 `scripts/decisions-index.py`、`scripts/check-gate-doc.py`、
-`scripts/check-terms.py` 与 `scripts/check-links.py`；
-搬进来之后 `just web` 与这八道门禁都不再需要仓库外的解释器——`just check`
+`scripts/check-terms.py`、`scripts/check-links.py`、`scripts/check-claims.py`、
+`scripts/check-style.py` 与 `scripts/check-headline.py`；
+搬进来之后 `just web` 与这十二道门禁都不再需要仓库外的解释器——`just check`
 其余门禁仍走 python3，口径见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## 四、批次产物：一次跑批落下什么

@@ -15,10 +15,11 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 ```
 
 - **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
-- **门禁链**：`just check` 里已有八道跑在 `crates/gates` 上（四道边界扫描 `check-web-layers` /
-  `check-web-platform` / `check-arch` / `check-proxy-parity`，四道文档门禁 `check-decisions` /
-  `check-gate-doc` / `check-terms` / `check-links`）；剩下的 Python 门禁条数与行数以上面那四条命令为准，本文不抄第二份，
-  它们靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
+- **门禁链**：`just check` 里已有十二道跑在 `crates/gates` 上（四道边界扫描 `check-web-layers` /
+  `check-web-platform` / `check-architecture` / `check-proxy-parity`，七道文档门禁 `check-decisions` /
+  `check-gate-doc` / `check-terms` / `check-links` / `check-claims` / `check-style` / `check-headline`，
+  一道 PR 正文门禁 `check-pr-body`）；剩下的 Python 门禁条数与行数以上面那四条命令为准，
+  本文不抄第二份，它们靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
 - **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
 
 ## 分批顺序与判据
@@ -30,7 +31,7 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 | 批次 | 文件 | 判什么 | 为什么排这里 |
 |---|---|---|---|
 | 2 | ~~`check-architecture.py`~~、~~`check-web-layers.py`~~、~~`check-web-platform.sh`~~、~~`check-proxy-parity.py`~~ | crate 依赖方向、纯判定模块有无 IO、前端分层与 platform 边界、代理是否碰字节 | 这些是**边界本身**。写错不会报错，只会让越界提交安静通过。layers 与 platform 必须同批：后者用 `importlib` 复用前者的 `strip_noise`，分开搬等于把同一份判据拆成两种语言。`check-architecture.py` 不引 `toml` / `toml_edit`，改用手写 `crates/gates/src/toml_min.rs`（理由与被否方案见 D131）；`check-proxy-parity.py` 同理不引 `regex`，白名单是 JS 正则字面量，匹配器是 `crates/gates/src/proxy.rs` 里那个手写小子集，类外写法一律退 2（理由与被否方案见 D132）。**批次 2 已收口** |
-| 3 | `check-headline.py`、~~`check-claims.py`~~、~~`check-terms.py`~~、`check-style.py`、~~`check-links.py`~~、`check-help-docs.py`、~~`decisions-index.py`~~、~~`check-gate-doc.py`~~ | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2。第一子批（`decisions-index.py` + `check-gate-doc.py`）已收口：两道都靠 `crates/gates/src/pyscan.rs` 对齐 Python 的切行 / 空白 / 行锚 / 读盘换行语义（`str::lines()` 与 `char::is_whitespace()` 看着一样、实际不同），不引 `regex`；已知收窄是 `\d` 只认 ASCII，后果只可能是更红、不会假绿（理由与对账法见 D133）。第二子批（`check-terms.py` → `check-terms`）也已收口：它是第一道**词表本身在被扫目录里**的门禁，搬进来当场判红自己 7 处，处置与「原脚本自测与 docstring 有一处谎报」记在 D134。第三子批（`check-links.py` → `check-links`）也已收口：它是第一道判据落在 **Unicode 字符属性**上的门禁（GitHub slug 的保留集），为此新增唯一一条直接依赖 `unicode-general-category` 并补两张覆盖段——取舍、版本差与「注入六个错实现才测出对账缺牙」记在 D135。第四子批（`check-claims.py` → `check-claims`）也已收口：它是第一道判据落在 **数值格式化语义**上的门禁（千分位 / `:g` / 平局取偶），它是批次 3 里第二道「关键分支在真树上零命中」的门禁（D135 的锚点层是第一条），而且这次一次死三条——`path#theorems` 的数组语义、`%g` 那条打印、`\d` 的 Nd 分支在真树上各跑 0 次；「JSON 怎么读」的口径在这里定完（手写 `json_min.rs`，`gates` 依赖表没动），取舍与被否方案见 D139 |
+| 3 | ~~`check-headline.py`~~、~~`check-claims.py`~~、~~`check-terms.py`~~、~~`check-style.py`~~、~~`check-links.py`~~、`check-help-docs.py`、~~`decisions-index.py`~~、~~`check-gate-doc.py`~~ | 对外文档里的数字、术语、死链、索引一致性 | 判据是 grep 字符串，行为可用「同一份文档上的结论集合」逐条对账，风险低于批次 2。第一子批（`decisions-index.py` + `check-gate-doc.py`）已收口：两道都靠 `crates/gates/src/pyscan.rs` 对齐 Python 的切行 / 空白 / 行锚 / 读盘换行语义（`str::lines()` 与 `char::is_whitespace()` 看着一样、实际不同），不引 `regex`；已知收窄是 `\d` 只认 ASCII，后果只可能是更红、不会假绿（理由与对账法见 D133）。第二子批（`check-terms.py` → `check-terms`）也已收口：它是第一道**词表本身在被扫目录里**的门禁，搬进来当场判红自己 7 处，处置与「原脚本自测与 docstring 有一处谎报」记在 D134。第三子批（`check-links.py` → `check-links`）也已收口：它是第一道判据落在 **Unicode 字符属性**上的门禁（GitHub slug 的保留集），为此新增唯一一条直接依赖 `unicode-general-category` 并补两张覆盖段——取舍、版本差与「注入六个错实现才测出对账缺牙」记在 D135。第四子批（`check-claims.py` → `check-claims`）也已收口：它是第一道判据落在 **数值格式化语义**上的门禁（千分位 / `:g` / 平局取偶），它是批次 3 里第二道「关键分支在真树上零命中」的门禁（D135 的锚点层是第一条），而且这次一次死三条——`path#theorems` 的数组语义、`%g` 那条打印、`\d` 的 Nd 分支在真树上各跑 0 次；「JSON 怎么读」的口径在这里定完（手写 `json_min.rs`，`gates` 依赖表没动），取舍与被否方案见 D139。第五子批（`check-style.py` → `check-style`）也已收口：它是第一道判据落在**中文排版规则**上的门禁（千分位 / 单位空格 / 半角标点 / 字间空格），也是第一道要同时对齐三个 Python 文本语义的门禁——围栏行的 lstrip、豁免行号与报错行号那两套「行」、等长剥离；`\d` 在这里**必须认整个 Nd 类**（与 D133 那条 ASCII 收窄方向相反，收窄即假绿），所以在 `pyscan::is_py_digit` 之外另立 `is_nd`；二次复杂度与实测、取舍与被否方案见 D145。第六子批（`check-headline.py` → `check-headline`）也已收口：它是第一道判据落在**正则**上的门禁（120 条锚点 + 旧值表 + 放行标注 + 单位词），为它手写了 `crates/gates/src/rxmin.rs` 正则子集——同样不引 `regex` crate（`gates` 依赖表没动），而子集**不认的写法一律编译失败**（退 2），不做「尽量匹配」：多认一种写法会静默多抓一处，少认一种会静默漏一处，两边都不报错。四层对账（真实树 / 变异树 / 形状差 / 自测）、两处刻意差异、性能实测与被否方案见 D146 |
 | 4 | `ui-geom-diff.py` | 八视图 × 三档断点的盒尺寸与基线比对 | 要连基线文件一起读；输出是人看的差异表，搬错了表现为「红得莫名其妙」，可诊断 |
 | 5 | `task-graph.py`、`web-task-graph.py`、`gate-timing.py`、`check-mutants.py`、`dup-check.py`、`version-only-diff.py`、`probe-wiring.py` | 任务图、门禁预算、变异报告、重复内容 | 元工具：不参与产物的正确性，只参与工程效率。最后搬 |
 | 6 | `export-pitch-pptx.py` | 导出 PPT | 一次性交付物，没有判据；如果没人再用，删掉比搬划算 |

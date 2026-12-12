@@ -145,6 +145,11 @@
 | D139 | 批次 3 第四子批：数字核对门禁搬进 `crates/gates/src/claims.rs`，「JSON 怎么读」在这里定一次 | 有效 |
 | D140 | 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单 | 有效 |
 | D141 | 发版的 draft 以「量到它存在」为判据，不假设 release-please 建得出来 | 有效 |
+| D142 | 证明门禁加公理足迹审计：退出码 0 只说明内核认了，不说明信任基没变 | 有效 |
+| D143 | Agent 指令消融审计：能程序强制的转门禁，重复与过期的删掉 | 有效 |
+| D144 | PR 正文先说清「目标 / 路径 / 通过标准」：模板三段 + 一道真读正文的门禁 | 有效 |
+| D145 | 批次 3 第五子批：中文写作门禁搬进 `crates/gates/src/style.rs`，`\d` 在这里必须认整个 Nd 类 | 有效 |
+| D146 | 批次 3 第六子批：头条数门禁搬进 `crates/gates/src/headline.rs`，为它手写 `rxmin.rs` 正则子集 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -997,7 +1002,8 @@ URL 里的 `5162`、`12/04` 这种月/日（右边以 0 开头就是日期，`28
 
 **决定**：只立三条**机器可查**的规则（千分位 / 数字与英文单位之间一个空格 / 中文标点用
 全角），每条对应一次已经发生过的核对成本；文体、结构不在这里管。规则全文在
-`docs/WRITING_STYLE_ZH.md`，执行在 `scripts/check-style.py`，两条都进 `just check`。
+`docs/WRITING_STYLE_ZH.md`，执行在 `scripts/check-style.py`（2026-12-12 由 D145 搬进
+`crates/gates/src/style.rs`），两条都进 `just check`。
 
 **两个必要的机制**（否则规则活不下去）：
 
@@ -1021,7 +1027,7 @@ URL 里的 `5162`、`12/04` 这种月/日（右边以 0 开头就是日期，`28
 （写年份 / 只写条款号都不报；紧挨着标准号的普通计数照样报）。
 结论：**误报也是一种债**，它比漏报更伤门禁的信用。
 
-**防线**：`check-style.py --selftest` 四条规则各抓一条、代码块/行内代码/ID/
+**防线**：`check-style --selftest`（当时是 `check-style.py`，现已由 D145 搬进 `crates/gates`）四条规则各抓一条、代码块/行内代码/ID/
 百分比/四位数/标准号不误伤、`style-ignore` 只免本行；`gate-negative.sh` 再加一条真文档
 用例（插一个没分组的五位数），确保「真接线」也会红，而不只是自测里的假样本会红。
 
@@ -4643,7 +4649,7 @@ D131 同口径：用法/环境错和判据红必须是两个码。
 - 搬完剩 **18 个 `.py` / 7,689 行**（从 19 / 8,177 降下来），`scripts/`、`Justfile`、workflows
   里 `python3` 从 266 处降到 262 处（62 个文件不变）。对外口径仍只允许写
   「`just web` 不再需要 python3」，D12 那句还不能写。
-- 下一批是批次 3（`check-headline.py` 等文档数字类），排序与判据见
+- 下一批是批次 3（~~`check-headline.py`~~（2026-12-12 由 D146 搬掉）等文档数字类），排序与判据见
   `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D133 批次 3 第一子批：两道文档门禁搬进 `crates/gates`，Python 文本语义收拢成 `pyscan.rs`
@@ -4762,7 +4768,8 @@ Rust 绿）当场判死。理由：这条判据管的是文档里手写的项数
   解法不是记得更勤，是把它也换成「以命令输出为准」（见同一批改动）。
 - 批次 3 剩下六份（本批已完成其中一份，现余五份）：~~`check-links.py`~~（2026-12-11 由 D135 搬掉）
   / ~~`check-terms.py`~~
-  （2026-12-10 由 D134 搬掉）/ `check-claims.py` 一批，`check-headline.py` / `check-style.py` /
+  （2026-12-10 由 D134 搬掉）/ `check-claims.py` 一批，~~`check-headline.py`~~（2026-12-12 由 D146 搬掉） /
+  ~~`check-style.py`~~（2026-12-12 由 D145 搬掉）/
   `check-help-docs.py` 一批；排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D134 批次 3 第二子批：术语门禁搬进 `crates/gates/src/terms.rs`，词表第一次扫到自己
@@ -4875,7 +4882,8 @@ python 的 `def scan_all(root=ROOT)` 默认值在 **def 时绑定**，基准脚�
   只允许写「`just web` 与这七道门禁不再需要仓库外解释器」。**这条口径已被 D135 刷新**：现八道
   （四道边界扫描 + 四道文档门禁）。
 - 批次 3 剩下五份（本批已完成其中一份，现余四份）：~~`check-links.py`~~（2026-12-11 由 D135 搬掉）
-  / `check-claims.py` 一批，`check-headline.py` / `check-style.py` / `check-help-docs.py` 一批；
+  / `check-claims.py` 一批，~~`check-headline.py`~~（2026-12-12 由 D146 搬掉） / ~~`check-style.py`~~（2026-12-12 由 D145 搬掉） /
+  `check-help-docs.py` 一批；
   排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D135 批次 3 第三子批：死链门禁搬进 `crates/gates/src/links.rs`，slug 判据第一次要靠 Unicode 版本表
@@ -5001,11 +5009,13 @@ U+FFFD 个数逐字相同，所以这个形状可以放心进表。
   `scripts/`、`Justfile`、workflows 里 `python3` **净减 5 处**（Justfile −1、ci.yml −1、
   `gate-negative.sh` −1、被删脚本 −2）。绝对数仍刻意不记，理由见 D134。跑在 `crates/gates`
   上的门禁从七道变**八道**，对外口径相应变为「`just web` 与这八道门禁不再需要仓库外解释器」。
+  **这条口径后来又被 D139 / D144 / D145 / D146 刷新**：现十二道（四道边界扫描 + 七道文档门禁 + 一道 PR 正文门禁）。
 - 依赖代价实测：`cargo deny check`（带代理）1.6 s，四项 ok；`cargo build --release -p assay-gates`
   冷编译 8.85 s → 9.38 s；产物 747,072 → 885,152 字节（+138,080 / +18.5%）。**门禁二进制的体积
   不在任何产品预算里**（首屏另有 `web-budget` 守），记这三个数是为了下一次加依赖时有对比基准。
 - 批次 3 剩下四份：`check-claims.py`（下一子批，523 行）与 `check-audit-sources.py` 共用
-  「JSON 怎么读」的口径决定，那份决定没定之前两边都不动；`check-headline.py` / `check-style.py` /
+  「JSON 怎么读」的口径决定，那份决定没定之前两边都不动；~~`check-headline.py`~~（2026-12-12 由 D146 搬掉） /
+  ~~`check-style.py`~~（2026-12-12 由 D145 搬掉）/
   `check-help-docs.py` 一批。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D136 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」
@@ -5266,8 +5276,9 @@ python 侧后两种是抛 `FileNotFoundError`（崩），空根则退 0 当成�
   1,008,528 字节（+123,376 / +13.9%），体积仍不在任何产品预算里（首屏另有 `web-budget` 守）。
   编译时长本轮**刻意不记**：并行工作树抢同一个 target 锁，实测挂钟 73–107 s / 用户态 12–15 s，
   与 D135 记的 9.38 s 不可比，记了就是假数据。
-- 批次 3 剩下四份：`check-audit-sources.py`（JSON 口径已由本批定完，可直接调 `json_min`）、
-  `check-headline.py` / `check-style.py` / `check-help-docs.py` 一批。排序与判据见
+- 批次 3 剩下三份：`check-audit-sources.py`（JSON 口径已由本批定完，可直接调 `json_min`）、
+  ~~`check-headline.py`~~（2026-12-12 由 D146 搬掉） / ~~`check-style.py`~~（2026-12-12 由 D145 搬掉） /
+  `check-help-docs.py` 一批。排序与判据见
   `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D140 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单
@@ -5373,3 +5384,339 @@ target 提交相对**默认分支**改了 `.github/workflows/` 下的文件，�
 **未验证**：「窗口干净就能让 release-please 自己建出 draft」——需要在一次不改 workflow 的发版
 窗口里重跑才算证实；「历史三个 draft 是被哪一次 run 建出来的」也没有证据，只排除了本地脚本。
 在此之前 2.2 节那条「先确认 draft 在不在」是唯一硬判据。
+
+## D142 证明门禁加公理足迹审计：退出码 0 只说明内核认了，不说明信任基没变
+
+**背景**：`check-proofs` 原来只有两条判据——文本层拒 `sorry` / `admit`，以及 `lean` 退出码必须为 0。
+第二条有个洞：`native_decide` 把判定外包给编译器，内核照样给退出码 0；自定义 `axiom` 更直接，
+自己造一条前提，内核照单全收。本机 v4.27.0 实测：含 `native_decide` 的证明退出码 0，
+`#print axioms` 报出 `Lean.ofReduceBool` / `Lean.trustCompiler`；`axiom cheat : 1 = 1` 加
+`theorem sneak : 1 = 1 := cheat` 同样退出码 0，足迹里是 `cheat`。两者都违反「证明只依赖标准库」
+的口径，而门禁当时看不见——它只看退出码。
+
+**决定**：加第三条判据——每条定理的公理足迹只能是 `propext` / `Classical.choice` / `Quot.sound`。
+
+- 判据落在 `core::lean`：`PERMITTED_AXIOMS`、`axiom_audit_appendix`（每条定理一行 `#print axioms`）、
+  `audit_axioms`（认 `'t' does not depend on any axioms` 与 `'t' depends on axioms: [...]` 两种行）、
+  `AxiomAudit { Clean, Violations }`。**读不到某条定理的足迹也判红**——输出格式变了或定理名认错都
+  表现为「没读到」，那时判绿等于把没审过的证明当审过了。
+- 定理名从 `core::proof::theorem_names` 来，与 `theorem_lines` 共用同一个 `is_theorem_line`：两处各写
+  一遍 `starts_with` 就是两份口径，漏一条就是那条没审过。
+- **校验与审计是同一次内核运行**：`LeanRunner` 出 `run_source(source) -> Run { verdict, stdout }`，
+  门禁把「模块原文 + 附录」一起从 `lean --stdin` 喂进去，退出码判内核认不认、stdout 判信任基有没有被
+  扩张。不写临时文件：落进产物目录会变成孤儿（`verify-bundle` 会红），放系统临时目录又要管清理。
+- 跑内核之前先拒两种情况（`audit_refusal`，单文件与目录模式共用一份）：**零条定理**（空集合上的门禁
+  通过是最典型的假绿，与 `plan_shards` 拒空清单同一条理由）；**超过 `AXIOM_AUDIT_MAX_THEOREMS = 256`**
+  （实测给合并入口的 10,767 条定理逐条追加 `#print axioms`，lean 以 `Stack overflow detected. Aborting.`
+  退出，退出码 134，耗时 96 秒，中止前只写出 9,715 行报告）。
+- 只审「跑内核的那一次」：单文件与每个分片（实测一份 23 条的分片 0.25 秒 → 1.7 秒）；合并入口在目录
+  模式里本来就不跑内核，审计靠 `shards_cover_merged` 传递——它按整行定理语句做多重集比较，分片里审过
+  的每一条语句都在合并入口里逐字出现。
+- 文本层只加 `native_decide`，不加 `axiom` / `ofReduceBool` / `trustCompiler`：后三者由审计覆盖
+  （`ofReduceBool` / `trustCompiler` 是 `native_decide` 留在足迹里的两条，自定义 `axiom` 直接出现在足迹
+  里），而 `axiom` 是常用词，进禁词表会误杀注释与文档字符串。
+- 报告行按 `'` + 空格切名字，不按第一个 `'`：实测定理名带撇号时内核输出
+  `'foo'' does not depend on any axioms`，按第一个 `'` 切会得到名字 `foo`、尾巴对不上，判成「读不到
+  足迹」——方向安全，但是假红。标识符不含空格，所以 `'` 只可能出现在名字与尾巴之间。当前产物的
+  10,767 条定理里没有带撇号的名字，这是给生成器换命名留的余地，不是已经踩到的坑。
+
+**与 D117 的关系**：D117 定的「跑内核只有一个出口」不变——起子进程的实现仍只有 `RealLean` 一个。变的
+是门禁从 `check(path)` 换成 `run_source(source)`：`check` 留给 `prove`（它只要裁决，诊断里要带真实
+文件名），门禁要的是裁决加 stdout。`gate_tests` 的 `FakeLean` 因此从「按文件名裁决」改成「按源码标记
+裁决」，它的 `check` 直接 panic——门禁若改回按路径跑内核，测试当场红。
+
+**否掉的方案**：
+
+- 先 `check(path)` 再单独跑一次审计：耗时翻倍，而且「校验的那份」与「审计的那份」是两次进程看到的两份
+  模块，中间多一个能分叉的地方；
+- 给合并入口也审：10,767 条直接栈溢出（上面实测），只能靠分片传递；
+- 把 `axiom` 塞进禁词表：误杀注释与文档字符串，而审计已经能抓自定义公理；
+- 超过上限时「跳过审计只判退出码」：那就是给大文件发白名单，正好是这条判据要堵的洞。
+
+**测试有没有牙**：三轮故障注入，每轮只红该红的那几条、其余全绿。① 把两处 `audit_axioms` 的名字集换成
+空集（等于审计整体跳过）：`an_axiom_outside_the_list_goes_red_even_when_the_kernel_accepts`、
+`a_theorem_the_kernel_never_reported_goes_red`、`dir_mode_goes_red_when_a_shard_leaves_the_axiom_list`
+三条红，其余 35 条绿。② 让 `audit_refusal` 恒返回 `None`：零条定理与超上限两条红，其余 36 条绿。
+③ 从禁词表删掉 `native_decide`：拒收那条与禁词表断言那条红，其余 36 条绿。第一版注入写的是
+`match AxiomAudit::Clean { theorems: names.len() }`——模式位置里放函数调用，**根本编译不过**，那种注入
+红的是编译器不是测试；换成「审空名字集」才是在考测试。④ 把切分从 `'` 改回第一个 `'`：撇号那两条红。
+其中第二条第一版只断言「点名了名字」，注入后仍绿——同一份输入「读不到足迹」也能让它红；收紧成必须点名
+越界公理（`Lean.ofReduceBool`）之后才真有牙。
+
+**审计抓不到什么**（实测，本机 v4.27.0）：`@[implemented_by f] def g …; theorem t : g 0 = 0 := rfl`
+与 `@[extern "c_f"] def h : Nat := 0; theorem t2 : h = 0 := rfl` 都报 `does not depend on any axioms`
+——这两个属性不进公理足迹，文本层也不认这两个词，**这条判据对它们没有覆盖**。不堵：内核证的是定义本身，
+这两个属性只改编译与运行时行为，而门禁只做校验与审计、不执行证明代码；`native_decide` 之所以必须堵，
+正因为它把判定外包给了编译器、进了足迹。本条原先写的是「这类写法只有审计能抓」——那是错的，边界要写实。
+
+**实测**：真实产物 `out-full`（498 片、清单登记 10,767 条定理）目录模式全量跑通——498/498 分片通过、
+合并入口一致，墙钟 182.6 秒；对照同样的 498 片直接 `lean <file>` 循环 152.4 秒，审计加合并入口比对共
++20%，不是回归。第一次量到的是 8,290 秒，那是 background 运行被 CPU 节流（real 是 user 的 27 倍）造出的
+假数据，同条件前台复测不成立，已按复测值写——计时错一次，下次真慢就没人信它。
+
+**边界**：`prove` 生成路径不审计——门禁才是判据处，生成时多跑一遍只会让 `just all` 更慢；产物侧仍由
+CI 的 lean job 真跑。这条判据也不替代「换内核复核」（多配置 paranoid 对账是另一层信任问题）：它保证的
+是「没把信任基扩张到编译器与自定义前提」，不是「这个内核本身可信」。
+
+## D143 Agent 指令消融审计：能程序强制的转门禁，重复与过期的删掉
+
+**为什么做**：一份「看起来很严、实际没人守」的 Agent 指令比没有指令更坏——它让人以为边界已经被守住。
+实测 `CLAUDE.md`（65 行）里：4 条与 `AGENTS.md` 的不变量逐字重复、1 条是**假陈述**、1 条**自相矛盾**、
+1 条指向**不存在的目录**、3 处数字或描述已过期、1 张模块表与 `AGENTS.md` 两处矛盾且缺三个 crate。
+逐条判「谁在守」之后，能门禁的转门禁，其余要么删、要么写清为什么只能人工。
+
+**审计表**（只列面向 Agent 的规则；「实测」一列是当场跑出来的，不是读文档自述）
+
+| 规则 | 出处 | 实测状态 | 处置 |
+|---|---|---|---|
+| 口径只有一处实现 | CLAUDE 1 | 不变量 1 + `unique` 守 | 删正文，改指路 |
+| 证明对象 = 存证对象 | CLAUDE 2 | 不变量 2 | 删正文，改指路 |
+| 哈希只算原始字节 | CLAUDE 3 | 不变量 3 | 删正文，改指路 |
+| 基准日随批次 | CLAUDE 4 | 不变量 4 | 删正文，改指路 |
+| 模型输出必须过 `guard::check` | CLAUDE 5 | 调用点两处（`explain.rs` / `eval.rs`），无门禁 | 保留，写清「改解释层时人工核对调用链」 |
+| 禁止编造运行结果 | CLAUDE 6 | 不可机械判定 | 保留为人工 |
+| 禁止为让测试过而改断言 | CLAUDE 7 | 不可机械判定 | 保留为人工 |
+| 前端只读（只 GET） | CLAUDE 8 | **假陈述**：`live.rs` / `platform/http.rs` 明确向代理 POST | 改写成真边界 + 新门禁 |
+| CI 不访问政府网站 | CLAUDE 9 / D6 | 决策在册，**没有任何门禁** | 新门禁（不变量 18） |
+| 不引入 Python 运行时依赖（脚本只允许 bash，`ci/`） | CLAUDE 10 | **自相矛盾**：`ci/` 不存在，`scripts/` 下 15 个 `.py`，方向与不变量 17 相反 | 改写为「产品运行时不含 Python；新门禁优先写 Rust」 |
+| key 不进仓库 | CLAUDE 11 | CI 有 `secret-scan`（gitleaks 扫全历史），`just check` 没有 | 保留，写清「CI 守、本地人工」 |
+| 模块职责表 | CLAUDE | 两处与 `AGENTS.md` 矛盾（把 `lean` 列入纯函数层；写「依赖只能向下 `web → cli → core`」），且缺 `judge` / `gates` / `proxy` | 整张删掉，改指 `AGENTS.md` 仓库地图 |
+| `just check` 的描述 | CLAUDE | 只列 6 项，实际是 `gates` 变量里的 62 道 | 删描述，指向 `AGENTS.md` |
+| `just verify-evidence` 的「100 份」 | CLAUDE | `web/evidence` 实测 500 份 | 删数字 |
+| `just all` 的「约 14 分钟」 | CLAUDE | 无权威记录（`run.json` 不记 duration） | 删数字 |
+| 三份「先读」清单 | CLAUDE / AGENTS / GUARDAILS | 三份重叠且不一致 | CLAUDE 收敛成指路 |
+
+**新门禁**：不变量 18「上游平台只由存证侧与代理访问」——`data.zjzwfw.gov.cn` 与 `hzdata.coze.site`
+只许出现在 `crates/core` 与 `proxy/`，`crates/web` 与 `.github/workflows` 由 `check-arch` 的规则 5 扫。
+住进已有配方而不是新开一道：新增门禁要改六处接线，而这条与「前端不依赖 core」是同一族边界。
+`.rs` 剥行注释后扫字符串（文档里正当提到域名不算越界），其余后缀**扫原文**——`strip_line_comments`
+认不出 JS 的单引号字符串，`'https://data.zjzwfw.gov.cn'` 里的 `//` 会被当注释起点、域名被整段吃掉，
+那是「该红的没红」。目录不存在也判红：删掉目录等于让规则消失，那是躲门禁不是修门禁。
+
+**测试有没有牙**：真实仓库零命中，所以约束力全在负向自测新增的三组场景上——前端直连（红）、
+CI 直连（红）、Rust 注释里提到域名（不红）；另有 `real_repo_never_reaches_upstream_from_web_or_ci`
+把「今天零命中」写成断言，免得它退化成「没报错就是没越界」。
+
+**没做的**：三档盲评实验（同一任务在「全量 / 精简 / 无」三份指令下跑，看完成率）——它要的是把同一批
+任务重跑三遍再人工评分，与 62 道门禁的既有节奏不匹配，收益也不如「把假陈述改掉」直接。另一处已发现
+但**未门禁**的缺口：`crates/web/src/live.rs` 的实时请求路径不在 `check-proxy-parity` 的对账面上
+（那道只核 `proxy/src/index.js` 与 `core` 的两个适配器），前端新增一个端点不会被白名单拦住；
+本轮只登记，不实现——它要的是把 `live.rs` 的路径写法纳入对账，属于另一笔改动。
+
+## D144 PR 正文先说清「目标 / 路径 / 通过标准」：模板三段 + 一道真读正文的门禁
+
+**为什么做**：开工前让 Agent 用自己的话复述三件事（目标 / 路径 / 通过标准）是防跑偏与偷懒最便宜的一步，
+而本仓库实测**没有任何一道门禁读 PR 正文**：`merge-guard.sh` / `check-main-green.sh` /
+`merge-when-green.sh` / `check-release-pr.sh` 里的 `gh pr view` 都不取 body，`check-pr-target.sh` 只判
+base/head 组合。于是模板写了什么全凭自觉，而模板本身约束不了任何人。
+
+**怎么落地**：模板把「改动说明 / 涉及模块」换成「目标 / 路径 / 通过标准」三段，说明文字一律放进 HTML 注释；
+新增 `crates/gates/src/prbody.rs`（`just check-pr-body`）——三段标题必须都在（注释里与代码围栏里的不算），
+每段剥掉注释与未勾选的复选框后至少 12 个非空白字符（`TBD` / `待补` / `（请填写）` 都够不着）。
+「原样提交的模板」因此是红的，这是让模板真正有约束力的唯一办法。
+
+**本地拿不到正文**：正文只存在于 GitHub 上。没有 `--body` / `--body-file` / `PR_BODY` 时实跑只查模板
+（缺三段标题即红），判定逻辑的约束力由 `--selftest` 的 16 组样本提供；真跑在 CI 的 `pr-body` job 里
+（`pull_request` 事件，正文先写文件再传 `--body-file`，空正文因此判红而不是退化成「配置错」）。
+在 CI 的 `pull_request` 里既没拿到正文又没设 `PR_BODY` 退 2：门禁静默失效比没有门禁更糟。
+
+**没做的**：不查三段顺序、不查重复、不查措辞、不查「通过标准」里有没有贴命令输出——那四样是评审人的事，
+门禁只保证三段存在且不是空的。`task_graph.json` 的 `accept` 仍只判长度（`scripts/task-graph.py` 第 185 行），
+实测 100 条里只有 4 条含命令关键字，把它改成「必须含可执行命令」会一次红 96 条，本轮不动。
+
+## D145 批次 3 第五子批：中文写作门禁搬进 `crates/gates/src/style.rs`，`\d` 在这里必须认整个 Nd 类
+
+**背景**：`scripts/check-style.py`（376 行）管中文写作的四条规则——千分位、数字与英文单位之间的空格、
+汉字后的半角标点、汉字之间的空格。它是 D73 立的规矩（D74 补了标准号整段跳过），看上去只是几条正则，
+**实际是批次 3 里语义最密的一份**：一条命中同时依赖列号口径、字符类别、两套「行」的定义与剥离时的
+填充字符，任一处对不齐就有一类样本两侧结论不同——而这类错不会报错，只会安静地少报或多报。
+
+**决定**：新增 `crates/gates/src/style.rs`（1,130 行），子命令 `check-style`（默认 / `--root` / `--list` /
+`--fix` / `--facts` / `--selftest`）。gates 从 **17 文件 / 14,588 行**长成 **18 文件 / 15,739 行**
+（+1,151：`style.rs` 1,130 行 + `main.rs` 的用法与分发 21 行）；`cargo test -p assay-gates` 实测
+157 passed，其中 10 条是 style 的单测。原脚本删除。
+
+**六件必须照搬、不许「顺手写对」**（细节在模块头，这里只记后果）：① 列号按**码点**不按字节——按字节算，
+汉字后面的命中整体偏移，而 `--fix` 会照着偏移后的下标改坏文档；② `\d` 认**整个 Nd 类**、`\w` 认汉字——
+收窄成 ASCII 会让 `１2３4５` 从红变绿，是**假绿**方向，与 D133 那条「收窄只会更红」正好相反；③ 报错行号
+只数 `\n`、豁免行号用 `splitlines()`——含 `\f` 的文档里 `style-ignore` 所在行与报错行号对不上，
+**豁免不掉**，这是 python 自己的行为，照搬不修；④ `\d{5,}` 贪婪后回溯必然失败，所以不实现回溯；
+⑤ 可选组 `(?:\s*/\s*T)?` 要么整段吃掉要么一点不消费；⑥ `strip_code` 的 filler 决定 R4 的假阳性——
+空格 filler 会把 `` 汉字`code`汉字 `` 变成「汉字　　　汉字」凭空造出一条 R4，所以 R4 扫的是用 `\0` 抹过的那一份。
+
+**撞名当场红**：本批第一次跑 `just check-invariants` 就红了——`unique` 里登记的 `fn is_py_digit(` 在
+`pyscan.rs` 与 `style.rs` 各出现一次。两份语义**相反**（那份按 D133 收窄成 ASCII，这份必须认全 Nd），
+挤在同一个名字下迟早有人 import 错的那一个，而错的那一个不会报错。所以 `style.rs` 这份改名 `is_nd`
+并在 `unique` 里各登记一次，注释写清为什么不合并。
+
+**对账（四层，0 项差异）**：
+
+| 层 | 比什么 | 实测 |
+|---|---|---|
+| ① 真实树 | 默认结论 + `--list` + `--facts` | 两侧都退 0；**42 份文档 0 处**；结论 1 行 / `--list` 1 行 / facts 逐字相同 |
+| ② 变异树 | 15 份文档逐条注入「该判红」与「该放过」 | **命中 15 份 / 74 处**（R1 31、R2 11、R3 12、R4 20）；报告 75 行、`--list` 16 行逐字相同；`--fix` 20 行逐字相同，且改写后两棵树 `diff -r` **逐字节相同** |
+| ③ `--selftest` | 14 组样本 | 15 行输出逐字相同 |
+| ④ 形状差 | 根里缺 `README.md` | python 抛 `FileNotFoundError`（崩），Rust 退 **2**；只核这一差异本身，不比 stdout |
+
+真实树零命中不算通过——它与 D135 的锚点层、D139 的三条死路是同一个形状：两侧都绿时，两个都写错的实现
+同样成立。本批的牙在变异树那一层与「`--fix` 后两棵树逐字节相同」这一条上。
+
+**二次复杂度是实测出来的，不是预防性优化**：原来的 `line_col` / `index_of` 每次都从串首重数 `\n`，而它们
+是**每条命中各调一次**——代价是命中数 × 文本长度。实测（debug）：200 KB / 4,000 处命中 **6.41 s**，
+84 KB / 3,999 处 **3.74 s**；门禁没有超时，`just check` 只会一直等，判据没变而人已经去查别的了。修法是
+建一张换行表 `Newlines { at: Vec<usize> }` 并用 `partition_point` 二分，`scan_text` / `fix_text` 各建一次：
+口径仍是「行号只数 `\n`」，只是数一次。改后同两份样本 **1.24 s** 与 **0.28 s**，四层对账仍逐字相同。
+
+**性能现状（实测，不抄死值）**：`just check-style`（debug，`cargo run`）3.13 s；release 二进制跑真树
+0.04 s；原 python 真树 0.12 s。debug 比 python 慢是 `opt-level = 0` 的常数，不是算法——release 下比
+python 快三倍。`gate-timing.py` 给两条各 10 s 预算，都不逼近。
+
+**刻意不同（两条）**：① 根里缺文档（`docs/*.md` 或 `README.md`）一律退 **2**，python 侧是抛
+`FileNotFoundError`；沿 D130–D139 的立场，「没跑成」不许冒充「跑过且一致」。② 新增 `--facts`（python 没有）：
+真树结论是「0 处」，而「一个文档都没扫到」「`strip_code` 把整篇抹成空白」与「全绿」共用退出码 0，这张表把
+三件事分开（逐文件 sha16 + 四条规则各自的观测量）。
+
+**被否掉的方案**：① 给 `assay-gates` 单开 `[profile.dev.package]` 的 `opt-level`——那会让同一道门禁在两处
+编译口径不同，还会改 `just web` 两段 `post_build` 钩子与其余门禁的计时基线，而 `gate-timing.py` 的预算是按
+当前口径量的；3.13 s → 0.04 s 的收益不抵多一套口径。**重开条件**：真树耗时逼近 10 s 预算。② 引 `regex`
+（同 D131–D139：这批缺的不是引擎，是「哪个候选先匹配」的交替顺序语义）。③ 顺手把两套「行」的口径统一成
+一套——那是 python 自身的行为，改了就是换判据。④ 把 `\d` 收窄成 ASCII 与 `pyscan` 统一——见上面第 ② 条
+照搬项，后果是假绿。
+
+**影响与接线**：
+
+- 删 `scripts/check-style.py`（376 行）与其 `__pycache__` 缓存。`Justfile` 两条 recipe 改走
+  `cargo run -q -p assay-gates`（**recipe 名不变**）；`--fix` 刻意不给 recipe——它就地改写文档，
+  不该由一条 `just` 目标随手触发。
+- **CI 新增「中文写作门禁」步骤**（selftest + check 两条 cargo run）：实测
+  `git show HEAD:.github/workflows/ci.yml | grep -c style` = **0**，这道门禁此前只活在本地 `just check`，
+  CI 从没跑过。它扫的是检出树里的 `docs/*.md` 与 `README.md`，不需要先 `just all`。
+- `scripts/gate-negative.sh`：`check-style-selftest|self` 的描述改成「即 assay-gates check-style --selftest」，
+  local 用例命令改 cargo。`scripts/check-local.sh` 按门禁名分类，无需改。
+- `scripts/gate-timing.py`：两条 10 s 预算上方补实测注释（14 组样本纯内存；真树 40 多份；首次 `cargo run`
+  的编译与其它门禁共享）。
+- `invariants.toml` 不变量 17：`gates` 加 `check-style`；`witness` 加
+  `style.rs::every_scenario_behaves_as_declared` 与 `style.rs::the_real_docs_are_clean`（前者证明四条规则
+  还会红，后者证明真树干净）；`unique` 加 `fn is_nd(`。
+- 活指针同步：`docs/WRITING_STYLE_ZH.md`（命令块与「与 lint 的分工」）、`docs/HANDOFF.md`（「你要改…去这里」
+  表）、`docs/PYTHON_PORT_PLAN_ZH.md`（门禁链道数与批次 3 表）、`docs/ARCHITECTURE.md` 与
+  `docs/CAPABILITIES_ZH.md`（gates 行数 / 文件数 / 子命令数 / 文档门禁道数）。
+- **刻意不改的一处**：`docs/WEB_TASK_GRAPH_100.md` 里 W099 的验收文案仍写
+  `python3 scripts/check-style.py 退出 0`。它是**已验收任务当时的验收记录**，而那份文件由
+  `tasks/web_task_graph.json` 生成——改它要么手改生成物（下次 `--sync` 就覆盖），要么去改一条已经
+  验收过的任务的验收标准（那是把记录改假）。两种都不做：它不是活指针，要跑门禁的人看的是
+  `docs/WRITING_STYLE_ZH.md`。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 仍 13 个 crate；`style.rs` 只复用仓库内已有的 `pyscan` /
+  `strip` / `links` 与那条 `unicode-general-category`）。release 产物 1,008,528 → 1,080,928 字节
+  （+72,400），其中含 D144 的 `prbody.rs`，**不单独归因给本批**；体积仍不在任何产品预算里（首屏另有
+  `web-budget` 守）。
+- 批次 3 剩下三份：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调 `json_min`）、
+  ~~`check-headline.py`~~（2026-12-12 由 D146 搬掉）、`check-help-docs.py`。排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D146 批次 3 第六子批：头条数门禁搬进 `crates/gates/src/headline.rs`，为它手写 `rxmin.rs` 正则子集
+
+**背景**：`scripts/check-headline.py`（844 行）管的是「对外文档里说『现在有多少』的那些数，必须等于
+当前产物的实测」。它起于 2026-12-08 那轮人肉对齐——靠逐份读 `web/data.json` 才对出五处过期
+（24,322→24,397、9,714→10,767、73,235→74,549、1,484→1,504、25,224→26,256）。`check-claims` 只核
+`docs/SUBMISSION.md` 一份的**出处标注**，`check-doc-facts` 只钉版本号与快照日期；首页那批大数散在
+18 份对外文档与三张 SVG 里，漏改任何一处都不会让任何门禁红，而漏掉的后果不是「数字旧了」，是
+「读者怀疑全部」——一个数对不上，其余几十个一起失信。它是批次 3 里第一道判据落在**正则**上的门禁：
+120 条锚点、7 条通用单位词与一张旧值表，每条都是一个 python `re` 模式。
+
+**决定**：新增 `crates/gates/src/headline.rs`（1,944 行）与 `crates/gates/src/rxmin.rs`（1,170 行），
+子命令 `check-headline`（默认 / `--root` / `--list` / `--facts` / `--selftest`）。gates 现
+**20 文件 / 18,884 行 / 180 条单测 / 十四个子命令**，工作区单测 **1,797**。原脚本删除。
+
+**判据四层**（细节在模块头，这里只记为什么）：① 真源 41 个键当场从产物与源码算，**没有一条写死**——
+写死真值等于把文档抄第二遍，抄的那份又会自己变旧；② 锚点按文件钉住那句话，命名组里的数必须等于
+真源，且**零匹配判红**（只判「匹配到的要相等」的话，把整句删掉就等于通过，而被删掉的那份文档恰好
+不再被核）；③ 通用单位词（`条定理` / `条门禁` / `个测试用例`）在范围内一律判，新写一句话就自动被核；
+④ 口径等式复核 AGENTS.md 声明的关系（报告数 == 证据数、证明 ⊆ 证据、合计行数 == 各 crate 之和等
+7 条）——等式比逐个核对更能暴露**算错的那一项**。另有旧值表（7 个键的历史实测值）与同行
+`<!--headline-ok: 理由-->` 豁免，理由按码点数算长度、少于 4 个字符不算理由。
+
+**六件必须照搬、不许「顺手写对」**：① 模式原样保留（`{NUM}` 编译前展开成 `\d[\d,]*`）——逐条手写成
+匹配器（`style.rs` 那条路）在这里不成立：一百多条模式各写一份「先找什么、再跳过什么」，判据与原模式
+之间就再也看不出对应关系，而这道门禁的价值恰恰是「锚点逐字钉住那句话」；② 锚点零匹配判红；
+③ `covered` 区间屏蔽（锚点已逐字判过的区间通用单位词不重判，否则 `671 条定理 PASS` 这种别的批次的
+真数会被拉去对浙江批）；④ `buckets` 按位置归堆（同一行常被锚点、通用单位词、旧值表三层同时命中，
+「N 处不合格」数的是位置，否则一句旧话报三条）；⑤ 豁免理由按码点不按字节；⑥ 退出码 0 / 1 / 2 分开，
+缺产物（2）绝不与数字写错（1）合并计数——混在一起，读的人会以为文档在撒谎，而真正该做的是先出产物。
+
+**为什么手写正则子集**：不引 `regex` crate 的理由与 `json_min` 同源（D139）——`crates/gates` 每次
+`just web` 都被 trunk 的 `post_build` 钩子调起一次，多付的不是依赖树大小而是 `cargo build -p
+assay-gates` 这一条编译单元，`regex` 会带进 `regex-syntax` / `aho-corasick` / `memchr` 一串，而本门禁
+用到的语法只有一张表那么多。`rxmin.rs` 支持字面量与转义、`\d`（整个 Nd 类，复用 `style::is_nd`，与
+python 的 `\d` 逐字同）/ `\D` / `\s`（`pyscan::is_py_space`）/ `\S`、字符类与取反、`.`、`^` `$`、三种
+分组、交替、贪婪与懒惰量词、负向前瞻与定宽负向后顾；**不支持的一律编译失败并退 2**（`\w` `\b` `\A`
+`\Z` `\B`、反向引用、占有量词、变长后顾、可能匹配空串的重复体），不做「尽量匹配」——报错的方向永远是
+红：模式写不出来说明判据写歪了，把它当成一句普通文本悄悄放过，等于给一条不存在的锚点发绿。
+
+**对账（四层，0 项差异）**——两侧输出与复跑脚本留在 `.workbuddy/hl/`（不进仓库）：
+
+| 层 | 场景 | 退出码 py / rs | stdout | stderr |
+|---|---|---|---|---|
+| ① 真实树 | 默认 / `--list` / `--facts` / `--selftest` | 1 / 1 / 0 / 0 | 逐字相同 | 逐字相同 |
+| ② 变异树 | README 追加「本批共 9,999 条定理」 | 1 / 1 | 逐字相同 | 逐字相同 |
+| ② 变异树 | 剥掉 `docs/ARCHITECTURE.md` 的 `headline-ok` | 1 / 1 | 逐字相同 | 逐字相同 |
+| ③ `--selftest` | 假树九组样本 | 0 / 0 | 逐字相同 | 逐字相同 |
+| ④ 形状差 | 缺 `web/data.json` / 范围内文档缺失 / `data.json` 没有 summary | 2 / 1 / 2 | 逐字相同 | 逐字相同 |
+| ④ 形状差 | 缺 `audited` / `audited="abc"` | 2 / 2 | 逐字相同 | **不同**（见下） |
+
+真实树那一层跑的是「文档头条数还没同步」的状态：默认退 1、两侧报的是同一批不合格；改完文档后默认
+退 0、179 条结论全对，对账结论不受影响——两侧的错是同一个错。真实树与 `--selftest` 两侧都绿时，两个
+都写错的实现同样成立；本批的牙在变异树那一层与前三棵形状差上。
+
+**性能回退是实测出来的**：第一版真树 debug **6.3 s**，而 python 是 **0.28 s**——10 s 预算没超，但
+`just check` 要多付约 7 秒，而门禁没有超时，只会一直等。热点在 `rxmin`：旧值表那 360 趟全文档扫描的
+模式以 `(?<![\d,])` 开头，`literal_prefix` 遇到零宽断言就停，整层因此没有预筛，每个下标都起一次匹配机
+（约 1,400 万次，debug 下每次新分配栈与 caps）。修法两条：预筛跳过前导零宽断言（`^` `$` 与前后顾不
+消费字符，`literal_prefix` 继续往下取前缀；`first_atom` 同步跳过，但遇量词与交替必须停，跳过去会让
+`(?:a)+b` 漏命中）、起点免分配。改后真树 debug **1.9 s**（`cargo run` 挂钟 2.18 s / user 1.92 s），
+release 二进制热跑 **0.10 s**、首次 0.49 s；结论集合不变，四层对账仍逐字相同。单测
+`prefix_prefilter_sees_through_zero_width_assertions` 钉住预筛——它不是性能优化，是**正确性**判据：
+预筛漏掉一个该命中的位置就是漏判。
+
+**被否掉的方案**：给 `find_sub` 加首字符预判（先比起点字符再起匹配机）。实测 1.86 s → 1.90 s，没有
+收益——大头在起点分配与首字符比较之外；按「被否掉的实验不留树」当场撤回，代码里不留半行。
+
+**刻意不同（三处 + 两条小差异）**：① 真源读不到 / 形状不对时本实现一律退 **2** 并给出一句话，python 的
+`--facts` 只接 `EnvError`、形状不对会抛 traceback（退 1）——两侧都非零、方向一致，沿 D130–D145 的立场
+「没跑成不许冒充跑过且一致」；② `--root` 缺省取 cwd（与 `assay-gates` 其余子命令同），python 取脚本
+所在仓库根；③ 行号与列号走 `pyscan::Newlines`，与 `check-style` 共用同一张换行表——那边按列改写
+文档、这边按行报错，对同一份 Markdown 必须给出同一套（行、列）；④ 自测**失败**路径的列表用 Rust 的
+`{:?}`（双引号），python 用 f-string 的列表 repr（单引号），成功路径逐字相同；⑤ 自测多一条守卫
+「自测样本没改到 `no-preview` 的 hits（判据表写歪了）」——Rust 用字符串替换造变异，替换没命中时第九组
+会假绿，python 走 `json` 改写不存在这个风险。
+
+**影响与接线**：
+
+- 删 `scripts/check-headline.py`（844 行）。`Justfile` 两条 recipe 改走 `cargo run -q -p assay-gates`
+  （**recipe 名不变**）；`.github/workflows/ci.yml` 同样两条改 cargo——实测
+  `git show HEAD:.github/workflows/ci.yml | grep -c headline` = **2**，这道门禁**此前就在 CI 里**
+  （python 版），本批只是换掉解释器，与 D145 那道「第一次进 CI」的 `check-style` 情况不同。
+- `scripts/gate-negative.sh`：第 94 行描述改成「即 `assay-gates check-headline --selftest`」，两条 local
+  用例（`headline-wrong-number` / `headline-marker-gone`）命令改 cargo。`scripts/check-local.sh` 按门禁名
+  分类，无需改。
+- `scripts/gate-timing.py`：两条 10 s 预算上方补实测注释（python 0.28 s / 0.08 s；debug 真树 1.9 s、
+  selftest 0.03 s；release 首次 0.36 s、热跑 0.10 s；recipe 全程 1.90 s / 0.28 s），预算不改。
+- `invariants.toml` 不变量 17：`gates` 加 `check-headline`；`witness` 加
+  `headline.rs::the_cli_selftest_passes`、`headline.rs::the_real_tree_is_clean`、
+  `rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions`；`unique` 加 `fn literal_prefix(` /
+  `fn first_atom(` / `fn find_sub(` / `fn escape_literal(` / `fn collect_rs(` / `fn count_lines(`
+  （预筛三件套与两个统计口径各只有一份）。
+- **头条数同步**：本批新增两个 `.rs` 让文档里的工程规模当场过期，`check-headline` 报 **16 处不合格**
+  （loc 95,068→98,213、files 191→193、tests 1,774→1,797、loc_gates 15,739→18,884、files_gates 18→20），
+  按 `--facts` 实测值改在 `README.md`、`docs/highlights.md`、`docs/highlights.svg`、
+  `docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、`docs/CAPABILITIES_ZH.md`、
+  `docs/ARCHITECTURE.md`。改后 179 条结论全对，`headline::tests::the_real_tree_is_clean` 由红转绿——
+  **这道门禁第一次真的在核自己**。facts 口径不数 `scripts/*.py`，所以删脚本与接线不会改动它自己核的数，
+  否则会自锁。
+- 活指针同步：`docs/ARCHITECTURE.md` 与 `docs/CAPABILITIES_ZH.md`（gates 行数 / 文件数 / 子命令数 /
+  文档门禁道数）、`docs/PYTHON_PORT_PLAN_ZH.md`（门禁链道数与批次 3 表）、`AGENTS.md`（不变量 17 已搬
+  列表与 D 列表）、`PROGRESS.md`（第六子批条目）。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与
+  `unicode-general-category`）。
+- 批次 3 剩下两份：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调 `json_min`）、
+  `check-help-docs.py`。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。

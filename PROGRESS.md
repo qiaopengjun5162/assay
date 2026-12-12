@@ -30,7 +30,7 @@
 
 ## 已验证证据（可复核）
 
-- `just check` 全绿：fmt（Rust + TOML）、clippy、测试（nextest）、`cargo deny check`、`typos`、`check-proofs` PASS。
+- `just check` 全绿：fmt（Rust + TOML）、clippy、测试（nextest）、`cargo deny check`、`typos`、`check-proofs` PASS（含公理足迹审计）。
 - `just clippy-wasm` 全绿。
 - 口径对齐：用冻结 `items.jsonl` 重算 `summary.json`，标量与 2,500 个部门全等。
 - 证明对齐：498 个可证数据集的 SHA-256 与顺序与改动前一致，`lean` PASS，10,767 条 / 45.6 秒。
@@ -263,6 +263,28 @@
   「release-please 会自动建出 draft」至今没有被证据支持过。**没配 `RELEASE_PAT`**：一个带
   `workflow` scope 的 PAT 能一次消掉两类 403，但凭据进不进仓库是人的决定，重开条件写在 D141。
   见 D141 与 `docs/bugfix/015`。
+- 批次 3 第五子批（2026-12-12）：中文写作门禁 `check-style.py`（376 行）搬进 `style.rs`（1,130 行）。
+  gates 现 **15,739 行 / 18 文件 / 157 条单测 / 十三个子命令**，工作区单测 **1,774**；
+  **门禁条数不变**——两条 recipe 在 python 时代就在 `gates` 清单里，但实测 CI 此前 `grep -c style` = **0**，
+  这道门禁第一次进 CI。**零新增依赖**（`cargo tree` 仍 13 个 crate）。它是批次 3 里语义最密的一份：
+  一条命中同时依赖列号口径（码点不是字节）、字符类别（`\d` 认整个 Nd 类，收窄即假绿）、
+  两套「行」的定义（报错数 `\n`、豁免用 `splitlines()`，含 `\f` 的文档里豁免不掉）与剥离时的填充字符
+  （空格 filler 会凭空造出 R4）。四层对账 0 项差异：真实树 42 份 0 处、变异树 15 份 74 处
+  （报告 75 行 / `--list` 16 行 / `--fix` 20 行逐字同，且 `--fix` 后两棵树逐字节相同）、
+  `--selftest` 14 组、空树只比退出码形状。**本批抓到一处二次复杂度**：`line_col` 每条命中从串首重数
+  `\n`，200 KB / 4,000 处命中 debug 实测 6.41 s，而门禁无超时；改成换行表加二分后 1.24 s，口径不变。
+  不变量 17 当场红过一次：`is_py_digit` 在 `pyscan.rs` 与 `style.rs` 撞名，两份语义相反，改名 `is_nd`
+  并各登记一次。取舍与被否方案见 D145。
+- 批次 3 第六子批（2026-12-12）：头条数门禁 `check-headline.py`（844 行）搬进 `headline.rs`（1,944 行）
+  加正则子集 `rxmin.rs`（1,170 行）。gates 现 **18,884 行 / 20 文件 / 180 条单测 / 十四个子命令**，
+  工作区单测 **1,797**；**门禁条数不变**——两条 recipe 在 python 时代就在 `gates` 清单里。
+  **零新增依赖**（直接依赖仍是 `sha2` 与 `unicode-general-category`）。它是第一道判据落在**正则**上的
+  门禁：锚点、通用单位词、旧值表与口径等式四层，为它手写 `rxmin.rs` 子集——不认的写法一律编译失败
+  （退 2），不做「尽量匹配」。四层对账 0 项差异：真实树默认 / `--list` / `--facts` / `--selftest`
+  四种模式的 stdout 与 stderr 逐字同，变异树两棵逐字同，形状差三棵逐字同；另两棵只差环境错误文案，
+  记为刻意差异。**本批抓到一处性能回退**：旧值表那 360 趟全文档扫描因为模式以零宽断言开头而没有预筛，
+  debug 真树 6.3 s；预筛跳过零宽断言后回到 1.9 s，release 0.36 s（原 python 0.28 s），结论集合不变。
+  取舍、两处刻意差异与被否方案见 D146。
 
 ## 阻塞项
 

@@ -44,7 +44,7 @@
 | `crates/gates/` | 构建期钩子与边界门禁（从 `scripts/` 迁走的 Python） | 不依赖 core；改的是产物生成步骤，字节变了就是换结论 |
 | `proxy/` | Cloudflare Workers 字节透传代理：补浏览器发不出的 `Referer` / `User-Agent` + 加 CORS | **不许碰字节**（不变量 16）；白名单与两个适配器逐字对齐（`check-proxy-parity` 守） |
 | `crates/web/src/charts`、`select`、`format`、`util` 类 | 前端纯函数层 | 必须 native 可单测，不碰 DOM |
-| `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只 GET 静态文件；字段同步 `export.rs`/`model.rs` |
+| `crates/web/src/views`、`ui`、`shell.rs` | Leptos 视图与组件 | 只读同源静态产物；实时取数只走 `proxy/`（不变量 18）；字段同步 `export.rs`/`model.rs` |
 | `crates/web/style/` | 按所有权拆开的样式表 | 只用自己的文件；颜色与间距一律 token |
 | `web/`、`web/evidence/`、`web/reports/`、`out-full/` | 冻结产物 | 刷新即换结论，不是「顺便跑一下」 |
 | `lean/` | 定理与规则规格 | 证明坏了等于产品坏了 |
@@ -151,12 +151,13 @@
     Python 正逐步搬进 `crates/gates`（已搬：sw 构建指纹、CSS 拼接、`check-web-layers` 与
     `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
     代理白名单对账、`decisions-index` 决策索引与 `check-gate-doc` 门禁全表、`check-terms`
-    对外术语、`check-links` 死链与锚点、`check-claims` 提交材料的数字，见 D129 与其后续
-    D130 / D131 / D132 / D133 / D134 / D135 / D139；拼接本身的动机见 D119）。
+    对外术语、`check-links` 死链与锚点、`check-claims` 提交材料的数字、`check-style` 中文写作、
+    `check-headline` 对外文档的头条数，见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D145 / D146；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
-    日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`check-headline.py`
+    日志文案相同才算「没换对外契约」——`gate-negative.sh`、`web-budget.sh`、`assay-gates check-headline`
     判的都是 grep 字符串。没对账就动，「换语言」和「换行为」会混成一次提交，红的时候不知道改哪半。
     **对账必须造一棵有命中的树**：`check-web-layers` / `check-web-platform` / `check-architecture`
     三道在真实树上都是零命中，「两边都绿」对两个都写错的实现同样成立——只有注入样本后再比
@@ -174,6 +175,13 @@
     余量**不在这里抄数**（抄一份就多一份会过期的账）：条数与行数以
     `docs/PYTHON_PORT_PLAN_ZH.md` 开头那四条命令的当场输出为准。因此对外文案只许写「`just web` 不再需要 python3」，
     不许写「仓库已无 Python 依赖」。
+18. **上游平台只由存证侧与代理访问**：`data.zjzwfw.gov.cn` 与 `hzdata.coze.site` 只许出现在
+    `crates/core`（存证侧取数）与 `proxy/`（实时取数代理）；`crates/web` 与 `.github/workflows`
+    里一个都不许有，由 `check-arch` 的规则 5 扫（`.rs` 剥行注释后扫字符串，其余后缀扫原文）。
+    前端直连的后果不是「多一次请求」：浏览器发不出 `Referer`，取到的是另一类响应，现场算的
+    哈希就不再是代理转过来的那串字节（不变量 16 的前提）；CI 直连则让门禁结果取决于对方服务
+    当天好不好，「同一提交重跑结论相同」没了。两处今天零命中，约束力全在负向自测的三组场景上。
+    见 D143。
 
 ## 分层边界
 
@@ -190,7 +198,9 @@
   `parallel_fill`（wasm 没线程），其余纯函数全在 `judge::util` 并 re-export 回来。
 - IO 通过 `CatalogSource` trait 与显式路径参数注入，CI 用 `tests/pipeline.rs` 的假平台。
 - `crates/cli/src/main.rs` 只解析参数、编排调用；业务逻辑落在 core。
-- `crates/web` 只 GET 静态文件。新增前端字段时同步 `export.rs` 与 `model.rs`。
+- `crates/web` 只读同源静态产物（GET）；实时模式要向上游取数时只走 `proxy/` 代理
+  （浙江平台三个端点是 POST，且要带浏览器发不出的 `Referer`），请求体原样发出、不重排。
+  源码里不许出现上游域名（不变量 18）。新增前端字段时同步 `export.rs` 与 `model.rs`。
 - `crates/api` 依赖 core，反向不成立。它对外**只读**；唯一的写路径是 `ingest` CLI，
   不监听端口——写库只需要一个人，查询才需要服务。
 - `crates/gates` 谁都不依赖（用 workspace 已有的 `sha2`，外加 `unicode-general-category`——
@@ -204,7 +214,7 @@
 just check            # fmt + clippy（整个 workspace，`--all-targets --all-features`）+ 全量单测（judge/core/cli/api/web/gates 六个 crate）+ 证据/报告门禁 + 证明门禁 + 不变量对齐 + 架构边界 + 文档头条数 + 末尾八道前端门禁（体积预算 / 走查 / 纯键盘 / 几何 / 主题 / 缩放 / 打印，读 crates/web/dist，先 just web）
 just check-main       # 合入后核验：main 顶端那个提交有没有跑完且结论 success 的 ci push run（要 gh + 网络，不进 just check）
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
-just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core）
+just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core / 前端与 CI 不直连上游）
 just check-headline    # 对外文档的头条数与工程规模必须等于当前产物实测；真源当场算，脚本里不写死真值（与 check-claims 的分工见 Justfile 注释）
 just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则 + 18 条阈值边界）
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）

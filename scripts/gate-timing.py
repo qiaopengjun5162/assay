@@ -107,7 +107,10 @@ BUDGET_S: dict[str, int] = {
     # 纯判断 + 造 12 份内存快照，不起 gh、不起子进程
     "check-main-selftest": 10,
     "og-check": 15,
-    # 1–10s 实测（× 3）
+    # 1–10s 实测（× 3）。`check-doc-facts` 迁进 Rust：判据本体两侧同量级
+    # （旧 shell 1.49–2.04s / 新二进制直调 1.35–1.70s，同一棵树各跑 3 轮，差在读 77 份
+    # 文档 + 数一个 880KB 的包），但 recipe 走 `cargo run` 实测 1.4–4.9s——多出来的是
+    # cargo 的 freshness 检查，不是判据。预算 15s 因此不动，留的正是这段编译检查余量。
     "check-doc-facts": 15,
     "check-arch": 15,
     "check-web-platform": 10,

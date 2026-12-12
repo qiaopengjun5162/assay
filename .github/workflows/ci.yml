@@ -925,10 +925,12 @@ jobs:
       # ③ ROADMAP / PLAN / HANDOFF 集体停在 latest=v0.2.7（当时 latest 早是 v0.2.12）。
       # 散文式教训挡不住第三次，所以把「当前版本」钉到 .release-please-version。
       # 先跑 --selftest：证明这条规则真的会红，而不是写完就没人验的空壳。
+      # 迁自 scripts/check-doc-facts.sh：三段判定原是三段内联 python3 heredoc，
+      # 对账法与退出码契约见 docs/PYTHON_PORT_PLAN_ZH.md。
       - name: 文档易变事实（写死的当前版本）
         run: |
-          bash scripts/check-doc-facts.sh --selftest
-          bash scripts/check-doc-facts.sh
+          cargo run -q -p assay-gates -- check-doc-facts --selftest
+          cargo run -q -p assay-gates -- check-doc-facts
 
       # 不变量写在 AGENTS.md 里只是声明。这条门禁逐条对齐
       # 「不变量 → 凭据 → 在不在 just check 的闸门里」，并拦住「新增一条不变量

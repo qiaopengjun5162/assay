@@ -15,10 +15,10 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 ```
 
 - **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
-- **门禁链**：`just check` 里已有十二道跑在 `crates/gates` 上（四道边界扫描 `check-web-layers` /
-  `check-web-platform` / `check-architecture` / `check-proxy-parity`，七道文档门禁 `check-decisions` /
-  `check-gate-doc` / `check-terms` / `check-links` / `check-claims` / `check-style` / `check-headline`，
-  一道 PR 正文门禁 `check-pr-body`）；剩下的 Python 门禁条数与行数以上面那四条命令为准，
+- **门禁链**：`just check` 里已有十三道跑在 `crates/gates` 上（四道边界扫描 `check-web-layers` /
+  `check-web-platform` / `check-architecture` / `check-proxy-parity`，八道文档门禁 `check-decisions` /
+  `check-gate-doc` / `check-terms` / `check-links` / `check-claims` / `check-style` / `check-headline` /
+  `check-doc-facts`，一道 PR 正文门禁 `check-pr-body`）；剩下的 Python 门禁条数与行数以上面那四条命令为准，
   本文不抄第二份，它们靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
 - **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
 
@@ -51,6 +51,13 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 批次 2 的 `check-web-platform.sh` 没有 `.py` 后缀，但它的判定全在 shell 参数壳里内联的
 `python3 - <<'PY'` heredoc——按文件名统计会漏算它，所以这里的计数口径是「判定逻辑用
 什么语言写」，不是「文件扩展名是什么」。
+
+同一个口径下，批次 3 的原表还漏了更极端的一份：`check-doc-facts.sh`（752 行 shell，判定在
+四段内联 `python3 - <<'PY'` 里）。它没有 `.py` 后缀、也没进原表，但判的是「文档里的数字等于
+产物」，与 `check-claims` 同族，所以按批次 3 收口——2026-12-12 搬进 `crates/gates/src/docfacts.rs`。
+它是批次 2–3 以来**第一次给 `gates` 加直接依赖**（要读 `dist/*.tar.gz`，带 `tar` + `flate2`）：
+前四批否掉 `toml` / `serde_json` / `regex` 的账是「所需子集几十行」，而 DEFLATE 不是子集、是一整套
+压缩实现，且那两个 crate 正是 `core/src/pack.rs` 的写入方。实测代价与否决理由见 D147。
 
 批次 2–4 每批的收口动作：搬完就删 `scripts/` 里对应那份 `.py`，不留「以后可能用得上」的副本——
 留一份等于留两套判据，而两套判据不会同时报错，只会给出两个答案。

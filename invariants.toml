@@ -35,8 +35,8 @@ title = "证明对象 = 存证对象"
 kind = "auto"
 gates = ["test"]
 witness = [
-    "crates/judge/src/fingerprint.rs::fingerprint",
-    "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
+  "crates/judge/src/fingerprint.rs::fingerprint",
+  "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
 ]
 # 序列化格式（逗号 + 空格，Python `json.dumps` 的形状）只允许一份实现。
 # 再来一份不会让任何编译或现有测试红，只会让「实时算的指纹」与「存证的指纹」
@@ -51,9 +51,9 @@ kind = "auto"
 # 另外两份实现，各自能对上 core 却互不认识。check-evidence-marker 守四端字面一致。
 gates = ["verify-evidence", "check-evidence-marker"]
 witness = [
-    "crates/core/src/api.rs::post_raw",
-    "crates/core/src/evidence.rs::EVIDENCE_SPLIT",
-    "scripts/check-evidence-marker.sh",
+  "crates/core/src/api.rs::post_raw",
+  "crates/core/src/evidence.rs::EVIDENCE_SPLIT",
+  "scripts/check-evidence-marker.sh",
 ]
 
 [[invariant]]
@@ -79,13 +79,13 @@ kind = "auto"
 # 选择规则只有 scoring::pick_top 一份，四处调用；unique 禁止再写第二遍筛选。
 gates = ["verify-reports", "test"]
 witness = [
-    "crates/judge/src/scoring.rs::pick_top",
-    "crates/core/src/evidence.rs::capture_top",
-    "crates/core/src/single.rs::verify_reports",
-    "crates/core/src/single.rs::render_top_with_evidence",
-    "crates/core/src/proof.rs::prove_top_with",
-    "crates/core/src/explain.rs::explain",
-    "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
+  "crates/judge/src/scoring.rs::pick_top",
+  "crates/core/src/evidence.rs::capture_top",
+  "crates/core/src/single.rs::verify_reports",
+  "crates/core/src/single.rs::render_top_with_evidence",
+  "crates/core/src/proof.rs::prove_top_with",
+  "crates/core/src/explain.rs::explain",
+  "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
 ]
 # 判据是「有表头或实拿到行」，不只认平台标志：标志为 0 却能取回行的占九成以上，
 # 只认标志会把它们整批筛掉（2026-12-07 实测假性覆盖率 25.9% vs 实际 83.2%）。
@@ -130,8 +130,8 @@ title = "榜单行只有一个来源"
 kind = "auto"
 gates = ["test"]
 witness = [
-    "crates/core/src/export.rs::index_rows_matches_index_json_rows",
-    "crates/api/src/lib.rs::dataset_row_serializes_to_index_json_shape",
+  "crates/core/src/export.rs::index_rows_matches_index_json_rows",
+  "crates/api/src/lib.rs::dataset_row_serializes_to_index_json_shape",
 ]
 unique = ["fn light_row"]
 
@@ -148,8 +148,8 @@ title = "历史曲线只记原始计数，不记问题分"
 kind = "auto"
 gates = ["test"]
 witness = [
-    "crates/core/src/history.rs",
-    "crates/core/tests/artifact_parity.rs::shipped_data_json_history_matches_point_shape",
+  "crates/core/src/history.rs",
+  "crates/core/tests/artifact_parity.rs::shipped_data_json_history_matches_point_shape",
 ]
 
 [[invariant]]
@@ -167,9 +167,9 @@ kind = "auto"
 # 它看不见。前端 report_path 是规则副本，改 core 时它不会编译失败。
 gates = ["check-safe-id"]
 witness = [
-    "crates/judge/src/util.rs::safe_id",
-    "crates/web/src/model.rs::report_path",
-    "scripts/check-safe-id.sh",
+  "crates/judge/src/util.rs::safe_id",
+  "crates/web/src/model.rs::report_path",
+  "scripts/check-safe-id.sh",
 ]
 # core 里只能有一个 safe_id 函数定义；前端 attestation 里的算法副本由门禁守。
 unique = ["fn safe_id("]
@@ -182,18 +182,18 @@ kind = "auto"
 # 两份逐字相同的实现不会编译报错，产物门禁也只看结果集合，看不出算法分叉。
 gates = ["test"]
 witness = [
-    "crates/judge/src/util.rs::days_from_civil",
-    "crates/core/src/aggregate.rs::days_between",
-    "crates/judge/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
-    "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
+  "crates/judge/src/util.rs::days_from_civil",
+  "crates/core/src/aggregate.rs::days_between",
+  "crates/judge/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
+  "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
 ]
 # Hinnant 算法的特征行，全仓只允许出现一次。
 # 第二条钉的是不随括号写法变化的那一行：只钉第一条时，把 `+ d - 1` 写成 `+ (d - 1)`
 # 就能绕过它——crates/web/src/ui/timeline.rs 里曾经真有一份这样的副本（2026-12-10 删掉，
 # 改调 assay_judge 的那一份）。
 unique = [
-    "let doy = (153 * mp + 2) / 5 + d - 1;",
-    "let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;",
+  "let doy = (153 * mp + 2) / 5 + d - 1;",
+  "let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;",
 ]
 
 [[invariant]]
@@ -205,9 +205,9 @@ kind = "auto"
 # source_contract 逐源核 rows 与 rows_from_raw(preview_raw) 是否同源。
 gates = ["test"]
 witness = [
-    "crates/judge/src/raw_table.rs::encode",
-    "crates/core/src/csv_source.rs::parse_csv",
-    "crates/core/tests/source_contract.rs::csv_table_case",
+  "crates/judge/src/raw_table.rs::encode",
+  "crates/core/src/csv_source.rs::parse_csv",
+  "crates/core/tests/source_contract.rs::csv_table_case",
 ]
 unique = ["fn parse_csv(", "pub fn encode(table:"]
 
@@ -266,79 +266,79 @@ kind = "auto"
 # headline 的 collect_rs / count_lines 同理：`.rs` 的发现口径与「python 数行」的口径
 # 各只允许一份，headline 的 loc / files / tests 三个头条数全建立在这两条上。
 gates = [
-    "test",
-    "check-arch",
-    "web-budget",
-    "check-decisions",
-    "check-gate-doc",
-    "check-terms",
-    "check-links",
-    "check-claims",
-    "check-style",
-    "check-headline",
+  "test",
+  "check-arch",
+  "web-budget",
+  "check-decisions",
+  "check-gate-doc",
+  "check-terms",
+  "check-links",
+  "check-claims",
+  "check-style",
+  "check-headline",
 ]
 witness = [
-    "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
-    "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
-    "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
-    "crates/gates/src/toml_min.rs::parses_dotted_keys",
-    "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
-    "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
-    "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
-    "crates/gates/src/links.rs::the_cli_selftest_passes",
-    "crates/gates/src/links.rs::override_table_is_one_directional",
-    "crates/gates/src/claims.rs::the_cli_selftest_passes",
-    "crates/gates/src/claims.rs::expected_text_three_print_paths",
-    "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
-    "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
-    # check-style 的 14 组样本与真实树零命中各钉一条：前者证明四条规则还会红，
-    # 后者证明搬完没有把真树判红（「搬完更绿」最常见的形态是判据没跑起来）。
-    "crates/gates/src/style.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/style.rs::the_real_docs_are_clean",
-    # check-headline 同样两条各钉一条：自测证明五类反例还会红，真树那条证明搬完没有
-    # 把 18 份对外文档判红。rxmin 那条钉的是预筛改动本身（跳过零宽断言后不能漏命中）。
-    "crates/gates/src/headline.rs::the_cli_selftest_passes",
-    "crates/gates/src/headline.rs::the_real_tree_is_clean",
-    "crates/gates/src/rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions",
-    "crates/web/Trunk.toml",
-    "scripts/web-budget.sh",
+  "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
+  "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
+  "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
+  "crates/gates/src/toml_min.rs::parses_dotted_keys",
+  "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
+  "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
+  "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
+  "crates/gates/src/links.rs::the_cli_selftest_passes",
+  "crates/gates/src/links.rs::override_table_is_one_directional",
+  "crates/gates/src/claims.rs::the_cli_selftest_passes",
+  "crates/gates/src/claims.rs::expected_text_three_print_paths",
+  "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
+  "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
+  # check-style 的 14 组样本与真实树零命中各钉一条：前者证明四条规则还会红，
+  # 后者证明搬完没有把真树判红（「搬完更绿」最常见的形态是判据没跑起来）。
+  "crates/gates/src/style.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/style.rs::the_real_docs_are_clean",
+  # check-headline 同样两条各钉一条：自测证明五类反例还会红，真树那条证明搬完没有
+  # 把 18 份对外文档判红。rxmin 那条钉的是预筛改动本身（跳过零宽断言后不能漏命中）。
+  "crates/gates/src/headline.rs::the_cli_selftest_passes",
+  "crates/gates/src/headline.rs::the_real_tree_is_clean",
+  "crates/gates/src/rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions",
+  "crates/web/Trunk.toml",
+  "scripts/web-budget.sh",
 ]
 unique = [
-    "fn build_id(",
-    "fn strip_noise(",
-    "fn sanitize_rust(",
-    "fn insert_path(",
-    "fn is_word(",
-    "fn skip_ws(",
-    "fn match_token(",
-    "fn find_seq(",
-    "fn skip_spaces(",
-    "fn is_py_space(",
-    "fn py_splitlines(",
-    "fn py_strip(",
-    "fn py_split(",
-    "fn is_py_digit(",
-    # check-style 要的是整个 Nd 类（见上面 is_nd 那段）：它与 pyscan 那份收窄版
-    # 语义相反，所以各占一个名字、各登记一次。
-    "fn is_nd(",
-    "fn normalize_newlines(",
-    # JSON 的读法与三条打印各只允许一份（理由见上面 json_min 那段注释）。
-    # 签名里带上返回类型是刻意的：`fn parse(` 在 toml_min 里也有，只钉函数名会当场误报。
-    "fn parse(text: &str) -> Result<Json, String>",
-    "fn py_str(",
-    "fn group_thousands(",
-    "fn fixed_half_even(",
-    "fn percent_g(",
-    # 正则子集的预筛三件套与两处口径（理由见上面 rxmin 那段）。
-    "fn literal_prefix(",
-    "fn first_atom(",
-    "fn find_sub(",
-    "fn escape_literal(",
-    "fn collect_rs(",
-    "fn count_lines(",
+  "fn build_id(",
+  "fn strip_noise(",
+  "fn sanitize_rust(",
+  "fn insert_path(",
+  "fn is_word(",
+  "fn skip_ws(",
+  "fn match_token(",
+  "fn find_seq(",
+  "fn skip_spaces(",
+  "fn is_py_space(",
+  "fn py_splitlines(",
+  "fn py_strip(",
+  "fn py_split(",
+  "fn is_py_digit(",
+  # check-style 要的是整个 Nd 类（见上面 is_nd 那段）：它与 pyscan 那份收窄版
+  # 语义相反，所以各占一个名字、各登记一次。
+  "fn is_nd(",
+  "fn normalize_newlines(",
+  # JSON 的读法与三条打印各只允许一份（理由见上面 json_min 那段注释）。
+  # 签名里带上返回类型是刻意的：`fn parse(` 在 toml_min 里也有，只钉函数名会当场误报。
+  "fn parse(text: &str) -> Result<Json, String>",
+  "fn py_str(",
+  "fn group_thousands(",
+  "fn fixed_half_even(",
+  "fn percent_g(",
+  # 正则子集的预筛三件套与两处口径（理由见上面 rxmin 那段）。
+  "fn literal_prefix(",
+  "fn first_atom(",
+  "fn find_sub(",
+  "fn escape_literal(",
+  "fn collect_rs(",
+  "fn count_lines(",
 ]
 
 [[invariant]]
@@ -349,9 +349,9 @@ kind = "auto"
 # 「前端独立性」是同一族问题（都是「谁不许碰谁」），拆成两道只会让两边各守一半。
 gates = ["check-arch"]
 witness = [
-    "crates/gates/src/arch.rs::check_no_upstream",
-    "crates/gates/src/arch.rs::real_repo_never_reaches_upstream_from_web_or_ci",
-    "proxy/src/index.js",
+  "crates/gates/src/arch.rs::check_no_upstream",
+  "crates/gates/src/arch.rs::real_repo_never_reaches_upstream_from_web_or_ci",
+  "proxy/src/index.js",
 ]
 # 域名表只允许一份：抄第二份（哪怕只是「文档里再列一遍」）不会报错，只会让两处各自
 # 漂移——上游换域名时改了一处，另一处继续拿旧域名扫，扫不到就等于没守。

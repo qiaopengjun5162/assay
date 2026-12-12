@@ -144,6 +144,7 @@
 | D138 | 混源守卫加比源类型：平台名对得上，源也得是同一类 | 有效 |
 | D139 | 批次 3 第四子批：数字核对门禁搬进 `crates/gates/src/claims.rs`，「JSON 怎么读」在这里定一次 | 有效 |
 | D140 | 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单 | 有效 |
+| D141 | 发版的 draft 以「量到它存在」为判据，不假设 release-please 建得出来 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -5320,3 +5321,55 @@ workspace，本次 `-p` 里根本没有 `assay-gates` 也照样红，收窄只�
 bump 提交改前改后同退 0——现读没有把老形状误判成非 bump。发版 PR #419 的锁由本次修复后单独补那两行，
 用 `build(...)` 前缀提交推到 release-please 分支（`build` 在 changelog-sections 里 hidden，
 不污染下一条 CHANGELOG）。
+
+## D141 发版的 draft 以「量到它存在」为判据，不假设 release-please 建得出来
+
+**背景**：0.2.29 把发版链合完（#419 发版 PR、#420 修三份写死名单、#421 同步 main）之后，
+release-please run 152（id `48847975735`）两次 attempt 都停在 `create-a-release` 的
+`403 Resource not accessible by integration`，远端无 tag 无 draft，链条断在第一环。人工补上
+draft 并点火之后，**同一条规则又红在第二环**：run `48951119839` 的 release job 连两个 attempt
+停在 `update-a-release`，`verify` 与五个 `build` 全绿、产物都在 artifact 里，只有资产挂不上
+release。判据来自 GitHub REST 文档 *Create a release* 与 *Update a release* 两节同一条 note：
+target 提交相对**默认分支**改了 `.github/workflows/` 下的文件，令牌就必须被授权改 workflow，
+而「The `GITHUB_TOKEN` available to GitHub Actions cannot be authorized for this」。
+本次命中是因为 #420（改 `ci.yml`）落在发版提交 `70001b03` 之后。现象、对照组与逐层判据见
+`docs/bugfix/015`。
+
+**决定**：
+
+1. **判据是「draft 在不在」，不是「机制应该建好了」**：同步 main 之后第一步 `gh release list`
+   确认 vX.Y.Z 以 Draft 出现；命中与否还能提前算——
+   `git diff --name-only <发版提交> origin/<默认分支> -- .github/workflows/` 非空即会撞 403。
+2. **窗口纪律是发版顺序的一部分**：合发版 PR → 同步 main → 确认 draft → 点火，中间不落任何
+   改 `.github/workflows/**` 的提交。它不是风格偏好，而是上面那条文档规则的触发条件本身。
+3. **撞红之后先改 target 再 rerun，让资产仍由 CI 传**：`gh release edit vX.Y.Z --target
+   <默认分支 tip>` + `gh run rerun <run> --failed`。tag 仍打在发版提交上、产物仍按 tag checkout
+   构建，只有 `target_commitish` 这一列元数据挪了位置——所以用过它必须在发版记录里写明，
+   不许悄悄用（0.2.29 即如此：tag → `70001b03`，target → `2c09b072`）。
+
+**无效与被否掉的方案**：① 给 job 加 `permissions: workflows: write`——**不是取舍，是无效**：
+文档明说 `GITHUB_TOKEN` 无法被授权改 workflow，加了指纹也不会变绿。写在这里是为了拦住下一次
+伸手去改 `permissions:` 的人。② 把 tag 打到主干 tip——被否：锚点会吃掉发版提交之后的提交，
+那几笔的 CHANGELOG 归属就乱了（本次 #420 的 `fix(release)` 若被吃掉，0.2.30 段里再也不会有它），
+且与 §3「tag 打在主干上的发版提交」口径分叉；决定 3 用的是更小的动作——只挪元数据、不动 tag。
+③ 本地 `gh release upload` 把 CI 产物传上去——本次实测走不通（本机连
+`productionresultssa8.blob.core.windows.net` 被重置，`gh run download` 五种平台 × 多轮重试全失败），
+而且它把「构建与上传同源」拆成两处，只该作为 rerun 也救不回来时的最后兜底。④ 先改文档把
+「自动建 draft」写成事实再发版——被否：那正是本次错的来源。
+
+**结构性修法留给人的决定**：`release-please.yml` 与 `release.yml` 都写着
+`secrets.RELEASE_PAT || secrets.GITHUB_TOKEN`，放一个带 `workflow` scope 的 PAT 进仓库 secrets，
+本次两类 403 一起消失、窗口纪律也不必人工守。没做的原因是**凭据进不进仓库不是 agent 的决定**
+（2026-12-12 实测 `gh secret list` 空）。重开条件：下一次发版又撞 403，或窗口纪律被证明守不住
+——届时先配 PAT，而不是回头加那条无效的 `workflows: write`。
+
+**影响与接线**：`docs/RELEASE_CHECKLIST.md`（新增 2.2 节：量 draft、算 workflow 差异、三条出路
+按代价排序 + §3 补「人工建的 draft 必须紧跟改 target + rerun」）、`AGENTS.md`「平台与环境的
+已知坑」一条、事故记录 `docs/bugfix/015-release-please-cannot-create-the-draft.md` 与其索引行、
+`PROGRESS.md` 一条。**已验证**：0.2.29 已发布且完整——`draft=false pre=false`、资产数 10、
+五份 `.sha256` 行尾 LF 且哈希一致、五个包各含一个二进制、macos-arm64 二进制实跑
+`verify-evidence` / `verify-reports` 均 500 / 500、`--source news:` 4 条 0 命中；A/B 也做实了：
+同一 run 同一 token，`target` 从 `70001b03` 挪到 `2c09b072` 之前后两红、之后 attempt 3 全绿。
+**未验证**：「窗口干净就能让 release-please 自己建出 draft」——需要在一次不改 workflow 的发版
+窗口里重跑才算证实；「历史三个 draft 是被哪一次 run 建出来的」也没有证据，只排除了本地脚本。
+在此之前 2.2 节那条「先确认 draft 在不在」是唯一硬判据。

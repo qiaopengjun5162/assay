@@ -263,6 +263,14 @@ Lean 侧没有可判定的离散语义），那份边界由 `checks.rs` 单测�
 - **平台脏数据**：存在 `2025-07-30 09:70:21` 这类非法时间戳，校验时分秒后跳过。
 - **平台分页**：只认 `current`/`size`；`page` 被静默忽略并返回第一页。
 - **接口 id** 含 `+ / =`，逐字符编码；落盘文件名走 `util::safe_id`。
+- **发版窗口不能夹改 workflow 的提交**：GitHub REST 文档在 *Create a release* 与 *Update a
+  release* 两节写了同一条规则：target 提交相对**默认分支**改了 `.github/workflows/` 下的文件，
+  令牌就必须被授权改 workflow，而 `GITHUB_TOKEN` 拿不到该授权——命中就退 403
+  `Resource not accessible by integration`。不是 `permissions:` 写错（日志里 `Contents: write`
+  是真的），**加 `workflows: write` 也无效**（文档明说这个 token 无法被授权）。所以合发版 PR 后
+  **立刻**同步 main、确认 draft、点火；已经夹进了改 workflow 的提交就按
+  `docs/RELEASE_CHECKLIST.md` 2.2 走（人工建 draft，红在 `update-a-release` 时
+  `gh release edit --target <默认分支 tip>` + `gh run rerun --failed`），见 D141 与 `docs/bugfix/015`。
 
 完整清单见 `docs/ENGINEERING_LESSONS_ZH.md`。
 

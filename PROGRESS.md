@@ -242,6 +242,27 @@
   本地取证用 `cargo metadata --locked`（rc=101，秒级）与 `cargo metadata --offline`（重算后
   diff 恰好那两行）——`--locked` 判整个 workspace，`-p` 里没 `assay-gates` 也照样红，所以「收窄 `-p`」
   不是出路。刻意**不**再加主干侧对齐门禁，理由与重开条件写在事故记录里。见 D140 与 `docs/bugfix/014`。
+- 发版链第二环修洞（2026-12-12）：0.2.29 合完发版 PR #419 / #420 并同步 main 之后，**远端没有
+  draft 也没有 tag**——release-please run 152 两个 attempt 都停在 `create-a-release` 的 403；人工
+  补上 draft 并点火，`release.yml` 的 release job 又连两个 attempt 红在 `update-a-release`，
+  `verify` 与五个 `build` 全绿、只有资产挂不上 release。两次撞的是**同一条 GitHub REST 规则**：
+  target 提交相对**默认分支**改了 `.github/workflows/` 下的文件，令牌就必须被授权改 workflow，
+  而 `GITHUB_TOKEN` 拿不到该授权——所以给 job 加 `workflows: write` 也无效（文档明说），也不是
+  `permissions:` 写错（日志里 `Contents: write` 是真的，同一个 token 建 commit / 建 ref / 开 PR
+  全成功）。本次命中是因为 #420 改 `ci.yml` 落在发版提交 `70001b03` 之后；对照组 v0.2.28 的发版
+  提交之后第一笔改 workflow 的提交晚了一整天，同一个 job 同一个 token 就是绿的。修的是判据与
+  一步补救，不改机制：`RELEASE_CHECKLIST.md` 新增 2.2 节（同步 main 后第一步 `gh release list`，
+  并用 `git diff --name-only <发版提交> origin/<默认分支> -- .github/workflows/` 提前判命中），
+  红在 `update-a-release` 时先 `gh release edit --target <默认分支 tip>` 再 `gh run rerun --failed`，
+  让资产仍由 CI 传。0.2.29 据此发完：attempt 3 全绿，10 资产齐、五份 `.sha256` 哈希全对、
+  macos-arm64 二进制实跑 `verify-evidence` / `verify-reports` 各 500 份一致、`--source news:` 4 条
+  0 命中；代价是 `target_commitish` 记成 `2c09b072` 而非发版提交（tag 仍在 `70001b03`）。取证时
+  又撤掉两条自己写错的前提：历史 release 正文呈 git-cliff 风格是 `release.yml` 用
+  `git-cliff --latest` **覆写**正文所致，推不出「draft 是人手写的」；而 v0.2.26 / 27 / 28 三个
+  draft 的 `created_at` 早于任何打了「Creating N releases」的 run 这件事**仍未解释**——
+  「release-please 会自动建出 draft」至今没有被证据支持过。**没配 `RELEASE_PAT`**：一个带
+  `workflow` scope 的 PAT 能一次消掉两类 403，但凭据进不进仓库是人的决定，重开条件写在 D141。
+  见 D141 与 `docs/bugfix/015`。
 
 ## 阻塞项
 

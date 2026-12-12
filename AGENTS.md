@@ -152,8 +152,8 @@
     `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
     代理白名单对账、`decisions-index` 决策索引与 `check-gate-doc` 门禁全表、`check-terms`
     对外术语、`check-links` 死链与锚点、`check-claims` 提交材料的数字、`check-style` 中文写作、
-    `check-headline` 对外文档的头条数，见 D129 与其后续
-    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D145 / D146；拼接本身的动机见 D119）。
+    `check-headline` 对外文档的头条数、`check-doc-facts` 文档里写死的三类易变事实，见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D145 / D146 / D147；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，

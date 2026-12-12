@@ -150,6 +150,7 @@
 | D144 | PR 正文先说清「目标 / 路径 / 通过标准」：模板三段 + 一道真读正文的门禁 | 有效 |
 | D145 | 批次 3 第五子批：中文写作门禁搬进 `crates/gates/src/style.rs`，`\d` 在这里必须认整个 Nd 类 | 有效 |
 | D146 | 批次 3 第六子批：头条数门禁搬进 `crates/gates/src/headline.rs`，为它手写 `rxmin.rs` 正则子集 | 有效 |
+| D147 | 批次 3 第七子批：文档易变事实门禁搬进 `crates/gates/src/docfacts.rs`，第一道判定嵌在 shell 里的门禁 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -5720,3 +5721,136 @@ release 二进制热跑 **0.10 s**、首次 0.49 s；结论集合不变，四层
   `unicode-general-category`）。
 - 批次 3 剩下两份：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调 `json_min`）、
   `check-help-docs.py`。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D147 批次 3 第七子批：文档易变事实门禁搬进 `crates/gates/src/docfacts.rs`，第一道判定嵌在 shell 里的门禁
+
+**背景**：`scripts/check-doc-facts.sh`（752 行）守的是文档里三类**会过时**的断言：「当前版本 /
+latest / 核实为」后面的版本号必须等于 `.release-please-version`；「体检快照 / 冻结快照 / 体检于」
+后面的日期必须等于 `web/data.json` 的 `capturedAt`；「交付包 N 个文件 / M 条证据」这类计数必须等于
+`docs/ARTIFACT_FACTS.json`（本机有包时连 `dist/*.tar.gz` 一起对账）。它是 `docs/ENGINEERING_LESSONS_ZH.md`
+那条「易变事实写成常量」三次复发的产物——散文挡不住第四次，只有门禁挡得住。
+它**没有**出现在 `docs/PYTHON_PORT_PLAN_ZH.md` 的批次表里：752 行里没有一行判定写在 `.py` 文件里，
+四段判定全是 shell 参数壳内联的 `python3 - <<'PY'`（78 / 105 / 267 / 10 行）。按 D130 为
+`check-web-platform.sh` 立的口径——计数看「判定逻辑用什么语言写」而非文件后缀——它属于批次 3 的
+文档门禁家族，且是该家族里嵌得最深的一份。
+
+**决定**：新增 `crates/gates/src/docfacts.rs`（2,192 行），子命令 `check-doc-facts`
+（默认 / `--root` / `--selftest` / `--record` / `--facts`）。gates 从 **20 文件 / 18,884 行 /
+180 条单测 / 十四个子命令**长成 **21 文件 / 21,080 行 / 196 条单测 / 十五个子命令**（本模块自带
+16 条单测）。原脚本删除。**门禁条数 63 不变**：`check-doc-facts` 这一条 recipe 在 shell 时代就挂在
+`gates` 清单里，本批是替换不是新增；`check-gate-doc` 复跑仍是 63 项一致。
+
+**第一次给 `gates` 加直接依赖**（批次 2–3 前六子批全是零新增），账必须记全：
+
+| 量 | 实测 |
+|---|---|
+| `cargo tree -p assay-gates` 唯一 crate | **11 → 22**（+11 个编译单元） |
+| debug 编译（`cargo clean -p assay-gates` 起算） | 2.21 s → **3.84 s**（+1.63 s，冷编译那 11 个单元） |
+| release 二进制 | 1,008,528 → **1,211,248** 字节（+202,720 / +20.1%） |
+| `Cargo.lock` | **零新增包条目**，只多两行引用——`tar` 0.4.46 / `flate2` 1.1.11 与 `crates/core` 逐字相同 |
+
+`assay-gates` 在 `just web` 的 trunk `post_build` 热路径上（两段钩子都调 `cargo run -q -p assay-gates`），
+所以这 +1.63 s 每次冷构建都付。**为什么这一次不手写**：D131 / D132 / D139 否掉 `toml` / `regex` /
+`serde_json` 的账都成立在同一句话上——所需子集只有几十行。读 `.tar.gz` 不是子集，是 DEFLATE 整套
+压缩实现；而且这个包不是别人写的，`tar` + `flate2` 正是 `core/src/pack.rs` 的**写入方**，换一套口径
+去读自己写的东西，得到的正是「打包成功、核验失败」那一类没人报错的分叉。
+
+**正则宿主复用 `rxmin`，不留第三套匹配器**：本模块初版自带三个逐字符扫描函数（锚点定位 / 窗口取值 /
+计数取数，共 201 行），rebase 到 D146 之后全部删掉，改成三张模式表走 `rxmin::Regex`。同一个 crate 里
+并存两套「怎么按模式找」，正是 D146 立 `rxmin` 时要防的分叉——改一处匹配语义，另一处的判据不会跟着动，
+而两边的测试各自都绿。换宿主顺带修掉一处**收窄即假绿**（D145 定义的失败模式）：手写版的 `\d` 只认
+ASCII `0-9`，python 的 `\d` 认整个 Nd 类，于是全角 `９.９.９` 在手写版里算「没命中」——放过一条本该红
+的断言。`rxmin` 的 `\d` 本就是 Nd，这个空洞自动补上（`nd_written_version_is_caught_not_skipped` 钉住）。
+代价是 `rxmin` 没有 IGNORECASE，python 原模式的 `(?i)` 只能按语义把 ASCII 字母展开成字符类
+（`latest` → `[lL][aA]…`），展开由 `anchor_case_folding_covers_uppercase` 钉。残留唯一复刻不了的一点：
+python `int()` 认 Nd、Rust `str::parse::<i64>()` 不认，所以全角数字的计数断言是「模式抓得到、数值解不动」
+——处置为**退 2 并点名是哪个文件哪一行**，绝不当「没有断言」放过（`nd_written_count_is_an_error_not_a_miss`）。
+「判不动」与「没命中」必须是两个码，否则这条洞换宿主等于没换。
+
+**真实树上第一段根本没跑**（实测，不是推断）：`--facts` 打的是 `ver 命中 0 处 / 报红 0 处`，
+date 段命中 8 处。原因不在移植——python 侧同样 0——而在 `docs/ENGINEERING_LESSONS_ZH.md`
+那条教训的「防复发」里：它要求文档**不写**当前版本号、只写「怎么查」（`gh release view --json
+tagName` / `.release-please-version`），于是第一类事实今天在仓库里**没有任何东西可判**。这是批次 3 里最彻底的一次零命中：D135 死一层（slug 锚点）、
+D139 死三条分支，这批死的是**整段**。后果两条：① 真实树对账对第一段证明不了任何事，那一段的对齐
+证据只能来自变异树（9 例）与 `--selftest`（15 例）；② 「✓ 共查 77 个文件：所有『当前版本』断言都
+等于 v0.2.29」在 0 条断言时照样打印——两侧一致，所以照搬，但**读的人不许把它当成「查过且对了」**。
+
+**对账（四类，逐字）**：
+
+| 层 | 比什么 | 实测 |
+|---|---|---|
+| ① 真实树 | stdout / stderr / 退出码，**两种形态**都跑 | 无 `dist/`（走「未对账真包」分支）与有真包 `assay-audit-2026-12-05.tar.gz`（880 KB，走 `cross_checked` 分支）两侧全等 |
+| ② 变异树 | 31 例逐规则注入「该红 / 该放过」，比完整报告 | **30 例逐字全等**，1 例只差文案（见下）；换 `rxmin` 宿主后四样全部复跑，FAIL 项仍是同一个、同一原因 |
+| ③ `--selftest` | 两侧输出逐字比 | **17 行输出（15 条 ✓）逐字全等** |
+| ④ `--record` | stdout 逐字比 + 写入文件 `cmp` | stdout 全等；写出的 `ARTIFACT_FACTS.json` **字节一致**（`cmp` 退出 0）。另测得 shell 记录与仓库现有记录只差 `recordedAt` 一个字段 |
+
+基准由 `.workbuddy/mut-docfacts.sh` 现场搭树：它从 PIN 提交 `10b9fccf` 用 `git show` 复原原脚本，
+所以脚本删了 harness 仍能重放（D135 立的规矩，这批一开始就按它写）；``clean`` 用例是不注入的
+同一棵树，用来把「真实树全等」与「变异树全等」放在同一个 harness 里跑。
+
+**唯一一处差异**：`c-badrecord`（把记录写成非法 JSON）报错的那句解析文案——python 打 CPython 的
+`Expecting value: line 1 column 1 (char 0)`，`json_min` 打「第 1 处期望 `null`」。两侧**退出码都是 2**、
+归类都是「读不了 docs/ARTIFACT_FACTS.json」、后续判定完全一致。与 D139 第 2 条同一立场：错误文案是
+给人看的解释，不是判据；复刻 CPython 的措辞不在讨论范围内。
+
+**四处必须照搬、不许「顺手写对」**：① **输出流归属**——同一段 python 里 `print()` 与
+`print(..., file=sys.stderr)` 是混用的，「本机没有 dist/…：这一项只对账文档 ↔ 记录」两行走
+**stdout**（它们是结论的一部分），「读不了 <file>」走 stderr。整段搬进「一个 Section 两个缓冲」
+的结构时最容易顺手统一，而原脚本的自测用 `out="$(... 2>&1)"` 断言，两侧合流形状一变就看不出错位。
+② 锚点与值之间只允许 **14 个非数字字符**（版本）/ **12 个**（日期）——这是原脚本刻意收窄的精度，
+实测放成 60 会把「latest 应有 10 资产。`v0.2.1` 是首个正式 release」判成假话；误报训练人忽略门禁，
+比漏抓更坏。③ `CHANGELOG.md` 与 `docs/audit/` 整体排除——那里写旧版本号是正确行为，改它才是造假。
+④ 记录里 **`0` 是「有值为零」、空串是「没有这个字段」**，两件事；`py_eq` 要按 python 语义
+（`1 == 1.0`、`True == 1`），用 Rust 的 `==` 会把「文档写 1、记录写 1.0」判成不一致。
+`fn is_iso_date(` 在 `crates/core/src/history.rs` 里**另有一份且语义不同**（那份还校验月日范围，
+这份用 `rxmin` 逐字复刻 python 的 `re.fullmatch(r"\d{4}-\d{2}-\d{2}")`，`fullmatch` 语义靠「命中必须覆盖整串」显式断言），因此它**不进** `unique`——
+gates 不许 import core（`check-arch` 的依赖方向），只能各留一份并写清为什么。
+
+**移植期间自己写错的那条，是 `--selftest` 抓住的**（这次它不是形式合规，是真救了场）：`--selftest`
+第 ⑥ 例「拿复核日顶替体检日会红」跑出退出码 0，且 ✓ 行显示「证据复核 **未知**」。根因是一条
+`(0..n).try_fold(from, |acc, k| ...)`——**闭包参数顺序是 `(item, accumulator)`**，写反后 `date_tail`
+（该函数随换 `rxmin` 宿主删除，那段窗口现在是模式里的 `[\d\n]{0,12}`）整体静默失效，`is_iso_date` 恒 false。它同时伪装成两个互不相干的症状（复核日取不到 + 日期锚点全不
+命中），逐行走查三次都得「看起来是对的」；最后一次不再推理，改成临时加一个打印中间量的模块，一次
+就定位。纪律：**同一个假设走查两次都说对，就停止猜、去打中间量**——探针写完就删，不进仓库。
+
+**刻意不同（三条）**：① 新增 `--facts`（shell 没有）：真实树第一段零命中，没有这张表就分不清
+「扫过了没有断言」与「整段没跑起来」；② `--record` 的写入端手写 `json_dump`，逐字节复刻 python 的
+`json.dump(indent=2, sort_keys=True, ensure_ascii=False)` 并登记为 `unique`——这个文件是「人读 + 机器比」
+的，键序或缩进一变，下一次 `check-doc-facts` 就把自己的记录判成被手改；③ 包内文件按**字节序**排序
+计数（与 `core/src/pack.rs` 的写入序一致），`pack_list_is_byte_sorted` 钉住。除此之外任何差异都算移植 bug。
+
+**被否掉的方案**：① shell 里调系统 `tar -tzf` + `shasum -a 256`——那是「换语言不换判据宿主」，要再
+解析一套 tar 的文本输出格式，且 `shasum` 不是三平台都有（Windows 侧靠 PowerShell 那套），而这两个
+crate 已在 workspace 树里；② 手写 DEFLATE——不是子集，是一整套压缩实现，写错的形态是「解出一半」
+而校验照绿；③ 让 `gates` 依赖 `core` 复用 `pack.rs` 的读取——破 `check-arch` 的依赖方向（gates 不在
+产品依赖图里，反向也不许成立），D139 已为同一理由否过一次同一形状的方案；④ 给 `gates` 引 `serde_json`
+来做 `--record` 的写入端——`json.dump` 的键序、分隔符与 `ensure_ascii=False` 不是 serde 的默认输出，
+引它反而要多写一层定制 serializer，且违 D139 定完的「JSON 读法只有一份」。
+
+**顺带一条工具实测坑（`taplo` 0.10.0）**：`taplo fmt --diff <file>` **会顺手把文件写掉**——它打印完 diff 仍按格式化结果原地保存，退出码 0；`--check` 才是只读的那条（实测同一份 4 空格样本，`--check` 退 1 且 `cmp` 一致，`--diff` 退 0 且文件已被改成 2 空格）。本轮 `just fmt-check` 红在 `invariants.toml`（上一段编辑时被编辑器按 4 空格重排数组），拿 `--diff` 去看差在哪，结果它直接把文件改成期望值、红随之消失，看着像「查一下就自愈」。这与 D139 记的「nextest 不认 `-q`，牙是假的」同族：**排查命令自身的副作用会让下一次复跑失去意义**，判据是复跑前先确认这一步到底写不写盘。
+
+**影响与接线**：
+
+- 删 `scripts/check-doc-facts.sh`（752 行，内含 4 处 `python3` 调用点）。`Justfile` 两条 recipe
+  （`check-doc-facts` / `record-facts`）改走 `cargo run -q -p assay-gates`，**recipe 名不变**。
+- `ci.yml`：那两步（selftest + check）此前就在 docs job 里，本批只换命令，**CI 覆盖无净增**——
+  与 D139 相反，那批是第一次把 `check-claims` 接进 CI。
+- `gate-negative.sh`：`GATES` 表里这条本就是 `selftest` 模式、无需改；但 `script_of` 只试
+  `scripts/` 与 `crates/gates/src/` 下的 `<配方名>.{sh,py,rs}`，模块名 `docfacts` ≠ 配方名
+  `check-doc-facts`，故新增一条 `SCRIPT_ALIAS`。不登记的话 ③ 类检查会报「找不到脚本」——
+  这是「模块名与配方名不同」第一次撞上这条检查。
+- `check-local.sh` 早已按门禁名分类（在跨平台子集里），`gate-timing.py` 预算 15 s 不动、只补实测
+  注释（迁后判据本体两侧同量级：旧 shell 1.49–2.04 s / 新二进制直调 1.35–1.70 s，同一棵树
+  各 3 轮；recipe 走 `cargo run` 实测 1.4–4.9 s，差值是 cargo 的 freshness 检查而非判据）。
+- `invariants.toml` 不变量 17：`gates` 加 `check-doc-facts`；`witness` 加三条
+  （`record_dump_matches_python_shape` 钉写入端的字节契约、`gap_is_lazy_and_picks_the_shortest_tail`
+  钉那两处刻意的精度收窄、`pack_list_is_byte_sorted` 钉包内排序）；`unique` 加 `fn json_dump(`。
+- 活指针：`AGENTS.md` 不变量 17 的已搬清单、`docs/ARCHITECTURE.md` 的 gates 段（18,884 行 / 20 文件 /
+  十四个子命令 → **21,080 行 / 21 文件 / 十五个**，文档门禁七道→**八道**）、`docs/ENGINEERING_LESSONS_ZH.md` 那条的「证据」行、
+  `docs/OPS_HANDOFF_ZH.md` 11.3、`docs/CONTRIBUTING_RULES.md`、`docs/PYTHON_PORT_PLAN_ZH.md`
+  （原表补一份「不在表里」的说明）。`tasks/task_graph.json` 的 T066 `files` **保留**原脚本路径——
+  任务图记的是当时做了什么，与 D133 / D139 对已删脚本的处理一致（`task-graph --check` 不核磁盘存在性）。
+- 批次 3 剩下**两份** python 判定：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调
+  `json_min`）与 `check-help-docs.py`。本条目初稿写的是四份，另两份 `check-headline.py` / `check-style.py`
+  在 rebase 期间由主干的 D145 / D146 搬完——留着不删就是假进度。剩下还有 shell 侧的
+  `check-cli-json.sh` / `check-doctest.sh`，那两道不含 python 判定本体，按 D130 的口径不计入批次 3。

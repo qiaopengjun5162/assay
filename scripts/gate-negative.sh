@@ -156,11 +156,11 @@ registry_by_mode() { registry_rows | awk -F'|' -v m="$1" '$2 == m { print $1 }';
 # 门禁名与脚本文不完全一致的，在这里点名（`check-arch` 的脚本原本叫 check-architecture，
 # 现在叫 arch.rs）。
 # 只写基名、不带扩展名——`script_of` 会自己试 .sh / .py / .rs。
-# 五道已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了（layers.rs / boundary.rs /
-# arch.rs / proxy.rs / gatedoc.rs）：不登这几条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
+# 六道已从 scripts/ 搬进 crates/gates/src/，名字也跟着换了（layers.rs / boundary.rs /
+# arch.rs / proxy.rs / gatedoc.rs / docfacts.rs）：不登这几条别名，下面「登记为 selftest 的必须真有 --selftest」会去指
 # 一个已删掉的脚本，报的是「找不到脚本」而不是「门禁没自测」——
 # 两种红的含义不同，别把它们混成一个。
-declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" ["check-proxy-parity"]="proxy" ["check-gate-doc"]="gatedoc" ["check-pr-body"]="prbody" )
+declare -A SCRIPT_ALIAS=( ["check-arch"]="arch" ["og-check"]="og-render" ["check-web-layers"]="layers" ["check-web-platform"]="boundary" ["check-proxy-parity"]="proxy" ["check-gate-doc"]="gatedoc" ["check-pr-body"]="prbody" ["check-doc-facts"]="docfacts" )
 
 script_of() {
   local gate="$1"

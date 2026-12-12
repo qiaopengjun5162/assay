@@ -23,10 +23,17 @@ publish = false
 # 塌缩成同一个 slug = **假绿**），又多认 14,343 个基准 python 不认的码点（单向，实测）。
 # 所以按码点**类别**判，再加两张覆盖段补 crate 16.0 相对基准 17.0 的 34 段版本差。
 # 零子依赖、编译增量（+0.53s）与体积增量（+138,080 字节）均已实测，取舍见 D135。
+#
+# `tar` + `flate2` 是 `check-doc-facts` 数审计包用的，版本与 `crates/core` 逐字相同
+# （锁里已有 0.4.46 / 1.1.11，不多一条版本线）。为什么不是 shell 调 `tar -tzf`：
+# 要再解析一套 tar 的输出格式，而这两个 crate 正是 `core/src/pack.rs` 的写入方——
+# 读自己写的东西不该换口径。编译增量实测 `cargo build -q -p tar -p flate2` = 2.266s。
 [[bin]]
 name = "assay-gates"
 path = "src/main.rs"
 
 [dependencies]
+flate2 = "1"
 sha2 = { workspace = true }
+tar = "0.4"
 unicode-general-category = { workspace = true }

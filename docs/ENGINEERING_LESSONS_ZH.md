@@ -483,7 +483,7 @@ select id from run where platform_id = $1 order by captured_at desc limit 1
   比漏抓更糟。
 - `CHANGELOG.md` 与 `docs/audit/`（带日期的审计快照）整体排除：那里写旧版本号是正确行为，改它才是造假。
 
-**证据：** `scripts/check-doc-facts.sh`；首次运行抓出 7 处真实失真；`just check-doc-facts` 退出码 0。
+**证据：** `crates/gates/src/docfacts.rs`（2026-12-12 起判定从 `scripts/check-doc-facts.sh` 迁进 Rust，三段逻辑与退出码契约不变）；首次运行抓出 7 处真实失真；`just check-doc-facts` 退出码 0。
 
 ### 不变量写在文档里，不等于有门禁在守
 
@@ -1517,3 +1517,42 @@ PR #402 推上去之后 CI 的 mutants 8 个分片与判定 job 在 7~25 秒内�
 - **先看门禁的退出码与文案形状，再决定改什么。** 这次 8 个分片 7~25 秒红、退出码 2、判定 job 10 秒红，一眼可判是范围自检而非变异存活；把变异跑完才发现 `-p` 写死，就要多等一轮。
 
 **证据（2026-12-10）：** `cargo mutants -p assay-core --list | wc -l` = 543、`grep -c crates/judge` = 0；`-p assay-core -p assay-judge` 分别为 975 / 432。`./scripts/check-mutants.sh --static` 报「22 个模块在闸门内，20 个显式排除且理由都够长」；`--selftest` 21 例全绿（含新增的包覆盖与包选择两例）。CI run 48,470,879,481：mutants 8 片 + 判定 job 全红（分片耗时 7 / 8 / 9 / 10 / 11 / 13 / 17 / 25 秒，判定 job 10 秒），其余 job 全绿。
+
+## 改完 PR 正文再 rerun，判的还是旧正文：payload 是快照，不是现查
+
+**现象：** 2026-12-13 PR #424 的 pr-body job 红在「正文缺三段」。按主干新模板把正文补齐成
+「目标 / 路径 / 通过标准」之后 `gh run rerun <run> --failed`，21 秒判完仍是红，报错一字未改；
+而同一份正文本地 `check-pr-body --body-file` rc=0，网页上正文也确实改好了。
+
+**已确认根因：** 判据的输入不是「PR 此刻的正文」，而是**这一轮 run 创建时的事件 payload**——
+`ci.yml` 的 pr-body job 取 `github.event.pull_request.body` 写成文件再喂给门禁。`rerun` 只新建
+job attempt，payload 沿用原快照。而 `on: pull_request:` 没写 `types`，GitHub 默认只含
+`opened / synchronize / reopened`，**不含 `edited`**：只改正文不推提交，连新一轮都不会起。
+两件事叠起来就是「改对了却没人重判」。全仓只有这一道以 PR 元数据为输入，其余 job 取的是
+`base.sha` / `before` 那类不随编辑变的字段。
+
+**影响范围：** 不止卡一次判红。为了重取 payload 用了 `gh pr close --comment` + `gh pr reopen`
+触发 `reopened`，代价是**同一个 head SHA 上并存两个 check suite**（run `49005097059` 与
+`49008272814`）：`statusCheckRollup` 从 21 条变成 42 条，每个名字各一份，旧 suite 那条 FAILURE
+不会被新 suite 的 SUCCESS 顶掉。`scripts/merge-guard.sh` 遍历全部记录**取最差**，于是被一条
+已作废的红永久拦住；同一时刻 GitHub 自己的判定取最新，`mergeStateStatus` 是 CLEAN、
+`mergeable` 是 MERGEABLE。**「门禁拦下」与「检查项已绿」可以同时为真**，差别只在取数语义。
+
+**最终修复：** 让 head SHA 前进（amend 后 `push --force-with-lease`，内容不变），旧 suite 随非
+head 提交掉出 rollup，pr-ready 自然过。不去改 `merge-guard.sh` 的取最差语义：改成「同名取最新」
+是**放宽判据**，而「什么情况下旧的失败可以忽略」必须单独立项想清楚，不能借一次误报顺手改掉——
+那正是「判据只允许更红」要防的动作。
+
+**防复发约束：**
+
+- 改完 PR 正文要拿到新判定只有两条路：推一次提交（`synchronize`）或 close+reopen（`reopened`）。
+  `gh run rerun` 不算，它换 attempt 不换 payload。
+- pr-ready 拦下而 CI 面板看着全绿时，先按名字数 rollup：出现双份就是撞上了同 SHA 双 suite，
+  再决定动 head SHA，而不是先怀疑门禁判错。
+- 这种误报**不要用 `--force` 消化**。`--force` 的语义是「明知有真红，我承担这笔债」，拿它记一笔
+  假红等于把这条豁免的信用花掉，下一笔真该 force 时没人信。写理由进评论前先分清是哪种。
+
+**证据：** run `49005097059` 的 pr-body job 两次 attempt 均 FAILURE（日志尾部同为「正文缺三段」）；
+close+reopen 触发的 run `49008272814` 同名 job `150740948270` SUCCESS，整轮全绿（含 mutants 8 分片）。
+此后 `gh pr view 424 --json headRefOid,statusCheckRollup,mergeStateStatus` 给出 head `35a6c75a`、
+rollup 42 条记录（21 个名字各两条，仅 pr-body 一红一绿）、`mergeStateStatus: CLEAN`。

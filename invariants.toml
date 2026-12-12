@@ -265,6 +265,9 @@ kind = "auto"
 # 值得起一次匹配机」，抄第二份就会出现两道门禁对同一份文档给出不同的命中集合。
 # headline 的 collect_rs / count_lines 同理：`.rs` 的发现口径与「python 数行」的口径
 # 各只允许一份，headline 的 loc / files / tests 三个头条数全建立在这两条上。
+# json_dump 是 json_min 的反方向（D147）：那边只解析不打印，而 `--record` 要把包的事实
+# 写回 docs/ARTIFACT_FACTS.json。写的是「人读 + 机器比」的文件，缩进 / 键序 / 非 ASCII
+# 是否转义任一项分叉，下一次 `check-doc-facts` 就把自己的记录判成被手改。
 gates = [
   "test",
   "check-arch",
@@ -276,6 +279,7 @@ gates = [
   "check-claims",
   "check-style",
   "check-headline",
+  "check-doc-facts",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -293,6 +297,9 @@ witness = [
   "crates/gates/src/claims.rs::the_cli_selftest_passes",
   "crates/gates/src/claims.rs::expected_text_three_print_paths",
   "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
+  "crates/gates/src/docfacts.rs::record_dump_matches_python_shape",
+  "crates/gates/src/docfacts.rs::gap_is_lazy_and_picks_the_shortest_tail",
+  "crates/gates/src/docfacts.rs::pack_list_is_byte_sorted",
   "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
   # check-style 的 14 组样本与真实树零命中各钉一条：前者证明四条规则还会红，
   # 后者证明搬完没有把真树判红（「搬完更绿」最常见的形态是判据没跑起来）。
@@ -339,6 +346,8 @@ unique = [
   "fn escape_literal(",
   "fn collect_rs(",
   "fn count_lines(",
+  # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。
+  "fn json_dump(",
 ]
 
 [[invariant]]

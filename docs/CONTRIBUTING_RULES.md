@@ -76,7 +76,7 @@
 
 **守门人**：`cargo test -p assay-core --test artifact_parity shipped_data_json_checks_match_registry`
 → 入库的 `web/data.json` 与 `checks::ALL` 的 id/顺序不一致就红，报
-「产物没重跑」。文档里的数字靠 `bash scripts/check-doc-facts.sh` 与人工 review。
+「产物没重跑」。文档里的数字靠 `just check-doc-facts` 与人工 review。
 
 ## 附：新判定**模块**（新文件）额外一步
 

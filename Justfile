@@ -64,14 +64,17 @@ check-safe-id:
     ./scripts/check-safe-id.sh --selftest
     ./scripts/check-safe-id.sh
 
-# 文档写死的「当前版本」必须等于 .release-please-version（先自测证明规则会红）
+# 文档里的三类易变事实必须等于产物：当前版本（.release-please-version）、快照
+# 日期（web/data.json）、产物计数（dist 包 + docs/ARTIFACT_FACTS.json）。先跑
+# --selftest：证明这条规则真的会红，而不是写完就没人验的空壳。
+# 迁自 scripts/check-doc-facts.sh（三段判定原本各是一段内联 python3 heredoc）。
 check-doc-facts:
-    ./scripts/check-doc-facts.sh --selftest
-    ./scripts/check-doc-facts.sh
+    cargo run -q -p assay-gates -- check-doc-facts --selftest
+    cargo run -q -p assay-gates -- check-doc-facts
 
 # 出包后把包的事实记进 docs/ARTIFACT_FACTS.json（文档里的「N 个文件 / M 条证据」以它为准）
 record-facts:
-    ./scripts/check-doc-facts.sh --record
+    cargo run -q -p assay-gates -- check-doc-facts --record
 
 # 决策索引：开头那张表必须与正文逐条一致（新增/改动决策后先跑这个重写表）
 decisions-index:

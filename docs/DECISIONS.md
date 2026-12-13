@@ -154,6 +154,7 @@
 | D148 | 批次 3 第八子批：帮助与文档一致性门禁搬进 `crates/gates/src/helpdocs.rs`，并把四份词字符判据并成一份 | 有效 |
 | D149 | 批次 3 第九子批：政策来源凭据门禁搬进 `crates/gates/src/auditsrc.rs`，并把四份 repr 并成一份 | 有效 |
 | D150 | 批次 3 第十子批（排期表漏登）：规则对账门禁搬进 `crates/gates/src/ruleparity.rs`，子进程输出的换行也是判据 | 有效 |
+| D151 | 批次 5 第一子批：提交前判重工具搬进 `crates/gates/src/dupcheck.rs`，两条判据洞照搬不修且实测复现 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -6249,3 +6250,116 @@ check` 后 gate-timing 报的是 14.3 秒 / 预算 180 秒）。
   是把 docfacts 那份改名 `json_py_str`，而不是放宽 `unique` 的模式——放宽判据去迁就同名，是把
   门禁改成能过，不是把代码改成对。名字分叉时两边都能全绿，而下一批真要并 `repr` 时会并错一份。
 - 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与 `unicode-general-category`）。
+
+## D151 批次 5 第一子批：提交前判重工具搬进 `crates/gates/src/dupcheck.rs`，两条判据洞照搬不修且实测复现
+
+**背景**：`scripts/dup-check.py`（274 行）是元工具里唯一一道会在「准备提交」这一刻拦人的。多窗口并行开工时，
+另一个窗口可能已经做完并推送，此时提交只会造出一份逐字节相同的补丁——实际发生过一次：169 个文件当自己的活
+提交，与主干两笔提交逐字节相同，全部作废。批次 4（`ui-geom-diff.py`）在本批开工前已有另一个窗口在跑：
+分支 `refactor/gates-python-port-4` 上 `crates/gates/src/uigeom.rs` 已建、脚本已删，但**尚未合入主干**
+（主干 tip 上两者都看不见），所以这个窗口按排期表跳到批次 5，并从元工具里挑
+**不依赖浏览器、也不依赖任务图 schema** 的那一份先做；`probe-wiring.py`（299 行，判据大量落在 `re` 上）留作
+下一子批。
+
+**本条与 #428 撞了同一个决策号**，记在这里是为了让后合的一方知道这不是别人改错了。两笔 PR 同基于 `3a347f1e`，
+各写了一份 D151，改的又是同一批文件（`DECISIONS` / `ARCHITECTURE` / `PROGRESS` / `README` / `highlights` /
+`invariants.toml` / `Justfile` / `main.rs`）。**号归先合的一方**：后合的必须 rebase 到新主干、把编号改成下一个
+空号、再按新的实测重刷头条数——`check-decisions` 的「编号不重复、不跳号」与 `check-headline` 的「真源当场算」
+会让漏改当场红，所以这不是可选动作。本条不提前让号：若 #428 最终没先合，主干上就会空着 D151，同样是红。
+
+**决定**：新增 `crates/gates/src/dupcheck.rs`（502 行、4 条单测），子命令 `dup-check`
+（`--trunk=<name>` / `--offline` / `--selftest` / `-h`）。gates 现 **24,828 行 / 25 文件 / 234 条单测 /
+十九个子命令**，工作区单测 **1,852**。原脚本删除：`scripts/*.py` 从 **10 个 / 4,505 行** 降到
+**9 个 / 4,231 行**，且这九份都不在 `just check` 里。零新增依赖（`Cargo.toml` 一条没改）：子进程走
+`std::process`，临时目录自己造（`assay-dupcheck-<tag>-<pid>-<nanos>`），`strip` / `splitlines` 走 `pyscan`。
+
+**不进 `just check`，也不进 `gates` 清单**：它要 fetch，而且判的是「该不该提交」而不是「提交对不对」——
+塞进闸门等于让每次 `just check` 都依赖网络，而 CI 比对的是 PR base，不是 trunk。接法沿用 D150 的
+「不新增配方」：只把 `Justfile` 的 `dup-check` 配方改成转发，门禁数 64 不动。
+
+**四件必须照搬的判据**——都是 Python 与 git 的文本语义，不是风格差异：
+
+1. `-z` 的条目按**字节**切片：`entry[:2]` 是 XY、`entry[3:]` 是路径，python 侧 `raw.split(b"\0")` 拿到的
+   本就是 bytes。Rust 若按 `char` 取前两格，`?? 新建目录/` 这类条目会从第 3 个字符起截错。
+2. rename / copy 条目多带一条 `orig\0`，按下标跳 **2** 段而不是 1；跳错会把旧路径当成另一个待判文件，
+   凭空多出一组 blob 比对，还可能把它算进「改动 N 个文件」那个数。
+3. `trunk_moved` 只在 `behind != "0"` 时才算，而 `behind` 取的是 stdout 的 strip 值——**空串也算不等**
+   （python 写的是 `if behind != "0"`，命令失败时 stdout 是 `''`，于是照样去算那份 diff）。
+4. 三段截断口径各不相同：own 与 stale 各打 10 条、same 打 5 条，各自的「… 另有 N 个」阈值跟着变。
+
+**对账（10 例，两侧 stdout ‖ stderr 逐字比 + 退出码）**：真树六组参数（`--offline` 整树 / 两个显式路径 /
+一个目录 / 显式默认 trunk / `-h` / `--bogus`）、`--offline --selftest`（**488 字节逐字同**，六例全 ok）、
+fetch 失败路（`--trunk=no-such-branch`：那句「⚠ fetch 失败」取的是 stderr **strip 后** `splitlines()` 的
+最后一行，随后退 2）、落后主干（`--offline --trunk=main`，本地落后 14 个提交，命中 stale 一例
+`docs/PYTHON_PORT_PLAN_ZH.md`，两侧同给「已有 0 / 落后 1 / 独有 13」）。唯一差异是 usage 首行的程序名，
+登记在下面第①处。
+
+**两处照搬不修，且都在临时仓库里实测复现**——这是本条的主要价值：它们是判据本身的洞，不是移植引入的误差。
+
+- **未跟踪目录被判成「主干已有」**：分类顺序是「本地删除 → 主干没有 → `wt == tr`」，`wt == tr` 排在删除
+  判断之后，于是**两边都取不到 blob** 也落进 same。新建一个未跟踪目录时 `git status --porcelain=v1 -z`
+  把它折叠成一条 `?? 新建目录/`，而 `git hash-object -- 新建目录` 退 **128**（`fatal: Unable to hash …`）
+  → wt 为空；主干也没有该目录 → tr 为空。实测两侧都给 `= 新建目录/` ＋「这 1 个文件主干上都有同样内容，
+  提交只会重复。停手。」退 **1**。方向上落在安全侧（不会造成重复提交），但它把「有新活」读成「别提交」。
+- **非 ASCII 路径进不了 `trunk_moved`**：那份名单取自 `git diff --name-only`（不带 `-z`），
+  `core.quotePath` 默认开启，中文路径输出成 `"\344\270\255\346\226\207.txt"`，而 porcelain `-z` 给的是
+  真名字节，两者**永远配不上**。实测一个 `中文.txt` 的落后场景（主干改过它、本地回到旧版再改）：两侧都给
+  `+ 中文.txt （与主干不同）` 退 **0**；而 ASCII 同形场景（自测第 6 例）给的是「本地落后 → 停手」退 1，
+  说明洞只落在转义这一步。这个方向**不安全**——它放行的正是「提交会把这些文件改回旧版」。
+
+两条各钉一条单测（`both_missing_counts_as_same_not_own` / `stale_needs_both_signals`），修法留给单独一条 D。
+理由：同一批里既改判据又换实现，红了分不清是谁的错；而「顺手写对」的那一处一旦和 python 给出不一样答案，
+本批的逐字对账就整体作废。洞留着有代价，但一个**已知且被测试钉住**的洞，比一个「大概已经修了」的洞便宜。
+
+**四处刻意不同**：① usage 首行的程序名。② 自测的被测对象——python 起 `[sys.executable, script]`，这里起
+`std::env::current_exe()`：移植后若继续起 python 脚本，就是拿**已删的旧实现**验新实现。③ git 起不来——
+python 的 `subprocess.run` 抛 `FileNotFoundError`（traceback，退 1），这里返回失败元组，让它走
+「找不到 `origin/<name>`」那条路退 **2**（没装 git 是环境问题，不该报成判据结论）；同族还有一处，python 的
+`xy[1]` 在条目短于 2 字节时 IndexError，这里用 `.get(1)` 不 panic（porcelain 恒有 XY 两格，实际不可达）。
+④ 自测建临时仓库失败——python 侧 `check=True` 让第一例就 traceback **中断整场**，剩下五例根本不跑；这里逐例
+记 FAIL 并带上 git 的 stderr，六例跑完再报总数。「自测只跑了一半却像全绿」是这类工具最坏的失效形态。
+
+**被否方案**：
+
+- **顺手修那两条判据洞**：见上，判据与移植分两批。
+- **把 dup-check 接进 `just check` / `gates` 清单**：要 fetch；而且 `just check` 跑的时候人还没决定提交什么，
+  判重必须落在「准备提交」那一刻。
+- **落 `crates/cli` 子命令**（`assay dup-check`）：仓库自检不进产品二进制，与 D150 对 `check-rule-parity`
+  的判断同一条。
+- **引 `git2`**：那是一条新依赖，而 python 侧的判据本来就是「调 git 取文本」——换成库要把 `core.quotePath`、
+  未跟踪目录折叠、`-z` 分段三件事重新对齐一遍，对账面反而更大；更糟的是库语义会把那两个洞盖住，
+  看不见也就不会写进本条。
+- **改用行数比对**（比逐个 `hash-object` 快）：原 docstring 已否过——行数会把「本地版本比主干旧」误判成
+  「有独有内容」，而那正是 stale 这一段唯一要防的事。
+
+**性能**（预构建二进制直调，不含 `cargo run` 的构建检查；各跑 4–6 次取 min / avg）：真树 `--offline`
+（14 个改动文件）python 277 / 312 ms → Rust 207 / 219 ms；`--selftest` 六例 python 1,271 / 1,836 ms →
+Rust 875 / 950 ms。省下来的是解释器启动与 `subprocess` 包装，主体耗时在起十几到二十几次 `git` 子进程，
+两侧同量。**本批不算提速批**，收益是「仓库里的 `.py` 少一份」和「判据有单测钉住」。
+
+**影响与接线**：
+
+- 删 `scripts/dup-check.py`（274 行）。
+- `crates/gates/src/main.rs`：`mod dupcheck;`、USAGE 加一行子命令、分发加一臂；另把 USAGE 里那句
+  「**后**十六个是 `just check` 里的门禁」改成「**中间**十六个」并补一段说明最后一个是提交前手动工具。
+  原文假设「列出的顺序 = 门禁然后杂项」，现在多了一个既不在 `just check` 也不在杂项里的东西，不改会让读的人
+  以为 dup-check 是第 65 道门禁。各 `cli` 的返回类型统一是 `u8`，新模块初版写成 `i32` 直接在分发处 E0308。
+- `Justfile`：`dup-check` 配方由 `python3 scripts/dup-check.py` 改成
+  `cargo run -q -p assay-gates -- dup-check {{PATHS}}`，注释指向本条。
+- 活指针三处：`docs/ARCHITECTURE.md`（gates 行数 / 文件数 / 子命令数，并补一段说 dup-check 不是门禁——
+  位置在「它不进产品二进制」那句**之后**，插在中间会让那个「它」改口指 dup-check）、
+  `docs/PYTHON_PORT_PLAN_ZH.md` 批次 5 行划掉 `dup-check.py`、`PROGRESS.md` 的 `.py` 余量（原写「还剩
+  20 个 / 8,952 行」是批次 1 时期的数，实测 10 个 / 4,505 行，本批后 9 个 / 4,231 行）。
+- `invariants.toml` 不变量 17 的 `witness` 加两条 dupcheck 单测；`gates` 清单与 `unique` 不动——它不是
+  `just check` 的一环，也没引入第二份同语义实现。
+- 头条数：loc 103,687→104,195、files 197→198、tests 1,848→1,852、loc_gates 24,320→24,828、
+  files_gates 24→25；`gates` 64 道**不变**（不新增配方的直接后果）。刷新的六份文档同 D150 那批
+  （`README.md`、`docs/CAPABILITIES_ZH.md`、`docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、
+  `docs/highlights.md`、`docs/highlights.svg`）。旧值**不进 `RETIRED`**，沿用 D150 的判断：`1,848` 会撞上
+  `PROGRESS.md` 里那条批次记录（在 SCOPE 内），而那是「写下那一刻的实测」，进表等于改史。
+- **命名撞了不变量 1 的 `unique`**：新模块初版把分类函数叫 `classify`，与 `scoring::classify`
+  （字段分类的唯一实现）同名，`check-invariants` 当场报「`fn classify(` 出现在两个文件」。那是两个不同
+  概念共用一个名字，所以修法是给它改名 `verdict`（与它返回的 `Verdict` 同族），不是放宽 `unique` 的模式——
+  与 D150 那笔 `py_repr` 撞名是同一条判断：放宽判据是把门禁改成能过，不是把代码改成对。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` / `unicode-general-category` /
+  `tar` / `flate2` 四条）。

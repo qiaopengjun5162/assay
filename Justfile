@@ -409,8 +409,10 @@ check-gate-doc:
 #   just dup-check                     # 整个工作区
 #   just dup-check crates/web docs/    # 只查这几处
 # 判据是 blob SHA——169 个文件逐字节相同的重复提交，只有它能拦下。
+# 迁自 scripts/dup-check.py（274 行）；与 python 版的唯一差异是 usage 首行，
+# 对账口径与「照搬不修」的两处见 D151。
 dup-check *PATHS:
-    python3 scripts/dup-check.py {{PATHS}}
+    cargo run -q -p assay-gates -- dup-check {{PATHS}}
 
 # 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与四份对外文档里。
 # 定位就一句话——对照，不是判断；出现这几个词，后面写多少「不评好坏」都救不回来。

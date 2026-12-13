@@ -73,11 +73,11 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
-构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（24,320 行、24 个文件，
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（24,828 行、25 个文件，
 `publish = false`，除 workspace 已有的 `sha2` 外只多 `unicode-general-category` 一条，以及
 `check-doc-facts` 要读审计包而带上的 `tar` + `flate2`——两者版本与 `crates/core` 逐字相同，
 `Cargo.lock` 里**零新增包条目**，代价是 11 个编译单元，实测见 D147）。
-十八个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+十九个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
 `post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
 `check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
 `.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
@@ -127,7 +127,10 @@ Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（
 被拦过一次。
 它不进产品二进制、不被任何 crate import。别和
 `crates/cli/src/gates.rs` 混：后者是 `just check` 红灯的唯一发出处，前者是构建与门禁工具。
-见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150）。
+`dup-check` 不在上面这几道里——它是提交前手动跑的判重工具：按 blob SHA 判工作区这些改动主干
+是不是已经有了，全部已有或本地落后就退 1，让「重复提交」当场停手；要 fetch，所以不进
+`just check`。迁自 `scripts/dup-check.py`，与 python 版唯一差异是 usage 首行，见 D151。
+见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150 / D151）。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。

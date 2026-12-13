@@ -324,6 +324,13 @@ witness = [
   "crates/gates/src/auditsrc.rs::the_cli_selftest_passes",
   "crates/gates/src/auditsrc.rs::real_tree_baseline_is_the_measured_one",
   "crates/gates/src/auditsrc.rs::url_pattern_matches_python_set",
+  # dup-check 不是 `just check` 的一环（要 fetch），但它同样受「迁移必须逐字节对账」
+  # 约束。这两条钉的是五分支判据本身：`verdict_covers_five_branches` 钉分支互斥，
+  # `both_missing_counts_as_same_not_own` 钉那条**照搬不修**的洞——「新建未跟踪目录被判成
+  # 主干已有」是实测复现过的行为，不钉住就会被下一次「顺手写对」改掉判据而无人察觉。
+  # 理由见 D151。
+  "crates/gates/src/dupcheck.rs::verdict_covers_five_branches",
+  "crates/gates/src/dupcheck.rs::both_missing_counts_as_same_not_own",
   # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
   # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
   "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",

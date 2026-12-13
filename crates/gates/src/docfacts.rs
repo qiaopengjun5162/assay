@@ -55,7 +55,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::json_min::{self, Json};
+use crate::json_min::{self, json_dump, Json};
 use crate::pyscan::{py_read_text, py_read_text_lossy, py_splitlines, py_strip};
 use crate::rxmin::{escape_literal, Flags, Regex};
 
@@ -1270,103 +1270,6 @@ fn today() -> Result<String, String> {
     Ok(py_strip(&String::from_utf8_lossy(&out.stdout)).to_string())
 }
 
-/// `json.dump(rec, fh, ensure_ascii=False, indent=2, sort_keys=True)` + `fh.write("\n")`。
-///
-/// 逐字节同形是硬要求：这份文件**在版本库里**（与 `web/manifest.json` 同类），格式漂一格
-/// 就是一条和产物无关的 diff，下次换批时没人分得清「数字变了」还是「格式变了」。
-/// 键按原始串排序（UTF-8 字节序 = python 的 str 序）；标量取最小形式；非 ASCII 原样落盘；
-/// 控制字符走 `\u00xx`。本记录的值全是标量，容器分支只为「别静默写错」而存在。
-fn json_dump(fields: &[(String, Json)]) -> String {
-    let mut rows: Vec<(&String, String)> = fields.iter().map(|(k, v)| (k, json_value(v))).collect();
-    rows.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-    if rows.is_empty() {
-        return "{}\n".to_string();
-    }
-    let mut s = String::from("{\n");
-    let n = rows.len();
-    for (i, (k, v)) in rows.iter().enumerate() {
-        s.push_str("  ");
-        s.push_str(&json_quote(k));
-        s.push_str(": ");
-        s.push_str(v);
-        if i + 1 < n {
-            s.push(',');
-        }
-        s.push('\n');
-    }
-    s.push_str("}\n");
-    s
-}
-
-fn json_value(v: &Json) -> String {
-    match v {
-        Json::Null => "null".to_string(),
-        Json::Bool(b) => b.to_string(),
-        Json::Int(n) => n.to_string(),
-        Json::Float(f) => f.to_string(),
-        Json::Str(s) => json_quote(s),
-        Json::Array(items) => {
-            if items.is_empty() {
-                return "[]".to_string();
-            }
-            let mut s = String::from("[\n");
-            let n = items.len();
-            for (i, it) in items.iter().enumerate() {
-                s.push_str("    ");
-                s.push_str(&json_value(it));
-                if i + 1 < n {
-                    s.push(',');
-                }
-                s.push('\n');
-            }
-            s.push(']');
-            s
-        }
-        Json::Object(entries) => {
-            if entries.is_empty() {
-                return "{}".to_string();
-            }
-            let mut rows: Vec<(&String, String)> =
-                entries.iter().map(|(k, v)| (k, json_value(v))).collect();
-            rows.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-            let mut s = String::from("{\n");
-            let n = rows.len();
-            for (i, (k, v)) in rows.iter().enumerate() {
-                s.push_str("    ");
-                s.push_str(&json_quote(k));
-                s.push_str(": ");
-                s.push_str(v);
-                if i + 1 < n {
-                    s.push(',');
-                }
-                s.push('\n');
-            }
-            s.push('}');
-            s
-        }
-    }
-}
-
-fn json_quote(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// python 的 `==`：跨类型基本不等，`True == 1` 是例外；数字 int/float 可互相比。
 /// 容器按元素 / 按键值递归（`Json::get` 的后者胜语义与 python `dict` 一致，这里同一口径）。
 fn py_eq(a: &Json, b: &Json) -> bool {
@@ -1911,6 +1814,7 @@ impl SelfTest {
 
 /// 把记录里的 `files` 改成 99 写回去（对应用例里那句 python 的 `json.dump(facts, fh)`）。
 /// 这里仍用缩进格式写：差异只在空白，两侧解析出的值相同，而本例断言的是**结论**。
+/// 写入端本身在 `json_min`（与几何基线共用一份，理由见那里的注释）。
 fn tamper_record(path: &Path) {
     let text = std::fs::read_to_string(path).expect("读记录应成功");
     let mut rows: Vec<(String, Json)> = match json_min::parse(&text) {

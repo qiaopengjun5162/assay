@@ -6,7 +6,8 @@
 //! core / judge / cli / web / api 五个 crate 都在用），而是 `cargo build -p assay-gates`
 //! 这一条编译单元：实测 gates 当前 `cargo tree` 13 个 crate，直接引 `serde_json` 要再进
 //! itoa / memchr / ryu / serde / serde_core 五条。而本门禁对 JSON 的用法只有
-//! 「取字段、取长度、按下标、按等值过滤计数」，`Value` 的任意精度与序列化能力一条都不用。
+//! 「取字段、取长度、按下标、按等值过滤计数」，加上「把读到的那份原样写回去」——
+//! `Value` 的任意精度一条都不用。
 //!
 //! **收窄的方向必须是「更红」**，这是本模块唯一的正确性要求（同 D133 的立场）：
 //! 凡是 python 接受而我们没实现的写法，一律 `Err` → 调用方记一条「引用解析失败」→ 退 1。
@@ -615,6 +616,127 @@ fn pow5(k: usize) -> i128 {
         n *= 5;
     }
     n
+}
+
+// ── 写入端：`json.dumps(..., ensure_ascii=False, indent=2, sort_keys=True)` ──────
+//
+// 读与写必须住在同一层：两侧共用 `Json` 这一个模型，`Float` / `Int` 的分野才能从
+// 「读进来是什么」一路带到「写出去是什么」。分成两处实现，就会出现「解析时认得
+// 749.0、打印时写成 749」这种只有换批才暴露的漂移。
+
+/// 平铺字段表的写出。`docs/ARTIFACT_FACTS.json` 走这条（D147）。
+///
+/// 逐字节同形是硬要求：这份文件**在版本库里**（与 `web/manifest.json` 同类），格式漂一格
+/// 就是一条和产物无关的 diff，下次换批时没人分得清「数字变了」还是「格式变了」。
+/// 键按原始串排序（UTF-8 字节序 = python 的 str 序）；标量取最小形式；非 ASCII 原样落盘；
+/// 控制字符走 `\u00xx`。
+pub(crate) fn json_dump(fields: &[(String, Json)]) -> String {
+    json_dump_value(&Json::Object(fields.to_vec()))
+}
+
+/// 任意形状的值原样写出 + 一个结尾换行（`crates/web/geometry-baseline.json` 走这条）。
+pub(crate) fn json_dump_value(value: &Json) -> String {
+    let mut out = json_dump_at(value, 0);
+    out.push('\n');
+    out
+}
+
+/// `indent=2` 的递归体：`depth` 是**这一层**的缩进级数，子层比它深一级。
+///
+/// 嵌套的缩进过去是在 `docfacts.rs` 里写死四个空格的，那对「顶层是标量表」的记录恰好
+/// 正确（ARTIFACT_FACTS 的值全是标量，容器分支从没在真实树上跑到），但几何基线是
+/// `tiers → 档 → views → 视图 → 选择器 → 字段` 六层，写死会一路歪。改成按深度算之后，
+/// 真实基线的往返仍是逐字节相同（迁移前实测：137,651 字节，见 D152）。
+fn json_dump_at(value: &Json, depth: usize) -> String {
+    match value {
+        Json::Null => "null".to_string(),
+        Json::Bool(b) => b.to_string(),
+        Json::Int(n) => n.to_string(),
+        // python 的 `json` 用 `float.__repr__` 打浮点：最短往返表示，**整数值也带 `.0`**
+        // （`json.dumps(1124.0)` = `'1124.0'`）。Rust 的 `{}` 是同一套最短表示，但它对
+        // `1.0` 打 `1`，直接用它就把 `float` 写成了 `int`——读回来是另一个类型。
+        // 所以这里走 [`py_float_repr`]（`py_str` 的浮点分支，同一个口径只允许一份）。
+        // 两条越界登记在案：≥1e16 与 <1e-4 时 python 换科学计数而这里不换——几何值的量级
+        // 是 0–5000 像素，跑不到。原 docfacts 那份用的是 `f.to_string()`，因 ARTIFACT_FACTS
+        // 的值全是整数（实测无一个 float）而从未暴露，见 D152。
+        Json::Float(f) => py_float_repr(*f),
+        Json::Str(s) => json_quote(s),
+        Json::Array(items) => {
+            if items.is_empty() {
+                return "[]".to_string();
+            }
+            let mut out = String::from("[\n");
+            let last = items.len() - 1;
+            for (i, item) in items.iter().enumerate() {
+                out.push_str(&pad(depth + 1));
+                out.push_str(&json_dump_at(item, depth + 1));
+                if i != last {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&pad(depth));
+            out.push(']');
+            out
+        }
+        Json::Object(entries) => {
+            // `sort_keys=True`：先按 python `dict` 的口径去重（键位取首次出现、值取最后一次），
+            // 再按码点序排。落盘的重复键读回来会被静默合并，不去重就是把「手改过的文件」
+            // 原样写回去，下次读才是真正的那份。
+            let mut rows: Vec<(&String, &Json)> = Vec::new();
+            for (k, v) in entries {
+                match rows.iter_mut().find(|(pk, _)| *pk == k) {
+                    Some(slot) => slot.1 = v,
+                    None => rows.push((k, v)),
+                }
+            }
+            if rows.is_empty() {
+                return "{}".to_string();
+            }
+            rows.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            let mut out = String::from("{\n");
+            let last = rows.len() - 1;
+            for (i, (k, v)) in rows.iter().enumerate() {
+                out.push_str(&pad(depth + 1));
+                out.push_str(&json_quote(k));
+                out.push_str(": ");
+                out.push_str(&json_dump_at(v, depth + 1));
+                if i != last {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&pad(depth));
+            out.push('}');
+            out
+        }
+    }
+}
+
+fn pad(depth: usize) -> String {
+    "  ".repeat(depth)
+}
+
+/// `ensure_ascii=False` 的字符串转义：只转 `"` `\\` 与五个有短转义的控制符，其余 <0x20
+/// 走 `\u00xx`（十六进制小写，与 CPython `_json.c` 同）；0x20 以上原样落盘。
+fn json_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]

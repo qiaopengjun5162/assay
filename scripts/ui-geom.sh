@@ -79,8 +79,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/crates/web/dist"
 BASELINE="$ROOT/crates/web/geometry-baseline.json"
-DIFF="$ROOT/scripts/ui-geom-diff.py"
 PROBE="_ui-geom.html"
+
+# 判定半边（行 → JSON → 差异）在 `crates/gates/src/uigeom.rs`，原先是
+# `scripts/ui-geom-diff.py`（见 D152）。这个函数只负责拼上子命令名前缀。
+geom() { cargo run -q -p assay-gates -- "geom-$1" "${@:2}"; }
 
 # 档位表：`宽|高|容差`。键就是宽度（与基线 JSON 的 tiers 键同口径）。
 # 改这里等于换一把尺子，必须同时重新生成该档基线。
@@ -140,9 +143,10 @@ tier_geo() { # 档 → "宽|高|容差"
 }
 
 # 自测是纯逻辑：不碰 dist、不碰 Chrome。门禁的第一步是证明「判红」有约束力，
-# 那一步不该被「今天没构建」这种环境问题挡在外面。
+# 那一步不该被「今天没构建」这种环境问题挡在外面。（判定的本体在
+# `crates/gates/src/uigeom.rs`，跟其余已迁进 gates 的门禁一样走 `cargo run -q -p assay-gates`。）
 if [[ "$MODE" == "selftest" ]]; then
-  exec python3 "$DIFF" selftest
+  exec cargo run -q -p assay-gates -- geom-selftest
 fi
 
 # 迁移是纯数据操作：只读旧基线、写出容器，不量。旧基线不存在时什么都不做——
@@ -153,28 +157,7 @@ if [[ "$MODE" == "migrate" ]]; then
   trap 'rm -rf "$TMPM"' EXIT
   TOL_PAIRS=""
   for t in "${TIERS[@]}"; do TOL_PAIRS="$TOL_PAIRS ${t%%|*}:${t##*|}"; done
-  python3 - "$BASELINE" "$TMPM/b.json" "$DIFF" "${TOL_PAIRS# }" <<'PY' || exit 2
-import importlib.util
-import sys
-from pathlib import Path
-
-src, dst, diffpy = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-pairs = dict(p.split(":", 1) for p in sys.argv[4].split())
-
-spec = importlib.util.spec_from_file_location("geomdiff", str(diffpy))
-geomdiff = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(geomdiff)
-
-tiers = geomdiff.load_baseline(src)[0]
-for key, snap in tiers.items():
-    # 旧基线没记过容差：按当前档位表补上，别让 diff 拿默认值猜。
-    if key in pairs:
-        snap.setdefault("tolerance", float(pairs[key]))
-    snap.setdefault("tier", key)
-    snap.setdefault("skipped", {})
-geomdiff.write_json(geomdiff.wrap(tiers), dst)
-print(f"迁移了 {len(tiers)} 档：{'、'.join(sorted(tiers))}")
-PY
+  geom migrate --baseline "$BASELINE" --out "$TMPM/b.json" --tier-tolerance "${TOL_PAIRS# }" || exit 2
   cp "$TMPM/b.json" "$BASELINE"
   echo "已迁移：$BASELINE（旧数据原样保留在各自档，其余档待 --update 生成）"
   exit 0
@@ -322,7 +305,7 @@ function measure(doc, win) {
     }
     var r = el.getBoundingClientRect();
     var cs = win.getComputedStyle(el);
-    // 不量高度：高度是内容换行后的文字高度，数据集改个名它就变（见 ui-geom-diff.py
+    // 不量高度：高度是内容换行后的文字高度，数据集改个名它就变（见 uigeom.rs
     // 头部「三条不比」）。宽度的豁免由 WIDTH_FREE 决定，但依然照量——
     // 记下来是为了看 JSON 时知道它现在多宽，只是不参与比对。
     out.push('GEO|' + s + '|' + n
@@ -458,7 +441,7 @@ for w in "${WANT_TIERS[@]}"; do
   fi
 
   MEASURED="$MEASURED_ALL/geom-$w.json"
-  python3 "$DIFF" collect --probe "$PROBE_OUT" --out "$MEASURED" \
+  geom collect --probe "$PROBE_OUT" --out "$MEASURED" \
     --tier "$w" --viewport "${VIEW_W}x${VIEW_H}" --tolerance "$TOLERANCE" \
     --width-free "$WF_CSV" || exit 2
 
@@ -477,7 +460,7 @@ for w in "${WANT_TIERS[@]}"; do
     exit 2
   fi
 
-  python3 "$DIFF" diff --baseline "$BASELINE" --measured "$MEASURED" \
+  geom diff --baseline "$BASELINE" --measured "$MEASURED" \
     --tolerance "$TOLERANCE" $LOOSE
   code=$?
   if [[ "$code" -eq 2 ]]; then
@@ -498,35 +481,8 @@ if [[ "$MODE" == "update" ]]; then
   fi
   # 只替换本次量到的档，其余档原样搬过去：`--update --tier 820` 不许把 1280 的
   # 人工确认值一起抹掉。基线在内存里先升级，落盘用临时文件再 mv，写失败不留半个文件。
-  python3 - "$BASELINE" "$MEASURED_ALL" "$ROOT" "${WANT_TIERS[@]}" <<'PY' || exit 2
-import importlib.util
-import json
-import os
-import sys
-from pathlib import Path
-
-base_path, measured_dir, root = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-want = sys.argv[4:]
-
-spec = importlib.util.spec_from_file_location(
-    "geomdiff", str(root / "scripts" / "ui-geom-diff.py")
-)
-geomdiff = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(geomdiff)
-
-tiers = geomdiff.load_baseline(base_path)[0] if base_path.is_file() else {}
-kept = len(tiers)
-for w in want:
-    tiers[w] = json.loads((measured_dir / f"geom-{w}.json").read_text(encoding="utf-8"))
-
-tmp = base_path.parent / (base_path.name + ".tmp")
-geomdiff.write_json(geomdiff.wrap(tiers), tmp)
-os.replace(tmp, base_path)
-print(
-    f"已重写基线（{len(want)} 档：{'、'.join(sorted(want))}；保留 {kept} 档）：{base_path}"
-)
-print("提交前请逐条看一眼差异——基线只在人工确认过的形态上前进。")
-PY
+  geom update --baseline "$BASELINE" --measured-dir "$MEASURED_ALL" \
+    --tiers "${WANT_TIERS[*]}" || exit 2
   printf "%b" "$SUMMARY"
   echo "跳过视图合计：$SKIP_TOTAL"
   exit 0

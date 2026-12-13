@@ -614,6 +614,9 @@ ui-print *ARGS:
 # 跑前先 `just web`。
 # 它管 `ui-shots` 看不见的那一类：不溢出、不报错、截图「看着差不多」，
 # 但 max-width / 字号 / 内边距 / 行高 / 圆角被顺手改掉了。
+# 判定半边（行 → JSON → 差异）在 `crates/gates/src/uigeom.rs`（原先是
+# `scripts/ui-geom-diff.py`，见 D152）；这道 recipe 里 grep 不到 `cargo run -p assay-gates`
+# 是因为 shell 还要起浏览器与静态服务器，真正的调用在 `scripts/ui-geom.sh` 里。
 # 改对了要前进基线：just ui-geom --update（并在提交里说明为什么）。
 ui-geom *ARGS:
     bash scripts/ui-geom.sh {{ARGS}}

@@ -155,6 +155,7 @@
 | D149 | 批次 3 第九子批：政策来源凭据门禁搬进 `crates/gates/src/auditsrc.rs`，并把四份 repr 并成一份 | 有效 |
 | D150 | 批次 3 第十子批（排期表漏登）：规则对账门禁搬进 `crates/gates/src/ruleparity.rs`，子进程输出的换行也是判据 | 有效 |
 | D151 | 批次 5 第一子批：提交前判重工具搬进 `crates/gates/src/dupcheck.rs`，两条判据洞照搬不修且实测复现 | 有效 |
+| D152 | 批次 4：布局几何门禁的判定半边搬进 `crates/gates/src/uigeom.rs`，对账面要多比一层「落盘产物字节」 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -6363,3 +6364,133 @@ Rust 875 / 950 ms。省下来的是解释器启动与 `subprocess` 包装，主�
   与 D150 那笔 `py_repr` 撞名是同一条判断：放宽判据是把门禁改成能过，不是把代码改成对。
 - 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` / `unicode-general-category` /
   `tar` / `flate2` 四条）。
+
+## D152 批次 4：布局几何门禁的判定半边搬进 `crates/gates/src/uigeom.rs`，对账面要多比一层「落盘产物字节」
+
+**背景**：`scripts/ui-geom-diff.py`（790 行）是 `ui-geom` 那道门禁的判定半边——shell 从无头浏览器
+里捞出 `GEO|` / `VIEW=` / `SKIP=` / `ERROR=` 四类行，它把行拼成一档 JSON 快照，再与
+`crates/web/geometry-baseline.json`（137,651 字节，`version: 2` 的三档容器）逐项比。它是排期表里
+第一道**判据是数值而不是文本**的门禁：前几批判的是「哪些行被判」，这一批判的是「差多少像素」，
+红与绿之间隔着一次浮点比较。排期表给它的风险写的是「搬错了表现为红得莫名其妙」；真搬起来才发现
+更坏的方向在别处——**搬错也可以完全不红**（见下面那条 `1124.0`）。
+
+同一批还捎走两段藏在 `scripts/ui-geom.sh` 里的 `importlib` 内联 python（migrate 21 行、update 28 行）。
+它们 `spec_from_file_location` 载入原脚本，再复用 `load_baseline` / `wrap` / `write_json`。删原脚本时
+不一起搬，shell 就会 import 一个不存在的文件，而这条链路没有任何机器能提前发现：`--migrate` 只在
+换基线格式那天跑，`--update` 只在改对了布局那天跑，两道都不在 CI 的常规命令行上。
+
+**本条原记 D151，与 #429 撞号后顺延**：两笔 PR 同基于 `3a347f1e`，各写了一份 D151，改的又是同一批文件
+（`DECISIONS` / `ARCHITECTURE` / `PROGRESS` / `README` / `highlights` / `invariants.toml` / `Justfile` /
+`crates/gates/src/main.rs`）。#429 先合，于是按 D151 自己写的口径「号归先合的一方」重分配：主干那份保留
+D151，本批让号为 D152。编号只能在合入那一刻对主干现状重新算，不能在自己的基线上递增——`check-decisions`
+的「编号不重复、不跳号」会让漏改当场红，所以这不是可选动作。改判后复查引用点，第一批用
+`grep --include` 扫的，它静默跳过了无扩展名的 `Justfile` / `invariants.toml` / `ci.yml`；换 `git grep` 才
+揪出这五处。凡查「某符号/某编号还剩几处」，走 `git grep` 而不是带 `--include` 的 grep。
+
+**决定**：新增 `crates/gates/src/uigeom.rs`（2,163 行，5 条单测，五个入口 `geom-collect` /
+`geom-diff` / `geom-migrate` / `geom-update` / `geom-selftest`）。原脚本删除。gates 现
+**27,032 行 / 26 文件 / 239 条单测 / 二十四个子命令**，工作区单测 **1,857**。零新增依赖：JSON 走
+`json_min`，Python 文本语义走 `pyscan`，参数壳走 `main.rs` 的 `parse`。`json_dump` 从 `docfacts` 泛化成
+`json_min::json_dump_value`（多收一个按深度缩进的参数）——那份写入端是批次 3 为 `--record` 造的，
+而这里的快照与基线用的是同一个 `json.dumps(..., indent=2, sort_keys=True)` 口径；抄第二份就等于
+有两个「python 的 JSON 长什么样」，下一次改动只会让其中一份跟上。
+
+**四件必须照搬、不许「顺手写对」**：
+
+1. **整数值浮点的打印**。python 的 `json.dumps` 走 `float.__repr__`，`1124.0` 带 `.0`；Rust 的
+   `to_string()` 打 `1124`。这条的后果不是红：读进来两个数一样（减法不看类型），**下一次
+   `--update` 把整份基线的尺寸从 float 悄悄改成 int**，diff 照旧全绿，而任何人拿 `jq` 对基线都
+   会看到一片无关 diff。所以 `Json::Int` / `Json::Float` 的分野必须从 `json_min` 的读一路带到写。
+   键序按 ASCII 排序是同一件事的另一半：`w` 是 field map 的最后一个键，钉它的单测因此断言两处
+   （`fs` 在对象中部带逗号、`w` 在末尾不带逗号）——只钉一处，尾随逗号就有两种解释。
+2. **`f"{delta:+.1f}"`**：符号、一位小数、**平局取偶**三件事只能在这一处对齐。写成 Rust 的
+   `{:+.1}` 会在 `1.25` 上给 `+1.3`（Rust 是 half away from zero）、在 `-0.0` 上丢负号。差异表里
+   每个像素数都走这条打印。
+3. **`skip` 的三向语义**：基线跳过、这次量到 → 红（该前进基线）；基线量到、这次跳过 → 红（布局
+   真塌了）；两边都跳过 → 一致。把它收成「两边缺字段都算一致」会放过整类塌陷。
+4. **三个切分口径不是一套**：`--width-free` 按**逗号**切，`--tiers` 与 `--tier-tolerance` 按**空白**切。
+   切错不会报错，只会让豁免清单换内容（`"1280 820"` 当一档读，或 `a,b` 当两个选择器）。
+
+**对账（113 组，分五类）**——夹具生成器与比对器留在 `.workbuddy/`（`g4-mk.py` / `g4-audit.sh`），
+75 份夹具落 `/tmp/g4/fs/`，不进仓库。这一批的对账面比前几批**多一层：除 stdout / stderr / 退出码
+外还比落盘产物字节**，因为这道门禁的输出不只是给人看的一段话，还有一份会被下一次读回来的 JSON。
+夹具用 `importlib` 载入原脚本、复用它的 `collect` / `wrap` 来造，「合法形状」因此由生产方定义而不是
+我猜。生成器自己先错过一次：`write()` 对 `str` 也走 `json.dumps`，探针文本变成带 `\n` 转义的 JSON
+字符串，16 份坏探针塌成同一条、坏 JSON 反而成了合法 JSON——那是**夹具层的假对账**，修完才重跑。
+比对器照旧先做负向验证（单改一行 Rust stdout 必须被判出 DIFF；双流空不算通过），两条自检都在输出里。
+
+| 类 | 场景 | 结果 |
+|---|---|---|
+| A 真实树 | 三份真探针 → collect → diff（1280 / 820 / 390） | 5 组逐字同，且**三份落盘快照字节相同**；真实树零命中不算通过这条在这里满足：每档 8 视图 / 144 条尺寸都真被比过 |
+| B 变异树 | 16 组注入：改小宽度、删元素、增元素、`count` 变动、行内宽度豁免、`lh` 变号、SKIP 三向、容差恰好等于 / 多一点、每档容差独立 | 16 组逐字同（红在哪一条、打哪几句、退几，全对得上） |
+| C 基线侧形状差 | 18 组：`views` 是数组、字段缺失、容差是文本、顶层是 list、`width_free` 是字符串 | 15 同 / 3 异 |
+| Cm 实测侧形状差 | 18 组：同一批坏形状从 `--measured` 那一侧喂进来 | 13 同 / 5 异 |
+| D 环境与用法 | 48 组：缺文件、空文件、坏 JSON、非 UTF-8、缺 `--tier` / `--out` / `--viewport`、未知参数、裸位置参数 | 36 同 / 11 异 / 1 组（顶层用法）不逐字比 |
+| E 迁移与重写 | `geom-migrate` × 2、`geom-update` × 3、`--selftest`、旧单档基线直接 diff | 9 同 / 0 异（含 migrate 与 update 重写后的基线**产物字节相同**、`--selftest` stdout 逐字相同）；另有 1 组标注退出码 1 vs 2（见下） |
+
+端到端另跑一次真浏览器：`bash scripts/ui-geom.sh` 三档全绿（8 视图 / 144 条尺寸 × 3 档，
+跳过 0）。
+
+**19 组差异全部落在允许的两类里**，且逐条定过性质：18 组退出码一致、只是文案不同（python 抛
+traceback 的三处这里各给一句话；JSON 语法错打的是 `json_min` 的话；用法类多打一行调用式并给子命令
+加 `geom-` 前缀）；1 组是**刻意翻红**——`width_free` 是字符串时 python 按集合语义逐字符展开（`"abc"` →
+`{a, b, c}`），豁免清单被静默换掉、那次实测打的是 `✅`，这里判形状错退 1。方向更红的另一条同族：
+基线顶层 `views` 是数组时 python 把它当空字典继续比，输出「实测有、基线没登记（--update 前请人工
+看一眼）」——那是一句会把人往「重写基线」上指的假结论，这里直说「views 不是对象」。`E-update-缺实测`
+一组 python 抛 `FileNotFoundError`（退 1，被 shell 的 `|| exit 2` 接住），这里直接退 2 并说清缺哪个
+文件，**shell 侧退出码相同**。八条已知差异逐条写在 `uigeom.rs` 的模块头。
+
+**被否方案**：
+
+- **把整道 `ui-geom` 搬成 `assay-gates ui-geom`**：那要起无头浏览器与静态 HTTP 服务器，等价于给
+  `crates/gates` 的依赖树加一个 CDP 客户端——而这个 crate 是 trunk `post_build` 钩子的宿主，每次
+  `just web` 都为此付费（同一笔账 D149 拒 `fetch-audit-sources.py` 时算过）。只搬判定半边，边界正好
+  落在「不需要 IO 的那一半」，`零新增依赖` 这条硬约束也因此守得住。
+- **在 Rust 侧另写一份档位表 / 选择器清单 / 宽度豁免清单**：那张表是「量什么」的唯一来源，复制进
+  Rust 就是两份清单——一边豁免、一边严格，量出来的是假红，而两份各自都能全绿。清单继续留在
+  `scripts/ui-geom.sh`，随参数传进来，并登记成不变量 17 的一条 witness。
+- **用 `serde_json` 读写基线**：`Json::Float` / `Json::Int` 的分野正是本批的判据本体，通用库会把
+  `1124` 与 `1124.0` 当成同一个数（或按输入文本猜类型），第 1 条那个性质的单测当场写不出来。
+- **`--update` 顺手重写整份基线**：没量到的旧档是人类一条条确认过的参照，量不到就该原样搬过去。
+  这条性质由 `E-update-*` 三组与自测第 14 组（「没重量的那一档原样留着」）钉着；「重写整份」在最省事的方向上把参照系换掉。
+- **顺带把 shell 里剩下那三处 `python3`（取空闲端口、`-m http.server`、数 skipped）一起清掉**：那是
+  批次 7 的活。混进移植，对账就要同时排除「HTTP 服务器换实现」这一层变量，而那层根本不在本批的
+  判据范围内。
+
+**性能**：本批不是提速批。真树的耗时主体是无头浏览器逐档量尺寸，判定只占其中一小段：三轮
+`just check` 里 gate-timing 记 29.9 / 40.6 / 44.1 秒，同一条命令单独连跑两次是 84.6 / 68.9 秒——
+散布到三倍，因为量的那一头本来就不是确定性的（预算 90 秒按上界仍安全，迁前后同一量级）。
+**这里顺手纠一个自己测错的数**：第一轮只测到一次 26 秒就写进了文档，之后五个样本都比它高，
+所以这里记区间而不是那一次最好看的数。判定半边单独计时（各 5 次取最快、热缓存）：`diff` 0.037 秒 →
+0.013 秒，`selftest` 0.050 秒 → 0.019 秒。省下的那二十几毫秒在几十秒里看不见——搬它的理由从来不是快，而是
+**判据进了 `just mutants` 与 clippy 的射程**：python 里那条 `> tolerance` 写反了没有任何机器会发现
+（两侧一起对上，夹具也一样），Rust 侧它会当场红。
+
+**影响与接线**：
+
+- 删 `scripts/ui-geom-diff.py`（790 行）与 shell 里两段内联 python；`scripts/ui-geom.sh` 558 → 514 行。
+- `Justfile`：`ui-geom` recipe **不动**（门禁名、`gates` 变量、64 道全不变），只补一段注释说明「这道
+  recipe 里 grep 不到 `cargo run -p assay-gates`，因为调用点在 shell 里」——不写这句，下一批数「跑在
+  gates 上的门禁」时会按 Justfile 数，把这道漏掉。
+- `scripts/ui-geom.sh`：加一个 `geom()` 前缀函数（单点拼 `cargo run -q -p assay-gates -- geom-<子命令>`），
+  collect / diff / migrate / update 四个调用面全走它；`--selftest` 那条不走函数而是 `exec cargo run ... geom-selftest`。
+  `exec` 不认 shell 函数，写成 `exec geom selftest` 报 `not found` 退 127（踩了一次，记在这儿免得再踩）。
+- `.github/workflows/ci.yml`：两行命令**不变**（仍是 `bash scripts/ui-geom.sh --selftest` 再跑真树），
+  只补注释——命令行看不出来变的是背后跑的是哪个二进制，这件事要写在读得到的位置。
+- `scripts/gate-negative.sh`：`ui-geom` 仍登记 `selftest`，且**不需要 `SCRIPT_ALIAS`**——`script_of` 找的
+  还是 `scripts/ui-geom.sh`，那道 shell 没改名也没删（与 D150 那批不同，那批是脚本本体换名了）。描述
+  改成指向 `assay-gates geom-selftest`。
+- `scripts/gate-timing.py` 与 `scripts/check-local.sh`：**没动**，这是可验证的判断而不是遗漏——门禁名
+  与运行形态都没变（仍要浏览器与构建好的 dist），预算 90 秒仍够用。
+- `invariants.toml` 不变量 17：`gates` 加 `ui-geom`，`witness` 加四条单测加 `scripts/ui-geom.sh`。这批
+  确实动了登记表，而 D150 那批没动：差别在于这道门禁的对照系是**入库文件**，「没换格式」这件事只有
+  往返字节测试能机器查，光靠门禁名对账证不出来。
+- 活指针与口径：`docs/PYTHON_PORT_PLAN_ZH.md` 批次 4 划掉；那句「十六道跑在 `crates/gates` 上」改成
+  **两个口径并列写清**（判定主体十七道 / `Justfile` 里 grep 到的仍是十六道）——只报大的那一个就是虚报。
+  `crates/gates/src/main.rs` 的 USAGE 末尾补一段：最后五个不是独立门禁，是 shell 的判定半边。
+- 头条数：loc 104,195→106,399、files 198→199、tests 1,852→1,857、loc_gates 24,828→27,032、
+  files_gates 25→26；`gates` 64 道不变。
+- `tasks/web_task_graph.json` 的 W006 / W091 `files` **不改**：两条都是 `done`，那是任务当时的记录，
+  与 D150 那段「活指针与历史记录的分别」同一条规矩。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` / `unicode-general-category` /
+  `tar` / `flate2` 四条，后两条是 D147 与 #424 带上的）。

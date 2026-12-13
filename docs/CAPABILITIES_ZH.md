@@ -103,16 +103,18 @@
 `crates/core` 20,774 行；`crates/cli`（5,988 行）只解析参数与编排；
 `crates/api`（1,216 行）是只读查询服务；`crates/web`（43,796 行、111 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
-无障碍全在这里；`crates/gates`（24,828 行、25 个文件）是构建与门禁期的十九个子命令：前端
+无障碍全在这里；`crates/gates`（27,032 行、26 个文件）是构建与门禁期的二十四个子命令：前端
 post_build 的两段钩子（CSS 拼接、service worker 指纹）与 `just check` 的四道
-边界扫描（layers / platform / architecture / proxy），外加九道文档门禁（decisions 索引表 / gate-doc 门禁全表 / terms 对外术语 / links 死链与锚点 / claims 正文数字 / style 中文写作四条规则 / headline 对外文档头条数 / doc-facts 版本与快照日期 / help-docs 帮助与文档一致性）、一道 PR 正文门禁（pr-body：目标 / 路径 / 通过标准三段）、一道政策来源凭据门禁（audit-sources：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致）与一道规则规格对账门禁（rule-parity：`lake build` → 现算对照表 → 与 `checks::fires_core` 逐条比）。原先它们分别是 `Trunk.toml` 里的
+边界扫描（layers / platform / architecture / proxy），外加九道文档门禁（decisions 索引表 / gate-doc 门禁全表 / terms 对外术语 / links 死链与锚点 / claims 正文数字 / style 中文写作四条规则 / headline 对外文档头条数 / doc-facts 版本与快照日期 / help-docs 帮助与文档一致性）、一道 PR 正文门禁（pr-body：目标 / 路径 / 通过标准三段）、一道政策来源凭据门禁（audit-sources：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致）与一道规则规格对账门禁（rule-parity：`lake build` → 现算对照表 → 与 `checks::fires_core` 逐条比），再加五个 `geom-*` 子命令——它们不是独立门禁，而是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫 `ui-geom`：行 → JSON 快照 → 与入库基线逐项比，含 migrate / update 两条基线重写，见 D152）。原先它们分别是 `Trunk.toml` 里的
 内联 python3、`scripts/` 下的一份 `.py` 与一份 shell 里内联的 python（两者靠
 `importlib` 共用一份剥离实现）、`scripts/check-architecture.py` 加一层 shell 包装、
 `scripts/check-proxy-parity.py`，以及 `scripts/decisions-index.py`、`scripts/check-gate-doc.py`、
 `scripts/check-terms.py`、`scripts/check-links.py`、`scripts/check-claims.py`、
 `scripts/check-style.py`、`scripts/check-headline.py`、`scripts/check-help-docs.py` 与
-`scripts/check-audit-sources.py` 与 `scripts/check-rule-parity.py`；
-搬进来之后 `just web` 与这十六道门禁都不再需要仓库外的解释器——`just check`
+`scripts/check-audit-sources.py` 与 `scripts/check-rule-parity.py`，以及 `scripts/ui-geom-diff.py` 加
+shell 里两段 `importlib` 内联 python；
+搬进来之后 `just web` 与这些门禁都不再需要仓库外的解释器（十六道的调用点在 `Justfile` 里，第十七
+道 `ui-geom` 的那一行在 `scripts/ui-geom.sh` 里，两个口径并列写清）——`just check`
 其余门禁仍走 python3，口径见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## 四、批次产物：一次跑批落下什么

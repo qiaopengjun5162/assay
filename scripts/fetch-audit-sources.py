@@ -24,8 +24,11 @@
   `127.0.0.1:8765` 当来源。
 - 本脚本产出 `manifest.json`（HTTP 状态、content-type、字节数、SHA-256、快照路径）。
   真值不在 registry 里，也不在脚本里：脚本当场算。
-- `scripts/check-audit-sources.py` 是门禁，核「清单 ↔ 磁盘 ↔ 笔记引用」三方一致。
-  它**不联网**，所以能进 `just check`；本脚本要联网，不进。
+- 门禁是 `just check-audit-sources`（原 `scripts/check-audit-sources.py`，已由 D149 搬进
+  `crates/gates/src/auditsrc.rs`），核「清单 ↔ 磁盘 ↔ 笔记引用」三方一致。
+  它**不联网**，所以能进 `just check`；本脚本要联网，不进。两边的 `aggregate_digest` 仍是
+  两份同算法（门禁不 import 抓取脚本），改算法时连 `crates/gates/src/auditsrc.rs` 的
+  `aggregate_digest_matches_measured_python` 一起改。
 
 用法：
   python3 scripts/fetch-audit-sources.py            # 抓取并写 manifest

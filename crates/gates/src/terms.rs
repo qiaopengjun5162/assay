@@ -43,7 +43,7 @@
 //!   只减不加）。python 的 `if tests_depth:` 对负数同样为真，所以那之后的整份文件都不再扫——
 //!   这是既有行为，照搬（见单测 `declared_test_mod_freezes_the_walker`）。
 //! - `\s` 走 [`skip_spaces`]（空白集是 [`crate::pyscan::is_py_space`]，含 `\x1c-\x1f`），
-//!   `\w` 用 [`is_word`]（Unicode 字母数字加下划线）。
+//!   `\w` 用 [`py_is_word`]（类别 L\* ∪ N\* ∪ `{_}`，与 `rxmin` / `style` / `boundary` 同源）。
 //!
 //! 退出码：0 零命中 / 1 有命中 / 2 环境问题（仓库根下没有 `crates/`）。python 在读盘失败时
 //! 抛异常退 1，这里归到 2——沿 D130–D132 的立场：读不到文件是环境不对，不是文案违例，
@@ -51,8 +51,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::links::py_is_word;
 use crate::pyscan::{py_read_text_lossy, py_splitlines, py_strip};
-use crate::strip::{contains, find_seq, is_word, rel_to, rs_files, skip_spaces, starts_with};
+use crate::strip::{contains, find_seq, rel_to, rs_files, skip_spaces, starts_with};
 
 /// 词 → 该怎么说。**顺序即输出顺序**：python 用的是有序字典，同一行里的多个命中按词序
 /// 而不是按列序打印。换成 `HashMap` 会让 `--list` 的输出逐字变样，对账当场红。
@@ -120,7 +121,7 @@ fn count_char(hay: &[char], c: char) -> i64 {
 }
 
 fn skip_word(line: &[char], mut i: usize) -> usize {
-    while line.get(i).is_some_and(|c| is_word(*c)) {
+    while line.get(i).is_some_and(|c| py_is_word(*c)) {
         i += 1;
     }
     i

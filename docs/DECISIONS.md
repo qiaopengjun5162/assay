@@ -151,6 +151,9 @@
 | D145 | 批次 3 第五子批：中文写作门禁搬进 `crates/gates/src/style.rs`，`\d` 在这里必须认整个 Nd 类 | 有效 |
 | D146 | 批次 3 第六子批：头条数门禁搬进 `crates/gates/src/headline.rs`，为它手写 `rxmin.rs` 正则子集 | 有效 |
 | D147 | 批次 3 第七子批：文档易变事实门禁搬进 `crates/gates/src/docfacts.rs`，第一道判定嵌在 shell 里的门禁 | 有效 |
+| D148 | 批次 3 第八子批：帮助与文档一致性门禁搬进 `crates/gates/src/helpdocs.rs`，并把四份词字符判据并成一份 | 有效 |
+| D149 | 批次 3 第九子批：政策来源凭据门禁搬进 `crates/gates/src/auditsrc.rs`，并把四份 repr 并成一份 | 有效 |
+| D150 | 批次 3 第十子批（排期表漏登）：规则对账门禁搬进 `crates/gates/src/ruleparity.rs`，子进程输出的换行也是判据 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -5010,7 +5013,7 @@ U+FFFD 个数逐字相同，所以这个形状可以放心进表。
   `scripts/`、`Justfile`、workflows 里 `python3` **净减 5 处**（Justfile −1、ci.yml −1、
   `gate-negative.sh` −1、被删脚本 −2）。绝对数仍刻意不记，理由见 D134。跑在 `crates/gates`
   上的门禁从七道变**八道**，对外口径相应变为「`just web` 与这八道门禁不再需要仓库外解释器」。
-  **这条口径后来又被 D139 / D144 / D145 / D146 刷新**：现十二道（四道边界扫描 + 七道文档门禁 + 一道 PR 正文门禁）。
+  **这条口径后来又被 D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150 刷新**：现十六道（四道边界扫描 + 九道文档门禁 + 一道 PR 正文门禁 + 一道政策来源凭据门禁 + 一道规则规格对账门禁）。
 - 依赖代价实测：`cargo deny check`（带代理）1.6 s，四项 ok；`cargo build --release -p assay-gates`
   冷编译 8.85 s → 9.38 s；产物 747,072 → 885,152 字节（+138,080 / +18.5%）。**门禁二进制的体积
   不在任何产品预算里**（首屏另有 `web-budget` 守），记这三个数是为了下一次加依赖时有对比基准。
@@ -5720,7 +5723,7 @@ release 二进制热跑 **0.10 s**、首次 0.49 s；结论集合不变，四层
 - 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与
   `unicode-general-category`）。
 - 批次 3 剩下两份：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调 `json_min`）、
-  `check-help-docs.py`。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+  ~~`check-help-docs.py`~~（2026-12-12 由 D148 搬掉）。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D147 批次 3 第七子批：文档易变事实门禁搬进 `crates/gates/src/docfacts.rs`，第一道判定嵌在 shell 里的门禁
 
@@ -5850,7 +5853,399 @@ crate 已在 workspace 树里；② 手写 DEFLATE——不是子集，是一整
   `docs/OPS_HANDOFF_ZH.md` 11.3、`docs/CONTRIBUTING_RULES.md`、`docs/PYTHON_PORT_PLAN_ZH.md`
   （原表补一份「不在表里」的说明）。`tasks/task_graph.json` 的 T066 `files` **保留**原脚本路径——
   任务图记的是当时做了什么，与 D133 / D139 对已删脚本的处理一致（`task-graph --check` 不核磁盘存在性）。
-- 批次 3 剩下**两份** python 判定：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调
-  `json_min`）与 `check-help-docs.py`。本条目初稿写的是四份，另两份 `check-headline.py` / `check-style.py`
+- 批次 3 剩下**两份** python 判定（这句写于本批 rebase 之前，两道随后由 D148 / D149 搬完）：
+  ~~`check-audit-sources.py`~~（JSON 口径已由 D139 定完，可直接调 `json_min`）与
+  ~~`check-help-docs.py`~~。本条目初稿写的是四份，另两份 `check-headline.py` / `check-style.py`
   在 rebase 期间由主干的 D145 / D146 搬完——留着不删就是假进度。剩下还有 shell 侧的
   `check-cli-json.sh` / `check-doctest.sh`，那两道不含 python 判定本体，按 D130 的口径不计入批次 3。
+
+## D148 批次 3 第八子批：帮助与文档一致性门禁搬进 `crates/gates/src/helpdocs.rs`，并把四份词字符判据并成一份
+
+**背景**：`scripts/check-help-docs.py`（577 行）守的是「文档教人敲的命令，CLI 里必须真的有」。
+它起于演示前的一次照抄失败：文档写着 `assay report-one --dir web`，而 `--dir` 只属于 `serve`，
+clap 报的是 `unexpected argument`，没人知道该改文档还是改命令。第一版只守一个方向（文档里的
+`--xxx` 必须在 CLI 某处存在），于是「选项是真的、但不属于这条子命令」这类写法整批放行；补上
+逐子命令的选项表之后，它成了四类判红加一类只提示。它是批次 3 里第一道**要起子进程读事实**的
+门禁（`target/release/assay --help` 加 29 个子命令各跑一次，没有二进制时退化成
+`cargo run -q -p assay -- …`），也是第一道判据同时落在**正则**（九条模式，而 D146 的 `rxmin.rs`
+当时不认 `\w` `\b` 与正向前瞻）与 **Unicode 字符属性**（`\w` 的口径）上的门禁。
+
+**决定**：新增 `crates/gates/src/helpdocs.rs`（1,043 行），子命令 `check-help-docs`
+（默认 / `--root` / `--verbose` / `--selftest`）；`rxmin.rs` 从 1,170 行扩到 1,289 行，补
+`\w` `\W` `\b` `\B` 与正向前瞻 `(?=…)`。gates 现 **22 文件 / 22,266 行 / 207 条单测 /
+十六个子命令**，工作区单测 **1,825**。原脚本删除。
+
+**四类判红加一类只提示**：① 文档教了不存在的选项；② 文档教了不存在的子命令；③ CLI 有子命令
+而文档与 just 配方都没提（子命令是入口，不是可选项）；④ 选项存在但不属于这条子命令（错位）。
+反方向「CLI 有参数、文档没提」只提示不计错——那会逼人把 `--help` 抄一遍，文档反而更不可读。
+
+**九件必须照搬、不许「顺手写对」**：① 九条模式原样保留（引擎是 `rxmin`；逐条手写成匹配器就再也
+看不出对应关系，而这道门禁的价值恰恰是那几条边界判得准）；② 选项用窄扫描（只有命令词是 assay
+的那一行才算，否则 `cargo build --release` 全是误报）、子命令用宽扫描（任意位置的 `assay <词>`）；
+③ 续行沿用上一行的判定（行尾反斜杠）；④ `first_word` 的取词口径——带值选项连值一起跳、`|` 先
+换成空格、反引号与引号从两端剥而 `,.;:）)` 只剥右侧、不是纯 ASCII 小写词的判无子命令；⑤
+`assay --help` 与 `-V` 不算可执行示例；⑥ 错位只判「拿不准就不判」的三种行；⑦ `Justfile` 与
+`justfile` 两个名字都试（macOS 大小写不敏感，本地怎么写都能命中，Linux CI 上只认写死的那个，
+配方集合一空就会把 `tamper` / `drift` / `pack` 全判成「没人知道」）；⑧ 六种文案逐字对齐，包括
+「提示（不计错）」只列前 8 个、`--verbose` 才给全量；⑨ 子进程口径（stdout 与 stderr 合并着读，
+非零退出码一律退 2，报错串带完整命令行与退出码）。
+
+**为什么给 `rxmin` 补 `\w` `\b` `(?=…)`**：不引 `regex` crate 的理由与 D146 同源（直接依赖仍是
+`sha2` 与 `unicode-general-category`），而这道门禁的模式里有 `(?<![\w-])--[A-Za-z]…`、
+`(?<![\w-])assay\b(?![-\w])` 与 `^\s*(?:\$\s+|>\s+|!\s+)?(?:\S*?/)?assay(?=\s|$)`——三者缺一
+就编译不出来。子集仍然**不认的写法一律编译失败退 2**（`\A` `\Z`、字符类里的 `\W` `\S` `\D`
+`\b`、反向引用、占有量词、变长后顾、可能匹配空的重复体），不做「尽量匹配」。
+
+**`\w` 的口径，与四份判据并成一份**：python 的 `\w` 是类别 L\* ∪ N\* ∪ `{_}`，而
+`char::is_alphanumeric()` 比它多认 14,343 个码点（`U+0345` 这类 Other_Alphabetic 组合标记、
+`U+208F` 这类符号是反例），多认一个就多一次假红——`(?<![\w-])assay\b(?![-\w])` 正是靠这一条把
+产物名 `assay-audit-2026-11-18.tar.gz.asc` 与命令调用分开。真源是 `links::py_isalnum`（含 crate
+16.0 → 基准 17.0 的版本差覆盖段）。搬这一批时发现同一个概念在 crate 里有**四份**实现：
+`rxmin` 一份（本次新增）、`style.rs` 一份（语义相同）、`boundary.rs` 一份与 `strip::is_word`
+一份（都用 `char::is_alphanumeric()`，**口径不同**）。四份各自不会编译报错，只会在同一个字符上
+给出两个答案，于是并成 `links::py_is_word` 一份，`invariants.toml` 的 `unique` 用
+`fn py_is_word(` 钉住（原先钉 `strip::is_word` 的那条删掉）。换口径前后实测：`check-architecture`、
+`check-proxy-parity`、`check-terms`、`check-web-layers`、`check-web-platform` 五道门的真实树与
+`--selftest` 输出**逐字相同**，`check-style` 同——扫的是 Rust 源码、JS 与中文文档，两版在这些
+字符上没有分歧。这是**收窄到 python 口径**的方向，与 D145 那条「`\d` 必须认整个 Nd 类」同族。
+
+**对账（四层，11 棵用例，0 项差异）**——两侧输出与复跑脚本留在 `.workbuddy/hd/`（不进仓库）：
+
+| 层 | 场景 | 退出码 py / rs | stdout | stderr |
+|---|---|---|---|---|
+| ① 真实树 | 默认 | 0 / 0 | 逐字相同 | 逐字相同 |
+| ① 真实树 | `--verbose`（32 个只提示的选项列全） | 0 / 0 | 逐字相同 | 逐字相同 |
+| ① 真实树 | `--selftest`（13 组） | 0 / 0 | 逐字相同 | 逐字相同 |
+| ② 变异树 | 真实文档副本 + `assay --nope` | 1 / 1 | 逐字相同 | 逐字相同 |
+| ② 变异树 | + `assay gama --out out-x` | 1 / 1 | 逐字相同 | 逐字相同 |
+| ② 变异树 | + `assay report-one --dir web`（错位） | 1 / 1 | 逐字相同 | 逐字相同 |
+| ② 变异树 | 手写小文档（只留「没人提」这一个方向） | 1 / 1 | 逐字相同 | 逐字相同 |
+| ④ 形状差 | 缺 `docs/USER_GUIDE_ZH.md` | 2 / 2 | 逐字相同 | 逐字相同 |
+| ④ 形状差 | 帮助跑不起来（假二进制退出码 3） | 2 / 2 | 逐字相同 | 逐字相同 |
+| ④ 形状差 | 没有 release 二进制，退化 `cargo run -q -p assay --` | 0 / 0 | 逐字相同 | 逐字相同 |
+
+11 棵里有一棵是不破的 base 副本，所以表里是 10 行场景。真实树两侧都是 0，但**不是零命中**：每次
+都打出汇总行（CLI 62 个选项 / 文档 30 个；子命令 29 个 / 文档 22 个；失效 0 / 错位 0 / 多 0 /
+少 0）与 32 个只提示的选项。「没有 release 二进制」那棵与 base 逐字相同，证明**换分支不换结论**。
+
+**性能**：真树要起 30 次 `--help` 子进程（1 个顶层加 29 个子命令）。实测原 python 0.17–0.27 s、
+release 二进制 0.10–0.12 s；`--selftest` 纯内存，python 0.05 s、release 小于 0.01 s。退化路径会
+在 `cargo run -q -p assay-gates --` 里再起一层 cargo，嵌套会不会死锁是实测的：另造一个 main 里
+`Command::new("cargo").arg("build")` 的 bin，`cargo run -q` 内层成功返回（0.617 s）。
+
+**刻意不同（五处）**：① `--root` 缺省取 cwd（与 `assay-gates` 其余子命令同），python 取脚本所在
+仓库根；② 文档 / justfile 读盘失败、模式编译失败一律退 2 并给一句话，python 抛 traceback（退 1）
+——两侧都非零，但「读不了」与「文档在撒谎」必须分开计数；③ 子进程起不来退 2，python 抛
+`FileNotFoundError`（退 1）；④ `--selftest` 失败路径的「期望 / 实际」用 Rust 的 `{:?}`，python 用
+`repr()`（集合的迭代顺序还依赖哈希，逐字复刻没有意义），**成功路径的 13 行 `✓` 与末行逐字相同**；
+⑤ 子进程输出按 `from_utf8_lossy` 解码，python 按 locale（`text=True`）。另有三处**照搬不修**：
+`first_word` 先剥两端引号再剥右侧标点，于是 `` `report`, `` 判不出子命令（改剥的顺序就是改判据）；
+错位在「行上有多个子命令且有一个收这个选项」时放行；`cli_only_options` 只提示。
+
+**影响与接线**：
+
+- 删 `scripts/check-help-docs.py`（577 行）。`Justfile` 两条 recipe 改走 `cargo run -q -p
+  assay-gates`（**recipe 名不变**）；`.github/workflows/ci.yml` 由一条 `python3` 改成两条（先
+  `--selftest` 再真树，与同段其它门禁的体例一致），注释里的「帮助那道还是 python」一并改掉。
+  这道门禁此前就在 CI 里，本批只是换解释器。
+- `scripts/gate-negative.sh`：第 81 行描述改成「即 `assay-gates check-help-docs --selftest`
+  （13 组样本…）」，第 596 行 local 用例（`help-doc-phantom`）命令改 cargo；`--coverage` 实测
+  63 道门禁全部登记。`scripts/check-local.sh` 按门禁名分类，无需改。
+- `scripts/gate-timing.py`：两条 10 s 预算上方补实测注释（python 0.17–0.27 s / 0.05 s；release
+  0.10–0.12 s / 小于 0.01 s），预算不改。
+- `invariants.toml` 不变量 17：`gates` 加 `check-help-docs`；`witness` 加
+  `helpdocs.rs::the_cli_selftest_passes`、`helpdocs.rs::every_pattern_compiles`、
+  `rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric`；`unique` 把 `fn is_word(` 换成
+  `fn py_is_word(`。`check-invariants` 实测「自动 16 条 / 人工 2 条，全部对齐」。
+- **头条数同步**：本批新增一个 `.rs` 并删掉 `strip::is_word` 一族，`check-headline` 报 **16 处
+  不合格**（loc 100,447→101,633、files 194→195、tests 1,814→1,825、loc_gates 21,080→22,266、
+  files_gates 21→22），按 `--facts` 实测值改在 `README.md`、`docs/CAPABILITIES_ZH.md`、
+  `docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、`docs/highlights.md`、
+  `docs/highlights.svg`。改后 179 条结论全对，`headline::tests::the_real_tree_is_clean` 由红转绿。
+  facts 口径不数 `scripts/*.py`，所以删脚本与接线不会改动它自己核的数，否则会自锁。
+- 活指针同步：`docs/ARCHITECTURE.md`（gates 行数 / 文件数 / 子命令数 / 文档门禁道数与 D 列表）、
+  `docs/CAPABILITIES_ZH.md`（同口径）、`docs/PYTHON_PORT_PLAN_ZH.md`（批次 3 表）、`PROGRESS.md`
+  （第八子批条目）、`AGENTS.md`（D 列表）、`CONTRIBUTING.md`（两处提到脚本名的地方改成
+  `just check-help-docs`）。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与
+  `unicode-general-category`）。
+- 批次 3 只剩 `check-audit-sources.py`（D146 已记它可直接调 `json_min`）。排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`。
+
+## D149 批次 3 第九子批：政策来源凭据门禁搬进 `crates/gates/src/auditsrc.rs`，并把四份 repr 并成一份
+
+**背景**：`scripts/check-audit-sources.py`（339 行）守的是「政策调研笔记里引用的每个 URL，
+要么抓了快照，要么写了豁免理由」，三方核对：`docs/audit/sources/registry.json`（人写的登记表）
+↔ `manifest.json` + `snapshots/`（抓取脚本产出的清单与字节）↔ `docs/audit/*.md`（笔记）。
+它的形状与不变量 12（`verify-bundle`）同构：**「没有漏」是唯一价值，而漏登记的表现为「一切
+照常绿」**——笔记照常写、别的门禁照常全绿，只有复核方去点那个 URL 时才发现凭据不在。
+它是批次 3 期间并行进主干的那份（不在原排期表里，见 `docs/PYTHON_PORT_PLAN_ZH.md`），
+也是这批里第一道**要读 JSON** 的门禁：D139 已把「JSON 怎么读」的口径定完，本批直接调
+`json_min`，不再重开那个决定。
+
+**决定**：新增 `crates/gates/src/auditsrc.rs`（1,096 行，12 条单测），子命令
+`check-audit-sources`（默认 / `--root` / `--selftest`）。gates 现 **23,368 行 / 23 文件 /
+218 条单测 / 十七个子命令**，工作区单测 **1,836**。原脚本删除。零新增依赖：JSON 走
+`json_min`，URL 抽取走 `rxmin`（PLAIN 模式），换行与空白语义走 `pyscan`，哈希走
+`strip::sha256_hex`。顺带把 crate 里**四份** `repr` 并成 `links` 一份（见下）。
+
+**六道判据加两条补充**（原脚本的编号，一条都不许合并）：清单有磁盘没有（缺失）/ 磁盘有
+清单没有（孤儿）/ 快照被改（哈希对不上）/ 清单被手改（digest 对不上）/ 笔记引了没登记的
+URL / 豁免理由太短，外加「登记了却没抓」与「manifest 里有 registry 没登记的 URL」。
+不并进 `verify-bundle` 的理由写进 `USAGE`：那边判的是发布产物，这边判的是调研凭据，
+两边换批的时机完全不同。
+
+**五件必须照搬、不许「顺手写对」**：
+
+1. **URL 字符类** `https?://[^\s)>\]\"'`]+`。类里没有全角标点，于是`，` 与 `）`会被**吞进
+   URL**——真实树上的笔记就是这么登记的（有一整批引用以全角收尾），改成「更合理」的字符类
+   会当场把那些 URL 判成未登记。写法本身也是个坑：`r#"…"#` 的终止符是第一处 `"#`，尾部多打
+   一个`"`不报错，只会把模式变成「URL 后面必须跟一个引号」并把那个引号吃进结果——
+   真树假红、`--selftest` 掉到 7/8。真值由 `url_pattern_matches_python_set` 逐字符钉住。
+2. **错误顺序**（十六步里最要紧的是这几条的相对位置）：缺文件早退 → 读盘早退 → registry
+   schema → manifest schema → fetch 空 → fetch 重复 → 逐条 exempt（先理由后 match）→ 笔记
+   URL 按字典序 → entries 重复 url → 逐 entry（未登记 → 缺失就 `continue` 不再查字节与哈希 →
+   字节数 → 哈希）→ 孤儿 → 没抓 → digest。「先字节后哈希」不是可优化的顺序：`tampered-diff-len`
+   那棵树上两侧都恰好报两条、`tampered-same-len` 都只报一条，顺序换了就不同字。
+3. **多行文案**：笔记未登记那条是三行（URL / 引用它的笔记 / 怎么办），哈希对不上是两行
+   （磁盘 / 清单），行首三个空格接一个 `✗` 的悬挂缩进。这些换行进了对账基线。
+4. **`repr` 打印**：`{reg.get('schema')!r}` 把 schema 错写成数字时打 `42` 而不是 `'42'`，缺键打
+   `None`；豁免条目打的是 `match` 前缀，而真实树的 13 条豁免里有全角括号与中文。
+5. **两个长度不同径**：比较用 `strip` 后再去掉半角空格的码点数，打印用的是 `strip` 后的码点数。
+   写成同一个数是「顺手修 bug」，会改判据；`--selftest` 那句豁免理由去空格后正好 20 字，
+   卡在 `MIN_REASON_LEN` 下沿，改一个字自测就红。
+
+**四份 repr 并成一份**：`style.rs` 一份（完整的 CPython 版）、`gatedoc.rs` 一份（只处理特殊字符的
+简单版）、`proxy.rs` 一份（接 `Option<&str>` 的适配器）、本批新增的 audit-sources 需要第四份。
+repr 是「门禁判错时会说什么」的一部分：简单那份遇 `\n` 会打出真换行，对账脚本看到的就是两行；
+引号选择不同则两侧对同一个串给出 `'x'` 与 `"x"`。于是并成 `links::py_repr` / `py_repr_list` /
+`is_py_printable`（后者必须与它同源——不可打印字符走 `\x` / `\u` / `\U` 三个宽度），三件各登记
+一次 `unique`。`proxy.rs` 本地那份改成薄壳 `py_repr_opt`（不同的签名不同的语义，不进 `unique`）。
+`hex` 同批从 `sw.rs` 并进 `strip.rs`：摘要字节 → 小写十六进制只有一个宽度，`hex` /
+`sha256_hex` / `sha16` 是同一份编码的三个截断点。**这两件不进 `unique`**：`check-invariants` 的
+`count_literal` 扫整个 `crates/`，而 `fn hex(` 这个名字在 `core/build.rs`、`web/views/detail.rs`、
+`judge/util.rs` 各有无关的同名件（跳一个 crate 就摸不到另一个，登记即红），gates 内那一份由 `sw.rs` 的
+import 与 `sha16` 的委托关系人工守。
+
+**原脚本的 docstring 谎报退出码**：写「2 = 文件读不到 / schema 不认」，实测两条都走 `errs` →
+退 1（缺文件与 schema 不认都打印「政策来源凭据有 N 处不一致」）。本实现照**实测**而不是照
+注释：2 只留给用法错与模式编不出来。这是一类可复发的事故：**注释里的退出码约定不是凭据，
+跑一遍拿到的那个数才是**。
+
+**对账（四层，30 棵用例）**——两侧输出与建树 / 跑批脚本留在 `.workbuddy/as/`（不进仓库）。
+两侧跑的是**同一棵树的同一绝对路径**（变异树上 python 一侧 `cd` 进去跑、Rust 一侧传 `--root`），
+因为报错文案里带路径，路径不同就没法逐字比：
+
+| 层 | 场景 | 退出码 py / rs | stdout | stderr |
+|---|---|---|---|---|
+| ① 真实树 | 默认（28 条 / 17,571,362 字节 / digest `92b08e98…`） | 0 / 0 | 逐字相同 | 逐字相同 |
+| ① 真实树 | `--selftest`（8 组） | 0 / 0 | 逐字相同（含 8 行 `✓` 的样本与末行） | 逐字相同 |
+| ② 变异树 | 25 棵：干净 + 七类破坏 + schema / 重复 / 缺文件 / 正则边界 / 非 ASCII repr / CRLF | 23 棵 1，2 棵 0 | **25 / 25 逐字节相同** | 逐字节相同 |
+| ③ 形状差 | 5 棵：entries 缺 url、fetch 混 dict、fetch 混 int、snapshot 指目录、exempt 是 dict | 5 / 5 同退 1 | python 抛 traceback（4 棵 stdout 为空），Rust 各给一句判据 | 同 |
+| ④ 文案差 | `bad-json`：registry 写成 `{"schema": }` | 1 / 1 | `读不到清单：` 前缀相同，后面的解析文本不同 | 两侧都空 |
+
+真实树是零命中的（它本来就绿），所以判据靠那 25 棵变异树：23 棵红、每棵的错误条数与顺序
+都进了基线。变异族里两棵最值：`crlf-note` 钉住 `pyscan::py_read_text` 的 universal newlines
+（笔记是 CRLF 时 `\r` 不该被当成 URL 的一部分），`c_nonascii_reason` 钉住 repr 的引号选择
+（串内含 `"` 时 python 选单引号，于是那个中文 + 换行 + 制表符的前缀被原样印回）。
+
+另有两棵**故意没造**：entries 缺 `sha256` 与 `fetch` 缺键——原实现 `aggregate_digest` 用的是
+下标而不是 `get`，python 会自己抛 KeyError。两侧比 traceback 没有对账价值，于是换成
+`c_sparse`（只缺顶层键，两侧都走 `None` 分支）。
+
+**性能**：二进制直跑 0.05 s，原 python 0.06 s（两边都付在读 17 MB 重算 28 份 SHA-256 上，
+**本批不是提速批**）；`--selftest` 0.02 s vs python 0.05 s。`cargo run -q` 那层另付 0.9–2.7 s。
+搬它的理由与批次 3 其余几份相同：`just check` 少一处 python3 依赖。
+
+**刻意不同（五处）**：① `--root` 缺省取 cwd（与 `assay-gates` 其余子命令同），python 取脚本
+所在的仓库根；② JSON 报错文本（`json_min` 的话 vs `json.JSONDecodeError` 的原话）；③ 形状差
+5 棵（见上表）——其中 fetch 混 int 那棵两侧都退 1 但**结论文案不同**：python 顺着那个 `5`
+编出一条「登记了但没抓：5」，Rust 报「registry 的 fetch 有非字符串项：5」。这不是修 bug
+（改判据），是把「拿类型错的东西编结论」换成「说类型错」；④ 不存在路径的归一（见下）；
+⑤ 非 UTF-8 的快照 / 笔记走 `py_read_text` 的 strict 报错退 1，不静默替换字符——替换后的
+串抽出来的 URL 是另一串。
+
+**路径归一那个坑**：孤儿判定要拿清单里的 `snapshot` 与磁盘上的文件比同一个键，python 用
+`Path.resolve()`（非严格，不存在也能解析）。第一版拿 `Path::file_name()` 逐段回退找最深存在
+前缀，而 `a/../b` 里 `a/..` 那一段的 `file_name()` 是 `None`，回退链当场断掉，`..` 被原样留在
+比对键里——**真树全绿也能踩到**（快照名里没有 `..`），抓它的是一条单测而不是真树
+（`resolve_loose_works_on_absent_paths`）。改成先按 `Component` 做一轮词法消解（只吃 `Normal`
+段，根与已有的 `..` 不动），再取最深存在前缀 `canonicalize`。
+
+**被否方案**：
+
+- **落 `crates/cli` 子命令**：门禁判的是仓库自己的文档与凭据，不是产品逻辑；D12 那两条实测
+  理由同样成立（发布资产打的是 `assay` 二进制）。
+- **把 `docs/audit/sources/` 当成第四类发布产物登记进 `web/manifest.json`，复用
+  `verify-bundle`**：形状同构，但不变量 12 的「孤儿文件只有这道门禁看得见」正靠那张清单
+  只管发布产物；而笔记引用那一层（未登记 URL / 豁免理由长度）`verify-bundle` 根本没有。
+  合并的结果是一道门禁两种语义，换批次时必然顾一头。
+- **与 `fetch-audit-sources.py` 共用一份 `aggregate_digest`**：原脚本 docstring 就写了理由——
+  门禁不能 import 抓取脚本，那会把联网逻辑拖进 `just check` 的依赖树。两份同算法由
+  `--selftest` 的「清单被手改」与单测 `aggregate_digest_matches_measured_python`（钉 python 实测
+  值 `d71de8dc…bc8c`）夹住。
+- **引 `regex` / `serde_json`**：D131 与 D139 两笔账已算完，直接复用 `rxmin` + `json_min`。
+
+**影响与接线**：
+
+- 删 `scripts/check-audit-sources.py`（339 行）。
+- `Justfile`：`check-audit-sources` 改走 `cargo run -q -p assay-gates`，并**新增**
+  `check-audit-sources-selftest` 进 `gates` 变量（此前只有真树那一条，`--selftest` 只在 CI 里跑）
+  → `just check` 从 63 道变成 64 道。
+- `.github/workflows/ci.yml`：两行换 `cargo run`（仍是先自测再真树）。
+- `scripts/gate-negative.sh`：原 `check-audit-sources|selftest` 一行拆成两行
+  （`…-selftest|self` + `check-audit-sources|local`）。不再用 `selftest` 那种写法是因为
+  `script_of` 会去找已删的 `scripts/check-audit-sources.py`，报「找不到脚本」而不是「门禁
+  没自测」——两种红的含义不同（同 D148 给五道搬进来的门禁留 alias 的那段）。新增第 ⑰
+  棵本地破坏：真实快照尾部追加一个字节 → 「字节数对不上」必红（`protect` / `restore` 包住）。
+- `scripts/check-local.sh` 的 ALLOW 加一条；`scripts/gate-timing.py` 两条 10 s 预算，注释里的
+  「24 个 / 791 KB / 27 份」按实测改成 28 / 17 MB / 31（那是旧批次的数）。
+- `invariants.toml` 不变量 17：`gates` 加 `check-audit-sources`；`witness` 加
+  `auditsrc.rs::the_cli_selftest_passes`、`auditsrc.rs::real_tree_baseline_is_the_measured_one`、
+  `auditsrc.rs::url_pattern_matches_python_set`；`unique` 加 `fn py_repr(`、`fn py_repr_list(`、
+  `fn is_py_printable(`。
+- 活指针：`docs/PYTHON_PORT_PLAN_ZH.md`（批次 3 收尾）、`docs/ARCHITECTURE.md`（门禁全表加
+  一道、gates 行数 / 文件数）、`docs/audit/README.md` 与 `scripts/fetch-audit-sources.py` 里
+  指旧脚本名的两处、`PROGRESS.md`、`AGENTS.md` 的 D 列表；头条数按 `--facts` 实测刷新。
+- **头条数同步**：本批新增一个 `.rs` 并把 `repr` 一族四份并成一份，`check-headline` 报 **16 处
+  不合格**（loc 101,633→102,735、files 195→196、tests 1,825→1,836、loc_gates 22,266→23,368、
+  files_gates 22→23、gates 63→64），按 `--facts` 实测值改在 `README.md`、`docs/CAPABILITIES_ZH.md`、
+  `docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、`docs/highlights.md`、
+  `docs/highlights.svg`。改后 179 条结论全对，`headline::tests::the_real_tree_is_clean` 由红转绿。
+  单测从 207 到 218 不是 +12：`auditsrc` 带 12 条，`repr` 合并那一刀删掉两份旧副本各自的
+  测试（`gatedoc::python_repr_keeps_the_failure_text_readable` 与 `style::repr_matches_python`，
+  −2），由合并后的 `links::py_repr_matches_python_on_every_branch` 一条接手（+1）。删一条旧测
+  必须在对账里拿得到等价证据，不然就是拆门禁。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与
+  `unicode-general-category`）。
+- 批次 3 的门禁至此收口：剩下的 Python 都在批次 4–7（要浏览器的 `ui-geom-diff.py`、元工具
+  一族、一次性导出脚本，以及散在 shell 里的内联 `python3`）。
+
+## D150 批次 3 第十子批（排期表漏登）：规则对账门禁搬进 `crates/gates/src/ruleparity.rs`，子进程输出的换行也是判据
+
+**背景**：`scripts/check-rule-parity.py`（235 行）守的是证明链的第二层。`TopProofs.lean` 证「这批
+数据满足阈值」，规则是给定的前提；`lean/FiresSpec.lean` 才是规则「应该是什么」的独立描述，而
+这道门禁把两者在 640 组输入 × 10 条规则 = 6,400 条结论上逐条对上，另加 18 条阈值边界。它不在
+`docs/PYTHON_PORT_PLAN_ZH.md` 批次 2–7 的任何一行里，却是 `just check` 64 道之一，CI 还有独立的
+rule-parity job 跑两条（真树 + `--selftest`）。漏登的方式与 D149 那份相同：排期表按当时的文件
+清单排批，后来进主干的门禁没人回头补表。取证方式因此写进排期表——拿 `just check` 的 `gates`
+清单去比对仓库，而不是拿排期表比对排期表。
+
+**决定**：新增 `crates/gates/src/ruleparity.rs`（945 行，12 条单测），子命令 `check-rule-parity`
+（默认 / `--root` / `--selftest`）。gates 现 **24,320 行 / 24 文件 / 230 条单测 / 十八个子命令**，
+工作区单测 **1,848**。原脚本删除。零新增依赖：子进程走 `std::process`，临时目录走 `main.rs` 里
+那个 `TempDir`，Python 文本语义走 `pyscan`。
+
+**三段一条序**：`lake build`（规格与生成器过类型检查，拒 `sorry`）→ `lake env lean --run
+Parity.lean` 打到临时表 + 形状校验 → `cargo test -p assay-core --test rule_parity -- --ignored`。
+顺序不能换，前一段的产物是后一段的输入。形状校验夹在中间而不是交给第 3 段：表少打一段
+`-- lag --` 时，Rust 测试拿到一张少 18 行的表会照样报「一致」——阈值写反时两侧会一起对上，
+那正是这一段唯一防的事。**五条形状判据的顺序就是文案的优先级**（缺 `-- lag --` 段 / 主表表头
+不对 / 主表行数≠6,400 / 阈值段表头不对 / 阈值段行数≠18），行数一律「段内元素数 − 1」（表头算
+在段里），段空走 `<空>` 分支，分隔行比较是精确相等且取首次出现（`rows.index`）。
+
+**四件必须照搬、不许「顺手写对」**——都是 Python 的文本语义，每一件都有实测样本撑着：
+
+1. `str.splitlines()` 的边界集合含 `\v \f \x1c \x1d \x1e \x85 \u2028 \u2029`，`str::lines()` 只认
+   `\n`。最阴的是 `\x1c`：它**同时**是 `strip()` 认的空白和 `splitlines()` 的行边界，所以表头带
+   `\x1c` 那张样本（`hdr-fs-short`）两侧都不报「表头不对」——断行后主表仍数成 6,400 行、形状
+   校验全过，带 `\x1c` 的原始字节交给下游 `cargo test` 才红（rc=1，stderr 23 行）。写成
+   `str::lines()` 会当场换答案（表头那条先红）。这条用例是**先设计错、被实测纠回来**的：原以为
+   差异落在 `strip()` 上，实测落在 `splitlines()` 上，于是「strip 的 C0 差集」在本门禁里不可观测，
+   `py_strip` 与 `trim()` 怎么选都不会红——仍然用 `py_strip`，理由是同源而不是等价。
+2. 读表走 universal newlines（`py_read_text`），**落表必须留原始字节**：python 是 `stdout=out`，把
+   `lake` 的 fd 直接重定向到文件，第 3 段读的就是那份原字节。在生成处归一换行，会让 `cr-only`
+   那张表在两侧变成两张不同的表——它正是靠原始 `\r` 让下游报错（rc=1，stderr 41 行）。
+3. **子进程输出也要过 universal newlines**，这一步最容易漏。python 的 `subprocess.run(text=True)`
+   对抓回的 stdout / stderr 做归一，`String::from_utf8_lossy` 不做。实测症状是「stderr
+   **字节数相同**（1,077）、**行数 41 vs 23**」：只看退出码两侧都是 1，很像已经对齐。修法是
+   `run_captured` 与生成段的 stderr 各过一次 `pyscan::normalize_newlines`。
+4. `print(x, file=sys.stderr)` 是原样 + 一个换行，`x` 自带换行时那行是**空行** → `eprintln!("{s}")`；
+   `build-fail` 那例两侧 stderr 都是 5 行，用 `eprint!` 会少掉两行。同理 `out[:2000]` 切的是
+   **字符** → `.chars().take(2000)`。
+
+**对账（26 例，分五组）**——两侧输出、造表与跑批脚本留在 `.workbuddy/rp/`（不进仓库）。对账
+seam 的设计是**不给生产代码加 `--table` 后门**：改用一个 PATH 前置的假 `lake`（`shutil.which` 与
+自写的 `which` 都取 PATH 第一个命中），两侧共用同一个 stub，于是「表唯一来源是规格现算」这条
+设计不会因为移植而多出一个注入口。
+
+| 组 | 场景 | 结果 |
+|---|---|---|
+| ① 真实树 | 默认 / `--selftest` | 两侧 rc=0，stdout 4 行 / 9 行逐字同（本批实测 14–32 秒 / 8.6 秒） |
+| ② 形状差 | 17 张喂给 stub 的表：`ok`、`crlf` 两张判过；`nomarker`、`badheader`、`shortmain`、`lag-noheader`、`lag-short`、`empty-main`、`marker-pad`、`marker-dup`、`empty-file`、`trail-blank`、`marker-first`、`marker-last` 各判一条 FAIL；`cr-only`、`hdr-fs-short` 两张「形状过而下游红」 | 五条判据与 `<空>` 两个分支都实跑过；`marker-dup` 与 `trail-blank` 同报「阈值边界段 19 行」但成因不同（第二个分隔行落进段里 / 段尾多一个空元素） |
+| ③ 工具链结局 | `build-fail` / `gen-fail` / `gen-empty` | rc 1 / 1 / 1，stderr 行数 5 / 3 / 1 逐字同；`gen-empty` 报的是「缺 `-- lag --` 段」而不是 `<空>`（空表连分隔行都没有） |
+| ④ 环境缺失 | PATH 去掉 elan / 去掉 cargo | 两侧都退 2，那句「这是环境问题，不是结论」逐字同 |
+| ⑤ 用法面 | `--bogus` / `--root .` | 退码 2 vs 2、2 vs 0（两条登记为刻意差异） |
+
+归一化只有两条：cargo 的耗时行、panic 行里的线程 id。比对器先做了一次**负向验证**（改掉 rs 侧
+一行，它必须报 DIFF）——上一版带着一条在 BSD sed 下语法就失败的表达式，`norm` 两侧都输出空流，
+于是「26 例全对」是一次**空比对**。没做这步就会把「比不了」读成「比过了」，这是所有逐字对账
+共同的失效模式：比对脚本自己的退出码为 0 不等于它比过东西。
+
+**两处刻意不同**（都写进模块头）：① `--root` 开关与用法错的提示语——python 的 ROOT 取自脚本位置、
+没有这个开关，参数写错打的是 argparse 那两行；这里按 gates crate 的统一约定收 `--root`（默认仍
+是 cwd）。真实树上退出码相同。② 原实现抛 traceback 的三处这里各给一句话：表不是合法 UTF-8
+（退 1 不变）、`--selftest` 要翻一行却没有逗号（退 1 不变）、`which` 找到了却起不来（退 **2**，
+「起不来」是环境问题，报成 1 会让 CI 把一台没装齐的机器判成判据失败）。
+
+**三处不声称对齐**，只在自造样本里可达：`which` 按「任一 x 位」判可执行而 `os.access(X_OK)` 按当前
+uid；子进程输出用 lossy 解码而 CPython 严格解码；Windows 的 PATH 分隔符与 PATHEXT。写清楚而不
+是当作已对齐——同一句「已对齐」如果被实测推翻，之后所有引用它的判断一起贬值。
+
+**被否方案**：
+
+- **加 `--table <path>` 注入口**（哪怕声明「只给测试用」）：正对着「对账表不入库，唯一合法来源是
+  规格现算」。后门一开，手改的表就能换一次绿，而它拦不住的东西恰好是这道门禁存在的理由。
+- **把 `--selftest` 拆成独立配方 `check-rule-parity-selftest` 进 `gates`**：`just check` 从 64 变 65，
+  而它一轮要起 5 次 `cargo test`；原脚本也没把它塞进常规闸门（CI 才跑）。改成配方收 `*ARGS`
+  转发，CI 仍是同一条命令的两种参数，门禁数、覆盖登记表、`gates` 清单全不动。
+- **落 `crates/cli` 子命令**：起 `lake` 子进程是仓库自检，不是产品逻辑；`assay` 二进制也不该为了
+  自检带上 Lean 工具链的查找路径。
+- **把形状校验并入下游 `crates/core/tests/rule_parity.rs`**（它自己也在数行）：那是同一判据的第二份
+  实现，而下游那份只数行、不比表头与分隔行——两份对「域改了没」会给两个答案，与不变量 1 / 10
+  同一类错。
+- **引 `regex`**：这里没有模式匹配，只有精确相等与集合查找。
+
+**性能**：本批**不是提速批**——耗时主体在 `lake build` 与两轮 `cargo test`，两侧跑的是同两条命令。
+迁完实测真树 14–32 秒（区间取决于 `lake` 与 `cargo` 缓存的冷热）、`--selftest` 8.6 秒（热缓存，含
+`cargo run -q` 编译 assay-gates 那一下）；预算 180 秒不动，它算的是冷缓存那一次（本批进 `just
+check` 后 gate-timing 报的是 14.3 秒 / 预算 180 秒）。
+
+**影响与接线**：
+
+- 删 `scripts/check-rule-parity.py`（235 行）。
+- `Justfile`：`check-rule-parity` 改成 `*ARGS` 转发 `cargo run -q -p assay-gates -- check-rule-parity
+  {{ARGS}}`。**不新增配方**，`gates` 变量与门禁数不变（64 道）。
+- `.github/workflows/ci.yml`：rule-parity job 两行换 `cargo run`，顺序仍是真树在前、自测在后。
+- `scripts/gate-negative.sh`：`check-rule-parity` 仍登记 `selftest`，但**必须加 `SCRIPT_ALIAS`**
+  （脚本从 `check-rule-parity.py` 变成 `ruleparity.rs`），否则 `script_of` 去找已删的脚本，报
+  「找不到脚本」而不是「门禁没自测」。同批把那段注释里过期的「五道已搬进」改成实测：六道迁自
+  `scripts/`（layers / boundary / arch / proxy / gatedoc / ruleparity），另两道只是名字对不上
+  （`og-render.sh` 一直是 shell，`prbody.rs` 建出来就没有过同名脚本）。
+- `scripts/gate-timing.py`：预算不动，注释补「冷缓存才是那一下」与本批实测。
+- `scripts/check-local.sh` 与 `invariants.toml`：**没动**，而且这是可验证的判断而不是遗漏——门禁名
+  没变，`check-invariants` 读的是 `Justfile` 里 `gates` 的名字集合，`invariants.toml` 本来就 0 处提到
+  这道门禁。
+- 活指针四处：`lean/FiresSpec.lean`、`lean/Parity.lean`、`lean/lakefile.lean`、
+  `crates/core/tests/rule_parity.rs`（含 `#[ignore]` 那句原因文本）里的旧脚本名换成
+  `just check-rule-parity` 加本体路径。`tasks/task_graph.json` 的 T017 `files` **不改**：同一份图里
+  `check-architecture.py` / `check-claims.py` / `check-links.py` / `check-help-docs.py` /
+  `decisions-index.py` 这些已删脚本的引用都留着——那是任务当时的记录，改成现在的文件反而让
+  图与史实不一致（活指针与历史记录的分别就在这）。
+- `docs/PYTHON_PORT_PLAN_ZH.md`：批次 3 那段「并行进主干的两份」改成三份，`crates/gates` 承担的
+  门禁数改成**十六道**，并补上漏登的取证方式。
+- **顺手纠一处主干漏计**：#424 把文档门禁家族从七道改成八道（`check-doc-facts`），却没跟着改那句
+  总数——`docs/CAPABILITIES_ZH.md` 与 D130 的活指针仍写「十二道」，而列出的家族相加是 4 + 8 + 1 = 13
+  （`docs/PYTHON_PORT_PLAN_ZH.md` 写的十三道才是对的，`Justfile` 里去重后的
+  `cargo run -q -p assay-gates --` 实数也是 13）。本批把三处活指针一起对齐到实测的**十六道**：+3 是
+  本批搬的三道，+1 是补上那处漏计。之所以会漏：家族道数是散文里的数，`check-gate-doc` 核的是
+  `gates` 清单逐名对账，两者之间没有机器接线——手写口径的地方迟早分叉，只能靠改的时候顺手数一遍。
+- 头条数：loc 102,735→103,687、files 196→197、tests 1,836→1,848、loc_gates 23,368→24,320、
+  files_gates 23→24；`gates` 64 道**不变**——16 处不合格里没有 gates 那一处，正是「不新增配方」
+  这个选择的直接后果。
+- **合主干时撞了一次同名**：D147 的 `docfacts::py_repr` 与本批并成的 `links::py_repr` 同名，
+  `check-invariants` 的 `unique` 当场报「`fn py_repr(` 出现在两个文件」。那是两个不同概念共用一个
+  名字（那边是「JSON 值 → python 的 `str()`」，这边是「Rust `&str` → python 的 repr」），所以修法
+  是把 docfacts 那份改名 `json_py_str`，而不是放宽 `unique` 的模式——放宽判据去迁就同名，是把
+  门禁改成能过，不是把代码改成对。名字分叉时两边都能全绿，而下一批真要并 `repr` 时会并错一份。
+- 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与 `unicode-general-category`）。

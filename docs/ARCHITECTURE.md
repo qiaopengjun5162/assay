@@ -73,11 +73,11 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
-构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（21,080 行、21 个文件，
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（24,320 行、24 个文件，
 `publish = false`，除 workspace 已有的 `sha2` 外只多 `unicode-general-category` 一条，以及
 `check-doc-facts` 要读审计包而带上的 `tar` + `flate2`——两者版本与 `crates/core` 逐字相同，
 `Cargo.lock` 里**零新增包条目**，代价是 11 个编译单元，实测见 D147）。
-十五个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+十八个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
 `post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
 `check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
 `.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
@@ -87,7 +87,8 @@
 `check-proxy-parity` 是代理与两个 Rust 适配器的字面量对账（原先是
 `scripts/check-proxy-parity.py`，白名单在 JS 侧是正则字面量，所以又多一个只支持所需子集的
 手写匹配器，类外的写法一律退 2）；`check-decisions` / `check-gate-doc` / `check-terms` /
-`check-links` / `check-claims` / `check-style` / `check-headline` / `check-doc-facts` 是八道文档门禁
+`check-links` / `check-claims` / `check-style` / `check-headline` / `check-doc-facts` /
+`check-help-docs` 是九道文档门禁
 （前两道重写 / 核对 `docs/DECISIONS.md` 开头那张索引表与上面 5a 表的对账本体；`check-terms` 扫
 `crates/**/*.rs` 的字符串字面量与四份对外文档里的违禁词，它是第一道**词表本身就在被扫目录里**
 的门禁，所以词面写成 Unicode 转义，理由与否掉的方案见 D134；`check-links` 查相对路径目标与
@@ -109,12 +110,14 @@ slug），所以按类别判再补两张版本差覆盖段，取舍与注入实�
 但那边只解析不打印，所以 `--record` 的写入端在 docfacts 里另有一件 `json_dump`，逐字节复刻
 python 的 `json.dump(indent=2, sort_keys=True, ensure_ascii=False)`（`cmp` 取证），登记在
 不变量 17 的 `unique` 里）。
-`check-pr-body` 核 PR 正文的「目标 / 路径 / 通过标准」三段，缺段或空段即红；本地没有正文这个事实，实跑只查模板（见 D144）。
+`check-help-docs` 核文档里印的选项 / 子命令 / recipe 与 CLI 实际 `--help` 是否还一致（四类判红 + 一类只提示），它是第一道要**起产品二进制**取帮助的门禁（真实树真跑 30 次子进程），也是第一道判据同时落在**正则与词字符属性**上的门禁——九条模式原样搬进 `rxmin`，为此补了 `\w` `\b` 与正向前瞻，取舍、五处刻意不同与四层对账见 D148）。`check-pr-body` 核 PR 正文的「目标 / 路径 / 通过标准」三段，缺段或空段即红；本地没有正文这个事实，实跑只查模板（见 D144）。`check-audit-sources` 核政策调研凭据的三方一致：登记清单、磁盘快照（逐字节 SHA-256）、笔记里引用的 URL，外加豁免理由长度与 manifest 登记（见 D57 / D40 同族，只不过扫的是 `docs/audit/sources/`）；原先是 `scripts/check-audit-sources.py`，它是批次 3 里唯一一道判据同时落在**JSON 语义、目录遍历与 Python `repr` 打印**上的门禁，原脚本的 docstring 谎报退出码（写 2，实测走 errs 退 1），本实现照实测，六道判据、五件必须照搬与四层对账见 D149。`check-rule-parity` 串的是规格 ↔ 实现的穷举对账（`lake build` → 现算对照表并校形状 → `cargo test --test rule_parity`）；原先是 `scripts/check-rule-parity.py`，它是唯一一道**起别的语言工具链取真相**的门禁（也是唯一不给对照表留注入口的一道：对账靠 PATH 前置的假 `lake`，而不是开一个 `--table`），四件必须照搬的都落在 Python 的文本语义上——`splitlines()` 的行边界（`\x1c` 既是空白也是断行）、读表归一换行而落表留原字节、子进程输出也要过 universal newlines（这一步症状是「字节数相同、行数不同」）、`print` 补的那个换行，26 例对账与两处刻意差异见 D150。
 这几道搬进来时多了一个共用件 `pyscan.rs`：它们判的是「Python 眼里的行与空白」，而
 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（前者不认 `\f \u2028`，
 后者不算 `\x1c-\x1f`），所以切行 / 去空白 / 行首行尾锚点 / 读盘的 universal newlines 各只允许
-一份，登记在不变量 17 的 `unique` 里。`is_word` / `skip_ws` / `match_token` 这三个扫描最小件
-曾在 arch 与 proxy 各写一份，现在由 `strip.rs` 单点提供；`terms` 也用它们，读盘则用
+一份，登记在不变量 17 的 `unique` 里。「什么算词字符」原先也在这里（`strip::is_word`），
+2026-12-12 由 D148 并进 `links::py_is_word`——python `\w` 是类别 L\* ∪ N\* ∪ `{_}`，
+`char::is_alphanumeric()` 比它多认 14,343 个码点，四份判据并成一份后取的是前者；
+`skip_ws` / `match_token` 这两个扫描最小件仍在 `strip.rs` 单点提供，`terms` 也用它们，读盘则用
 `py_read_text_lossy`（那个门禁在 python 侧是 `errors="replace"`，与文档门禁的 strict 不同口径）。
 `check-claims` 另外带一件手写的 `json_min.rs`：它的引用指向 `.json` 产物，而 gates 的依赖表
 **不引 serde_json**（13 个 crate 一条没加，理由与否掉的方案见 D139），所以只实现 `json.loads`
@@ -124,7 +127,7 @@ Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（
 被拦过一次。
 它不进产品二进制、不被任何 crate import。别和
 `crates/cli/src/gates.rs` 混：后者是 `just check` 红灯的唯一发出处，前者是构建与门禁工具。
-见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147）。
+见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150）。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
@@ -801,9 +804,9 @@ GET /v1/datasets/{ext_id}/history
 9. **基线只在漂移 PR 合并时前进**：`baseline/summary.json` 代表「上次人工确认过的常态」。
    跑批被判不可信（退出码 2）时绝不写基线——脏数据一进对照系，之后所有漂移判断全废。
 
-## 5a. 门禁全表（`just check` 63 项）
+## 5a. 门禁全表（`just check` 64 项）
 
-`just check` 是提交前唯一一条闸门，63 项逐项计时，判红只认退出码。下面的分组只是
+`just check` 是提交前唯一一条闸门，64 项逐项计时，判红只认退出码。下面的分组只是
 阅读顺序，不是权重——任何一项红都相等地红。这张表由 `crates/gates/src/gatedoc.rs`
 （`just check-gate-doc`）与 Justfile 的 `gates` 变量逐名对账（项数与名单都核），手改即红。
 
@@ -812,7 +815,7 @@ GET /v1/datasets/{ext_id}/history
 | 格式与静态 | `fmt-check` `clippy` `typos` `check-thresholds` `check-policy` `check-evidence-marker` `check-safe-id` `check-proxy-parity` `check-doc-facts` `check-decisions-selftest` `check-decisions` `check-invariants` `check-arch` `check-web-layers` `check-web-platform` `check-unsafe` `check-pr-target` `check-pr-body` | 编译期能守的规矩：口径单点、不变量登记、分层与平台边界、代理白名单与适配器逐字对齐、例外登记、PR base 与正文三段 |
 | 测试与覆盖 | `test` `web-coverage` `web-budget` `check-doctest-selftest` `check-doctest` `check-rule-parity` | 单元与集成、纯函数覆盖地板、首屏体积、文档示例、规则规格对账 |
 | 产物与证据 | `deny` `verify-evidence` `verify-reports` `verify-bundle` `og-check` `proofs` | 依赖许可、哈希与报告、清单缺失 / 孤儿 / 被改、分享卡、定理 |
-| 计划与文档 | `gate-negative` `task-graph` `check-gate-doc` `task-graph-web` `check-links-selftest` `check-links` `check-audit-sources` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-main-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `check-headline-selftest` `check-headline` `verify-package-selftest` | 门禁自己的负向自测、两张任务图、本表与 gates 的对账、死链、政策来源凭据、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字、对外文档的头条数 |
+| 计划与文档 | `gate-negative` `task-graph` `check-gate-doc` `task-graph-web` `check-links-selftest` `check-links` `check-audit-sources-selftest` `check-audit-sources` `check-style-selftest` `check-style` `check-help-docs-selftest` `check-help-docs` `clean-out-selftest` `check-readme-selftest` `check-readme` `check-cli-json-selftest` `check-cli-json` `merge-guard-selftest` `check-main-selftest` `check-terms-selftest` `check-terms` `check-claims-selftest` `check-claims` `check-headline-selftest` `check-headline` `verify-package-selftest` | 门禁自己的负向自测、两张任务图、本表与 gates 的对账、死链、政策来源凭据、写作口径、帮助与 README 不陈旧、术语、提交材料里的数字、对外文档的头条数 |
 | 离线与浏览器 | `offline-selftest` `wasm-offline-selftest` `verify-ui` `verify-ui-keys` `ui-geom` `ui-theme` `ui-zoom` `ui-print` | 断网可用、41 条真实入口、纯键盘、三档几何、双主题、200% 缩放、纸面判据 |
 
 末端七项读 `crates/web/dist`（六道浏览器门禁与 `web-budget`），没构建过会退 2 并让你

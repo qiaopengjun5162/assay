@@ -152,8 +152,10 @@
     `check-web-platform` 两道前端边界扫描、`check-architecture` 架构边界、`check-proxy-parity`
     代理白名单对账、`decisions-index` 决策索引与 `check-gate-doc` 门禁全表、`check-terms`
     对外术语、`check-links` 死链与锚点、`check-claims` 提交材料的数字、`check-style` 中文写作、
-    `check-headline` 对外文档的头条数、`check-doc-facts` 文档里写死的三类易变事实，见 D129 与其后续
-    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D145 / D146 / D147；拼接本身的动机见 D119）。
+    `check-headline` 对外文档的头条数、`check-doc-facts` 文档里写死的三类易变事实、
+    `check-help-docs` 帮助与文档一致性、`check-pr-body` PR 正文三段、
+    `check-audit-sources` 政策来源凭据、`check-rule-parity` 规则规格对账，见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，
@@ -216,7 +218,7 @@ just check-main       # 合入后核验：main 顶端那个提交有没有跑完
 just check-invariants # 只跑不变量对齐（AGENTS.md ↔ invariants.toml ↔ just check 的依赖）
 just check-arch       # 只跑架构边界（crate 依赖方向 / 纯判定模块无 IO / 前端不依赖 core / 前端与 CI 不直连上游）
 just check-headline    # 对外文档的头条数与工程规模必须等于当前产物实测；真源当场算，脚本里不写死真值（与 check-claims 的分工见 Justfile 注释）
-just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则 + 18 条阈值边界）
+just check-rule-parity # 规则规格（lean/FiresSpec.lean）与 checks::fires_core 逐组合对账（640 组输入 × 10 条规则 + 18 条阈值边界）；`--selftest` 走同一配方转发，CI 跑两种参数
 just bundle           # 重算 web/manifest.json（导出与报告之后跑，跟产物一起提交）
 just verify-bundle    # 产物清单门禁：缺失 / 孤儿 / 被改 / 清单被手改
 just clippy-wasm      # 前端也在门禁内

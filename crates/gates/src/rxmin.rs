@@ -21,16 +21,19 @@
 //! | `\s` | `pyscan::is_py_space`（Unicode 空白 + `\x1c-\x1f`） |
 //! | `\S` | `\s` 的补集（`headline-ok` 那条模式靠它认「理由的第一个字符不是空白」） |
 //! | `\t` `\n` `\r` `\f` `\v` | 对应控制字符 |
-//! | `[...]` / `[^...]` | 字符类，支持 `a-z` 范围与 `\d` `\s` `\t` |
+//! | `[...]` / `[^...]` | 字符类，支持 `a-z` 范围与 `\d` `\s` `\t` `\w` |
 //! | `.` | 除 `\n` 外的任意字符（`dotall` 时含 `\n`） |
 //! | `^` / `$` | 行首 / 行尾（`multiline` 时按 `re.M` 口径：只认 `\n`） |
 //! | `(...)` / `(?P<name>...)` / `(?:...)` | 捕获 / 命名捕获 / 非捕获 |
 //! | `\|` | 交替（按书写顺序试，先匹配上的赢） |
 //! | `*` `+` `?` `{n}` `{n,}` `{n,m}`，各带一个可选 `?` | 贪婪 / 懒惰 |
-//! | `(?!...)` `(?<!...)` | 负向前瞻 / 负向后顾（后顾要求定宽） |
+//! | `(?=...)` `(?!...)` `(?<!...)` | 正向 / 负向前瞻、负向后顾（后顾要求定宽） |
+//! | `\w` `\W` | [`links::py_is_word`]：类别 L\* ∪ N\* ∪ `{_}`，与 python 的 `\w` 双向零差（D148） |
+//! | `\b` `\B` | 词边界 / 非词边界（两侧按 `\w` 判，串首串尾算非词） |
 //!
-//! 刻意**不支持**、遇到就报错的：`\w` `\b` `\A` `\Z` `\B`、反向引用、占有量词、
-//! 后顾里出现变长体、**可能匹配空串的重复体**（`(\s*)*` 这类会死循环）。
+//! 刻意**不支持**、遇到就报错的：`\A` `\Z`、反向引用、占有量词、后顾里出现变长体、
+//! **可能匹配空串的重复体**（`(\s*)*` 这类会死循环）、字符类里的 `\W` `\S` `\D` `\b`
+//! （取反请写成 `[^…]`）。
 //! 「报错」的方向永远是红：模式写不出来 → 门禁退 2 并说明是哪一条，
 //! 而不是把它当成一句普通文本悄悄放过。
 //!
@@ -43,8 +46,16 @@
 //! 3. **性能**：`\d[\d,]*` 这类量词在长串上最坏是平方级，本门禁的模式串都很短
 //!    （最长的是 `pub\(crate\) enum Command \{(.*?)\n\}`，跑在 6 千行的 `main.rs` 上）。
 
+use crate::links::py_is_word;
 use crate::pyscan::{is_line_end, is_line_start, is_py_space};
 use crate::style::is_nd;
+
+// `\w` 的真源是 `links::py_is_word`（类别 L\* ∪ N\* ∪ `{_}`，含 crate 16.0 → 基准 17.0
+// 的版本差覆盖段），这里不养第二张表：不能用 `char::is_alphanumeric()`，它比 python 多认
+// 一批码点（`U+0345` 这类 Other_Alphabetic 组合标记、`U+208F` 这类符号），而
+// `check-help-docs` 的 `(?<![\w-])assay\b(?![-\w])` 正是靠这一条把产物名 `assay-audit-…`
+// 与命令调用分开——多认一个码点就多一次假红。`style.rs` 与 `boundary.rs` 走的是同一个
+// 函数，三处对齐见 D148。
 
 /// 模式标志：`multiline` 对应 `re.M`，`dotall` 对应 `re.S`。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,13 +82,15 @@ impl Flags {
     };
 }
 
-/// 字符类里的一项。`Space` / `Digit` 是谓词而不是区间——`\s` 的集合比 Unicode
-/// `White_Space` 多四个 C0 分隔符，`\d` 是整个 Nd 类，两者都不能写成区间表。
+/// 字符类里的一项。`Space` / `Digit` / `Word` 是谓词而不是区间——`\s` 的集合比 Unicode
+/// `White_Space` 多四个 C0 分隔符，`\d` 是整个 Nd 类，`\w` 是 L\* ∪ N\* ∪ `{_}`，
+/// 三者都不能写成区间表。
 #[derive(Clone, Debug)]
 enum Item {
     Range(char, char),
     Space,
     Digit,
+    Word,
 }
 
 #[derive(Clone, Debug)]
@@ -92,6 +105,7 @@ impl Class {
             Item::Range(a, b) => *a <= c && c <= *b,
             Item::Space => is_py_space(c),
             Item::Digit => is_nd(c),
+            Item::Word => py_is_word(c),
         });
         hit != self.negated
     }
@@ -114,6 +128,8 @@ enum Node {
     },
     LineStart,
     LineEnd,
+    /// `\b`（`false`）/ `\B`（`true`）：零宽，按两侧是不是 `\w` 判。
+    WordBoundary(bool),
     Look {
         node: Box<Node>,
         behind: bool,
@@ -139,6 +155,7 @@ enum Op {
     Save(usize),
     LineStart,
     LineEnd,
+    WordBoundary(bool),
     Look {
         prog: Vec<Op>,
         behind: bool,
@@ -209,6 +226,7 @@ enum ClassAtom {
     Char(char),
     Space,
     Digit,
+    Word,
 }
 
 impl Parser<'_> {
@@ -303,6 +321,14 @@ impl Parser<'_> {
                         behind: true,
                         negative: true,
                     })
+                } else if self.eat_str("?=") {
+                    let inner = self.parse_alt()?;
+                    self.expect(')')?;
+                    Ok(Node::Look {
+                        node: Box::new(inner),
+                        behind: false,
+                        negative: false,
+                    })
                 } else if self.eat_str("?!") {
                     let inner = self.parse_alt()?;
                     self.expect(')')?;
@@ -316,7 +342,10 @@ impl Parser<'_> {
                     self.expect(')')?;
                     Ok(inner)
                 } else if self.peek() == Some('?') {
-                    Err("不支持的分组语法（只认 (?P<name>…)、(?:…)、(?!…)、(?<!…)）".to_string())
+                    Err(
+                        "不支持的分组语法（只认 (?P<name>…)、(?:…)、(?=…)、(?!…)、(?<!…)）"
+                            .to_string(),
+                    )
                 } else {
                     self.ngroups += 1;
                     let idx = self.ngroups;
@@ -437,9 +466,19 @@ impl Parser<'_> {
             'r' => Node::Char('\r'),
             'f' => Node::Char('\u{c}'),
             'v' => Node::Char('\u{b}'),
-            'w' | 'b' | 'A' | 'Z' | 'B' => {
+            'w' => Node::Class(Class {
+                items: vec![Item::Word],
+                negated: false,
+            }),
+            'W' => Node::Class(Class {
+                items: vec![Item::Word],
+                negated: true,
+            }),
+            'b' => Node::WordBoundary(false),
+            'B' => Node::WordBoundary(true),
+            'A' | 'Z' => {
                 return Err(format!(
-                    "不支持的转义 `\\{c}`（本子集只认 \\d \\D \\s \\S 与字面转义）"
+                    "不支持的转义 `\\{c}`（本子集只认 \\d \\D \\s \\S \\w \\W \\b \\B 与字面转义）"
                 ))
             }
             '0'..='9' => return Err("不支持反向引用".to_string()),
@@ -455,12 +494,13 @@ impl Parser<'_> {
         Ok(match c {
             'd' => ClassAtom::Digit,
             's' => ClassAtom::Space,
+            'w' => ClassAtom::Word,
             't' => ClassAtom::Char('\t'),
             'n' => ClassAtom::Char('\n'),
             'r' => ClassAtom::Char('\r'),
             // 类里取反的写法是 `[^…]`：`[\S]` 在 python 里等价于 `[^\s]`，但 Item 没有
             // 「带取反的谓词」这一种，硬塞进来会让 `Class::matches` 的取反语义被用两次。
-            'w' | 'b' | 'S' | 'D' => {
+            'W' | 'b' | 'S' | 'D' => {
                 return Err(format!("字符类里不支持 `\\{c}`（取反请写成 `[^…]`）"))
             }
             _ => ClassAtom::Char(c),
@@ -514,6 +554,7 @@ impl Parser<'_> {
                 (ClassAtom::Char(a), None) => items.push(Item::Range(a, a)),
                 (ClassAtom::Space, None) => items.push(Item::Space),
                 (ClassAtom::Digit, None) => items.push(Item::Digit),
+                (ClassAtom::Word, None) => items.push(Item::Word),
             }
         }
         Ok(Node::Class(Class { items, negated }))
@@ -527,7 +568,7 @@ fn can_be_empty(node: &Node) -> bool {
         Node::Alt(branches) => branches.iter().any(can_be_empty),
         Node::Group(_, inner) => can_be_empty(inner),
         Node::Repeat { node, min, .. } => *min == 0 || can_be_empty(node),
-        Node::LineStart | Node::LineEnd | Node::Look { .. } => true,
+        Node::LineStart | Node::LineEnd | Node::WordBoundary(_) | Node::Look { .. } => true,
     }
 }
 
@@ -561,7 +602,7 @@ fn fixed_width(node: &Node) -> Option<usize> {
             }
             fixed_width(node)?.checked_mul(*min as usize)
         }
-        Node::LineStart | Node::LineEnd | Node::Look { .. } => Some(0),
+        Node::LineStart | Node::LineEnd | Node::WordBoundary(_) | Node::Look { .. } => Some(0),
     }
 }
 
@@ -661,6 +702,7 @@ fn emit(node: &Node, prog: &mut Vec<Op>) -> Result<(), String> {
         }
         Node::LineStart => prog.push(Op::LineStart),
         Node::LineEnd => prog.push(Op::LineEnd),
+        Node::WordBoundary(neg) => prog.push(Op::WordBoundary(*neg)),
         Node::Look {
             node: inner,
             behind,
@@ -695,7 +737,9 @@ fn first_atom(node: &Node) -> Option<First> {
                 match it {
                     // 零宽断言不消费字符：往后找第一个真正消费的原子。量词与选择不能跳
                     // （`(?:a)+b` 的第一个原子是 `a`，跳过去会漏命中）。
-                    Node::Look { .. } | Node::LineStart | Node::LineEnd => continue,
+                    Node::Look { .. } | Node::LineStart | Node::LineEnd | Node::WordBoundary(_) => {
+                        continue
+                    }
                     other => return first_atom(other),
                 }
             }
@@ -724,7 +768,7 @@ fn literal_prefix(node: &Node) -> Option<Vec<char>> {
             }
             Node::Concat(items) => items.iter().all(|it| walk(it, out)),
             Node::Group(_, inner) => walk(inner, out),
-            Node::Look { .. } | Node::LineStart | Node::LineEnd => true,
+            Node::Look { .. } | Node::LineStart | Node::LineEnd | Node::WordBoundary(_) => true,
             _ => false,
         }
     }
@@ -810,6 +854,16 @@ fn run(
                 }
                 Op::LineEnd => {
                     if at_line_end(chs, pos, flags.multiline) {
+                        pc += 1;
+                    } else {
+                        break;
+                    }
+                }
+                Op::WordBoundary(neg) => {
+                    // python 的 `\b`：前后两个字符「是不是 \w」不同即边界；串首串尾算非词。
+                    let before = pos > 0 && py_is_word(chs[pos - 1]);
+                    let after = pos < chs.len() && py_is_word(chs[pos]);
+                    if (before != after) != *neg {
                         pc += 1;
                     } else {
                         break;
@@ -1094,14 +1148,16 @@ mod tests {
     #[test]
     fn unsupported_syntax_is_an_error_not_a_silent_literal() {
         for pat in [
-            r"\w+",
-            r"\bfoo",
+            r"\Afoo",
+            r"foo\Z",
             r"(a*)*",
             r"(?<=a+)b",
             r"a{",
             r"a++",
             r"(?P<n>a)(?P<n>b)",
             r"a)",
+            r"[\W]",
+            r"[\b]",
         ] {
             let res = Regex::compile(pat, Flags::PLAIN);
             // 最后一个（重复组名）python 也接受，这里只钉「不认识的语法不静默」：
@@ -1166,5 +1222,68 @@ mod tests {
         // 两侧数字夹着的一段：`\D+` 只命中 `ab`，所以是 1 而不是 2。
         assert_eq!(nd.count(&chs("12ab34")), 1);
         assert!(Regex::compile(r"[\S]", Flags::PLAIN).is_err());
+    }
+
+    /// `\w` 必须是 python 的集合（L\* ∪ N\* ∪ `{_}`），不是 `char::is_alphanumeric()`。
+    ///
+    /// `check-help-docs` 的 `(?<![\w-])assay\b(?![-\w])` 靠它把产物名 `assay-audit-…`
+    /// 与命令调用分开：换成 Rust 谓词会多认一批码点，那类写法就成了一次假红。
+    #[test]
+    fn word_class_is_the_python_set_not_rust_alphanumeric() {
+        let w = Regex::compile(r"^\w$", Flags::PLAIN).expect("应当编译");
+        assert_eq!(w.count(&chs("\u{4e00}")), 1, "汉字是 L*");
+        assert_eq!(w.count(&chs("_")), 1, "下划线算 \\w，但不算 isalnum");
+        assert_eq!(w.count(&chs("\u{2460}")), 1, "①（No）");
+        assert_eq!(
+            w.count(&chs("\u{323B0}")),
+            1,
+            "17.0 新增汉字靠 ALNUM_HOLES 补上"
+        );
+        // 这两个 `char::is_alphanumeric()` 认、python 的 `\w` 不认。
+        assert_eq!(
+            w.count(&chs("\u{345}")),
+            0,
+            "U+0345（Mn，Other_Alphabetic）"
+        );
+        assert_eq!(w.count(&chs("\u{208f}")), 0, "U+208F");
+        let nw = Regex::compile(r"^\W$", Flags::PLAIN).expect("应当编译");
+        assert_eq!(nw.count(&chs("-")), 1);
+        assert_eq!(nw.count(&chs("a")), 0);
+    }
+
+    #[test]
+    fn word_class_inside_brackets_separates_artifact_names_from_invocations() {
+        let re = Regex::compile(r"(?<![\w-])assay\b(?![-\w])", Flags::PLAIN).expect("应当编译");
+        assert_eq!(re.count(&chs("跑 assay audit")), 1);
+        assert_eq!(re.count(&chs("dist/assay-audit-2026-11-18.tar.gz.asc")), 0);
+        assert_eq!(re.count(&chs("myassay")), 0);
+        // 类里的 `-` 是字面量：`[\w-]` 挡的是连字符，不是「字母数字或连字符」的区间。
+        let hy = Regex::compile(r"^[\w-]+$", Flags::PLAIN).expect("应当编译");
+        assert_eq!(hy.count(&chs("a-b_c")), 1);
+        assert_eq!(hy.count(&chs("a.b")), 0);
+    }
+
+    #[test]
+    fn word_boundary_is_zero_width_and_reads_the_same_word_set() {
+        let re = Regex::compile(r"\bexport\b", Flags::PLAIN).expect("应当编译");
+        assert_eq!(re.count(&chs("assay export --out x")), 1);
+        assert_eq!(re.count(&chs("assay exportx")), 0);
+        assert_eq!(re.count(&chs("assay xexport")), 0);
+        // 串首 / 串尾算非词。
+        assert_eq!(re.count(&chs("export")), 1);
+        let nb = Regex::compile(r"ex\Bport", Flags::PLAIN).expect("应当编译");
+        assert_eq!(nb.count(&chs("export")), 1);
+        assert_eq!(nb.count(&chs("ex port")), 0);
+    }
+
+    #[test]
+    fn positive_lookahead_asserts_without_consuming() {
+        let re = Regex::compile(r"assay(?=\s|$)", Flags::PLAIN).expect("应当编译");
+        assert_eq!(re.count(&chs("assay --help")), 1);
+        assert_eq!(re.count(&chs("run assay")), 1);
+        assert_eq!(re.count(&chs("assays")), 0);
+        let text = chs("run assay now");
+        let m = re.find_from(&text, 0).expect("应当命中");
+        assert_eq!(re.group_string(&text, &m, 0).as_deref(), Some("assay"));
     }
 }

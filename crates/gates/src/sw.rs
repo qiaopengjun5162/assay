@@ -91,15 +91,8 @@ pub fn build_id(stage: &Path, src_bytes: &[u8]) -> Result<String, String> {
         hasher.update(fs::read(&path).map_err(|e| format!("读 {} 失败：{e}", path.display()))?);
     }
     hasher.update(src_bytes);
-    Ok(hex(&hasher.finalize())[..12].to_string())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
+    // 摘要 → 十六进制那一步住在 `strip::hex`（D149）：与 `check-audit-sources` 用的同一份。
+    Ok(crate::strip::hex(&hasher.finalize())[..12].to_string())
 }
 
 #[cfg(test)]

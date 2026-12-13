@@ -24,7 +24,7 @@
 //!    `index_of` 也按码点反查。照字节算的话，汉字后面的命中会整体偏移，
 //!    而 `--fix` 会照着偏移后的下标改坏文档。
 //! 2. **`\d` 认整个 Nd 类**（`１2３4５` 命中 R1），**`\w` 认汉字**（`中GB 1` 不算标准号）。
-//!    两处都按码点类别判，复用 `links::py_isalnum` 与 `category_abbr`——收窄成 ASCII
+//!    两处都按码点类别判，复用 `links::py_is_word` 与 `category_abbr`——收窄成 ASCII
 //!    会让 `１2３4５` 从红变绿，是**假绿**方向，与 `pyscan::is_py_digit` 那条收窄相反——
 //!    两份语义不同，所以各自占一个名字（这里是 `is_nd`），同名才会有人 import 错。
 //! 3. **`line_col` 与豁免用两套「行」**。报错行号来自 `body.count("\n")`（只认 `\n`），
@@ -45,7 +45,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::links::{category_abbr, py_isalnum};
+use crate::links::{category_abbr, py_is_word, py_repr, py_repr_list};
 use crate::pyscan::{
     is_py_space, py_lstrip, py_read_text, py_splitlines, py_splitlines_keepends, Newlines,
 };
@@ -104,12 +104,9 @@ pub(crate) fn is_nd(c: char) -> bool {
     category_abbr(c) == "Nd"
 }
 
-/// python str 模式里的 `\w`：`isalnum() or '_'`。
-///
-/// 汉字算 `\w`，所以 `中GB 1` 没有词边界、不算标准号；`_` 也算，所以 `_24322` 不报 R1。
-fn is_py_word(c: char) -> bool {
-    py_isalnum(c) || c == '_'
-}
+// `\w` 的真源是 `links::py_is_word`（`isalnum() or '_'`）：汉字算 `\w`，所以 `中GB 1`
+// 没有词边界、不算标准号；`_` 也算，所以 `_24322` 不报 R1。这里不再写第二份——它与
+// `rxmin` / `boundary` 共用同一个函数，见 D148。
 
 /// Nd 字符的数值。Unicode 的每个 Nd 块恰好是 10 个连续码点、数值 0–9，
 /// 所以「向前找到那个整段都是 Nd 的十连块」就能算出值——**不查表**，
@@ -216,7 +213,7 @@ fn mask_inline_code(raw: &str, filler: char) -> String {
 fn big_number_at(b: &[char], i: usize) -> Option<usize> {
     if i > 0 {
         let p = b[i - 1];
-        if is_py_word(p) || p == ',' || p == '.' || p == '-' {
+        if py_is_word(p) || p == ',' || p == '.' || p == '-' {
             return None;
         }
     }
@@ -229,7 +226,7 @@ fn big_number_at(b: &[char], i: usize) -> Option<usize> {
     }
     if j < b.len() {
         let n = b[j];
-        if is_py_word(n) || n == ',' || n == '-' {
+        if py_is_word(n) || n == ',' || n == '-' {
             return None;
         }
     }
@@ -242,8 +239,8 @@ fn big_number_at(b: &[char], i: usize) -> Option<usize> {
 /// 改成 `GB/T 36,344-2018`（一个不存在的标准号），所以按前缀整段跳过。
 fn standard_no_at(b: &[char], i: usize) -> Option<usize> {
     // `\b`：两侧「是不是 \w」必须不同。
-    let prev_word = i > 0 && is_py_word(b[i - 1]);
-    let here_word = i < b.len() && is_py_word(b[i]);
+    let prev_word = i > 0 && py_is_word(b[i - 1]);
+    let here_word = i < b.len() && py_is_word(b[i]);
     if prev_word == here_word {
         return None;
     }
@@ -290,7 +287,7 @@ fn unit_tight_at(b: &[char], i: usize) -> Option<(usize, &'static str)> {
     for unit in UNITS {
         if match_token(b, i, unit).is_some() {
             let end = i + unit.chars().count();
-            if end < b.len() && is_py_word(b[end]) {
+            if end < b.len() && py_is_word(b[end]) {
                 return None;
             }
             return Some((end, unit));
@@ -526,57 +523,12 @@ pub fn fix_text(text: &str) -> (String, usize) {
 }
 
 // ── python repr（对账用：两边 selftest 的失败输出必须逐字相同） ───────────
+//
+// `py_repr` / `py_repr_list` 已并到 `links.rs`（D149）：`check-gate-doc` 与 `check-proxy-parity`
+// 各有一份更简单的实现，三者对「含换行 / 含引号的串」给出三种写法，而它们都是
+// 「把抓到的东西打回给读者看」。并成一份之后，`invariants.toml` 才能把它登记成 unique。
 
-/// `str.isprintable()`：Cc/Cf/Cs/Co/Cn 与 Zl/Zp 不可打印，Zs 里只有空格可打印。
-fn is_py_printable(c: char) -> bool {
-    match category_abbr(c) {
-        "Cc" | "Cf" | "Cs" | "Co" | "Cn" | "Zl" | "Zp" => false,
-        "Zs" => c == ' ',
-        _ => true,
-    }
-}
-
-/// `repr(s)`。引号选择照 CPython：含单引号且不含双引号时用双引号。
-fn py_repr(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push(quote);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if is_py_printable(c) => out.push(c),
-            c => {
-                let cp = c as u32;
-                if cp <= 0xff {
-                    out.push_str(&format!("\\x{cp:02x}"));
-                } else if cp <= 0xffff {
-                    out.push_str(&format!("\\u{cp:04x}"));
-                } else {
-                    out.push_str(&format!("\\U{cp:08x}"));
-                }
-            }
-        }
-    }
-    out.push(quote);
-    out
-}
-
-fn py_repr_list(items: &[String]) -> String {
-    let body: Vec<String> = items.iter().map(|s| py_repr(s)).collect();
-    format!("[{}]", body.join(", "))
-}
-
+/// 自测输出里的 findings 清单：python 打的是元组列表。
 fn py_repr_findings(fs: &[Finding]) -> String {
     let body: Vec<String> = fs
         .iter()
@@ -1070,19 +1022,5 @@ mod tests {
         }
         // R4 那一遍用哨兵抹，行内代码两侧不会伪装成字间空格。
         assert!(scan_text("用 `checked` 判断，汉字`code`汉字不算。\n").is_empty());
-    }
-
-    #[test]
-    fn repr_matches_python() {
-        assert_eq!(py_repr("24322"), "'24322'");
-        assert_eq!(py_repr(" "), "' '");
-        assert_eq!(py_repr("  "), "'  '");
-        assert_eq!(py_repr("a'b"), "\"a'b\"");
-        assert_eq!(py_repr("a\nb"), "'a\\nb'");
-        assert_eq!(py_repr_list(&[]), "[]");
-        assert_eq!(
-            py_repr_list(&["MB".to_string(), "ms".to_string()]),
-            "['MB', 'ms']"
-        );
     }
 }

@@ -86,12 +86,14 @@ jobs:
 
       # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
       # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。
-      # 死链那道已迁进 assay-gates（slug 的 Unicode 口径与对账法见 D135），帮助那道还是 python。
+      # 死链那道已迁进 assay-gates（slug 的 Unicode 口径与对账法见 D135），帮助那道也搬完了
+      # （九条模式原样保留，`\w` `\b` 与正向前瞻是为此补的，见 D148）。
       - name: 文档死链与选项漂移
         run: |
           cargo run -q -p assay-gates -- check-links --selftest
           cargo run -q -p assay-gates -- check-links
-          python3 scripts/check-help-docs.py
+          cargo run -q -p assay-gates -- check-help-docs --selftest
+          cargo run -q -p assay-gates -- check-help-docs
 
       # 提交材料里的每个数字都要有交代：能机核的当场从**入库产物**重算比对。
       # 引用指向的是仓库里的 web/data.json、docs/ARTIFACT_FACTS.json、web/TopProofs.lean
@@ -108,8 +110,8 @@ jobs:
       # 那个 URL 时才发现凭据不在。先自测（七类破坏都要红），再核真树。
       - name: 政策来源凭据
         run: |
-          python3 scripts/check-audit-sources.py --selftest
-          python3 scripts/check-audit-sources.py
+          cargo run -q -p assay-gates -- check-audit-sources --selftest
+          cargo run -q -p assay-gates -- check-audit-sources
 
       # README 的三条命令是陌生人第一次接触的全部。这条会真的执行其中能离线跑的，
       # 其余逐条列出 SKIP 理由——不静默跳过，也不把「0 条通过」当通过。
@@ -781,12 +783,13 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       # 规格是规则的独立描述；这一步证明它与 checks::fires_core 在 640 组输入上逐条一致。
+      # 门禁本体已迁进 assay-gates（形状判据与两层换行口径见 D150），判定不变。
       - name: 规格 ↔ 实现穷举对账
-        run: python3 scripts/check-rule-parity.py
+        run: cargo run -q -p assay-gates -- check-rule-parity
 
-      # 门禁自己会不会红：改一条结论 / 抽一条规则 / 空表，三种都必须让上一步失败。
+      # 门禁自己会不会红：改一条结论 / 抽一条规则 / 空表 / 翻一条阈值边界，四种都必须让上一步失败。
       - name: 对账门禁的负向自测
-        run: python3 scripts/check-rule-parity.py --selftest
+        run: cargo run -q -p assay-gates -- check-rule-parity --selftest
 
   secret-scan:
     name: 密钥扫描

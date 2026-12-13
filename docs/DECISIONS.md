@@ -5017,10 +5017,10 @@ U+FFFD 个数逐字相同，所以这个形状可以放心进表。
 - 依赖代价实测：`cargo deny check`（带代理）1.6 s，四项 ok；`cargo build --release -p assay-gates`
   冷编译 8.85 s → 9.38 s；产物 747,072 → 885,152 字节（+138,080 / +18.5%）。**门禁二进制的体积
   不在任何产品预算里**（首屏另有 `web-budget` 守），记这三个数是为了下一次加依赖时有对比基准。
-- 批次 3 剩下四份：`check-claims.py`（下一子批，523 行）与 `check-audit-sources.py` 共用
+- 批次 3 剩下四份：~~`check-claims.py`~~（下一子批，523 行；由 D139 搬掉）与 ~~`check-audit-sources.py`~~（由 D149 搬掉）共用
   「JSON 怎么读」的口径决定，那份决定没定之前两边都不动；~~`check-headline.py`~~（2026-12-12 由 D146 搬掉） /
   ~~`check-style.py`~~（2026-12-12 由 D145 搬掉）/
-  `check-help-docs.py` 一批。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
+  ~~`check-help-docs.py`~~（由 D148 搬掉）一批。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`；这批剩的四份均已在后续子批搬完。
 
 ## D136 源类型记进 `run.json`：本地文件源的「缺 updateTime」不再归因成「目录接口降级」
 
@@ -5280,10 +5280,10 @@ python 侧后两种是抛 `FileNotFoundError`（崩），空根则退 0 当成�
   1,008,528 字节（+123,376 / +13.9%），体积仍不在任何产品预算里（首屏另有 `web-budget` 守）。
   编译时长本轮**刻意不记**：并行工作树抢同一个 target 锁，实测挂钟 73–107 s / 用户态 12–15 s，
   与 D135 记的 9.38 s 不可比，记了就是假数据。
-- 批次 3 剩下三份：`check-audit-sources.py`（JSON 口径已由本批定完，可直接调 `json_min`）、
+- 批次 3 剩下三份：~~`check-audit-sources.py`~~（JSON 口径已由本批定完，可直接调 `json_min`；由 D149 搬掉）、
   ~~`check-headline.py`~~（2026-12-12 由 D146 搬掉） / ~~`check-style.py`~~（2026-12-12 由 D145 搬掉） /
-  `check-help-docs.py` 一批。排序与判据见
-  `docs/PYTHON_PORT_PLAN_ZH.md`。
+  ~~`check-help-docs.py`~~（由 D148 搬掉）一批。排序与判据见
+  `docs/PYTHON_PORT_PLAN_ZH.md`；这三份均已在后续子批搬完。
 
 ## D140 发版版本载体以 workspace 成员为准，尺子从被审对象现读名单
 
@@ -5614,8 +5614,8 @@ python 快三倍。`gate-timing.py` 给两条各 10 s 预算，都不逼近。
   `strip` / `links` 与那条 `unicode-general-category`）。release 产物 1,008,528 → 1,080,928 字节
   （+72,400），其中含 D144 的 `prbody.rs`，**不单独归因给本批**；体积仍不在任何产品预算里（首屏另有
   `web-budget` 守）。
-- 批次 3 剩下三份：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调 `json_min`）、
-  ~~`check-headline.py`~~（2026-12-12 由 D146 搬掉）、`check-help-docs.py`。排序与判据见
+- 批次 3 剩下三份：~~`check-audit-sources.py`~~（JSON 口径已由 D139 定完，可直接调 `json_min`；由 D149 搬掉）、
+  ~~`check-headline.py`~~（2026-12-12 由 D146 搬掉）、~~`check-help-docs.py`~~（由 D148 搬掉）。排序与判据见
   `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D146 批次 3 第六子批：头条数门禁搬进 `crates/gates/src/headline.rs`，为它手写 `rxmin.rs` 正则子集
@@ -5722,7 +5722,7 @@ release 二进制热跑 **0.10 s**、首次 0.49 s；结论集合不变，四层
   列表与 D 列表）、`PROGRESS.md`（第六子批条目）。
 - 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与
   `unicode-general-category`）。
-- 批次 3 剩下两份：`check-audit-sources.py`（JSON 口径已由 D139 定完，可直接调 `json_min`）、
+- 批次 3 剩下两份：~~`check-audit-sources.py`~~（JSON 口径已由 D139 定完，可直接调 `json_min`；由 D149 搬掉）、
   ~~`check-help-docs.py`~~（2026-12-12 由 D148 搬掉）。排序与判据见 `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D147 批次 3 第七子批：文档易变事实门禁搬进 `crates/gates/src/docfacts.rs`，第一道判定嵌在 shell 里的门禁
@@ -5969,7 +5969,7 @@ release 二进制 0.10–0.12 s；`--selftest` 纯内存，python 0.05 s、relea
   `just check-help-docs`）。
 - 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` 与
   `unicode-general-category`）。
-- 批次 3 只剩 `check-audit-sources.py`（D146 已记它可直接调 `json_min`）。排序与判据见
+- 批次 3 只剩 ~~`check-audit-sources.py`~~（D146 已记它可直接调 `json_min`；由 D149 搬掉）。排序与判据见
   `docs/PYTHON_PORT_PLAN_ZH.md`。
 
 ## D149 批次 3 第九子批：政策来源凭据门禁搬进 `crates/gates/src/auditsrc.rs`，并把四份 repr 并成一份

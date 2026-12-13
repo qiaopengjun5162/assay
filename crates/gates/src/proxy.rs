@@ -48,9 +48,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-// 扫描的三个最小件住在 `strip.rs`（与 `arch.rs` 共用）：词字符的定义一旦分叉，
-// 两道门禁的 `\b` 就不是同一个 `\b` 了。
-use crate::strip::{is_word, match_token, skip_ws};
+// 扫描最小件与 `arch.rs` 共用：词字符的定义（`links::py_is_word`）与 `strip.rs` 的
+// `match_token` / `skip_ws` 一旦分叉，两道门禁的 `\b` 就不是同一个 `\b` 了。
+use crate::links::{py_is_word, py_repr, py_repr_list};
+use crate::strip::{match_token, skip_ws};
 
 const PROXY_REL: &str = "proxy/src/index.js";
 const WRANGLER_REL: &str = "proxy/wrangler.toml";
@@ -289,8 +290,8 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
     {
         errs.push(format!(
             "Referer 漂移：JS {} ≠ api.rs {}",
-            py_repr(zj_ref.as_deref()),
-            py_repr(api_ref.as_deref())
+            py_repr_opt(zj_ref.as_deref()),
+            py_repr_opt(api_ref.as_deref())
         ));
     }
 
@@ -304,8 +305,8 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
             if js_ua.as_deref() != Some(got.as_str()) {
                 errs.push(format!(
                     "User-Agent 漂移：JS {} ≠ {label} {}",
-                    py_repr(js_ua.as_deref()),
-                    py_repr(Some(got.as_str()))
+                    py_repr_opt(js_ua.as_deref()),
+                    py_repr_opt(Some(got.as_str()))
                 ));
             }
         }
@@ -400,8 +401,8 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         errs.push(format!(
             "允许来源两处不一致：JS {} ≠ wrangler.toml {}\
              （改一处就够，另一处会静默失效）",
-            py_list(&js_origins),
-            py_list(&toml_origins)
+            py_repr_list(&js_origins),
+            py_repr_list(&toml_origins)
         ));
     }
 
@@ -450,43 +451,20 @@ fn truncate_chars(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
 
-/// python 的 f-string `{x!r}`：`None` 打成 `None`，字符串带引号。
-/// 报错里带引号是为了让「空串」和「取不到」在肉眼层面也分开。
-fn py_repr(value: Option<&str>) -> String {
+/// python 的 f-string `{x!r}` 对 `Optional[str]` 的写法：`None` 打成 `None`，字符串交给
+/// 共用的 [`py_repr`]。报错里带引号是为了让「空串」和「取不到」在肉眼层面也分开。
+///
+/// 字符串部分原先是本模块自己写的（D149 之前），与 `check-style` 那份唯一差的是不可打印
+/// 字符：UA 字串真出现 `\x00` 时，旧那份会直接把它推进输出，新那份打 `\x00`。
+fn py_repr_opt(value: Option<&str>) -> String {
     match value {
         None => "None".to_string(),
-        Some(s) => {
-            let quote = if s.contains('\'') && !s.contains('"') {
-                '"'
-            } else {
-                '\''
-            };
-            let mut out = String::new();
-            out.push(quote);
-            for c in s.chars() {
-                match c {
-                    '\\' => out.push_str("\\\\"),
-                    '\n' => out.push_str("\\n"),
-                    '\r' => out.push_str("\\r"),
-                    '\t' => out.push_str("\\t"),
-                    c if c == quote => {
-                        out.push('\\');
-                        out.push(c);
-                    }
-                    c => out.push(c),
-                }
-            }
-            out.push(quote);
-            out
-        }
+        Some(s) => py_repr(s),
     }
 }
 
-/// python 的 list repr：`['a', 'b']`。允许来源不一致那条报错要把两侧原样打出来。
-fn py_list(items: &[String]) -> String {
-    let inner: Vec<String> = items.iter().map(|s| py_repr(Some(s.as_str()))).collect();
-    format!("[{}]", inner.join(", "))
-}
+// python 的 list repr 已并到 `links::py_repr_list`（D149）：本模块原先那份 `py_list` 与
+// `check-gate-doc` 的 `py_list_repr` 只差一层转义，分开写时两边对同一个串能给出两种引号写法。
 
 enum NodeCheck {
     Passed,
@@ -593,7 +571,8 @@ fn find_word_from(code: &[char], from: usize, name: &str) -> Option<(usize, usiz
     let t: Vec<char> = name.chars().collect();
     let mut i = from;
     while i + t.len() <= code.len() {
-        if code[i] == t[0] && code[i..i + t.len()] == t[..] && (i == 0 || !is_word(code[i - 1])) {
+        if code[i] == t[0] && code[i..i + t.len()] == t[..] && (i == 0 || !py_is_word(code[i - 1]))
+        {
             return Some((i, i + t.len()));
         }
         i += 1;
@@ -990,10 +969,10 @@ fn word_positions(code: &[char], lit: &str, trailing_boundary: bool) -> Vec<usiz
     let mut out = Vec::new();
     let mut i = 0usize;
     while i + t.len() <= code.len() {
-        let left_ok = i == 0 || !is_word(code[i - 1]);
+        let left_ok = i == 0 || !py_is_word(code[i - 1]);
         if left_ok && code[i..i + t.len()] == t[..] {
             let after = i + t.len();
-            let right_ok = !trailing_boundary || code.get(after).is_none_or(|c| !is_word(*c));
+            let right_ok = !trailing_boundary || code.get(after).is_none_or(|c| !py_is_word(*c));
             if right_ok {
                 out.push(i);
             }
@@ -1497,14 +1476,17 @@ fn selftest() -> u8 {
         let tree = Tree::new(&api_src, &hz_src, js, toml);
         let got = check(tree.root()).unwrap_or_default();
         if !got.iter().any(|e| e.contains(want)) {
-            fails.push(format!("没抓到「{want}」，实际：{}", py_list(&head3(&got))));
+            fails.push(format!(
+                "没抓到「{want}」，实际：{}",
+                py_repr_list(&head3(&got))
+            ));
         }
     };
     let expect_clean = |js: String, toml: &str, label: &str, fails: &mut Vec<String>| {
         let tree = Tree::new(&api_src, &hz_src, &js, toml);
         let got = check(tree.root()).unwrap_or_default();
         if !got.is_empty() {
-            fails.push(format!("{label}：{}", py_list(&head3(&got))));
+            fails.push(format!("{label}：{}", py_repr_list(&head3(&got))));
         }
     };
 
@@ -1860,12 +1842,15 @@ mod tests {
     /// python repr 的引号选择：报错里 `'None'`、`''`（空串）、`None` 三者必须分得开。
     #[test]
     fn repr_matches_python() {
-        assert_eq!(py_repr(None), "None");
-        assert_eq!(py_repr(Some("")), "''");
-        assert_eq!(py_repr(Some("a\"b")), "'a\"b'");
-        assert_eq!(py_repr(Some("a'b")), "\"a'b\"");
-        assert_eq!(py_repr(Some("a\\b")), "'a\\\\b'");
-        assert_eq!(py_list(&["a".to_string(), "b".to_string()]), "['a', 'b']");
+        assert_eq!(py_repr_opt(None), "None");
+        assert_eq!(py_repr_opt(Some("")), "''");
+        assert_eq!(py_repr_opt(Some("a\"b")), "'a\"b'");
+        assert_eq!(py_repr_opt(Some("a'b")), "\"a'b\"");
+        assert_eq!(py_repr_opt(Some("a\\b")), "'a\\\\b'");
+        assert_eq!(
+            py_repr_list(&["a".to_string(), "b".to_string()]),
+            "['a', 'b']"
+        );
     }
 
     /// 真实仓库的树必须判绿——`--selftest` 的样本底本就是它，红了说明底本变了。

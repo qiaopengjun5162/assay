@@ -53,10 +53,24 @@ BUDGET_S: dict[str, int] = {
     "check-decisions": 10,
     "check-invariants": 10,
     "check-invariants-selftest": 10,
+    # 中文写作门禁：迁进 assay-gates 后同样走 cargo run；14 组自测样本纯内存、不读盘，
+    # 真树那趟要读 docs/*.md 与 README（40 多份）。实测都在 1s 内（含一次已增量的 cargo run），
+    # 给 10s 下限——真正可能超时的是本轮第一次 `cargo run` 要编 assay-gates，那一下与
+    # check-arch / check-web-layers / check-claims 共享同一个成品，谁先到谁付。
     "check-style-selftest": 10,
     "check-style": 10,
-    # 读 24 个快照（约 791 KB）并扫 27 份笔记里的 URL：实测亚秒级，给 10s 下限。
+    # 读 28 个快照（17 MB，SHA-256 逐份重算）并扫 31 份笔记里的 URL：二进制直跑 0.05s，
+    # 原 python 0.06s（两边都付在哈希上，本批不是提速批），自测造 8 棵临时树 0.02s。
+    # 预算记的是配方墙钟，含 `cargo run -q` 那层（实测 0.9–2.7s）；给 10s 下限——本轮第一次
+    # `cargo run` 要编 assay-gates（那一下与 check-arch / check-claims 共享同一个成品）。
+    # 原脚本 docstring 里写的是「24 个 / 791 KB / 27 份」，那是旧批次的数字，搬迁时重新实测过一遍。
+    "check-audit-sources-selftest": 10,
     "check-audit-sources": 10,
+    # 迁进 assay-gates 后同样走 cargo run：真树要起 30 次 `assay --help` 子进程（1 个顶层 +
+    # 29 个子命令），实测 release 0.10–0.12s，原 python 0.17–0.27s；自测在假帮助与假文档上跑，
+    # 纯内存，release 实测 < 0.01s，原 python 0.05s。给 10s 下限——真正可能超时的是本轮第一次
+    # `cargo run` 要编 assay-gates，以及没有 release 二进制时退化出的 `cargo run -q -p assay`
+    # （那一下要编整个 CLI；CI 的 docs job 里它与 check-policy / check-readme 共享同一个成品）。
     "check-help-docs-selftest": 10,
     "check-help-docs": 10,
     # 术语门禁：同样走 assay-gates，实测 0.3s / 0.7s（扫 111 个 .rs + 4 份文档）。
@@ -69,7 +83,11 @@ BUDGET_S: dict[str, int] = {
     # 曾在并行负载下记过一组 2.7–3.5s / 1.5–1.8s 的「搬迁后变慢」，同条件复测不成立，已改写。
     "check-claims-selftest": 10,
     "check-claims": 10,
-    # 真源当场算（扫 crates/**.rs 与 web/ 产物）：实测 0.28s / 0.08s，统一给 10s 下限。
+    # 真源当场算（扫 crates/**.rs 与 web/ 产物）：原 python 实测 0.28s / 0.08s；迁进 assay-gates
+    # 后直接跑 debug 二进制实测真树 1.9s / selftest 0.03s，release 二进制 0.36s——比 python 慢的
+    # 那截是旧值表那 360 趟全文档扫描（模式以零宽断言开头时没有预筛，6.3s），预筛修好后回到
+    # 亚秒级（D146）。下面量到的是 recipe 全程（含一次已增量的 cargo run）：1.90s / 0.28s。
+    # 统一给 10s 下限，扛住冷启动与磁盘抖动。
     "check-headline-selftest": 10,
     "check-headline": 10,
     "task-graph": 10,
@@ -93,11 +111,16 @@ BUDGET_S: dict[str, int] = {
     # 实测都在 1s 内（0.08–0.51s），统一给 10s 下限；og-check 要读整张 78KB PNG，给 15s。
     "check-web-layers": 10,
     "check-pr-target": 10,
+    # 纯判断 + 16 组内存样本，不起 gh、不读网络；真跑只读模板一个文件。
+    "check-pr-body": 10,
     "merge-guard-selftest": 10,
     # 纯判断 + 造 12 份内存快照，不起 gh、不起子进程
     "check-main-selftest": 10,
     "og-check": 15,
-    # 1–10s 实测（× 3）
+    # 1–10s 实测（× 3）。`check-doc-facts` 迁进 Rust：判据本体两侧同量级
+    # （旧 shell 1.49–2.04s / 新二进制直调 1.35–1.70s，同一棵树各跑 3 轮，差在读 77 份
+    # 文档 + 数一个 880KB 的包），但 recipe 走 `cargo run` 实测 1.4–4.9s——多出来的是
+    # cargo 的 freshness 检查，不是判据。预算 15s 因此不动，留的正是这段编译检查余量。
     "check-doc-facts": 15,
     "check-arch": 15,
     "check-web-platform": 10,
@@ -132,6 +155,9 @@ BUDGET_S: dict[str, int] = {
     "verify-bundle": 150,
     "proofs": 150,
     "gate-negative": 90,
+    # 预算被 `lake build` 主导（冷缓存要把 Lean 那棵树整编一遍），迁进 assay-gates 后这一下不变：
+    # 真树实测 14.3s（2026-12-13，`just check` 里的那次）、单独跑 31.8s（含 `cargo run` 那一下
+    # 编译与半冷缓存）、--selftest 8.6s；180 继续算的是冷缓存那一次。
     "check-rule-parity": 180,
     "deny": 210,
     "lint-docs": 60,

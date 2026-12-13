@@ -4,7 +4,7 @@ import FiresSpec
 # 穷举对照表生成器
 
 把 `FiresSpec.firesCore` 在纯事实域全部组合上的求值结果打印成 CSV，
-由 `scripts/check-rule-parity.py` 交给 Rust 侧逐行比对（规格 vs 实现）。
+由 `just check-rule-parity`（`crates/gates/src/ruleparity.rs`）交给 Rust 侧逐行比对（规格 vs 实现）。
 
 域的定义与理由见 `FiresSpec.lean` 头部：640 组输入 × 10 条规则 = 6,400 行。
 这里**只**调用规格，不重新写判定——生成器自己判一遍就成了第三份实现。

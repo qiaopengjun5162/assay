@@ -86,12 +86,14 @@ jobs:
 
       # 文档死链与「文档里的选项 CLI 里没有」：都只读文件，亚秒级。
       # 这两类漂移不会让代码红，只会让照着文档敲的人当场失败。
-      # 死链那道已迁进 assay-gates（slug 的 Unicode 口径与对账法见 D135），帮助那道还是 python。
+      # 死链那道已迁进 assay-gates（slug 的 Unicode 口径与对账法见 D135），帮助那道也搬完了
+      # （九条模式原样保留，`\w` `\b` 与正向前瞻是为此补的，见 D148）。
       - name: 文档死链与选项漂移
         run: |
           cargo run -q -p assay-gates -- check-links --selftest
           cargo run -q -p assay-gates -- check-links
-          python3 scripts/check-help-docs.py
+          cargo run -q -p assay-gates -- check-help-docs --selftest
+          cargo run -q -p assay-gates -- check-help-docs
 
       # 提交材料里的每个数字都要有交代：能机核的当场从**入库产物**重算比对。
       # 引用指向的是仓库里的 web/data.json、docs/ARTIFACT_FACTS.json、web/TopProofs.lean
@@ -108,8 +110,8 @@ jobs:
       # 那个 URL 时才发现凭据不在。先自测（七类破坏都要红），再核真树。
       - name: 政策来源凭据
         run: |
-          python3 scripts/check-audit-sources.py --selftest
-          python3 scripts/check-audit-sources.py
+          cargo run -q -p assay-gates -- check-audit-sources --selftest
+          cargo run -q -p assay-gates -- check-audit-sources
 
       # README 的三条命令是陌生人第一次接触的全部。这条会真的执行其中能离线跑的，
       # 其余逐条列出 SKIP 理由——不静默跳过，也不把「0 条通过」当通过。
@@ -132,6 +134,15 @@ jobs:
         run: |
           cargo run -q -p assay-gates -- check-terms --selftest
           cargo run -q -p assay-gates -- check-terms
+
+      # 中文写作的四条字面规则（千分位 / 单位空格 / 全角标点 / 字间空格）：只读 docs/*.md 与
+      # README，亚秒级。写歪了不会让任何东西报错，只会让同一个数在两份材料里长得不一样。
+      # 迁自 scripts/check-style.py（D145）：`\d` 认整个 Nd 类、列号按码点、豁免行号用
+      # splitlines 口径，这三处与 Rust 直觉相反，搬错只会安静地换一个结论。
+      - name: 中文写作门禁
+        run: |
+          cargo run -q -p assay-gates -- check-style --selftest
+          cargo run -q -p assay-gates -- check-style
 
       # 「零容忍」里的每一个例外都要留姓名和理由。散落的 unsafe / #[allow] 不登记，
       # 等于零容忍悄悄开了口子——而且开的口子没人知道在哪。
@@ -772,12 +783,13 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       # 规格是规则的独立描述；这一步证明它与 checks::fires_core 在 640 组输入上逐条一致。
+      # 门禁本体已迁进 assay-gates（形状判据与两层换行口径见 D150），判定不变。
       - name: 规格 ↔ 实现穷举对账
-        run: python3 scripts/check-rule-parity.py
+        run: cargo run -q -p assay-gates -- check-rule-parity
 
-      # 门禁自己会不会红：改一条结论 / 抽一条规则 / 空表，三种都必须让上一步失败。
+      # 门禁自己会不会红：改一条结论 / 抽一条规则 / 空表 / 翻一条阈值边界，四种都必须让上一步失败。
       - name: 对账门禁的负向自测
-        run: python3 scripts/check-rule-parity.py --selftest
+        run: cargo run -q -p assay-gates -- check-rule-parity --selftest
 
   secret-scan:
     name: 密钥扫描
@@ -832,6 +844,29 @@ jobs:
           chmod +x scripts/check-pr-target.sh
           ./scripts/check-pr-target.sh --selftest
           ./scripts/check-pr-target.sh
+
+  pr-body:
+    name: pr · 正文先说清目标 / 路径 / 通过标准
+    # 正文只存在于 PR 上：push 与 schedule 都没有这个事实，整份 job 跳过。
+    # 模板的说明在 HTML 注释里，所以原样提交的模板在这里是红的。
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # 写成文件再传 --body-file：正文为空时表达式可能干脆不设 PR_BODY，
+      # 那会走成「配置错」退 2，而不是「空正文该红」退 1。
+      - name: 校验正文三段
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "${PR_BODY:-}" > /tmp/pr-body.md
+          cargo run -q -p assay-gates -- check-pr-body --selftest
+          cargo run -q -p assay-gates -- check-pr-body --body-file /tmp/pr-body.md
 
   docs:
     name: docs · Markdown lint
@@ -893,10 +928,12 @@ jobs:
       # ③ ROADMAP / PLAN / HANDOFF 集体停在 latest=v0.2.7（当时 latest 早是 v0.2.12）。
       # 散文式教训挡不住第三次，所以把「当前版本」钉到 .release-please-version。
       # 先跑 --selftest：证明这条规则真的会红，而不是写完就没人验的空壳。
+      # 迁自 scripts/check-doc-facts.sh：三段判定原是三段内联 python3 heredoc，
+      # 对账法与退出码契约见 docs/PYTHON_PORT_PLAN_ZH.md。
       - name: 文档易变事实（写死的当前版本）
         run: |
-          bash scripts/check-doc-facts.sh --selftest
-          bash scripts/check-doc-facts.sh
+          cargo run -q -p assay-gates -- check-doc-facts --selftest
+          cargo run -q -p assay-gates -- check-doc-facts
 
       # 不变量写在 AGENTS.md 里只是声明。这条门禁逐条对齐
       # 「不变量 → 凭据 → 在不在 just check 的闸门里」，并拦住「新增一条不变量
@@ -921,7 +958,9 @@ jobs:
       # 漏一处不是「数字旧了」，是「读者怀疑全部」。真源当场算（web/data.json、
       # TopProofs.lean、Justfile 的 gates、crates/**.rs），脚本里不写死真值。
       # 先跑 --selftest：改错数 / 删锚点 / 空理由 / 破等式都要红，缺产物单独报环境。
+      # 迁自 scripts/check-headline.py（D146），走 cargo run 而不是 just check-headline：
+      # CI 这一串步骤逐条列命令，为的是红了能一眼看出是哪道。
       - name: 文档头条数（对齐当前产物）
         run: |
-          python3 scripts/check-headline.py --selftest
-          python3 scripts/check-headline.py
+          cargo run -q -p assay-gates -- check-headline --selftest
+          cargo run -q -p assay-gates -- check-headline

@@ -83,6 +83,19 @@ pub(crate) fn py_splitlines_keepends(text: &str) -> Vec<&str> {
     out
 }
 
+/// `str.lstrip()`：只按 `is_py_space` 判空白，只剥左侧。
+///
+/// `check-style` 的 `strip_code` 用它认围栏行（`raw.lstrip().startswith("```")`）。
+/// 用 `trim_start()` 会差那四个 C0 分隔符：行首是 `\x1c` 的围栏在 Python 里仍是围栏，
+/// 在这里会被当成正文——代码块里的裸数字于是被判成千分位缺失，凭空报红。
+pub(crate) fn py_lstrip(s: &str) -> &str {
+    let start = s
+        .char_indices()
+        .find(|(_, c)| !is_py_space(*c))
+        .map_or(s.len(), |(i, _)| i);
+    &s[start..]
+}
+
 /// `str.strip()` / `str.rstrip()`：只按 `is_py_space` 判空白。
 pub(crate) fn py_strip(s: &str) -> &str {
     let start = s
@@ -170,6 +183,59 @@ pub(crate) fn py_read_text_lossy(path: &std::path::Path) -> std::io::Result<Stri
     Ok(normalize_newlines(
         String::from_utf8_lossy(&raw).into_owned(),
     ))
+}
+
+/// 换行位置表：`\n` 的下标升序排好，`line_col` / `index_of` 就是一次二分。
+///
+/// 为什么要有它：按「每条命中都从串首重数 `\n`」的写法，命中数与文本长度相乘——一份
+/// 200 KB、4000 处命中的文档要 6 秒（实测，见 D145），而门禁没有超时，`just check`
+/// 只会一直等。把「哪几行」建成表是唯一不换判据的修法：口径仍是「行号只数 `\n`」，
+/// 只是数一次。
+///
+/// 住在这一层而不是各模块一份：`check-style` 的 `--fix` 按列号改写文档，
+/// `check-headline` 按行号报「哪个数写错了」，两者对同一份 Markdown 必须给出同一套
+/// （行, 列），否则一处改了列、另一处报了行，读者对不上。
+pub(crate) struct Newlines {
+    at: Vec<usize>,
+}
+
+impl Newlines {
+    pub(crate) fn of(chs: &[char]) -> Self {
+        Self {
+            at: chs
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c == '\n')
+                .map(|(i, _)| i)
+                .collect(),
+        }
+    }
+
+    /// 整串下标 → （行, 列）。行号只数 `\n`——这正是 `re.M` 眼里的那套口径。
+    ///
+    /// 与 [`Self::index_of`] 互逆。
+    pub(crate) fn line_col(&self, index: usize) -> (usize, usize) {
+        let before = self.at.partition_point(|p| *p < index);
+        let col = match before {
+            0 => index + 1,
+            _ => index - self.at[before - 1],
+        };
+        (before + 1, col)
+    }
+
+    /// （行, 列）→ 整串下标。列从 1 开始，行也从 1 开始。
+    pub(crate) fn index_of(&self, line: usize, col: usize) -> usize {
+        let start = if line <= 1 {
+            0
+        } else {
+            self.at
+                .get(line - 2)
+                .copied()
+                .expect("行号来自 count(\\n)，一定能找到")
+                + 1
+        };
+        start + col - 1
+    }
 }
 
 /// str 模式里 `\d` 的**可用子集**：只认 ASCII `0-9`。
@@ -268,6 +334,21 @@ mod tests {
         // 不是换行的控制字符保持原样（splitlines 认 `\f` 当行边界，read_text 不改它）。
         assert_eq!(normalize_newlines("a\u{c}b".to_string()), "a\u{c}b");
         assert_eq!(normalize_newlines("纯 LF".to_string()), "纯 LF");
+    }
+
+    #[test]
+    fn newline_table_round_trips_line_and_column() {
+        let chs: Vec<char> = "ab\ncd\n\ne".chars().collect();
+        let nl = Newlines::of(&chs);
+        // 下标 0 → 第 1 行第 1 列；下标 3（'c'）→ 第 2 行第 1 列；下标 7（'e'）→ 第 4 行第 1 列。
+        assert_eq!(nl.line_col(0), (1, 1));
+        assert_eq!(nl.line_col(3), (2, 1));
+        assert_eq!(nl.line_col(4), (2, 2));
+        assert_eq!(nl.line_col(7), (4, 1));
+        for i in 0..chs.len() {
+            let (line, col) = nl.line_col(i);
+            assert_eq!(nl.index_of(line, col), i);
+        }
     }
 
     #[test]

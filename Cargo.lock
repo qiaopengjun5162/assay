@@ -137,7 +137,9 @@ dependencies = [
 name = "assay-gates"
 version = "0.2.29"
 dependencies = [
+ "flate2",
  "sha2",
+ "tar",
  "unicode-general-category",
 ]
 

@@ -238,7 +238,8 @@ kind = "auto"
 # 与 strip_noise 刻意不同（那份保长度、一份删注释）；抄第二份会让测试块豁免范围分叉。
 # toml_min 的写入路径也只一份：表头段与点号键段汇到同一个 insert_path，
 # 写成两条路径就会出现「`[a]` 里的 `b.c` 落在根表」这种静默读不到的边。
-# is_word / skip_ws / match_token 同样只一份：它们定的是「什么算词字符」这个判据
+# skip_ws / match_token 同样只一份；「什么算词字符」原先也在这里（`strip::is_word`），
+# 2026-12-12 由 D148 并进 `links::py_is_word`（python 口径）并登记在下面的 unique 里。
 # （决定 `\bmod tests` 抓不抓得到 `amod tests`），arch 与 proxy 原本各写一份，
 # 分叉时两侧不会互相报错，只会给出两个答案。
 # find_seq / skip_spaces 是同一族里的另两条：python 的 find / 切片下标按码点，Rust 的 &str 按
@@ -246,12 +247,28 @@ kind = "auto"
 # unique——boundary.rs 与 proxy.rs 各有一条同名但**带下标参数**的本地件，那是另一件事。
 # pyscan 是批次 3 新加的那一层：文档门禁全靠「Python 眼里的行 / 空白 / 换行」三个语义，
 # 而 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（`\r` 留在行尾、
-# `\x1c-\x1f` 不算空白）。每个模块自己补一份，五道文档门禁就会对同一份 Markdown 给出
+# `\x1c-\x1f` 不算空白）。每个模块自己补一份，六道文档门禁就会对同一份 Markdown 给出
 # 不同的「这一行是第几行」，而它们比的是结论集合，看不出这种分叉。
+# style.rs 是这一层最重的一道：它同时要 `is_py_space`（围栏行的 lstrip）、`py_splitlines`
+# （豁免行号）与 `py_splitlines_keepends`（等长剥离），三个语义缺一个，结论集合就换一个。
+# 它另有一个**刻意与 pyscan 不同名**的 `is_nd`：python 的 `\d` 认整个 Nd 类，
+# pyscan 那份按 D133 收窄成 ASCII（后果只会更红），而 check-style 收窄会让全角数字
+# 从红变绿——是假绿方向。两份语义各占一个名字并各登记一次，同名才会有人 import 错。
 # json_min 是同一族的第六层（D139）：gates 里现存的 TOML 读法是 toml_min，而提交材料的引用
 # 指向 .json 产物。为了「不引 serde_json」这条边界（依赖表 13 个 crate 没动），JSON 只能手写一份。
 # 手写就必须钉住「只有一份」：`f"{v:g}"`、千分位、平局取偶这三条打印是**判据本体**，
 # 抄第二份会让同一份产物在两道门禁里打出两个数，而它们各自都能全绿。
+# rxmin 是这一族的第七层（D146）：check-headline 的 120 条锚点全靠正则，而 crates/gates 的
+# 直接依赖只有 sha2 与 unicode-general-category——不引 regex crate 就得手写一个子集。
+# 子集比「随便拿一个正则库」危险的地方在于边界：多认一种写法会静默多抓一处，
+# 少认一种会静默漏一处，两边都不会报错。所以它不支持的写法一律**编译失败**（退 2），
+# 不做「尽量匹配」；而预筛三件套（literal_prefix / first_atom / find_sub）决定「哪些起点
+# 值得起一次匹配机」，抄第二份就会出现两道门禁对同一份文档给出不同的命中集合。
+# headline 的 collect_rs / count_lines 同理：`.rs` 的发现口径与「python 数行」的口径
+# 各只允许一份，headline 的 loc / files / tests 三个头条数全建立在这两条上。
+# json_dump 是 json_min 的反方向（D147）：那边只解析不打印，而 `--record` 要把包的事实
+# 写回 docs/ARTIFACT_FACTS.json。写的是「人读 + 机器比」的文件，缩进 / 键序 / 非 ASCII
+# 是否转义任一项分叉，下一次 `check-doc-facts` 就把自己的记录判成被手改。
 gates = [
   "test",
   "check-arch",
@@ -261,6 +278,11 @@ gates = [
   "check-terms",
   "check-links",
   "check-claims",
+  "check-style",
+  "check-headline",
+  "check-doc-facts",
+  "check-help-docs",
+  "check-audit-sources",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -278,7 +300,33 @@ witness = [
   "crates/gates/src/claims.rs::the_cli_selftest_passes",
   "crates/gates/src/claims.rs::expected_text_three_print_paths",
   "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
+  "crates/gates/src/docfacts.rs::record_dump_matches_python_shape",
+  "crates/gates/src/docfacts.rs::gap_is_lazy_and_picks_the_shortest_tail",
+  "crates/gates/src/docfacts.rs::pack_list_is_byte_sorted",
   "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
+  # check-style 的 14 组样本与真实树零命中各钉一条：前者证明四条规则还会红，
+  # 后者证明搬完没有把真树判红（「搬完更绿」最常见的形态是判据没跑起来）。
+  "crates/gates/src/style.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/style.rs::the_real_docs_are_clean",
+  # check-headline 同样两条各钉一条：自测证明五类反例还会红，真树那条证明搬完没有
+  # 把 18 份对外文档判红。rxmin 那条钉的是预筛改动本身（跳过零宽断言后不能漏命中）。
+  "crates/gates/src/headline.rs::the_cli_selftest_passes",
+  "crates/gates/src/headline.rs::the_real_tree_is_clean",
+  "crates/gates/src/rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions",
+  # check-help-docs 的 13 组样本与九条模式的编译各钉一条：前者证明四类破法还会红，后者证明
+  # 模式没被改成「尽量匹配」——少认一种写法会在运行时才退 2，那种红看起来像「assay 没构建出来」。
+  "crates/gates/src/helpdocs.rs::the_cli_selftest_passes",
+  "crates/gates/src/helpdocs.rs::every_pattern_compiles",
+  # check-audit-sources 的 8 组样本与真树基线各钉一条：前者证明七类破坏还会红，
+  # 后者把「几条 / 多少字节 / digest 前 16 位」钉进单测——搬迁最常见的假绿是「判据根本没
+  # 跑起来」，只断言退 0 看不出来。URL 字符类是判据本体（少一个排除字符就会多吞一段
+  # 中文），它自己钉一条。理由见 D149。
+  "crates/gates/src/auditsrc.rs::the_cli_selftest_passes",
+  "crates/gates/src/auditsrc.rs::real_tree_baseline_is_the_measured_one",
+  "crates/gates/src/auditsrc.rs::url_pattern_matches_python_set",
+  # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
+  # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
+  "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
 ]
@@ -287,7 +335,6 @@ unique = [
   "fn strip_noise(",
   "fn sanitize_rust(",
   "fn insert_path(",
-  "fn is_word(",
   "fn skip_ws(",
   "fn match_token(",
   "fn find_seq(",
@@ -297,6 +344,9 @@ unique = [
   "fn py_strip(",
   "fn py_split(",
   "fn is_py_digit(",
+  # check-style 要的是整个 Nd 类（见上面 is_nd 那段）：它与 pyscan 那份收窄版
+  # 语义相反，所以各占一个名字、各登记一次。
+  "fn is_nd(",
   "fn normalize_newlines(",
   # JSON 的读法与三条打印各只允许一份（理由见上面 json_min 那段注释）。
   # 签名里带上返回类型是刻意的：`fn parse(` 在 toml_min 里也有，只钉函数名会当场误报。
@@ -305,4 +355,38 @@ unique = [
   "fn group_thousands(",
   "fn fixed_half_even(",
   "fn percent_g(",
+  # 正则子集的预筛三件套与两处口径（理由见上面 rxmin 那段）。
+  "fn literal_prefix(",
+  "fn first_atom(",
+  "fn find_sub(",
+  "fn escape_literal(",
+  # `\w` 判据整 crate 只允许一份：rxmin 的 `\w`/`\b`、style 的词边界、boundary 的 `\b` 后置
+  # 三处共用 links 里那一个（boundary 那份原先用 char::is_alphanumeric()，多认一批码点）。
+  "fn py_is_word(",
+  # repr 是「门禁判错时会说什么」的一部分，原先在 gates 里有四份（style / gate-doc / proxy /
+  # 新搬进来的 audit-sources）：简单那份遇 `\n` 会打出真换行，对账脚本看到的就是两行；
+  # 少了同源的 is_py_printable，不可打印字符走不到 `\x` 分支。D149 并成 links 一份。
+  "fn py_repr(",
+  "fn py_repr_list(",
+  "fn is_py_printable(",
+  "fn collect_rs(",
+  "fn count_lines(",
+  # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。
+  "fn json_dump(",
 ]
+
+[[invariant]]
+id = 18
+title = "上游平台只由存证侧与代理访问"
+kind = "auto"
+# 规则 5 住进已有的 check-arch，不新增配方：新增一道门禁要改六处接线，而这条边界与
+# 「前端独立性」是同一族问题（都是「谁不许碰谁」），拆成两道只会让两边各守一半。
+gates = ["check-arch"]
+witness = [
+  "crates/gates/src/arch.rs::check_no_upstream",
+  "crates/gates/src/arch.rs::real_repo_never_reaches_upstream_from_web_or_ci",
+  "proxy/src/index.js",
+]
+# 域名表只允许一份：抄第二份（哪怕只是「文档里再列一遍」）不会报错，只会让两处各自
+# 漂移——上游换域名时改了一处，另一处继续拿旧域名扫，扫不到就等于没守。
+unique = ["const UPSTREAM_HOSTS"]

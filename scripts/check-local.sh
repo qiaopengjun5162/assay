@@ -27,13 +27,13 @@ ALLOW=(
   check-doc-facts check-decisions-selftest check-decisions check-invariants
   check-arch check-web-layers check-web-platform check-unsafe test check-doctest-selftest check-doctest
   verify-evidence verify-reports verify-bundle
-  task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources check-style-selftest check-style
+  task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources-selftest check-audit-sources check-style-selftest check-style
   check-help-docs-selftest check-help-docs clean-out-selftest
   check-readme-selftest check-readme
   check-cli-json-selftest check-cli-json check-terms-selftest check-terms
   check-claims-selftest check-claims
   check-headline-selftest check-headline
-  merge-guard-selftest check-main-selftest check-pr-target
+  merge-guard-selftest check-main-selftest check-pr-target check-pr-body
 )
 
 # 不进的，以及为什么。理由必须能当场验证，不写「以后再说」。

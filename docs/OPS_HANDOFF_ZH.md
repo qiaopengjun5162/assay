@@ -314,9 +314,12 @@ shasum -a 256 -c MANIFEST.sha256 | grep -c ": OK$"   # 应为 72
 恢复后还能跑与二进制无关的门禁（在克隆出来的 `work/` 里）：
 
 ```bash
-python3 scripts/task-graph.py --check      # 实测 0.1s
-bash scripts/check-doc-facts.sh            # 实测 0.3s
+python3 scripts/task-graph.py --check          # 实测 0.1s
+cargo run -q -p assay-gates -- check-doc-facts # 实测 1.7s
 ```
+
+后一条要装 Rust：判定已从 `scripts/check-doc-facts.sh` 迁进 `crates/gates/src/docfacts.rs`。
+没有工具链的机器上，「恢复成功」只靠上面第三步的 `shasum -c`；这一条是额外机核。
 
 ### 11.4 「恢复成功」的判据（别用「文件都在」当判据）
 

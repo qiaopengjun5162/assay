@@ -30,7 +30,7 @@
 
 ## 已验证证据（可复核）
 
-- `just check` 全绿：fmt（Rust + TOML）、clippy、测试（nextest）、`cargo deny check`、`typos`、`check-proofs` PASS。
+- `just check` 全绿：fmt（Rust + TOML）、clippy、测试（nextest）、`cargo deny check`、`typos`、`check-proofs` PASS（含公理足迹审计）。
 - `just clippy-wasm` 全绿。
 - 口径对齐：用冻结 `items.jsonl` 重算 `summary.json`，标量与 2,500 个部门全等。
 - 证明对齐：498 个可证数据集的 SHA-256 与顺序与改动前一致，`lean` PASS，10,767 条 / 45.6 秒。
@@ -227,6 +227,19 @@
   注入八个错实现 **8/8 有牙**，其中「平局改成上行」**只有单测抓得住**——真树值全是整数、样本里也没有
   真平局，而 python 侧同样取偶，改错方向时基准两侧一起绿；那条单测因此是判据唯一的守门人，不是冗余。
   取舍、四处「不许顺手写对」与被否方案见 D139。
+- 批次 3 第七子批（2026-12-13）：文档易变事实门禁 `check-doc-facts.sh`（752 行 shell，判定全在四段
+  内联 `python3 - <<'PY'` 里）搬进 `docfacts.rs`（2,192 行）。gates 现 **21,080 行 / 21 文件 /
+  196 条单测 / 十五个子命令**；**门禁条数仍 63**——recipe 名不变、CI 覆盖也不变（selftest + check 两步
+  在 shell 时代就在 docs job 里，与 D139 那批「第一次进 CI」相反）。批次 2–3 以来**第一次给 gates
+  加直接依赖**：`tar` + `flate2`（`Cargo.lock` 零新增包条目；代价实测 `cargo tree` 唯一 crate 11 → 22、debug +1.63 s、
+  release +202,720 字节）。四类对账逐字：真实树**两种形态**（无包 / 有 880 KB 真包）stdout+stderr+退出码
+  全等、变异树 31 例其中 30 例全等、`--selftest` 17 行输出（15 条 ✓）全等、`--record` 写出的 JSON `cmp` 字节一致；
+  唯一差异是非法 JSON 那句解析文案（两侧同退 2，同 D139 的立场）。**真实树上第一段零命中**
+  （`ver 命中 0 处`）：那次「防复发」把文档里写死的版本号全改成了「怎么查」，于是第一类事实今天没有
+  东西可判——那一段的对齐证据只能来自变异树与自测，而移植期间自己写反的 `try_fold` 参数顺序也正是被
+  自测第 ⑥ 例抓住的。正则宿主复用第六子批刚落地的 `rxmin`（D146）：初版自带的 201 行逐字符匹配器
+  全删，换宿主后四类对账全部复跑、逐项同一，顺带修掉一处「`\d` 只认 ASCII」的收窄即假绿。取舍、
+  四处「不许顺手写对」与被否方案见 D147。
 - 发版链修洞（2026-12-11）：0.2.29 的发版 PR #419 被 CI 的 `cargo +1.88.0 check --locked` 退 101
   拦下——`Cargo.lock` 里 `assay-judge` / `assay-gates` 还停在 0.2.28。根因不在 CI，在三份手写名单：
   `.release-please-config.json` 的 jsonpath 只登记四个包，`scripts/check-release-pr.sh` 又抄了同一份，
@@ -242,6 +255,87 @@
   本地取证用 `cargo metadata --locked`（rc=101，秒级）与 `cargo metadata --offline`（重算后
   diff 恰好那两行）——`--locked` 判整个 workspace，`-p` 里没 `assay-gates` 也照样红，所以「收窄 `-p`」
   不是出路。刻意**不**再加主干侧对齐门禁，理由与重开条件写在事故记录里。见 D140 与 `docs/bugfix/014`。
+- 发版链第二环修洞（2026-12-12）：0.2.29 合完发版 PR #419 / #420 并同步 main 之后，**远端没有
+  draft 也没有 tag**——release-please run 152 两个 attempt 都停在 `create-a-release` 的 403；人工
+  补上 draft 并点火，`release.yml` 的 release job 又连两个 attempt 红在 `update-a-release`，
+  `verify` 与五个 `build` 全绿、只有资产挂不上 release。两次撞的是**同一条 GitHub REST 规则**：
+  target 提交相对**默认分支**改了 `.github/workflows/` 下的文件，令牌就必须被授权改 workflow，
+  而 `GITHUB_TOKEN` 拿不到该授权——所以给 job 加 `workflows: write` 也无效（文档明说），也不是
+  `permissions:` 写错（日志里 `Contents: write` 是真的，同一个 token 建 commit / 建 ref / 开 PR
+  全成功）。本次命中是因为 #420 改 `ci.yml` 落在发版提交 `70001b03` 之后；对照组 v0.2.28 的发版
+  提交之后第一笔改 workflow 的提交晚了一整天，同一个 job 同一个 token 就是绿的。修的是判据与
+  一步补救，不改机制：`RELEASE_CHECKLIST.md` 新增 2.2 节（同步 main 后第一步 `gh release list`，
+  并用 `git diff --name-only <发版提交> origin/<默认分支> -- .github/workflows/` 提前判命中），
+  红在 `update-a-release` 时先 `gh release edit --target <默认分支 tip>` 再 `gh run rerun --failed`，
+  让资产仍由 CI 传。0.2.29 据此发完：attempt 3 全绿，10 资产齐、五份 `.sha256` 哈希全对、
+  macos-arm64 二进制实跑 `verify-evidence` / `verify-reports` 各 500 份一致、`--source news:` 4 条
+  0 命中；代价是 `target_commitish` 记成 `2c09b072` 而非发版提交（tag 仍在 `70001b03`）。取证时
+  又撤掉两条自己写错的前提：历史 release 正文呈 git-cliff 风格是 `release.yml` 用
+  `git-cliff --latest` **覆写**正文所致，推不出「draft 是人手写的」；而 v0.2.26 / 27 / 28 三个
+  draft 的 `created_at` 早于任何打了「Creating N releases」的 run 这件事**仍未解释**——
+  「release-please 会自动建出 draft」至今没有被证据支持过。**没配 `RELEASE_PAT`**：一个带
+  `workflow` scope 的 PAT 能一次消掉两类 403，但凭据进不进仓库是人的决定，重开条件写在 D141。
+  见 D141 与 `docs/bugfix/015`。
+- 批次 3 第五子批（2026-12-12）：中文写作门禁 `check-style.py`（376 行）搬进 `style.rs`（1,130 行）。
+  gates 现 **15,739 行 / 18 文件 / 157 条单测 / 十三个子命令**，工作区单测 **1,774**；
+  **门禁条数不变**——两条 recipe 在 python 时代就在 `gates` 清单里，但实测 CI 此前 `grep -c style` = **0**，
+  这道门禁第一次进 CI。**零新增依赖**（`cargo tree` 仍 13 个 crate）。它是批次 3 里语义最密的一份：
+  一条命中同时依赖列号口径（码点不是字节）、字符类别（`\d` 认整个 Nd 类，收窄即假绿）、
+  两套「行」的定义（报错数 `\n`、豁免用 `splitlines()`，含 `\f` 的文档里豁免不掉）与剥离时的填充字符
+  （空格 filler 会凭空造出 R4）。四层对账 0 项差异：真实树 42 份 0 处、变异树 15 份 74 处
+  （报告 75 行 / `--list` 16 行 / `--fix` 20 行逐字同，且 `--fix` 后两棵树逐字节相同）、
+  `--selftest` 14 组、空树只比退出码形状。**本批抓到一处二次复杂度**：`line_col` 每条命中从串首重数
+  `\n`，200 KB / 4,000 处命中 debug 实测 6.41 s，而门禁无超时；改成换行表加二分后 1.24 s，口径不变。
+  不变量 17 当场红过一次：`is_py_digit` 在 `pyscan.rs` 与 `style.rs` 撞名，两份语义相反，改名 `is_nd`
+  并各登记一次。取舍与被否方案见 D145。
+- 批次 3 第六子批（2026-12-12）：头条数门禁 `check-headline.py`（844 行）搬进 `headline.rs`（1,944 行）
+  加正则子集 `rxmin.rs`（1,170 行）。gates 现 **18,884 行 / 20 文件 / 180 条单测 / 十四个子命令**，
+  工作区单测 **1,797**；**门禁条数不变**——两条 recipe 在 python 时代就在 `gates` 清单里。
+  **零新增依赖**（直接依赖仍是 `sha2` 与 `unicode-general-category`）。它是第一道判据落在**正则**上的
+  门禁：锚点、通用单位词、旧值表与口径等式四层，为它手写 `rxmin.rs` 子集——不认的写法一律编译失败
+  （退 2），不做「尽量匹配」。四层对账 0 项差异：真实树默认 / `--list` / `--facts` / `--selftest`
+  四种模式的 stdout 与 stderr 逐字同，变异树两棵逐字同，形状差三棵逐字同；另两棵只差环境错误文案，
+  记为刻意差异。**本批抓到一处性能回退**：旧值表那 360 趟全文档扫描因为模式以零宽断言开头而没有预筛，
+  debug 真树 6.3 s；预筛跳过零宽断言后回到 1.9 s，release 0.36 s（原 python 0.28 s），结论集合不变。
+  取舍、两处刻意差异与被否方案见 D146。
+- 批次 3 第八子批（2026-12-12）：帮助与文档一致性门禁 `check-help-docs.py`（577 行）搬进
+  `helpdocs.rs`（1,043 行）。gates 现 **22,266 行 / 22 文件 / 207 条单测 / 十六个子命令**，
+  工作区单测 **1,825**；**门禁条数不变**——两条 recipe 在 python 时代就在 `gates` 清单里。
+  **零新增依赖**（直接依赖仍是 `sha2` 与 `unicode-general-category`）。它是第一道要**起产品二进制**
+  取 `--help` 的门禁（真实树真跑 30 次子进程，没有二进制时退化为 `cargo run -q -p assay`），
+  也是第一道判据同时落在**正则与词字符属性**上的门禁：九条模式原样搬进 `rxmin`，为此补了
+  `\w` `\b` 与正向前瞻——不认的写法仍一律编译失败（退 2）。四层对账 0 项差异：真实树 / 变异树 /
+  形状差 / `--selftest` 共 11 棵用例，两侧 stdout、stderr 与退出码逐字同。
+  **本批抓到一处口径分叉**：`\w` 该是类别 L\* ∪ N\* ∪ `{_}`，而 `char::is_alphanumeric()`
+  比它多认 14,343 个码点（如 U+0345 与 U+208F），crate 里原先有四份判据（`rxmin` / `style` /
+  `boundary` / `strip`），其中两份用的正是后者——并成 `links::py_is_word` 一份后取前者，
+  五道门禁的真实树与自测输出逐字不变。性能实测：真树 python 0.17–0.27 s、release 0.10–0.12 s，
+  `--selftest` 0.05 s → 不到 0.01 s。取舍、五处刻意不同与三处照搬不修见 D148。
+- 批次 3 第九子批（2026-12-13）：政策来源凭据门禁 `check-audit-sources.py`（339 行）
+  搬进 `auditsrc.rs`（1,096 行）。gates 现 **23,368 行 / 23 文件 / 218 条单测 / 十七个子命令**，
+  工作区单测 **1,836**；`just check` 从 63 条变 **64 条**——`--selftest` 此前只在 CI 跑，本批把它
+  拉进 `gates` 清单。**零新增依赖**（直接依赖仍是 `sha2` 与 `unicode-general-category`）：JSON 走
+  `json_min`、URL 抽取走 `rxmin` 的 PLAIN 模式、换行与空白走 `pyscan`。它是批次 3 里唯一一道判据
+  同时落在**JSON 语义、目录遍历与 Python `repr` 打印**上的门禁，顺带把 crate 里**四份** `repr`
+  并成 `links::py_repr` 一份（`invariants.toml` 的 `unique` 钉住）。四层对账 30 棵用例：真实树与
+  `--selftest` 逐字同，**25 棵变异树 25 / 25 逐字节同**（23 红 2 绿），5 棵形状差同退码而文案
+  更可读，`bad-json` 只差解析器话术。**本批纠一处注释谎报**：原 docstring 写「2 = 文件读不到 /
+  schema 不认」，实测两条都走 errs 退 1——本实现照实测而不是照注释。另有一处 `Path::file_name()`
+  对 `a/../b` 断掉回退链的坑，真树全绿也能踩到，抓它的是一条单测。取舍、五件必须照搬与被否方案
+  见 D149。
+- 批次 3 第十子批（2026-12-13，批次 3 至此收口）：规则规格对账门禁 `check-rule-parity.py`（235 行）
+  搬进 `ruleparity.rs`（945 行 / 12 条单测）。gates 现 **24,320 行 / 24 文件 / 230 条单测 / 十八个子命令**，
+  工作区单测 **1,848**；`just check` 仍是 **64 道**——`--selftest` 走配方参数转发而不新增配方，
+  覆盖登记表与 `gates` 清单因此不动。**零新增依赖**：三段子进程走 `std::process`，临时目录用 crate 里
+  那个 `TempDir`，Python 文本语义走 `pyscan`。它是唯一一道**起别的语言工具链取真相**的门禁，也因此是
+  唯一不能靠「喂一份表进去」对账的一道——seam 是 PATH 前置的假 `lake`，生产代码没开 `--table` 入口。
+  26 例对账（分五组）：真实树与 `--selftest` 逐字同（实测 14–32 秒 / 8.6 秒），17 张形状差表里 `ok` 与 `crlf` 判过、
+  其余按五条判据各自点名，3 例工具链结局与 2 例环境缺失退码相同。
+  **本批抓到两处「看着像对齐」**：python 的 `subprocess.run(text=True)` 连子进程输出也做 universal
+  newlines，Rust 的 lossy 解码不做，症状是「stderr 字节数相同（1,077）、行数 41 vs 23」，只看退出码
+  两侧都是 1；以及比对脚本里一条 sed 在 BSD 下语法就错、`norm` 两侧都输出空流，于是「26 例全对」
+  是一次空比对——补上负向验证（改一行必须报 DIFF）之后才算比过。它不在 `docs/PYTHON_PORT_PLAN_ZH.md` 的任何
+  一行里（与 D149 那份同一个盲区），补登与取证方式写进排期表。取舍、四处活指针与被否方案见 D150。
 
 ## 阻塞项
 

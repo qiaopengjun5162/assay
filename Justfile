@@ -64,14 +64,17 @@ check-safe-id:
     ./scripts/check-safe-id.sh --selftest
     ./scripts/check-safe-id.sh
 
-# 文档写死的「当前版本」必须等于 .release-please-version（先自测证明规则会红）
+# 文档里的三类易变事实必须等于产物：当前版本（.release-please-version）、快照
+# 日期（web/data.json）、产物计数（dist 包 + docs/ARTIFACT_FACTS.json）。先跑
+# --selftest：证明这条规则真的会红，而不是写完就没人验的空壳。
+# 迁自 scripts/check-doc-facts.sh（三段判定原本各是一段内联 python3 heredoc）。
 check-doc-facts:
-    ./scripts/check-doc-facts.sh --selftest
-    ./scripts/check-doc-facts.sh
+    cargo run -q -p assay-gates -- check-doc-facts --selftest
+    cargo run -q -p assay-gates -- check-doc-facts
 
 # 出包后把包的事实记进 docs/ARTIFACT_FACTS.json（文档里的「N 个文件 / M 条证据」以它为准）
 record-facts:
-    ./scripts/check-doc-facts.sh --record
+    cargo run -q -p assay-gates -- check-doc-facts --record
 
 # 决策索引：开头那张表必须与正文逐条一致（新增/改动决策后先跑这个重写表）
 decisions-index:
@@ -173,7 +176,9 @@ web-budget:
 web-budget-selftest:
     ./scripts/web-budget.sh --selftest
 
-# 证明门禁：拒绝 sorry，内核必须 PASS
+# 证明门禁：拒绝 sorry/admit/native_decide，内核必须 PASS，且公理足迹只能在
+# propext / Classical.choice / Quot.sound 之内——退出码 0 只说明内核认了，
+# 不说明信任基没被扩张（native_decide 与自定义 axiom 都拿得到 0，见 D142）
 proofs file="fixtures/expected.lean":
     cargo run --release -q -p assay -- check-proofs {{file}}
 
@@ -280,7 +285,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target check-pr-body test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources-selftest check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -302,9 +307,13 @@ check-local *ARGS:
 
 # 规则规格与实现的穷举对账：`lean/FiresSpec.lean` 是规则的独立描述，
 # `checks::fires_core` 是实现，两侧在 640 组输入 × 10 条规则上逐条比。
-# 门禁自带 --selftest（改结论 / 抽规则 / 空表三种都必须红）。
-check-rule-parity:
-    python3 scripts/check-rule-parity.py
+# 门禁自带 --selftest（改结论 / 抽规则 / 空表 / 翻阈值边界，四种破坏都必须红），
+# 所以 `--selftest` 走参数转发而不是另开一道配方：CI 的 lean job 跑的就是同一条命令。
+# 迁自 scripts/check-rule-parity.py：形状校验的五条判据顺序、`<空>` 分支、
+# `\x1c` 与 `\r` 的两套行口径、子进程输出的 universal newlines 都是判据本体，
+# 26 例对账（真实树含 --selftest / 17 张形状差表 / 工具链结局 / 环境缺失 / 用法面）与两处刻意差异见 D150。
+check-rule-parity *ARGS:
+    cargo run -q -p assay-gates -- check-rule-parity {{ARGS}}
 
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
 # 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。
@@ -328,15 +337,17 @@ check-claims-selftest:
 
 # 头条数机核：README / 亮点页 / 边界表 / 三张 SVG 里那些「现在有多少」的数，
 # 必须等于当前产物的实测值。真源当场算（web/data.json、TopProofs.lean、Justfile
-# 的 gates、crates/**.rs……），脚本里不写死任何真值。口径见脚本顶部注释。
+# 的 gates、crates/**.rs……），脚本里不写死任何真值。口径见判据本体顶部注释。
 # 与 check-claims 的分工：那份管「提交材料每个数字有没有出处」，这份管
 # 「对外文档的数字有没有跟上当前批次」——后者是换批次与并进代码 PR 后必漏的那类。
+# 迁自 scripts/check-headline.py；正则子集（rxmin）、四层对账与两处刻意差异见 D146，
+# 判据本体在 crates/gates/src/headline.rs。
 check-headline:
-    python3 scripts/check-headline.py
+    cargo run -q -p assay-gates -- check-headline
 
 # 负向自测：改错数会红、删整句锚点会红、空理由不放行、等式破坏会红、缺产物报环境。
 check-headline-selftest:
-    python3 scripts/check-headline.py --selftest
+    cargo run -q -p assay-gates -- check-headline --selftest
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。
@@ -426,27 +437,37 @@ check-links-selftest:
 # 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。
 # 不联网（只核已落盘的东西自洽），所以能进 gates；抓取要联网，由
 # `python3 scripts/fetch-audit-sources.py` 负责，不进门禁。
+# 迁自 scripts/check-audit-sources.py：URL 字符类、报错文案与错误顺序都是判据本体，
+# 四层对账（真树 / 25 棵变异树 / --selftest / 5 棵形状差）与「docstring 谎报退出码 2」见 D149。
 check-audit-sources:
-    python3 scripts/check-audit-sources.py
+    cargo run -q -p assay-gates -- check-audit-sources
 
-# 中文写作的三条字面规则（千分位 / 单位空格 / 全半角标点），见 docs/WRITING_STYLE_ZH.md。
-# 先自测（三条抓得住、代码与 ID 不误伤），再扫全仓 40 份文档。
+# 自测：8 组样本（干净 + 七类破坏），两侧文案逐字对上原 python 实测，不碰真产物。
+check-audit-sources-selftest:
+    cargo run -q -p assay-gates -- check-audit-sources --selftest
+
+# 中文写作的四条字面规则（千分位 / 单位空格 / 全半角标点 / 字间空格），见 docs/WRITING_STYLE_ZH.md。
+# 迁自 scripts/check-style.py：`\d` 认整个 Nd 类、列号按码点、豁免行号用 splitlines 口径
+# 这三处与 Rust 直觉相反，手写匹配器与对账法见 D145。
+# 先自测（14 组样本：四条抓得住、代码与 ID 不误伤），再扫全仓文档。
 check-style-selftest:
-    python3 scripts/check-style.py --selftest
+    cargo run -q -p assay-gates -- check-style --selftest
 
 check-style:
-    python3 scripts/check-style.py
+    cargo run -q -p assay-gates -- check-style
 
 # 文档里让人敲的选项/子命令，CLI 里必须真的有，而且得属于那条子命令。
 # 反方向只有「子命令没人提」判红（just 配方算覆盖）；选项级只提示不计错。
 # 只统计「这一行确实在调 assay」的选项——cargo/git 的参数不算 CLI 漂移。
+# 迁自 scripts/check-help-docs.py：九条模式原样搬进 rxmin（为此补了 `\w` `\b` 与正向前瞻），
+# 四层对账（真实树 / 变异树 / 形状差 / 自测）与三处 `\w` 判据的合并见 D148。
 check-help-docs:
-    python3 scripts/check-help-docs.py
+    cargo run -q -p assay-gates -- check-help-docs
 
 # 负向自测：四类破法（幽灵选项 / 幽灵子命令 / 选项错位 / 命令没人提）都会红。
 # 在假帮助与假文档上跑，不编译、不依赖二进制，亚秒级。
 check-help-docs-selftest:
-    python3 scripts/check-help-docs.py --selftest
+    cargo run -q -p assay-gates -- check-help-docs --selftest
 
 # 中间跑批目录清理：默认只打印清单，--yes 才真删，--keep 点名保留正式产物。
 # 用法：just clean-out --keep out-hzdata-20261204
@@ -472,6 +493,13 @@ check-unsafe:
 check-pr-target:
     ./scripts/check-pr-target.sh --selftest
     ./scripts/check-pr-target.sh
+
+# PR 正文必须先说清「目标 / 路径 / 通过标准」：模板的说明在 HTML 注释里，原样提交会红。
+# 本地没有正文这个事实，实跑只查模板（缺段就红）；判定逻辑由 --selftest 的 16 组样本提供，
+# 真跑在 CI 的 pr-body job 里——正文只在 GitHub 上，本地永远拿不到。
+check-pr-body:
+    cargo run -q -p assay-gates -- check-pr-body --selftest
+    cargo run -q -p assay-gates -- check-pr-body
 
 # 合并前置：CI 没全绿就不许合。`gh pr merge` 只看冲突面、不看 checks，
 # 于是「带着红合入」在单人仓库里是默认行为（#281 就是这样把 check-terms 的红

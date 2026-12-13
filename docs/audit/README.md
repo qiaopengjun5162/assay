@@ -189,8 +189,8 @@ just audit-weekly      # 全量体检 + 漂移判定（只预览，不写基线�
 1. 把 URL 加进 `registry.json` 的 `fetch`；不该抓的加一条 `exempt` 并写清理由（理由有
    长度下限，「不需要」三个字能豁免任何东西）；
 2. `python3 scripts/fetch-audit-sources.py` 抓取并写清单；
-3. `python3 scripts/check-audit-sources.py` 核三方一致——它在 `just check` 里，
-   **漏登记一个来源不会有任何报错**，笔记照常写、别的门禁照常绿，只有这道门看得见。
+3. `just check-audit-sources` 核三方一致（实现在 `crates/gates/src/auditsrc.rs`，见 D149）——
+   它在 `just check` 里，**漏登记一个来源不会有任何报错**，笔记照常写、别的门禁照常绿，只有这道门看得见。
 
 门禁**不联网**（只核已落盘的东西自洽），所以能进 `just check`；抓取要联网，不进门禁。
 它**不核**笔记引用的原句是否逐字出现在快照里：笔记是转述（实测「建成100个以上」原文

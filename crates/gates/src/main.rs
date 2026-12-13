@@ -13,17 +13,25 @@
 //! 这里不放判定口径：字段分类、阈值、榜单选择仍只有 `crates/core` 一份实现。
 
 mod arch;
+mod auditsrc;
 mod boundary;
 mod claims;
 mod css;
 mod decisions;
+mod docfacts;
 mod gatedoc;
+mod headline;
+mod helpdocs;
 mod json_min;
 mod layers;
 mod links;
+mod prbody;
 mod proxy;
 mod pyscan;
+mod ruleparity;
+mod rxmin;
 mod strip;
+mod style;
 mod sw;
 mod terms;
 mod toml_min;
@@ -48,15 +56,37 @@ const USAGE: &str = "\
   assay-gates check-terms [--root <仓库根>] [--list] [--selftest] [--facts]
   assay-gates check-links [--root <仓库根>] [--selftest] [--facts]
   assay-gates check-claims [--root <仓库根>] [--list] [--selftest] [--facts]
+  assay-gates check-pr-body [--root <仓库根>] [--body <正文>] [--body-file <路径>] [--selftest]
+  assay-gates check-style [--root <仓库根>] [--list] [--fix] [--selftest] [--facts]
+  assay-gates check-headline [--root <仓库根>] [--list] [--selftest] [--facts]
+  assay-gates check-doc-facts [--root <仓库根>] [--selftest] [--record] [--facts]
+  assay-gates check-help-docs [--root <仓库根>] [--verbose] [--selftest]
+  assay-gates check-audit-sources [--root <仓库根>] [--selftest]
+  assay-gates check-rule-parity [--root <仓库根>] [--selftest]
 
 前两个是 trunk 的 post_build 钩子（`crates/web/Trunk.toml`），不带参数即可：
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-后九个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
-判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），五道扫文档
+后十六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
+判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），七道扫文档
 （decisions 核索引表，gate-doc 核 5a 的门禁全表，terms 扫用户可见文案里的禁用词，
-links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代）。不带参数时以 cwd 为仓库根。
+links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代，
+headline 核对外文档里的头条数是否等于当前产物的实测，
+doc-facts 核文档里的「当前版本 / 快照日期 / 产物计数」是不是等于权威值），一道核 PR 正文
+（pr-body：目标 / 路径 / 通过标准三段，缺段或空段就红；本地没有正文这个事实时只查模板），
+一道核中文写作的四条数字/标点规则（style：千分位 / 单位空格 / 半角标点 / 字间空格；
+`--fix` 就地改写无歧义的部分，`--list` 只打文件:行），
+一道核帮助文本与文档的一致性（help-docs：文档教的选项 / 子命令在 CLI 里不存在即红，选项存在
+但不属于那条子命令也红，CLI 有子命令而文档与 just 配方都没提也红；起 `assay --help` 子进程
+读事实，`--verbose` 把「CLI 有但文档未提」的选项列全），
+一道核政策调研凭据的三方一致（audit-sources：`docs/audit/sources/` 的清单 ↔ 磁盘快照 ↔
+笔记引用；清单有磁盘没有 / 磁盘有清单没有 / 快照被改 / 清单被手改 / 笔记引了没登记 / 豁免理由
+太短 / 登记了没抓，七类不合并成 `verify-bundle` 是因为那边是发布产物、这边是调研凭据），
+一道核规则规格与实现的穷举对账（rule-parity：起 `lake build` 与 `lake env lean --run Parity.lean`
+现算对照表，校验形状后交给 `cargo test --test rule_parity`；对照表不入库也不给注入口，
+缺 lake / cargo 退 2 而不是退 1——没装齐不等于对不上）。
+不带参数时以 cwd 为仓库根。
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
 各规则观测量），给「换语言而结论不变」这件事一个比退出码更强的对账面。
 
@@ -86,6 +116,13 @@ fn run(argv: &[String]) -> u8 {
         "check-terms" => terms::cli(&argv[2..]),
         "check-links" => links::cli(&argv[2..]),
         "check-claims" => claims::cli(&argv[2..]),
+        "check-pr-body" => prbody::cli(&argv[2..]),
+        "check-style" => style::cli(&argv[2..]),
+        "check-headline" => headline::cli(&argv[2..]),
+        "check-doc-facts" => docfacts::cli(&argv[2..]),
+        "check-help-docs" => helpdocs::cli(&argv[2..]),
+        "check-audit-sources" => auditsrc::cli(&argv[2..]),
+        "check-rule-parity" => ruleparity::cli(&argv[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0

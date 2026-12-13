@@ -150,16 +150,30 @@ pub(crate) fn rel_to(path: &Path, dir: &Path) -> String {
     }
 }
 
-/// 取前 16 位十六进制：`--facts` 表里用它代表「剥离后的内容」，
-/// 全量哈希没必要进表，16 位够把任何一次真实改动暴露出来。
-pub(crate) fn sha16(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(text.as_bytes());
-    let mut out = String::with_capacity(32);
-    for b in &digest[..8] {
+/// 摘要字节 → 小写十六进制：`hashlib.sha256(...).hexdigest()` 的后半截。
+///
+/// 住在这里而不是 `sw.rs`（它原先的家）：`check-audit-sources` 要的是**全量** hexdigest（与
+/// 清单里存的 sha256 逐字比），`sw.rs` 要的是前 12 位，`sha16` 要的是前 16 位——三个长度
+/// 同一个编码。各自写一份时，有人会顺手用大写 `{b:02X}`，而哈希字符串比的是字面。
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
         out.push_str(&format!("{b:02x}"));
     }
     out
+}
+
+/// 一次性 sha256 全量十六进制（`sha256_hex(b"hello")` == python 的
+/// `hashlib.sha256(b"hello").hexdigest()`）。边读边 `update` 的走 `hex(&finalize())`。
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(data))
+}
+
+/// 取前 16 位十六进制：`--facts` 表里用它代表「剥离后的内容」，
+/// 全量哈希没必要进表，16 位够把任何一次真实改动暴露出来。
+pub(crate) fn sha16(text: &str) -> String {
+    sha256_hex(text.as_bytes())[..16].to_string()
 }
 
 // ── 手写扫描的最小件 ─────────────────────────────────────────────────────
@@ -168,11 +182,11 @@ pub(crate) fn sha16(text: &str) -> String {
 // 「什么算词字符」就是一个判据：它决定 `\bmod tests` 抓不抓得到 `amod tests`。
 // 这种判据写两份就会分叉（D30 / D58 的同一个形状），所以整个 crate 只有下面这一族。
 
-/// 词字符。python 的 `\b` / `\w` 对 `str` 按 Unicode 判，所以这里用 `is_alphanumeric()`
-/// 而不是 `is_ascii_alphanumeric()`——换成 ASCII 版会让中文注释紧邻的 token 被判成有边界。
-pub(crate) fn is_word(c: char) -> bool {
-    c == '_' || c.is_alphanumeric()
-}
+// 「什么算词字符」原先就写在这一行（`c == '_' || c.is_alphanumeric()`），现在整 crate 只有
+// `links::py_is_word` 一处：那一份按码点类别判并补了 crate 16.0 → 基准 17.0 的版本差覆盖段，
+// 而 `char::is_alphanumeric()` 比 python 的 `\w` 多认 14,343 个码点（`U+0345` 这类
+// Other_Alphabetic 组合标记、`U+208F` 这类符号），多认即多一次假红。arch / proxy / terms
+// 三处直接调它，见 D148。
 
 /// `\s*`：跳掉零个或多个空白（含换行），返回之后的下标。
 pub(crate) fn skip_ws(code: &[char], mut i: usize) -> usize {

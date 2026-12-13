@@ -95,13 +95,30 @@ pub enum Verdict {
     NoLean(String),
 }
 
+/// 一次 `lean` 运行的完整结果：裁决 + 标准输出。
+///
+/// stdout 要单独留着，因为 `#print axioms` 的报告打在那里——内核认不认看退出码，
+/// 信任基有没有扩张只能读这份文字。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub verdict: Verdict,
+    pub stdout: String,
+}
+
 /// 跑内核的唯一出口。
 ///
 /// 抽成 trait 不是为了换实现，是为了让**门禁的判定**能在没装 lean 的机器上被测：
 /// `check-proofs` 的目录模式要判「哪一片红 / 缺片 / 合并入口一致」，这些规则若只能
 /// 在装了 elan 的 CI 里跑，本地就一条都验不了。
 pub trait LeanRunner {
+    /// 跑 `lean <path>`：常规校验，诊断里带真实文件名。
     fn check(&self, path: &std::path::Path) -> Verdict;
+
+    /// 把 `source` 当模块从标准输入喂给内核，交回裁决与 stdout。
+    ///
+    /// 审计走这条路而不是「写临时文件再跑」：临时文件落进产物目录会变成孤儿
+    /// （`verify-bundle` 会红），放系统临时目录又要管清理。`--stdin` 什么都不落。
+    fn run_source(&self, source: &str) -> Run;
 }
 
 /// 真的起一次 `lean` 子进程。
@@ -111,13 +128,148 @@ impl LeanRunner for RealLean {
     fn check(&self, path: &std::path::Path) -> Verdict {
         match lean_command().arg(path).output() {
             Ok(o) if o.status.success() => Verdict::Pass,
-            Ok(o) => {
-                let mut msg = String::from_utf8_lossy(&o.stdout).to_string();
-                msg.push_str(&String::from_utf8_lossy(&o.stderr));
-                Verdict::Kernel(msg)
-            }
+            Ok(o) => Verdict::Kernel(join_output(&o)),
             Err(e) => Verdict::NoLean(e.to_string()),
         }
+    }
+
+    fn run_source(&self, source: &str) -> Run {
+        use std::io::Write;
+        let spawned = lean_command()
+            .arg("--stdin")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
+            Ok(c) => c,
+            Err(e) => {
+                return Run {
+                    verdict: Verdict::NoLean(e.to_string()),
+                    stdout: String::new(),
+                }
+            }
+        };
+        // 子进程可能在我们写完之前就退出（语法错），写失败不算门禁红：
+        // 裁决照样看退出码与 stdout。
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(source.as_bytes());
+        }
+        match child.wait_with_output() {
+            Ok(o) if o.status.success() => Run {
+                verdict: Verdict::Pass,
+                stdout: String::from_utf8_lossy(&o.stdout).to_string(),
+            },
+            Ok(o) => Run {
+                verdict: Verdict::Kernel(join_output(&o)),
+                stdout: String::from_utf8_lossy(&o.stdout).to_string(),
+            },
+            Err(e) => Run {
+                verdict: Verdict::NoLean(e.to_string()),
+                stdout: String::new(),
+            },
+        }
+    }
+}
+
+/// 诊断正文：`lean` 的 stdout + stderr（`--stdin` 时诊断也在 stdout）。
+fn join_output(o: &std::process::Output) -> String {
+    let mut msg = String::from_utf8_lossy(&o.stdout).to_string();
+    msg.push_str(&String::from_utf8_lossy(&o.stderr));
+    msg
+}
+
+/// 允许出现在公理足迹里的名字。
+///
+/// 这三条是 Lean 标准库里不引入新信任的公理：命题外延、经典选择、商类型。
+/// 其余一律拒——`Lean.ofReduceBool` / `Lean.trustCompiler`（`native_decide` 的产物）
+/// 把判定外包给了编译器与原生代码，`sorryAx` 是没证完，自定义 `axiom` 是自己造的前提。
+/// 它们都能让 `lean` 的退出码是 0（实测：含 `native_decide` 的证明退出码 0）。
+pub const PERMITTED_AXIOMS: [&str; 3] = ["propext", "Classical.choice", "Quot.sound"];
+
+/// 逐条审计的定理数上限。
+///
+/// 实测：合并入口 `web/TopProofs.lean` 有 10767 条定理，追加同样多的 `#print axioms` 会让
+/// lean 以 `Stack overflow detected. Aborting.` 退出（退出码 134，中止前只写出 9715 行报告）。
+/// 所以门禁只审计「跑内核的那一次」——单文件与每个分片（实测一份 23 条的分片 0.25s → 1.7s）；
+/// 合并入口在目录模式里本来就不跑内核，靠 `proof::shards_cover_merged` 逐条比对传递。
+pub const AXIOM_AUDIT_MAX_THEOREMS: usize = 256;
+
+/// 追加到模块末尾的审计命令：每条定理问内核一次。
+pub fn axiom_audit_appendix(names: &[String]) -> String {
+    let mut out = String::new();
+    for n in names {
+        out.push_str("#print axioms ");
+        out.push_str(n);
+        out.push('\n');
+    }
+    out
+}
+
+/// 公理审计的裁决。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AxiomAudit {
+    /// 每条定理都问到了，公理全在允许清单里。
+    Clean { theorems: usize },
+    /// 越界或读不出的条目，一行一条。
+    Violations(Vec<String>),
+}
+
+/// 从内核的标准输出里读出每条定理的公理足迹并判。
+///
+/// 认两种行（v4.27.0 实测）：
+/// `'t' does not depend on any axioms`
+/// `'t' depends on axioms: [propext, Classical.choice]`
+///
+/// **读不到就是红**：输出格式变了、或定理名认错，都表现为「没读到某条定理」，
+/// 这时判绿等于把没审过的证明当审过了。
+pub fn audit_axioms(stdout: &str, names: &[String]) -> AxiomAudit {
+    let mut reported: Vec<(&str, Vec<String>)> = Vec::new();
+    for line in stdout.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix('\'') else {
+            continue;
+        };
+        // 按 `'` + 空格切名字，不按第一个 `'`：实测定理名带撇号时内核输出
+        // `'foo'' does not depend on any axioms`，按第一个 `'` 切会得到名字 `foo`、
+        // 尾巴 `' does not…` 对不上，判成「读不到足迹」——方向安全，但是假红。
+        // 标识符不含空格，所以 `' ` 只可能出现在名字与尾巴之间。
+        let Some((name, tail)) = rest.split_once("' ") else {
+            continue;
+        };
+        let tail = tail.trim();
+        if tail == "does not depend on any axioms" {
+            reported.push((name, Vec::new()));
+        } else if let Some(list) = tail.strip_prefix("depends on axioms: [") {
+            let list = list.strip_suffix(']').unwrap_or(list);
+            let axioms = list
+                .split(',')
+                .map(|a| a.trim().to_string())
+                .filter(|a| !a.is_empty())
+                .collect();
+            reported.push((name, axioms));
+        }
+    }
+
+    let mut violations = Vec::new();
+    for n in names {
+        match reported.iter().find(|(name, _)| name == n) {
+            None => violations.push(format!("{n}：内核没报出它的公理足迹（读不到就是没审过）")),
+            Some((_, axioms)) => {
+                for a in axioms {
+                    if !PERMITTED_AXIOMS.contains(&a.as_str()) {
+                        violations.push(format!("{n} 依赖 {a}，不在允许清单里"));
+                    }
+                }
+            }
+        }
+    }
+    if violations.is_empty() {
+        AxiomAudit::Clean {
+            theorems: names.len(),
+        }
+    } else {
+        AxiomAudit::Violations(violations)
     }
 }
 
@@ -183,5 +335,90 @@ mod tests {
     #[test]
     fn missing_env_falls_back_to_pin() {
         assert_eq!(toolchain_override(None), Some(locked_toolchain()));
+    }
+
+    #[test]
+    fn appendix_asks_the_kernel_once_per_theorem() {
+        let names = vec!["empty_0_0".to_string(), "empty_0_1".to_string()];
+        assert_eq!(
+            axiom_audit_appendix(&names),
+            "#print axioms empty_0_0\n#print axioms empty_0_1\n"
+        );
+    }
+
+    #[test]
+    fn audit_reads_both_report_shapes() {
+        let names = vec!["t_clean".to_string(), "t_propext".to_string()];
+        let out = concat!(
+            "'t_clean' does not depend on any axioms\n",
+            "'t_propext' depends on axioms: [propext, Classical.choice]\n"
+        );
+        assert_eq!(audit_axioms(out, &names), AxiomAudit::Clean { theorems: 2 });
+    }
+
+    #[test]
+    fn audit_refuses_an_axiom_outside_the_list() {
+        let names = vec!["t_native".to_string()];
+        let out = "'t_native' depends on axioms: [Lean.ofReduceBool, Lean.trustCompiler]\n";
+        match audit_axioms(out, &names) {
+            AxiomAudit::Violations(v) => {
+                assert_eq!(v.len(), 2, "两条越界公理各报一条：{v:?}");
+                assert!(
+                    v[0].contains("Lean.ofReduceBool"),
+                    "要点名是哪条公理：{v:?}"
+                );
+            }
+            other => panic!("越界公理必须红：{other:?}"),
+        }
+    }
+
+    #[test]
+    fn audit_refuses_a_theorem_it_never_read() {
+        let names = vec!["t_a".to_string(), "t_b".to_string()];
+        let out = "'t_a' does not depend on any axioms\n";
+        match audit_axioms(out, &names) {
+            AxiomAudit::Violations(v) => {
+                assert_eq!(v.len(), 1);
+                assert!(v[0].contains("t_b"), "要点名是哪条没读到：{v:?}");
+            }
+            other => panic!("读不到就是没审过，必须红：{other:?}"),
+        }
+    }
+
+    #[test]
+    fn audit_reads_a_name_that_ends_with_an_apostrophe() {
+        // 实测：定理名带撇号时内核输出 `'foo'' does not depend on any axioms`。
+        // 按第一个 `'` 切会得到名字 `foo`、尾巴对不上，判成「读不到足迹」。
+        let names = vec!["foo'".to_string()];
+        let out = "'foo'' does not depend on any axioms\n";
+        assert_eq!(audit_axioms(out, &names), AxiomAudit::Clean { theorems: 1 });
+    }
+
+    #[test]
+    fn an_apostrophe_name_outside_the_list_still_goes_red() {
+        let names = vec!["foo'".to_string()];
+        let out = "'foo'' depends on axioms: [Lean.ofReduceBool]\n";
+        match audit_axioms(out, &names) {
+            AxiomAudit::Violations(v) => {
+                assert_eq!(v.len(), 1, "撇号名也要点名越界公理：{v:?}");
+                assert!(
+                    v[0].contains("Lean.ofReduceBool"),
+                    "必须是因为越界公理而红，不是「读不到」：{v:?}"
+                );
+                assert!(v[0].contains("foo'"), "名字不能被切丢：{v:?}");
+            }
+            other => panic!("撇号名的越界公理必须红：{other:?}"),
+        }
+    }
+
+    #[test]
+    fn audit_ignores_unrelated_stdout_lines() {
+        let names = vec!["t".to_string()];
+        let out = concat!(
+            "<stdin>:2:28: error: something\n",
+            "'t' depends on axioms: [propext]\n",
+            "some other info line\n"
+        );
+        assert_eq!(audit_axioms(out, &names), AxiomAudit::Clean { theorems: 1 });
     }
 }

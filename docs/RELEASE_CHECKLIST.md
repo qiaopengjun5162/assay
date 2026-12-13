@@ -263,11 +263,98 @@ diff /tmp/sec.md /tmp/draft.md
 gh release edit v$VER --draft --notes-file /tmp/sec.md
 ```
 
+### 2.2 draft 不一定建得出来：先量「target 与默认分支之间的 workflow 差异」
+
+上一节的前提是「draft 已经在那儿了」。**这个前提会整条失效**：0.2.29 的 release-please
+run 152（id `48847975735`）两个 attempt 都停在
+
+```text
+release-please failed: Resource not accessible by integration -
+https://docs.github.com/rest/releases/releases#create-a-release
+```
+
+远端于是既没有 tag 也没有 draft，`release.yml` 没有点火对象，发版一步都走不动。第一步仍然
+是量，别信「机制应该已经建好了」：
+
+```bash
+gh release list --limit 3        # 期望第一行是 vX.Y.Z 且带 Draft
+```
+
+不在，**别去改 `permissions:`**——日志里 `Contents: write` 是实打实给到的，同一个 token 建
+commit、建 ref、开 PR 全成功。命中的是 GitHub REST 文档写在 *Create a release* 与
+*Update a release* 两节、字面几乎相同的那条 note：
+
+> If the commit identified by `target_commitish` … adds or modifies any file under
+> `.github/workflows/` **relative to the repository's default branch**, the authenticating
+> token must be authorized to modify workflows. … **The `GITHUB_TOKEN` available to GitHub
+> Actions cannot be authorized for this.**
+
+翻成操作语言：**发版提交与默认分支 tip 之间只要落过改 `.github/workflows/**` 的提交，
+`GITHUB_TOKEN` 建 release 和改 release 都必红，给 job 加 `workflows: write` 也没用**（文档
+明说这个 token 拿不到该授权）。命中与否一条命令可判，输出非空即命中：
+
+```bash
+DEF="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+git diff --name-only "$REL" "origin/$DEF" -- .github/workflows/
+```
+
+0.2.29 命中的是 `.github/workflows/ci.yml`（#420 在发版提交之后合进主干）。对照组 v0.2.28：
+它的发版提交 `f311f72d`（12-09 02:47Z）之后第一笔改 workflow 的主干提交是 12-10 的
+`ca894455`，所以 12-09 05:27Z `release.yml` 用同一个 token 改同一条 release 是绿的。
+**窗口纪律因此不是风格偏好，而是一条能提前判定的前置条件。**
+
+三条出路，按代价排序：
+
+1. **让窗口干净**（零配置，首选）：合发版 PR → 立刻同步 main → 确认 draft → 点火，
+   中间不合改 workflow 的 PR。
+2. **把 target 挪到 workflow 无差异的提交，再让 CI 自己传**（draft 已在、`release.yml` 的
+   release job 红在 `update-a-release` 时用这条）：
+
+   ```bash
+   gh release edit vX.Y.Z --target "$(git rev-parse origin/$DEF)"  # tag 不动，只改 target
+   gh run rerun <release run id> --failed                          # 这次 Contents: write 就够
+   ```
+
+   0.2.29 实测：`--target 2c09b072` 之后第三个 attempt 全绿，10 个资产由 CI 上传
+   （`scripts/verify-release.sh v0.2.29` 五项全过）。**代价是 `target_commitish` 不再等于
+   发版提交**——tag 仍打在发版提交上、产物也按 tag checkout 构建，但读 release 元数据的人
+   会看到另一个 SHA，所以这条要在发版记录里写明，不许悄悄用。
+3. **人工建 draft**（连 draft 都没有时），`REL` 取主干上那笔发版提交：
+
+   ```bash
+   VER=x.y.z
+   REL="$(gh pr view <发版PR号> --json mergeCommit --jq .mergeCommit.oid)"
+   sec() { awk -v v="## [$VER]" 'index($0,v)==1{f=1} f && NR>1 && /^## \[/ && index($0,v)!=1{exit} f'; }
+   git show "$REL:CHANGELOG.md" | sec > /tmp/sec.md
+   gh release create v$VER --target "$REL" --draft --title v$VER --notes-file /tmp/sec.md
+   ```
+
+   建完点火之后**必须紧跟出路 2 的两步**：建 draft 用的是 PAT（能被授权改 workflow，所以建
+   得出来），但 `release.yml` 里跑的是 `GITHUB_TOKEN`，`update-a-release` 撞的还是 2.2 那条
+   规则——0.2.29 第一、二个 attempt 正是这样红的，结果是一个 0 资产的发布。
+
+结构性修法（本次没做，因为它要人往仓库里放凭据）：`release-please.yml` 与 `release.yml`
+都写着 `secrets.RELEASE_PAT || secrets.GITHUB_TOKEN`，配一个带 `workflow` scope 的 PAT 进
+仓库 secrets，上面两类 403 一起消失，窗口纪律也不用再人工守。当晚 `gh secret list` 为空，
+「凭据进不进仓库」是人的决定，不是 agent 的。
+
+顺带一条被 0.2.29 改写的认识：**线上正文不是 draft 那份**。`release.yml` 在传资产前会用
+git-cliff 的 `--latest` 覆写正文（实测：draft 正文首行是 `## [0.2.29]` 带一条 compare 链接与
+日期 `(2026-12-11)`，发布后变成 `## [0.2.29] - 2026-12-11` + 中文小标题）。所以 2.1 的逐字 diff
+判的是 **draft 阶段**，历史几个 release 线上正文呈 git-cliff 风格也是这一步造成的，不能拿它
+当「draft 是手写的」的证据。人工建的 draft 正文是自己写进去的，2.1 对它不再是独立验证，
+独立判据往后挪到 §4（10 个资产）与 `scripts/verify-release.sh`（拿发布出去的字节重算）。
+draft 阶段仍不该有 tag（tag 在 `--draft=false` 那一刻才落），§3 的 `git ls-remote --tags` 判据不变。
+
 ## 3. 点火（关键，容易漏）
 
 `release.yml` 只认 `release: published` 与 `workflow_dispatch` 两个触发源（D118）。
 tag 自己不会点火：release-please 用 `GITHUB_TOKEN` 建 tag，GitHub 规定这类事件
-不再触发其它 workflow。所以发版 PR 合并后，点火动作只有一个——**把草稿发布出去**：
+不再触发其它 workflow。走 2.2 的人工建法时 tag 由 PAT 在发布那一刻建，同样只出一轮
+`event=release`——`release.yml` 不听 tag push（D118），0.2.29 实测唯一一轮 run
+`48951119839`。但人工建的 draft **不会自己变绿**：`release.yml` 的 release job 改同一条
+release 时撞的是 2.2 那条规则，必须紧跟 `gh release edit --target` + `gh run rerun --failed`
+（0.2.29 的前两个 attempt 就是红在 `update-a-release` 上）。所以发版 PR 合并后，点火动作只有一个——**把草稿发布出去**：
 
 ```bash
 gh release list --limit 3                     # 确认 vX.Y.Z 以 Draft 出现

@@ -75,7 +75,7 @@ just coverage     # 两组行覆盖率地板：core+cli 74% / 全量含 api 72%�
 假设要移除 `--evidence`（已被 `--prove` 覆盖）：
 
 1. **v0.3.0**：`--evidence` 仍然接受，但一进命令就打印上面那段三句警告；
-   `scripts/check-help-docs.py` 的文档里把它标成「已弃用，v0.4.0 移除」。
+   `just check-help-docs` 扫的文档里把它标成「已弃用，v0.4.0 移除」。
 2. **v0.3.x**：每发一版都把警告里的版本号改对（不写死「下个版本」，写具体版本）。
 3. **v0.4.0**：移除参数。此时传 `--evidence` 得到的是
    `错误：--evidence 已在 v0.4.0 移除，改用 --prove。见 CHANGELOG v0.4.0`——
@@ -84,7 +84,7 @@ just coverage     # 两组行覆盖率地板：core+cli 74% / 全量含 api 72%�
    `BREAKING CHANGE: --evidence 已于 v0.3.0 起弃用，v0.4.0 移除。`
 
 这条流程检查不了「有没有做对」，但能检查「有没有这三件事」：
-`scripts/check-help-docs.py` 会拦住「文档让人敲一个 CLI 里不存在的选项」，
+`just check-help-docs` 会拦住「文档让人敲一个 CLI 里不存在的选项」，
 另一半（弃用告警是否写了替代方案）只能靠 review 时对着上面三句看。
 
 ## 不得破坏的不变量

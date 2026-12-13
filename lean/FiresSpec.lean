@@ -6,7 +6,8 @@
 现有证明（`TopProofs.lean`）证的是「这批数据满足/不满足阈值」——数据是前提，
 规则是给定的。如果 `fires_core` 自己把 `>=` 写成 `>`，定理照样全过，
 因为定理和实现用的是同一份代码。规格是「规则应该是什么」的独立描述，
-与 `crates/core/src/checks.rs` 的实现逐组合对账（`scripts/check-rule-parity.py`）：
+与 `crates/core/src/checks.rs` 的实现逐组合对账（`just check-rule-parity`，本体在
+`crates/gates/src/ruleparity.rs`）：
 
 - 规格（本文件）：只写 Bool 语义，不引用任何 Rust 代码，改动理由只能是「规则该这样」；
 - 实现（Rust）：从 `Dataset` 取事实的薄壳 + `fires_core`；

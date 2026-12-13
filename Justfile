@@ -285,7 +285,7 @@ news-gate *ARGS:
 
 # 门禁清单：**顺序就是执行顺序**，且清单只有这一份——`scripts/gate-negative.sh`
 # 与 `scripts/check-invariants.sh` 都读这里，别在别处再抄一遍。
-gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target check-pr-body test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
+gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-marker check-safe-id check-doc-facts check-decisions-selftest check-decisions check-invariants check-arch check-web-layers check-web-platform check-unsafe check-pr-target check-pr-body test web-coverage web-budget check-doctest-selftest check-doctest check-rule-parity deny verify-evidence verify-reports verify-bundle og-check proofs gate-negative task-graph task-graph-web check-proxy-parity check-gate-doc check-links-selftest check-links check-audit-sources-selftest check-audit-sources check-style-selftest check-style check-help-docs-selftest check-help-docs clean-out-selftest check-readme-selftest check-readme check-cli-json-selftest check-cli-json merge-guard-selftest check-main-selftest check-terms-selftest check-terms check-claims-selftest check-claims check-headline-selftest check-headline verify-package-selftest offline-selftest wasm-offline-selftest verify-ui verify-ui-keys ui-geom ui-theme ui-zoom ui-print"
 
 # 本地完整检查（提交前跑这个）。逐项打印耗时与预算，超预算点名但不判红——
 # 慢不等于错，可是「慢到没人愿意跑」是真实的失败模式，所以要每次都看得见。
@@ -307,9 +307,13 @@ check-local *ARGS:
 
 # 规则规格与实现的穷举对账：`lean/FiresSpec.lean` 是规则的独立描述，
 # `checks::fires_core` 是实现，两侧在 640 组输入 × 10 条规则上逐条比。
-# 门禁自带 --selftest（改结论 / 抽规则 / 空表三种都必须红）。
-check-rule-parity:
-    python3 scripts/check-rule-parity.py
+# 门禁自带 --selftest（改结论 / 抽规则 / 空表 / 翻阈值边界，四种破坏都必须红），
+# 所以 `--selftest` 走参数转发而不是另开一道配方：CI 的 lean job 跑的就是同一条命令。
+# 迁自 scripts/check-rule-parity.py：形状校验的五条判据顺序、`<空>` 分支、
+# `\x1c` 与 `\r` 的两套行口径、子进程输出的 universal newlines 都是判据本体，
+# 26 例对账（真实树含 --selftest / 17 张形状差表 / 工具链结局 / 环境缺失 / 用法面）与两处刻意差异见 D150。
+check-rule-parity *ARGS:
+    cargo run -q -p assay-gates -- check-rule-parity {{ARGS}}
 
 # 文档示例（doctest）：`cargo test` 不跑它们，`cargo test --doc` 跑 0 条也报 ok。
 # 所以这里既跑示例、又数条数并设下限——空集合上的「通过」是假绿。
@@ -433,8 +437,14 @@ check-links-selftest:
 # 政策调研笔记的凭据：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致。
 # 不联网（只核已落盘的东西自洽），所以能进 gates；抓取要联网，由
 # `python3 scripts/fetch-audit-sources.py` 负责，不进门禁。
+# 迁自 scripts/check-audit-sources.py：URL 字符类、报错文案与错误顺序都是判据本体，
+# 四层对账（真树 / 25 棵变异树 / --selftest / 5 棵形状差）与「docstring 谎报退出码 2」见 D149。
 check-audit-sources:
-    python3 scripts/check-audit-sources.py
+    cargo run -q -p assay-gates -- check-audit-sources
+
+# 自测：8 组样本（干净 + 七类破坏），两侧文案逐字对上原 python 实测，不碰真产物。
+check-audit-sources-selftest:
+    cargo run -q -p assay-gates -- check-audit-sources --selftest
 
 # 中文写作的四条字面规则（千分位 / 单位空格 / 全半角标点 / 字间空格），见 docs/WRITING_STYLE_ZH.md。
 # 迁自 scripts/check-style.py：`\d` 认整个 Nd 类、列号按码点、豁免行号用 splitlines 口径
@@ -449,13 +459,15 @@ check-style:
 # 文档里让人敲的选项/子命令，CLI 里必须真的有，而且得属于那条子命令。
 # 反方向只有「子命令没人提」判红（just 配方算覆盖）；选项级只提示不计错。
 # 只统计「这一行确实在调 assay」的选项——cargo/git 的参数不算 CLI 漂移。
+# 迁自 scripts/check-help-docs.py：九条模式原样搬进 rxmin（为此补了 `\w` `\b` 与正向前瞻），
+# 四层对账（真实树 / 变异树 / 形状差 / 自测）与三处 `\w` 判据的合并见 D148。
 check-help-docs:
-    python3 scripts/check-help-docs.py
+    cargo run -q -p assay-gates -- check-help-docs
 
 # 负向自测：四类破法（幽灵选项 / 幽灵子命令 / 选项错位 / 命令没人提）都会红。
 # 在假帮助与假文档上跑，不编译、不依赖二进制，亚秒级。
 check-help-docs-selftest:
-    python3 scripts/check-help-docs.py --selftest
+    cargo run -q -p assay-gates -- check-help-docs --selftest
 
 # 中间跑批目录清理：默认只打印清单，--yes 才真删，--keep 点名保留正式产物。
 # 用法：just clean-out --keep out-hzdata-20261204

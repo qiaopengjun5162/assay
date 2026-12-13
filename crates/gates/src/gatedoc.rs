@@ -27,6 +27,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::links::py_repr_list;
 use crate::pyscan::{
     is_line_end, is_line_start, is_py_digit, py_read_text, py_split, py_splitlines,
 };
@@ -42,27 +43,9 @@ const TITLE_TAIL: &str = " 项）";
 const COUNT_MARK: &str = "`just check` 是提交前唯一一条闸门，";
 const COUNT_TAIL: &str = " 项逐项计时";
 
-/// Python `repr(str)` 的一小截：单引号、只反斜杠和引号要转义、非 ASCII 原样输出。
-///
-/// 自测的失败文案里要打印「实际抓到了什么」，python 打的是列表 repr。看着像排版细节，但它是
-/// 「门禁判错时会说什么」的一部分——复刻它，是为了让 `--selftest` 在两侧**坏的时候也说一样的话**。
-fn py_repr(s: &str) -> String {
-    let mut out = String::from("'");
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\'' => out.push_str("\\'"),
-            _ => out.push(c),
-        }
-    }
-    out.push('\'');
-    out
-}
-
-fn py_list_repr(items: &[String]) -> String {
-    let inner: Vec<String> = items.iter().map(|s| py_repr(s)).collect();
-    format!("[{}]", inner.join(", "))
-}
+// Python `repr(str)` 与 `repr(list)` 已并到 `links.rs`（D149）：这一版原先自带的实现只转义
+// 反斜杠与单引号，遇到 `\n` 会打出真换行——而它打印的是「表里抓到的门禁名」，
+// 跳行就等于把一行报错拆成两行。三份合并后由 `invariants.toml` 的 unique 钉住只允许一处实现。
 
 /// `[ \t]`——注意不是 `\s`：Justfile 里那行不会以换行续，制表符以外的空白不算。
 fn is_gate_space(c: char) -> bool {
@@ -354,7 +337,7 @@ fn selftest() -> u8 {
             let head: Vec<String> = got.iter().take(2).cloned().collect();
             fails.push(format!(
                 "{label}：没抓到「{want}」，实际 {}",
-                py_list_repr(&head)
+                py_repr_list(&head)
             ));
         }
     };
@@ -362,7 +345,7 @@ fn selftest() -> u8 {
     let clean = check(&gates, good);
     if !clean.is_empty() {
         let head: Vec<String> = clean.iter().take(2).cloned().collect();
-        fails.push(format!("干净样本被误判：{}", py_list_repr(&head)));
+        fails.push(format!("干净样本被误判：{}", py_repr_list(&head)));
     }
 
     expect(
@@ -632,14 +615,5 @@ mod tests {
         let mut bad = arg.clone();
         bad.push("--selftes".to_string());
         assert_eq!(cli(&bad), 2, "开关拼错要报错，不能当没开");
-    }
-
-    #[test]
-    fn python_repr_keeps_the_failure_text_readable() {
-        assert_eq!(py_list_repr(&[]), "[]");
-        assert_eq!(
-            py_list_repr(&["a".into(), "b\\c".into()]),
-            "['a', 'b\\\\c']"
-        );
     }
 }

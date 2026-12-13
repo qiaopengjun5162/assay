@@ -5,7 +5,7 @@
 //! 这里只做一件事：读 Lean 求值出来的对照表，把每一行交给 Rust 实现重算，
 //! 不一致就打印反例。规格错、实现错、两边都错（但错得不一样），都会在这里现形。
 //!
-//! 由 `scripts/check-rule-parity.py` 驱动（先 `lake build`，再生成表，再跑本测试），
+//! 由 `just check-rule-parity`（`crates/gates/src/ruleparity.rs`）驱动（先 `lake build`，再生成表，再跑本测试），
 //! 所以默认 `#[ignore]`：没有表时跑它只会得到一条环境错误，那不是「通过」，
 //! 也不该混进 `just test` 的绿。
 
@@ -119,7 +119,7 @@ fn parse_row(line: &str, lineno: usize) -> (InputKey, Kind, bool) {
 }
 
 #[test]
-#[ignore = "由 scripts/check-rule-parity.py 驱动：需要 Lean 先生成对照表"]
+#[ignore = "由 just check-rule-parity 驱动：需要 Lean 先生成对照表"]
 fn lean_spec_matches_every_rust_verdict() {
     let path = std::env::var(TABLE_ENV).unwrap_or_else(|_| {
         panic!("没有设置 {TABLE_ENV}：这张表必须由 Lean 现算，不能入库也不能手写")

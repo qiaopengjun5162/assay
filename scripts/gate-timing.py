@@ -59,8 +59,18 @@ BUDGET_S: dict[str, int] = {
     # check-arch / check-web-layers / check-claims 共享同一个成品，谁先到谁付。
     "check-style-selftest": 10,
     "check-style": 10,
-    # 读 24 个快照（约 791 KB）并扫 27 份笔记里的 URL：实测亚秒级，给 10s 下限。
+    # 读 28 个快照（17 MB，SHA-256 逐份重算）并扫 31 份笔记里的 URL：二进制直跑 0.05s，
+    # 原 python 0.06s（两边都付在哈希上，本批不是提速批），自测造 8 棵临时树 0.02s。
+    # 预算记的是配方墙钟，含 `cargo run -q` 那层（实测 0.9–2.7s）；给 10s 下限——本轮第一次
+    # `cargo run` 要编 assay-gates（那一下与 check-arch / check-claims 共享同一个成品）。
+    # 原脚本 docstring 里写的是「24 个 / 791 KB / 27 份」，那是旧批次的数字，搬迁时重新实测过一遍。
+    "check-audit-sources-selftest": 10,
     "check-audit-sources": 10,
+    # 迁进 assay-gates 后同样走 cargo run：真树要起 30 次 `assay --help` 子进程（1 个顶层 +
+    # 29 个子命令），实测 release 0.10–0.12s，原 python 0.17–0.27s；自测在假帮助与假文档上跑，
+    # 纯内存，release 实测 < 0.01s，原 python 0.05s。给 10s 下限——真正可能超时的是本轮第一次
+    # `cargo run` 要编 assay-gates，以及没有 release 二进制时退化出的 `cargo run -q -p assay`
+    # （那一下要编整个 CLI；CI 的 docs job 里它与 check-policy / check-readme 共享同一个成品）。
     "check-help-docs-selftest": 10,
     "check-help-docs": 10,
     # 术语门禁：同样走 assay-gates，实测 0.3s / 0.7s（扫 111 个 .rs + 4 份文档）。
@@ -145,6 +155,9 @@ BUDGET_S: dict[str, int] = {
     "verify-bundle": 150,
     "proofs": 150,
     "gate-negative": 90,
+    # 预算被 `lake build` 主导（冷缓存要把 Lean 那棵树整编一遍），迁进 assay-gates 后这一下不变：
+    # 真树实测 14.3s（2026-12-13，`just check` 里的那次）、单独跑 31.8s（含 `cargo run` 那一下
+    # 编译与半冷缓存）、--selftest 8.6s；180 继续算的是冷缓存那一次。
     "check-rule-parity": 180,
     "deny": 210,
     "lint-docs": 60,

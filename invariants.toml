@@ -238,7 +238,8 @@ kind = "auto"
 # 与 strip_noise 刻意不同（那份保长度、一份删注释）；抄第二份会让测试块豁免范围分叉。
 # toml_min 的写入路径也只一份：表头段与点号键段汇到同一个 insert_path，
 # 写成两条路径就会出现「`[a]` 里的 `b.c` 落在根表」这种静默读不到的边。
-# is_word / skip_ws / match_token 同样只一份：它们定的是「什么算词字符」这个判据
+# skip_ws / match_token 同样只一份；「什么算词字符」原先也在这里（`strip::is_word`），
+# 2026-12-12 由 D148 并进 `links::py_is_word`（python 口径）并登记在下面的 unique 里。
 # （决定 `\bmod tests` 抓不抓得到 `amod tests`），arch 与 proxy 原本各写一份，
 # 分叉时两侧不会互相报错，只会给出两个答案。
 # find_seq / skip_spaces 是同一族里的另两条：python 的 find / 切片下标按码点，Rust 的 &str 按
@@ -280,6 +281,8 @@ gates = [
   "check-style",
   "check-headline",
   "check-doc-facts",
+  "check-help-docs",
+  "check-audit-sources",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -310,6 +313,20 @@ witness = [
   "crates/gates/src/headline.rs::the_cli_selftest_passes",
   "crates/gates/src/headline.rs::the_real_tree_is_clean",
   "crates/gates/src/rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions",
+  # check-help-docs 的 13 组样本与九条模式的编译各钉一条：前者证明四类破法还会红，后者证明
+  # 模式没被改成「尽量匹配」——少认一种写法会在运行时才退 2，那种红看起来像「assay 没构建出来」。
+  "crates/gates/src/helpdocs.rs::the_cli_selftest_passes",
+  "crates/gates/src/helpdocs.rs::every_pattern_compiles",
+  # check-audit-sources 的 8 组样本与真树基线各钉一条：前者证明七类破坏还会红，
+  # 后者把「几条 / 多少字节 / digest 前 16 位」钉进单测——搬迁最常见的假绿是「判据根本没
+  # 跑起来」，只断言退 0 看不出来。URL 字符类是判据本体（少一个排除字符就会多吞一段
+  # 中文），它自己钉一条。理由见 D149。
+  "crates/gates/src/auditsrc.rs::the_cli_selftest_passes",
+  "crates/gates/src/auditsrc.rs::real_tree_baseline_is_the_measured_one",
+  "crates/gates/src/auditsrc.rs::url_pattern_matches_python_set",
+  # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
+  # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
+  "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
 ]
@@ -318,7 +335,6 @@ unique = [
   "fn strip_noise(",
   "fn sanitize_rust(",
   "fn insert_path(",
-  "fn is_word(",
   "fn skip_ws(",
   "fn match_token(",
   "fn find_seq(",
@@ -344,6 +360,15 @@ unique = [
   "fn first_atom(",
   "fn find_sub(",
   "fn escape_literal(",
+  # `\w` 判据整 crate 只允许一份：rxmin 的 `\w`/`\b`、style 的词边界、boundary 的 `\b` 后置
+  # 三处共用 links 里那一个（boundary 那份原先用 char::is_alphanumeric()，多认一批码点）。
+  "fn py_is_word(",
+  # repr 是「门禁判错时会说什么」的一部分，原先在 gates 里有四份（style / gate-doc / proxy /
+  # 新搬进来的 audit-sources）：简单那份遇 `\n` 会打出真换行，对账脚本看到的就是两行；
+  # 少了同源的 is_py_printable，不可打印字符走不到 `\x` 分支。D149 并成 links 一份。
+  "fn py_repr(",
+  "fn py_repr_list(",
+  "fn is_py_printable(",
   "fn collect_rs(",
   "fn count_lines(",
   # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。

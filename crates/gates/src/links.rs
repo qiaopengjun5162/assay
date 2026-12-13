@@ -120,6 +120,79 @@ pub(crate) fn py_isalnum(c: char) -> bool {
     a.starts_with('L') || a.starts_with('N') || in_holes(&ALNUM_HOLES, c as u32)
 }
 
+/// python str 模式里的 `\w`：`isalnum() or '_'`。整 crate 只此一处。
+///
+/// 三个调用方必须同源：`rxmin` 的 `\w` / `\W` / `\b` / `\B`（D148 新增的那批写法）、
+/// `style` 的词边界（`中GB 1` 因此没有词边界）、`boundary` 的 `\b` 后置。它们各自
+/// 写一份时不会编译报错，只会在同一个字符上给出两个答案，而错的那一处只会安静地
+/// 多报或少报一处。`boundary` 那份原先用的是 `char::is_alphanumeric()`——它比 python
+/// 多认一批码点（`U+0345` 这类 Other_Alphabetic 组合标记、`U+208F` 这类符号），
+/// 多认即多一次假红，方向与 D148 给 rxmin 定的口径相反。见 D148。
+pub(crate) fn py_is_word(c: char) -> bool {
+    py_isalnum(c) || c == '_'
+}
+
+/// `str.isprintable()`：Cc/Cf/Cs/Co/Cn 与 Zl/Zp 不可打印，Zs 里只有空格可打印。
+///
+/// 住在这里而不是 `style.rs`（它原先的家）：`py_repr` 要用它，而 `py_repr` 现在有四道门禁在调
+/// （style / gate-doc / proxy / audit-sources），`py_repr` 又必须和同源的 `category_abbr` 待在一起。
+pub(crate) fn is_py_printable(c: char) -> bool {
+    match category_abbr(c) {
+        "Cc" | "Cf" | "Cs" | "Co" | "Cn" | "Zl" | "Zp" => false,
+        "Zs" => c == ' ',
+        _ => true,
+    }
+}
+
+/// `repr(s)`。引号选择照 CPython：含单引号且不含双引号时用双引号；不可打印字符走
+/// `\x` / `\u` / `\U`，非 ASCII 可打印字符**原样输出**（python 3 的 repr 不转义中文）。
+///
+/// 为什么整 crate 只允许一份：它是「门禁判错时会说什么」的一部分。报错文案里带上 repr，
+/// 是为了让两侧的 `--selftest` 在**坏的时候也说一样的话**——`check-audit-sources` 的
+/// 「豁免 'xxx' 的理由太短」那条会打印带引号的 `match` 前缀，而前缀里有中文与引号是常态
+/// （真实树的 13 条豁免里有全角括号）。各写一份时，简单那份遇到 `\n` 会打出真换行，
+/// 对账脚本看到的就成了两行。见 D145 / D149。
+pub(crate) fn py_repr(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push(quote);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if is_py_printable(c) => out.push(c),
+            c => {
+                let cp = c as u32;
+                if cp <= 0xff {
+                    out.push_str(&format!("\\x{cp:02x}"));
+                } else if cp <= 0xffff {
+                    out.push_str(&format!("\\u{cp:04x}"));
+                } else {
+                    out.push_str(&format!("\\U{cp:08x}"));
+                }
+            }
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// `repr(list)`：`['a', 'b']`。空表是 `[]`（python 不留空格）。
+pub(crate) fn py_repr_list(items: &[String]) -> String {
+    let body: Vec<String> = items.iter().map(|s| py_repr(s)).collect();
+    format!("[{}]", body.join(", "))
+}
+
 /// `unicodedata.category(ch).startswith("M")`：组合标记（Mn / Mc / Me）。
 fn is_mark(c: char) -> bool {
     category_abbr(c).starts_with('M') || in_holes(&MARK_HOLES, c as u32)
@@ -2070,6 +2143,40 @@ mod tests {
         assert!(!py_isalnum('\u{b7}'), "\u{00b7}（Po）");
         assert!(!py_isalnum('\u{0301}'));
         assert!(is_mark('\u{0301}'));
+    }
+
+    #[test]
+    fn py_repr_matches_python_on_every_branch() {
+        // 真值全部取自 python 3 实测（`repr(s)`），不是「看着像」。
+        assert_eq!(py_repr("24322"), "'24322'");
+        assert_eq!(py_repr(" "), "' '");
+        assert_eq!(py_repr("  "), "'  '");
+        // 引号选择：含单引号不含双引号 → 双引号包裹且不转义；两者都含 → 单引号 + 转义单引号。
+        assert_eq!(py_repr("a'b"), "\"a'b\"");
+        assert_eq!(py_repr("a\"b"), "'a\"b'");
+        assert_eq!(py_repr("它's \"quoted\""), "'它\\'s \"quoted\"'");
+        assert_eq!(py_repr("a\\b"), "'a\\\\b'");
+        // 只有 \n \r \t 有短转义；\x0b / \x0c 仍走 \xNN（python 自己也没给它们短转义）。
+        assert_eq!(py_repr("a\nb"), "'a\\nb'");
+        assert_eq!(py_repr("\u{b}\u{c}\r\t"), "'\\x0b\\x0c\\r\\t'");
+        // 不可打印按类别走 \x / \u / \U；可打印的非 ASCII（中文、emoji）原样输出。
+        assert_eq!(py_repr("\u{0}\u{1f}\u{7f}"), "'\\x00\\x1f\\x7f'");
+        assert_eq!(py_repr("\u{200b}\u{2028}"), "'\\u200b\\u2028'");
+        assert_eq!(py_repr("😀合"), "'😀合'");
+        // 真实树上出现过的那一条豁免前缀（带中文、两种引号、换行与制表符）。
+        assert_eq!(
+            py_repr("https://带中文.example/它's \"quoted\"\n制表\t"),
+            "'https://带中文.example/它\\'s \"quoted\"\\n制表\\t'"
+        );
+        assert_eq!(py_repr_list(&[]), "[]");
+        assert_eq!(
+            py_repr_list(&["MB".to_string(), "ms".to_string()]),
+            "['MB', 'ms']"
+        );
+        assert_eq!(
+            py_repr_list(&["a".into(), "b\\c".into()]),
+            "['a', 'b\\\\c']"
+        );
     }
 
     #[test]

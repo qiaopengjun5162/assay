@@ -10,7 +10,7 @@ package «assay-rules»
 lean_lib FiresSpec
 
 -- 穷举对照表的生成器：把规格在全部输入组合上的求值结果打印成 CSV，
--- 由 scripts/check-rule-parity.py 交给 Rust 侧逐行比对。
+-- 由 just check-rule-parity（crates/gates/src/ruleparity.rs）交给 Rust 侧逐行比对。
 -- 它进 default_targets，`lake build` 才会连生成器一起类型检查。
 @[default_target]
 lean_exe parity where

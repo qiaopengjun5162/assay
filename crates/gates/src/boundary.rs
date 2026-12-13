@@ -31,6 +31,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::links::py_is_word;
+
 const SRC_REL: &str = "crates/web/src";
 /// `web_sys` 与裸摸全局唯一允许出现的目录（相对 crates/web/src）。
 const HOME: &str = "platform/";
@@ -269,7 +271,7 @@ fn match_len(code: &[char], i: usize, kind: &Kind) -> Option<usize> {
             }
             // `\b`：`word` 以单词字符结尾，所以要求下一个字符不是单词字符（或已到结尾）。
             match code.get(i + len) {
-                Some(c) if is_py_word(*c) => None,
+                Some(c) if py_is_word(*c) => None,
                 _ => Some(len),
             }
         }
@@ -327,10 +329,10 @@ fn lookbehind_ok(code: &[char], i: usize) -> bool {
     }
 }
 
-/// python `\w`（str 模式）是 unicode 的：字母数字加下划线。
-fn is_py_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
+// `\b` 后置用的词字符判定走 `links::py_is_word`：原先这里写的是
+// `char::is_alphanumeric()`，它比 python 的 `\w` 多认一批码点（`U+0345` 这类
+// Other_Alphabetic 组合标记、`U+208F` 这类符号），多认即多一次假红。真实树与自测样本上
+// 两版结论相同（扫的是 Rust 源码），换口径的理由与实测见 D148。
 
 fn newlines_before(code: &[char], at: usize) -> usize {
     code[..at].iter().filter(|c| **c == '\n').count()

@@ -972,7 +972,7 @@ impl Want {
     fn phrase(&self, idx: usize) -> String {
         let (a, b) = self.pair(idx);
         let (u1, u2) = COUNT_UNITS[idx];
-        format!("{} {u1} / {} {u2}", py_repr(a), py_repr(b))
+        format!("{} {u1} / {} {u2}", json_py_str(a), json_py_str(b))
     }
 }
 
@@ -1030,7 +1030,7 @@ fn check_counts(root: &Path) -> Section {
 
     // `pkg = facts["pack"]` 后直接 `os.path.join`：非字符串在 python 里是 TypeError（栈退 1），
     // 这里按 `str()` 取值继续走，方向仍是红（找不到那个包 → 后面要么退 2 要么照记录对账）。
-    let pkg = py_repr(facts.get("pack").unwrap_or(&Json::Null));
+    let pkg = json_py_str(facts.get("pack").unwrap_or(&Json::Null));
     let pack_path = root.join("dist").join(&pkg);
     let mut cross_checked = false;
     let want = if pack_path.is_file() {
@@ -1050,8 +1050,8 @@ fn check_counts(root: &Path) -> Section {
             .map(|k| {
                 (
                     k,
-                    py_repr(facts.get(k).unwrap_or(&Json::Null)),
-                    py_repr(&real.field(k)),
+                    json_py_str(facts.get(k).unwrap_or(&Json::Null)),
+                    json_py_str(&real.field(k)),
                 )
             })
             .collect();
@@ -1177,10 +1177,10 @@ fn check_counts(root: &Path) -> Section {
     let _ = writeln!(
         out,
         "  ✓ 共查 {checked} 个文件：计数断言与 {source_desc} 一致（{} 文件 / {} 证据 / {} 数据集 / {} 定理）。",
-        py_repr(&want.files),
-        py_repr(&want.evidence),
-        py_repr(&want.datasets),
-        py_repr(&want.theorems)
+        json_py_str(&want.files),
+        json_py_str(&want.evidence),
+        json_py_str(&want.datasets),
+        json_py_str(&want.theorems)
     );
     Section {
         stdout: out,
@@ -1410,8 +1410,9 @@ fn obj_key_count(rows: &[(String, Json)]) -> usize {
 }
 
 /// `f"{value}"`：标量走 `Json::py_str`（`None` / `True` / `1.5` 都是 python 的写法），
-/// 容器退回类型名——真实记录里没有容器值，这条只在手改记录时出现，方向是红得更明显。
-fn py_repr(v: &Json) -> String {
+/// 容器退回类型名——真实记录里没有容器值，这条只在手改记录时出现，方向是红得更明显。名字不叫
+/// `py_repr`：那个归 `links::py_repr`（Rust `&str` → python 的 repr），被不变量 17 的 `unique` 钉成一份。
+fn json_py_str(v: &Json) -> String {
     v.py_str()
         .unwrap_or_else(|_| format!("<{}>", v.type_name()))
 }
@@ -1554,7 +1555,7 @@ fn facts(root: &Path) -> u8 {
             println!(
                 "  audit={} evidence={}",
                 dates.audit,
-                py_repr(&Json::Str(dates.evidence.clone()))
+                json_py_str(&Json::Str(dates.evidence.clone()))
             );
             let dscan = scan_dates(root, &dates, &pats);
             println!(
@@ -1597,11 +1598,11 @@ fn facts(root: &Path) -> u8 {
     {
         Some(v) => println!(
             "  记录: files={} evidence={} datasets={} theorems={} pack={}",
-            py_repr(v.get("files").unwrap_or(&Json::Null)),
-            py_repr(v.get("evidence").unwrap_or(&Json::Null)),
-            py_repr(v.get("datasets").unwrap_or(&Json::Null)),
-            py_repr(v.get("theorems").unwrap_or(&Json::Null)),
-            py_repr(v.get("pack").unwrap_or(&Json::Null))
+            json_py_str(v.get("files").unwrap_or(&Json::Null)),
+            json_py_str(v.get("evidence").unwrap_or(&Json::Null)),
+            json_py_str(v.get("datasets").unwrap_or(&Json::Null)),
+            json_py_str(v.get("theorems").unwrap_or(&Json::Null)),
+            json_py_str(v.get("pack").unwrap_or(&Json::Null))
         ),
         None => println!("  记录: 读不出来（{FACTS_REL}）"),
     }

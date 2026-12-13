@@ -32,7 +32,7 @@
 - 前端：WASM 实测数据集目录 500 行、搜索过滤、详情六维、AI 解读、证据包、证明页 PASS、浏览器返回正常
 - 检查项：`assay checks --items out-full/items.jsonl` 出 10 条（GB/T 36344 六维里五维，
   **准确性 0 条**——缺的是对照物，不是「留白」，见 `docs/BOUNDARIES_ZH.md`）
-- 门禁有效性：`just gate-negative` **26 通过 / 0 失败**，并对 `just check` 的 40 道门禁
+- 门禁有效性：`just gate-negative` **35 通过 / 0 失败**，并对 `just check` 的 64 道门禁
   逐道做覆盖对账（每道门禁必须登记「怎么证明它会红」，少登一道、多登一道都红）。
   （2026-11-20 这里写的是「11/11」；12-05 用例翻倍，并把覆盖对账做成了硬约束。）
   正向基线过；改证据 1 字节、删 1 份证据、改一位字节区间、改报告 SHA、证明塞 `sorry`、正文数字改错、
@@ -621,6 +621,7 @@ just api-ingest 2026-11-18     # 把 out-full 灌进库（幂等，同一天重�
 | 证据包 / 哈希 | `crates/core/src/evidence.rs` |
 | 聚合 / 数据集目录 / 滞后天数 | `crates/core/src/aggregate.rs` |
 | 检查项（GB/T 36344 十项） | `crates/judge/src/checks.rs`；边界与「算什么/不算什么」见 `docs/BOUNDARIES_ZH.md` |
+| 规则规格 ↔ 实现对账 | `crates/gates/src/ruleparity.rs`（`just check-rule-parity [--selftest]`；规格在 `lean/FiresSpec.lean`，生成器 `lean/Parity.lean`，对照表不入库也不给注入口，判据与 26 例对账见 D150） |
 | 正文数字的出处 | `crates/gates/src/claims.rs`（`just check-claims`，标注就在 `docs/SUBMISSION.md` 正文里；数值格式化与「JSON 怎么读」的口径见 D139） |
 | 示例代码下限 | `scripts/check-doctest.sh`（0 条示例的「通过」也算红） |
 | 术语 / 中文写作门禁 | `crates/gates/src/terms.rs`（`just check-terms`）、`crates/gates/src/style.rs`（`just check-style`，四条规则全文在 `docs/WRITING_STYLE_ZH.md`，取舍见 D145）、`docs/GLOSSARY_ZH.md` |

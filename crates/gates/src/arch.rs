@@ -35,9 +35,11 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-// 三个扫描最小件只有 `strip.rs` 一份：`proxy.rs` 扫 JS、本模块扫 Rust，
-// 但「什么算词字符」「`\s*` 吃什么」必须是同一个答案，否则两道门禁会分叉。
-use crate::strip::{is_word, match_token, skip_ws};
+// 扫描最小件各只有一份：`proxy.rs` 扫 JS、本模块扫 Rust，但「什么算词字符」（`links::py_is_word`）
+// 「`\s*` 吃什么」（`strip::skip_ws`）必须是同一个答案，否则两道门禁会分叉。词字符那份原先在
+// `strip::is_word`，用 `char::is_alphanumeric()`，与 python 的 `\w` 差 14,343 个码点，见 D148。
+use crate::links::py_is_word;
+use crate::strip::{match_token, skip_ws};
 
 /// 允许的内部依赖边。键是 crate 目录，值是它能依赖的 crate 目录集合。
 ///
@@ -354,7 +356,7 @@ fn find_mod_tests(code: &[char], from: usize) -> Option<(usize, usize)> {
     let mut i = from;
     while i < code.len() {
         // 词边界：`amod tests` 不算。
-        if i == 0 || !is_word(code[i - 1]) {
+        if i == 0 || !py_is_word(code[i - 1]) {
             if let Some(open) = match_mod_tests(code, i) {
                 return Some((i, open));
             }
@@ -372,7 +374,7 @@ fn match_mod_tests(code: &[char], at: usize) -> Option<usize> {
         i += 1;
     }
     // `\b`：mod 之后必须不再是词字符（`mods` 不算）。
-    if code.get(i).is_some_and(|c| is_word(*c)) {
+    if code.get(i).is_some_and(|c| py_is_word(*c)) {
         return None;
     }
     let before = i;
@@ -384,7 +386,7 @@ fn match_mod_tests(code: &[char], at: usize) -> Option<usize> {
         code.get(i).copied().filter(|c| *c == want)?;
         i += 1;
     }
-    if code.get(i).is_some_and(|c| is_word(*c)) {
+    if code.get(i).is_some_and(|c| py_is_word(*c)) {
         return None;
     }
     i = skip_ws(code, i);
@@ -478,7 +480,9 @@ fn facts_hits(line: &str) -> Vec<&'static str> {
     let code: Vec<char> = line.chars().collect();
     // 所有 `\bFacts` 的起始下标（两个 pattern 共用的前缀）。
     let starts: Vec<usize> = (0..code.len())
-        .filter(|&i| (i == 0 || !is_word(code[i - 1])) && match_token(&code, i, "Facts").is_some())
+        .filter(|&i| {
+            (i == 0 || !py_is_word(code[i - 1])) && match_token(&code, i, "Facts").is_some()
+        })
         .collect();
     let mut out: Vec<&'static str> = Vec::new();
     if starts.iter().any(|&i| facts_of_at(&code, i)) {
@@ -504,7 +508,7 @@ fn facts_of_at(code: &[char], at: usize) -> bool {
         return false;
     };
     // 尾部 `\b`：`Facts::offset` 不算。
-    !code.get(of_end).is_some_and(|c| is_word(*c))
+    !code.get(of_end).is_some_and(|c| py_is_word(*c))
 }
 
 /// `Facts` 之后：`\s*\{`。

@@ -19,6 +19,7 @@ mod claims;
 mod css;
 mod decisions;
 mod docfacts;
+mod dupcheck;
 mod gatedoc;
 mod headline;
 mod helpdocs;
@@ -63,12 +64,13 @@ const USAGE: &str = "\
   assay-gates check-help-docs [--root <仓库根>] [--verbose] [--selftest]
   assay-gates check-audit-sources [--root <仓库根>] [--selftest]
   assay-gates check-rule-parity [--root <仓库根>] [--selftest]
+  assay-gates dup-check [--trunk=<name>] [--offline] [--selftest]
 
 前两个是 trunk 的 post_build 钩子（`crates/web/Trunk.toml`），不带参数即可：
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-后十六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
+中间十六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
 判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），七道扫文档
 （decisions 核索引表，gate-doc 核 5a 的门禁全表，terms 扫用户可见文案里的禁用词，
 links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代，
@@ -86,6 +88,9 @@ doc-facts 核文档里的「当前版本 / 快照日期 / 产物计数」是不�
 一道核规则规格与实现的穷举对账（rule-parity：起 `lake build` 与 `lake env lean --run Parity.lean`
 现算对照表，校验形状后交给 `cargo test --test rule_parity`；对照表不入库也不给注入口，
 缺 lake / cargo 退 2 而不是退 1——没装齐不等于对不上）。
+最后一个是提交前手动跑的判重工具（dup-check：工作区这些改动主干是不是已经有了，
+按 blob SHA 判，全部已有或本地落后就退 1）。它不进 `just check`：要 fetch，而且判的是
+「该不该提交」，不是「提交对不对」。
 不带参数时以 cwd 为仓库根。
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
 各规则观测量），给「换语言而结论不变」这件事一个比退出码更强的对账面。
@@ -123,6 +128,7 @@ fn run(argv: &[String]) -> u8 {
         "check-help-docs" => helpdocs::cli(&argv[2..]),
         "check-audit-sources" => auditsrc::cli(&argv[2..]),
         "check-rule-parity" => ruleparity::cli(&argv[2..]),
+        "dup-check" => dupcheck::cli(&argv[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0

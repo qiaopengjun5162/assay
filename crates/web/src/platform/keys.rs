@@ -249,6 +249,31 @@ impl Chord {
     }
 }
 
+/// 快捷键解读时的焦点上下文。
+///
+/// 之前 `resolve` 收的是 `typing: bool`（Clean Code Ch.3.7 禁项）：
+/// 调用点 `t.resolve(&chord, false)` 看不出 `false` 是什么，得翻回定义才能知道
+/// “当前不在输入框里”。换成 enum 后两条上下文在签名上就能看见。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Context {
+    /// 焦点在普通页面上，所有 binding 参与匹配。
+    Normal,
+    /// 焦点在输入控件里，`Scope::OutsideText` 的行让路给文本输入。
+    TextEditing,
+}
+
+impl Context {
+    /// 从 `typing_now()` 的布尔回答构造。布尔本身是 DOM 事实，
+    /// 不是模式开关，因此只在构造点上跨一次类型。
+    pub fn from_typing(typing: bool) -> Self {
+        if typing {
+            Self::TextEditing
+        } else {
+            Self::Normal
+        }
+    }
+}
+
 /// 快捷键在什么情况下让路。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scope {
@@ -352,12 +377,20 @@ impl Registry {
 
     /// 这一下按键该干什么。
     ///
-    /// `typing` 为真时跳过 [`Scope::OutsideText`] 的行。修饰键必须**逐个相等**：
+    /// [`Context::TextEditing`] 下跳过 [`Scope::OutsideText`] 的行。修饰键必须**逐个相等**：
     /// `⌘⇧G` 与 `⌘G` 是两条不同的路，少判一个 Shift 就会互相顶掉。
-    pub fn resolve(&self, chord: &Chord, typing: bool) -> Option<Command> {
+    pub fn resolve(&self, chord: &Chord, ctx: Context) -> Option<Command> {
         self.rows
             .iter()
-            .find(|b| b.chord == *chord && !(typing && b.scope == Scope::OutsideText))
+            .find(|b| {
+                if b.chord != *chord {
+                    return false;
+                }
+                match ctx {
+                    Context::Normal => true,
+                    Context::TextEditing => b.scope != Scope::OutsideText,
+                }
+            })
             .map(|b| b.command)
     }
 }
@@ -422,7 +455,7 @@ impl Drop for Listener {
 /// 按住不放的重复键入被丢掉：`g` 连发只会把滚动搅乱，跳到第一条是幂等的。
 pub fn listen<F>(handler: F) -> Listener
 where
-    F: Fn(Chord, bool) -> bool + 'static,
+    F: Fn(Chord, Context) -> bool + 'static,
 {
     let Some(win) = dom::window() else {
         return Listener {
@@ -446,7 +479,7 @@ where
         ) else {
             return;
         };
-        if handler(chord, typing_now()) {
+        if handler(chord, Context::from_typing(typing_now())) {
             key_ev.prevent_default();
         }
     });
@@ -649,7 +682,7 @@ mod tests {
     /// 不存在的两步按法。
     #[test]
     fn the_question_mark_is_registered_with_the_shift_it_always_carries() {
-        let typing_somewhere = false;
+        let typing_somewhere = Context::Normal;
         let pressed = Chord::from_event("?", false, false, true, false).expect("认得 ?");
         assert_eq!(
             registry().resolve(&pressed, typing_somewhere),
@@ -684,30 +717,48 @@ mod tests {
     fn every_registered_chord_resolves_to_its_own_command() {
         let r = registry();
         assert_eq!(
-            r.resolve(&chord("shift+?"), false),
+            r.resolve(&chord("shift+?"), Context::Normal),
             Some(Command::Help),
             "问号要能打开说明"
         );
-        assert_eq!(r.resolve(&chord("/"), false), Some(Command::Search));
-        assert_eq!(r.resolve(&chord("g"), false), Some(Command::First));
-        assert_eq!(r.resolve(&chord("shift+g"), false), Some(Command::Last));
-        assert_eq!(r.resolve(&chord("esc"), false), Some(Command::Close));
+        assert_eq!(
+            r.resolve(&chord("/"), Context::Normal),
+            Some(Command::Search)
+        );
+        assert_eq!(
+            r.resolve(&chord("g"), Context::Normal),
+            Some(Command::First)
+        );
+        assert_eq!(
+            r.resolve(&chord("shift+g"), Context::Normal),
+            Some(Command::Last)
+        );
+        assert_eq!(
+            r.resolve(&chord("esc"), Context::Normal),
+            Some(Command::Close)
+        );
     }
 
     #[test]
     fn primary_modifier_variants_reach_the_same_command() {
         let r = registry();
-        assert_eq!(r.resolve(&chord("mod+g"), false), Some(Command::First));
-        assert_eq!(r.resolve(&chord("mod+shift+g"), false), Some(Command::Last));
+        assert_eq!(
+            r.resolve(&chord("mod+g"), Context::Normal),
+            Some(Command::First)
+        );
+        assert_eq!(
+            r.resolve(&chord("mod+shift+g"), Context::Normal),
+            Some(Command::Last)
+        );
     }
 
     #[test]
     fn shift_is_not_optional_when_matching() {
         let r = registry();
         let naked = chord("g");
-        assert_eq!(r.resolve(&naked, false), Some(Command::First));
+        assert_eq!(r.resolve(&naked, Context::Normal), Some(Command::First));
         assert_ne!(
-            r.resolve(&naked, false),
+            r.resolve(&naked, Context::Normal),
             Some(Command::Last),
             "g 不带 Shift 不能落到最后一条上"
         );
@@ -716,9 +767,16 @@ mod tests {
     #[test]
     fn unregistered_chords_are_ignored() {
         let r = registry();
-        assert_eq!(r.resolve(&chord("shift+?"), false), Some(Command::Help));
+        assert_eq!(
+            r.resolve(&chord("shift+?"), Context::Normal),
+            Some(Command::Help)
+        );
         let alt_help = Chord::from_event("?", false, false, true, true).expect("认得 ?");
-        assert_eq!(r.resolve(&alt_help, false), None, "多按一个 Alt 就不该命中");
+        assert_eq!(
+            r.resolve(&alt_help, Context::Normal),
+            None,
+            "多按一个 Alt 就不该命中"
+        );
     }
 
     // ── 输入框豁免 ────────────────────────────────────────────────────
@@ -727,24 +785,39 @@ mod tests {
     fn typing_keeps_escape_and_drops_single_keys() {
         let r = registry();
         assert_eq!(
-            r.resolve(&chord("esc"), true),
+            r.resolve(&chord("esc"), Context::TextEditing),
             Some(Command::Close),
             "输入框里 Esc 必须还在，否则退不出去"
         );
-        assert_eq!(r.resolve(&chord("g"), true), None, "输入 g 是打字");
-        assert_eq!(r.resolve(&chord("/"), true), None, "输入 / 是打字");
-        assert_eq!(r.resolve(&chord("?"), true), None, "输入 ? 是打字");
+        assert_eq!(
+            r.resolve(&chord("g"), Context::TextEditing),
+            None,
+            "输入 g 是打字"
+        );
+        assert_eq!(
+            r.resolve(&chord("/"), Context::TextEditing),
+            None,
+            "输入 / 是打字"
+        );
+        assert_eq!(
+            r.resolve(&chord("?"), Context::TextEditing),
+            None,
+            "输入 ? 是打字"
+        );
     }
 
     #[test]
     fn typing_still_lets_modified_chords_through() {
         let r = registry();
         assert_eq!(
-            r.resolve(&chord("mod+g"), true),
+            r.resolve(&chord("mod+g"), Context::TextEditing),
             Some(Command::First),
             "⌘G 在输入框里也是跳转，输入框里正需要它"
         );
-        assert_eq!(r.resolve(&chord("mod+shift+g"), true), Some(Command::Last));
+        assert_eq!(
+            r.resolve(&chord("mod+shift+g"), Context::TextEditing),
+            Some(Command::Last)
+        );
     }
 
     #[test]
@@ -783,7 +856,7 @@ mod tests {
         assert_eq!(err.existing, Command::Help, "要指出是谁先占了它");
         assert_eq!(err.chord, chord("shift+?"));
         assert_eq!(
-            r.resolve(&chord("shift+?"), false),
+            r.resolve(&chord("shift+?"), Context::Normal),
             Some(Command::Help),
             "被拒的那条不能覆盖原表"
         );

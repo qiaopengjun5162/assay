@@ -12,6 +12,32 @@ use assay_core::lean::{
 use assay_core::proof::theorem_names;
 use std::path::Path;
 
+/// CLI 输出的两种格式。
+///
+/// 之前 3 个函数都收 `json: bool`（Clean Code Ch.3.7 禁项）：
+/// 调用点 `verify_evidence(..., true)` 里的 `true` 得翻定义才知道是 JSON 模式，
+/// 且与旁边的 `same_bytes: bool` / `has_preview: bool` 这类数据 flag 同形，
+/// 容易误读。换成 enum 后两条输出形态在签名上就能看见。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum OutputFormat {
+    /// 人读的文本输出（默认）。
+    Text,
+    /// 一个 stdout 文档（`--json`），与 `check --json` 同一契约。
+    Json,
+}
+
+impl OutputFormat {
+    /// 从 clap 解析的 `--json` 开关构造。开关本身是布尔数据（用户提没提这个 flag），
+    /// 不是模式开关，因此只在边界上跨一次类型。
+    pub(crate) fn from_json_flag(json: bool) -> Self {
+        if json {
+            Self::Json
+        } else {
+            Self::Text
+        }
+    }
+}
+
 /// 产物自检：拿到别人给的一批产物，先回答「缺什么、能不能复核」。
 ///
 /// 为什么要有这个命令：以前只能一个个子命令试——`verify-evidence` 缺文件报的是
@@ -405,16 +431,16 @@ fn evidence_json(
 /// 证据复核：逻辑在 `evidence::verify_index`，这里只打结果与给退出码。
 /// 索引里一条都没识别出来也算失败——空跑不能当通过。
 ///
-/// `json` 时只往 stdout 写**一个**文档（与 `check --json` 同一契约），
+/// [`OutputFormat::Json`] 时只往 stdout 写**一个**文档（与 `check --json` 同一契约），
 /// 逐条结果全在里面；退出码两种模式完全一致，脚本不必为了读结论去解析文本。
-pub(crate) fn verify_evidence(index: &str, evidence_dir: &str, json: bool) -> i32 {
+pub(crate) fn verify_evidence(index: &str, evidence_dir: &str, fmt: OutputFormat) -> i32 {
     let report = match assay_core::evidence::verify_index(
         std::path::Path::new(index),
         std::path::Path::new(evidence_dir),
     ) {
         Ok(r) => r,
         Err(e) => {
-            if json {
+            if fmt == OutputFormat::Json {
                 println!(
                     "{}",
                     evidence_json(index, evidence_dir, None, Some(&e.to_string()))
@@ -426,7 +452,7 @@ pub(crate) fn verify_evidence(index: &str, evidence_dir: &str, json: bool) -> i3
         }
     };
 
-    if json {
+    if fmt == OutputFormat::Json {
         println!(
             "{}",
             evidence_json(index, evidence_dir, Some(&report), None)

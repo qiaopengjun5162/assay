@@ -58,6 +58,20 @@ impl std::fmt::Display for SwError {
     }
 }
 
+/// 这份文档的交付方式。决定状态条与 `assay-online` 消息怎么处理。
+///
+/// 之前两个函数都收 `archived: bool`（Clean Code Ch.3.7 禁项）：
+/// `listen_window(&win, true)` 里那个 `true` 得翻定义才知道“真”是什么。
+/// 换 enum 后，两条交付形态在签名上就能看见。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SiteState {
+    /// 从网络取回，`assay-online` 可以摘条。
+    Live,
+    /// 从 worker 缓存取回（HTML 上有 `data-assay-offline="1"`）；
+    /// “网络回来”不等于数字变新，`assay-online` 不摘条。
+    Archived,
+}
+
 /// 在应用挂载前调用。任何一步失败都只降级，不返回错误。
 pub fn install() {
     let Some(win) = web_sys::window() else { return };
@@ -68,12 +82,16 @@ pub fn install() {
     //
     // 之前每一句 `assay-online` 都直接把条子摘掉，于是断网刷新时状态条闪一下就没了
     // ——恰好是最需要它的那一刻。`verify-offline.sh` 的 503 一段反复红的就是这条。
-    let archived = offline_marked();
-    if archived {
+    let state = if offline_marked() {
+        SiteState::Archived
+    } else {
+        SiteState::Live
+    };
+    if state == SiteState::Archived {
         show_note();
     }
-    listen_window(&win, archived);
-    listen_worker(&win, archived);
+    listen_window(&win, state);
+    listen_worker(&win, state);
 
     // 注册异步跑：首屏不用等它。
     spawn_local(async move {
@@ -106,11 +124,11 @@ async fn register() -> Result<(), SwError> {
     Ok(())
 }
 
-fn listen_window(win: &web_sys::Window, archived: bool) {
+fn listen_window(win: &web_sys::Window, state: SiteState) {
     let offline = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| show_note());
     let _ = win.add_event_listener_with_callback("offline", offline.as_ref().unchecked_ref());
-    // `archived` 为真时不挂 `online`：网络回来不等于这份存档变新了。
-    if !archived {
+    // `SiteState::Archived` 下不挂 `online`：网络回来不等于这份存档变新了。
+    if state == SiteState::Live {
         let online = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| hide_note());
         let _ = win.add_event_listener_with_callback("online", online.as_ref().unchecked_ref());
         online.forget();
@@ -119,7 +137,7 @@ fn listen_window(win: &web_sys::Window, archived: bool) {
     offline.forget();
 }
 
-fn listen_worker(win: &web_sys::Window, archived: bool) {
+fn listen_worker(win: &web_sys::Window, state: SiteState) {
     let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
         let Some(msg) = ev.dyn_ref::<web_sys::MessageEvent>() else {
             return;
@@ -128,7 +146,7 @@ fn listen_worker(win: &web_sys::Window, archived: bool) {
             Some(MSG_OFFLINE) => show_note(),
             // worker 发 `assay-online` 说的是「刚这笔请求走通了网络」，不是
             // 「这份页面里的数据变新了」。存档页收到它不该摘条（见 `install`）。
-            Some(MSG_ONLINE) if !archived => hide_note(),
+            Some(MSG_ONLINE) if state == SiteState::Live => hide_note(),
             _ => {}
         }
     });

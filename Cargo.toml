@@ -57,3 +57,29 @@ opt-level = "z"
 debug = "full"
 inherits = "release"
 strip = false
+
+# Workspace 级 clippy 拦截，只在成员 crate 写 `[lints] workspace = true` 时生效。
+#
+# 这两条不是从外部工具「拄」过来的——它们对应仓库当前**实测为零**的两条属性：
+# - `dbg_macro`：`grep -rn 'dbg!' crates/*/src/ --include='*.rs'` 零命中。
+# - `todo`：非测试 fixture 字符串里零 `todo!` / `unimplemented!`。
+#
+# 为什么这两条要进 `just clippy`、不进 25 道 gates：
+# 它们不是「口径」——它们是「当下为零 ⇒ 未来不为零」的防回归卡。
+# `check-unsafe.sh` 与 `unsafe-allow-registry.txt` 管 unsafe 和 `#[allow]` 登记，
+# 不覆盖这两项；新加一道 gates 的接线成本（Justfile / gate-negative / check-local /
+# gate-timing / AGENTS / ci.yml 六处）与一条 clippy 零成本相比不划算。
+#
+# 不开的四条以及为什么：
+# - `clone_on_ref_ptr`：本 worktree 实测 61 处命中（主要在 web 的 raf.rs /
+#   view_transition.rs / media.rs，大多在 `#[test]` 里）。改成 `Arc::clone(&x)`
+#   / `Rc::clone(&x)` 是可取的，但 61 处和 9 笔 bool→enum 不属同一主题，
+#   排在 #431 后续。
+# - `allow_attributes_without_reason`：registry 三问比一句 reason 强，不重复接。
+# - `undocumented_unsafe_blocks` / `multiple_unsafe_ops_per_block`：`check-unsafe.sh` 已盖。
+# - `fn_params_excessive_bools` + `max-fn-params-bools = 0`：本 worktree 还剩 66 处
+#   fn 签名带 bool（多为数据 flag），先按 PR #431 把 A 类清完再单开一轮。
+# - `unwrap_used` / `as_conversions` / `cast_possible_truncation`：批量重写面，与本 PR 无关。
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"

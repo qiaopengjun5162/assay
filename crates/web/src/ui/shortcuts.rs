@@ -68,7 +68,7 @@ pub fn ShortcutHelp() -> impl IntoView {
     let platform = Platform::current();
     let table = StoredValue::new(registry());
 
-    let listener = StoredValue::new_local(Some(keys::listen(move |chord, typing| {
+    let listener = StoredValue::new_local(Some(keys::listen(move |chord, ctx| {
         // 面板开着时只认 Esc，其余按键还给对话框自己（`?` 会再开一次没意义）。
         if open.get_untracked() {
             if chord.key == Key::Escape {
@@ -77,7 +77,7 @@ pub fn ShortcutHelp() -> impl IntoView {
             }
             return false;
         }
-        let Some(command) = table.with_value(|t| t.resolve(&chord, typing)) else {
+        let Some(command) = table.with_value(|t| t.resolve(&chord, ctx)) else {
             return false;
         };
         match command {

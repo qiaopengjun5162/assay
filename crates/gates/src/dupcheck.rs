@@ -135,9 +135,22 @@ fn usage() {
     println!("不给路径时检查整个工作区；全部主干已有则退出 1。");
 }
 
-fn check(root: &Path, pathspecs: &[String], name: &str, offline: bool) -> u8 {
+/// 比对前要不要先 fetch 远端。
+///
+/// 之前 `check(..., offline: bool)`（Clean Code Ch.3.7 禁项）：
+/// `if !offline { fetch }` 的否定式判断本身在提醒“名字反了”，
+/// 换 enum 后两条路径直接写名字，少一层否定。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FetchMode {
+    /// 先 `git fetch origin <name>`，失败退化成读本地 ref（与旧行为一致）。
+    Fetch,
+    /// 不联网，直接用本地 `origin/<name>`（`--offline`）。
+    Offline,
+}
+
+fn check(root: &Path, pathspecs: &[String], name: &str, fetch: FetchMode) -> u8 {
     let refspec = format!("origin/{name}");
-    if !offline {
+    if fetch == FetchMode::Fetch {
         let (ok, _, stderr) = git(root, &["fetch", "-q", "origin", name]);
         if !ok {
             // python: (p.stderr or "").strip().splitlines() 取最后一行
@@ -423,10 +436,10 @@ fn selftest() -> u8 {
 pub fn cli(args: &[String]) -> u8 {
     let mut paths: Vec<String> = Vec::new();
     let mut name = DEFAULT_TRUNK.to_string();
-    let mut offline = false;
+    let mut fetch = FetchMode::Fetch;
     for arg in args {
         if arg == "--offline" {
-            offline = true;
+            fetch = FetchMode::Offline;
         } else if let Some(v) = arg.strip_prefix("--trunk=") {
             name = v.to_string();
         } else if arg == "--selftest" {
@@ -446,7 +459,7 @@ pub fn cli(args: &[String]) -> u8 {
         paths.push(".".to_string());
     }
     let root = repo_root();
-    check(&root, &paths, &name, offline)
+    check(&root, &paths, &name, fetch)
 }
 
 #[cfg(test)]

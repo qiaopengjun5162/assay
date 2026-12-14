@@ -21,6 +21,7 @@ mod decisions;
 mod docfacts;
 mod dupcheck;
 mod gatedoc;
+mod gatetiming;
 mod headline;
 mod helpdocs;
 mod json_min;
@@ -72,6 +73,7 @@ const USAGE: &str = "\
   assay-gates geom-update --baseline <文件> --measured-dir <目录> --tiers \"1280 820\"
   assay-gates geom-selftest
   assay-gates dup-check [--trunk=<name>] [--offline] [--selftest]
+  assay-gates gate-timing <门禁名...> | --selftest | --plan [门禁名...]
   assay-gates probe-wiring [--root <仓库根>] [--only <W0xx,...>] [--explain]
                            [--artifact] [--dist <产物目录>] [--selftest]
 
@@ -101,13 +103,19 @@ doc-facts 核文档里的「当前版本 / 快照日期 / 产物计数」是不�
 `ui-geom`）：shell 从无头浏览器里量尺寸，这里把行 → JSON → 差异；档位表、选择器清单与
 宽度豁免清单的唯一来源都在 shell 侧，随参数传进来。原先它们是 `scripts/ui-geom-diff.py`
 的子命令加 shell 里两段 `importlib` 内联 python，见 D152。
-最后两个是手动跑的元工具，都不进 `just check`。dup-check 在提交前判重：工作区这些改动
+最后三个都不在 `just check` 的清单里，但身份不同：dup-check 与 probe-wiring 是手动跑的元工具，
+gate-timing 是跑那份清单的外壳。dup-check 在提交前判重：工作区这些改动
 主干是不是已经有了，按 blob SHA 判，全部已有或本地落后就退 1——它要 fetch，而且判的是
 「该不该提交」，不是「提交对不对」。probe-wiring 在把一项 W0xx 标 done 前查前端模块
 到底有没有人按限定路径引用，分两轨出报告、退出码恒 0：它分不清「CSS 守卫模块（零 Rust
 引用是设计意图）」与「组件未接线（零引用是缺陷）」，硬接进闸门会天天误报（见
 `docs/bugfix/008`）；它的 `--artifact` 那一层还会去 wasm 字节里搜该模块独有的 CSS 类名，
 把「换了实现」与「真没做」分开。
+`gate-timing` 不在清单里，因为它就是那个清单的执行者。`just check` 把 Justfile 的
+`gates` 变量整串交给它，它挨个 `just <目标>` 跑并计时，超预算只报警不判红（慢不等于错），
+某道红了就停在那里、把自己的退出码交出去。清单只有一份，别处都是副本；预算表也是只有一份，
+缺一条显式预算 `--selftest` 就红，所以「新增一道门禁忘登记」会让整条闸门红（见 `docs/bugfix/011`）。
+迁自 `scripts/gate-timing.py`，耗时那一列是量出来的、两侧不可能逐字相同，对账口径见 D154。
 不带参数时以 cwd 为仓库根。
 
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
@@ -147,6 +155,7 @@ fn run(argv: &[String]) -> u8 {
         "check-audit-sources" => auditsrc::cli(&argv[2..]),
         "check-rule-parity" => ruleparity::cli(&argv[2..]),
         "dup-check" => dupcheck::cli(&argv[2..]),
+        "gate-timing" => gatetiming::cli(&argv[2..]),
         "geom-collect" | "geom-diff" | "geom-migrate" | "geom-update" | "geom-selftest" => {
             uigeom::cli(sub, &argv[2..])
         }

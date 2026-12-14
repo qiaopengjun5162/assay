@@ -73,11 +73,11 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
-构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（28,525 行、27 个文件，
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（29,338 行、28 个文件，
 `publish = false`，除 workspace 已有的 `sha2` 外只多 `unicode-general-category` 一条，以及
 `check-doc-facts` 要读审计包而带上的 `tar` + `flate2`——两者版本与 `crates/core` 逐字相同，
 `Cargo.lock` 里**零新增包条目**，代价是 11 个编译单元，实测见 D147）。
-二十五个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+二十六个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
 `post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
 `check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
 `.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
@@ -135,7 +135,13 @@ Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（
 未接线是缺陷」，硬接会天天误报。迁自 `scripts/probe-wiring.py`，退出码恒 0 这条照搬；六处刻意不同、八处
 照搬不修，以及「自测为什么必须进程内跑」（`cargo test` 下 `current_exe()` 是 libtest harness，子进程方案会让
 三十例整排退 101）见 D153。
-见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150 / D151 / D152 / D153）。
+`gate-timing` 与上面两道不同类：它不是元工具，而是 `just check` 的**执行外壳**——`check` 把 `gates`
+整串交给它，它挨个 `just <目标>` 跑并计时，超预算只报警不判红（慢不等于错），某道红了就停在那里
+交出它的退出码，空清单退 2（「空集合上的全部通过」是假绿）。迁自 `scripts/gate-timing.py`（386 行）：
+清单解析复用 `gatedoc::gates_from` 而不是写第三份，判定顺序、「恰好等于预算算 ok」与 f-string 的
+码点列宽逐字照搬；耗时那一列是量出来的、两侧不可能相同，所以 14 例对账只允许一条归一（那个小数列），
+13 条变异注入的去向与三处刻意不同见 D154。
+见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150 / D151 / D152 / D153 / D154）。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
@@ -833,7 +839,7 @@ GET /v1/datasets/{ext_id}/history
 
 1. `Justfile` 的 `gates` 清单——`just check` 的依赖只从这一行读；
 2. `scripts/gate-negative.sh` 的 `GATES` 表——它给每道门造一个反例并断言会红，`--coverage` 要求 100% 登记；
-3. `scripts/gate-timing.py` 的 `BUDGET_S`——缺一条显式预算，计时器自己的 `--selftest` 就红；
+3. `crates/gates/src/gatetiming.rs` 的 `BUDGETS`——缺一条显式预算，计时器自己的 `--selftest` 就红（原先在 `scripts/gate-timing.py`，见 D154）；
 4. `scripts/check-local.sh`——进不了跨平台子集的写明理由（要浏览器 / 要构建好的产物）；
 5. `.github/workflows/ci.yml` 的对应 job——CI 是唯一替别人发现「本地没跑」的地方。
 

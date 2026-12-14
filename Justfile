@@ -293,9 +293,11 @@ gates := "fmt-check clippy typos check-thresholds check-policy check-evidence-ma
 # 末尾六道是浏览器门禁（`verify-ui` / `verify-ui-keys` / `ui-geom` / `ui-theme` /
 # `ui-zoom` / `ui-print`）与 `web-budget`：都读 `crates/web/dist`，没构建过会 exit 2
 # 并让你先跑 `just web`——不是红，是没准备好。
+# 迁自 scripts/gate-timing.py（386 行）：预算表、超预算只警告、失败即停与 CI 摘要都逐字照搬，
+# 耗时那一列两侧不可能相同（它是量出来的），对账口径与被否方案见 D154。
 check:
-    python3 scripts/gate-timing.py --selftest
-    python3 scripts/gate-timing.py {{gates}}
+    cargo run -q -p assay-gates -- gate-timing --selftest
+    cargo run -q -p assay-gates -- gate-timing {{gates}}
     echo "全部通过"
 
 # 跨平台子集：macOS / Linux / WSL 都能跑的那部分门禁，一条命令过一遍。

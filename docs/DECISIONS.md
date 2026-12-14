@@ -157,6 +157,7 @@
 | D151 | 批次 5 第一子批：提交前判重工具搬进 `crates/gates/src/dupcheck.rs`，两条判据洞照搬不修且实测复现 | 有效 |
 | D152 | 批次 4：布局几何门禁的判定半边搬进 `crates/gates/src/uigeom.rs`，对账面要多比一层「落盘产物字节」 | 有效 |
 | D153 | 批次 5 第二子批：接线探针搬进 `crates/gates/src/probewiring.rs`，自测从子进程改成进程内注入 | 有效 |
+| D154 | 批次 5 第三子批：门禁计时器搬进 `crates/gates/src/gatetiming.rs`，耗时那一列是对账面上唯一允许的归一 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -6625,4 +6626,163 @@ worktree 而不是仓库根。② 未知参数、`--root=` 空值退 2（python 
   loc_gates 27,032→28,525、files_gates 26→27；`gates` **64 不变**。刷新的六份文档同 D151 那批
   （`README.md`、`docs/CAPABILITIES_ZH.md`、`docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、
   `docs/highlights.md`、`docs/highlights.svg`）。
-- **与 #428 的编号**：#428（批次 4，`uigeom.rs`）先合，占了 D152；本批 rebase 后顺延 D153，头条数按 rebase 后的实测重算。这正是 D152 那条「编号只能在合入那一刻对主干现状重新算」的第二次兑现。
+- **与 #428 的编号**：#428（批次 4，`uigeom.rs`）先合，占了 D152；本批 rebase 后顺延 D153，
+  头条数按 rebase 后的实测重算。这正是 D152 那条「编号只能在合入那一刻对主干现状重新算」的第二次兑现。
+
+## D154 批次 5 第三子批：门禁计时器搬进 `crates/gates/src/gatetiming.rs`，耗时那一列是对账面上唯一允许的归一
+
+**背景**：`scripts/gate-timing.py`（386 行）不是 64 道门禁之一，而是 `just check` 的**执行外壳**：
+`check:` recipe 两行，第一行跑它自己的 `--selftest`，第二行把 Justfile 的 `gates` 整串交给它，
+它挨个 `just <目标>` 跑并计时、超预算报警、失败即停并交出那道门禁的退出码。它也是
+`docs/bugfix/011` 那起事故的当事人——「新增一道门忘登记预算」唯一的机器可见处就是这一句
+`--selftest`。
+
+**决定**：新增 `crates/gates/src/gatetiming.rs`（770 行、11 条单测、`--selftest` 十五个判定位），
+子命令 `gate-timing`（`--selftest` / `--plan` / `-h`，其余 token 一律是门禁名）。gates 现
+**29,338 行 / 28 个文件 / 二十六个子命令 / 257 条单测**。原脚本删除：`scripts/*.py` 从
+**7 个 / 3,142 行** 降到 **6 个 / 2,756 行**；`scripts/`、`Justfile`、`.github/workflows` 里
+`python3` 从 **184 处降到 178 处**（口径同 D151 / D153）。零新增依赖：切行与列宽走 `pyscan`，
+`:.1f` 走 `json_min::fixed_half_even`，`repr` 走 `links::py_repr`；`gates` 清单解析**复用
+`gatedoc::gates_from`**（提为 `pub(crate)`）而不是写第三份。
+
+**「清单只有一份」这件事没被改动**：`gates` 仍在 Justfile，`gate-negative.sh` 与
+`check-invariants.sh` 仍从同一个变量读。`gate-timing` **不进 `gates`（64 不动）**：计时器计时自己
+是递归，而且 `check-gate-doc` 会把它算进 5a 那张表。也不新增配方——它已经在 `check` 里了。
+
+**六件必须逐字保留的判据**（都是 Python 的文本语义或人的阅读口径）：
+
+1. `verdict` **先看红再看慢**：`rc != 0` 先返回。顺序换掉的形状正是 011 的成因——一行红字配一个
+   `ok`，读的人会把它当成绿的。注入这条后 `--selftest` 报
+   「失败的项判 fail：期望 'fail'，实际 'ok'」。
+2. `f"{seconds:7.1f}"` = 十进制定点一位 + **平局取偶** + 右对齐宽 7。不能用 Rust 的 `{:.1}`
+   （二进制最近舍入，`2.25` 这类值会给出另一个数）；宽度 7 是给 `300.0` 留的，改成左对齐整张表错位。
+3. `f"{verdict:<7s}"` 的宽度按**码点**数：`超预算` 补 4 个空格。`py_ljust` 与 D153 同一条口径。
+4. 超预算点名只挑 `rc == 0` 的（`over_budget`）：失败那道已被「停在」那行点名，再进超预算清单
+   会把一次失败说成两件事。
+5. 空清单退 **2** 不退 0，文案写明「空清单上的『全部通过』是假绿」。
+6. `argv` **没有选项解析器**：只有首 token 是开关，`--plan --selftest` 里的 `--selftest` 就是一道
+   叫这名字的门禁。这条反直觉行为是判据本体，所以本模块不用 `main.rs::parse`。
+
+**本批最大的结构决定：把预算表的三个读口收成一个 `table_value`**。python 侧 `budget_of()` 走
+`BUDGET_S.get(t, DEFAULT)`、`--plan` 那句「未登记」走 `t in BUDGET_S`，两处独立查表——「`--plan`
+说未登记却给得出登记值」这种分叉不会编译报错，只会安静地给出两个答案。Rust 侧
+`budget_of` / `is_registered` 都走 `table_value`，那条分叉在本模块里**写不出来**。这是「搬迁顺手收紧
+结构但不改判据」的一类，登记在此是为了下次别把它当成照搬。
+
+**对账（14 例，两侧 stdout / stderr **分开**捕获 + 退出码）**：11 例归一后逐字相同且 rc 相同
+（`selftest`、`selftest-extra`、`plan-empty`、`plan-mixed`、`empty`、`run-stop`、`run-onestr`、
+`run-over`、`run-two-over`、`run-dash`、`summary`——最后一例比的是 `GITHUB_STEP_SUMMARY` 落盘那份
+markdown）。三组登记在案的刻意不同见下。
+
+为了让 run 模式可重放，对账用一棵**假 `just`**（按配方名决定睡多久、退几：`typos` /
+`check-thresholds` 睡 11 s 触发超预算，`b-boom` 退 7 触发即停），真实门禁的耗时不进对账面。
+两条流必须分开比：python 的 stdout 在重定向时是块缓冲、子门禁继承同一个 fd，合成 `2>&1` 会把
+`fake-out:*` 整块挤到所有计时行之前——那是缓冲不是判据（python 侧统一加 `-u` 拉齐流序）。
+
+归一只允许一条 `[0-9]+\.[0-9]s → Ts`（耗时那一列），且先证明**比对器自己会红**：`--self-check`
+把 rs 侧改掉一行必须报 FAIL——BSD sed 语法不生效时产出的是空流，两个空流 diff 出来是「相同」。
+归一确实在咬而非滥用：`run-over` 与 `summary` 的原始 diff 各 4 行，`run-stop` / `run-two-over`
+原始 diff 0 行（两侧恰好量到同一个数）。
+
+**反向验证（13 条变异注入）**：对账只证明「现在一样」，证明不了断言在咬合。手写一棵纯 std 的
+注入 harness（每条注入→build→判定→**立即还原并逐字节复核**）：
+
+- `--selftest` 咬住 **6** 条：判定顺序翻转、`<=`→`<`、`超预算`↔`ok`、默认预算给 0、摘要不点名
+  超预算项、摘要不写停在哪一项。
+- 只有单测咬住 **5** 条：`is_registered` 恒真、`over_budget` 不再筛 `rc`、耗时列改左对齐、
+  判定列宽 7→4、空清单退 0。
+- 只有逐字节对账咬住 **2** 条：警告行漏预算（`run-over` 报红）、总时长行漏「停在」（`run-stop`
+  报红）。这两条不算「声明由对账兜住」就完——注入后重采 rs 侧、真跑 `compare.sh` 看它报红，
+  才算测过；harness 里 `keeper = "byte"` 的断言就是这件事。
+- **无人守 0 条**；13 次注入后源文件逐字节还原，还原后重采重比 `compare` 退 0。
+
+另外拿同一条 `<=`→`<` 注进 **python 侧**：也报「✗ 刚好等于预算算 ok：期望 'ok'，实际 '超预算'」
+退 1，文案与 Rust 侧逐字相同，还原后两侧都退 0。所以本批的理由**不是**「python 那边没人在守」
+（排期表「分批顺序与判据」引言里那句对这一份不成立）：真正的收益是少一处解释器依赖，以及 770 行判据落进
+`cargo clippy` 与 nextest 能点名到函数的那棵树。
+
+**三处刻意不同**（都是环境与称呼，不是判据）：① usage / help / `-h` 三例各差 8 行——docstring 里
+三行自指的命令名与「本脚本」改口「本工具」。② 仓库根：python 取脚本自身的上两级，Rust 取 cwd；
+照搬会让移植后的默认值指向 worktree 的上一层，而 `just check` 从仓库根起，两者等价。
+③ `just` 起不来：python 抛 `FileNotFoundError` 退 **1**（traceback，差 25 行），与「门禁判红」共用一个
+非零码；Rust 打一行提示退 **2**——「没装 just」是环境不对而不是判据失败（同 D150 的缺 `lake` 口径）。
+自测里「读不到 Justfile」与「读到空清单」也分成两条文案，退出码仍与 python 侧一致。
+
+**两处照搬不修**：`--selftest` 那条「登记过的项用登记值」在 python 里写的是 `BUDGET_S["test"]`，
+拿字面量查表、**恒过**，它测不出「登记值真的被用上」；Rust 侧同样让它恒过并写明（真正的牙是
+「每一项都要有显式预算」那条），改掉它会让两侧的自测文案不可比。`argv` 无解析器见上面第 6 件。
+
+**性能（预构建 debug 二进制直调，各跑 5 次）**：`--selftest` python 0.07–0.11 s，Rust < 0.02 s；
+`--plan` python 0.07–0.14 s，Rust < 0.01 s。**但 recipe 口径更慢**：
+`cargo run -q -p assay-gates -- gate-timing --selftest` 热缓存实测 **0.53–1.56 s**，是 python 直跑的
+6–15 倍——多出来的是 cargo 的 freshness 检查，不是判据；`just check` 两行都走 `cargo run`，整体
+因此慢约 1 s，摊在总预算里不逼近任何单项预算。**本批不是提速批**，数字全部留在树上。
+真链上跑了三轮 `just check`（两轮在第一次 rebase 后、一轮在最终合并树上）：都是 64/64 通过，总时长
+**1,035.8 s**、**2,200.5 s** 与 **1,039.6 s**（预算 2,875 s）。
+超预算项在三轮间是 2 / 8 / 4 个——同一份清单、同一堆判据，差的只是同机负载与缓存冷热。这正是
+「超预算只警告、不判红」存在的理由：它报的是运维信号，不是结论；拿它当闸门会把机器变忙当成代码变坏。
+三轮报出的超预算项里没一个是 `fail`，失败即停那条路径由对账里的 `run-stop` / `run-two-over` 两例覆盖。
+
+**被否方案**：
+
+- **复用 `headline.rs` 里那份 rxmin 版 `gates` 扫描**：那已是第二份，再接一份就是第三份。改成把
+  `gatedoc::gates_from` 提 `pub(crate)` 并登记进 `unique`。**headline 那份存量分叉本批没折叠**：
+  折叠要动 `check-headline` 的 120 条锚点，而本批的对账面只覆盖 gate-timing 自己。**重开条件**：
+  下一批动 headline 时顺路并掉，并在同一批的变异注入里验它。
+- **把耗时那一列也逐字比**（定长 sleep + 容差）：那要把 NORM 扩到「整行所有数字」，而归一化表每
+  加一条，「全对」就多用一分买来的相似度。本批只让**一个**已知量测列进 NORM，并测出它确实在咬。
+- **拿真实 `just check` 跑对账**：一轮六分钟、耗时随机器冷热变，取证不可重放。
+- **给 `assay-gates` 开变异取样范围**（`scripts/check-mutants.py` 的 `MUTATE_PACKAGES`）：那会把 64
+  道工具层的判据全塞进 40 分钟闸门，而 `check-mutants` 的「每个文件都有去留」强制只覆盖 core /
+  judge 两个包；本批那 13 条手做注入是它的等价物，不是它的替代。
+- **把 `("check-unsafe", 10)` 拆成拼接以躲开 `\bunsafe\b`**：那是绕过尺子而不是消除例外，而且躲掉
+  之后下一个人在预算表里看到这个名字仍然会问「这里不算命中吗」。登记一次并写清它不是 unsafe
+  代码，才是给下一个人留东西（同上面「照搬不修」那条的处理方式）。
+- **接进 `gates` 清单 / 新增一条 `gate-timing-selftest` 配方**：前者递归，后者让 5a 那张表多一项而
+  判据没多一分。
+- **保留 `.py` 作 fallback**：留一份等于留两套判据（排期表「批次 2–4 每批的收口动作」那条原则）。
+- **落 `crates/cli`**：仓库自检不进产品二进制（D150 / D151 同）。
+
+**影响与接线**：
+
+- 删 `scripts/gate-timing.py`（386 行）；原脚本的 python 侧基线可由 `git show 21d54ed4:scripts/gate-timing.py` 取回。
+- `crates/gates/src/gatedoc.rs`：`gates_from` 提为 `pub(crate)`，注释写明是给 gate-timing 复用、不许写第二份。
+- `crates/gates/src/main.rs`：`mod gatetiming;`；USAGE 加**一行**子命令（「N 个子命令」的口径是 USAGE 里
+  `^  assay-gates` 的**行数**，写三行会被数成多三个）；把「最后两个是手动跑的元工具」改写为「最后
+  三个都在清单外但身份不同：dup-check 与 probe-wiring 是元工具，gate-timing 是跑那份清单的外壳」；
+  分发加一臂（现二十六个）。
+- `Justfile`：`check:` 那两行 `python3 scripts/gate-timing.py` 改成两条 `cargo run -q -p assay-gates --
+  gate-timing ...`，注释指向本条。
+- `scripts/unsafe-allow-registry.txt` +1 条：`check-unsafe` 扫的是 `crates/` 下所有代码行，判据是整行
+  `\bunsafe\b`，而脚本头写明「字符串字面量仍会被匹配——宁可多登记一次，不漏」。预算表里那行
+  `("check-unsafe", 10),` 原先在 `scripts/` 下、不在射程内，搬进 `crates/gates` 就进了。它报的是
+  「未登记 unsafe」而不是「有 unsafe 块」，登记条的三问里写清了这一区分。对外口径同批改：「零
+  `unsafe`」→「零 `unsafe` 代码」；登记条数只能写合入时的实测值——本批 +1，而合入时主干是 **4 条**
+  （两条 `dead_code`、一条宏展开只能模块级 `allow`、一条门禁名），见 `README.md`、`docs/highlights.md`
+  （正文与「复核清单」里那条 `wc -l` 注释——注释写着 2 而命令现在打 4，读者一跑就对不上）与
+  `docs/highlights.svg` 三处。条数在本批里改了两次（先算出 3、第二次 rebase 后改成 4），这是 D152
+  「头条数只能在合入那一刻对主干现算」的又一个实例。**这是一类可重犯的接线后果**：
+  把 `scripts/` 里的东西搬进 `crates/` 不只是换调用点，还会把它送进另一批只扫 `crates/` 的门禁射程。
+- `invariants.toml` 不变量 17：`witness` 加三条 gatetiming 单测（`verdict_checks_pass_fail_before_slowness`、
+  `empty_gate_list_is_not_a_green_run`、`row_columns_pad_to_the_recorded_widths`）——这道门禁不在 `gates` 里，
+  它的判据只能由 nextest 带进 `just check`；`unique` 加 `fn gates_from(` / `fn table_value(` /
+  `fn render_row(` / `fn verdict(seconds: f64, budget: u32, rc: i32)` 四条（最后那条带参数表：`fn verdict(`
+  在 dupcheck 与 web 里还有三个同名不同概念，只钉函数名会当场误报）。
+- 活指针：`docs/ARCHITECTURE.md`（gates 规模 + gate-timing 段 + 五处登记第 3 条 + D 列表）、
+  `docs/USER_GUIDE_ZH.md` 的同一条五处、`docs/bugfix/011`（两处加「已搬进 …」注记，不改历史叙述）、
+  `docs/ENGINEERING_LESSONS_ZH.md` 那条「deny 静默挂死」里的文件名、`docs/PYTHON_PORT_PLAN_ZH.md`
+  批次 5 行划掉 + 新增收口段（含「这份脚本的 python 侧本来就有牙」那条修正）、`PROGRESS.md`。
+- `tasks/task_graph.json` 与 `tasks/web_task_graph.json` 里 W098 的 `files` / `accept` 提到
+  `scripts/gate-timing.py`：**没动**。`task-graph.py` 只校验 `files` 的路径**前缀**、不校验存在性，
+  而那两项是已完成任务的历史判据（#430 同例）。
+- 头条数（两次 rebase 后实测）：loc 108,111→108,893、files 200→201（`check-headline` 数的是
+  `crates/**/*.rs`，删掉的那份 `.py` 不在口径里）、tests 1,864→1,875、loc_gates 28,556→29,338、
+  files_gates 27→28；`gates` **64 不变**。刷新的文档同 D151 / D153 那两批。**起点值不是自己基线上那个**：
+  写本批时看到的是 107,892 / 28,525，而本批 rebase 了两次——第一次撞上「8 笔 bool→enum」（推到
+  108,065 / 28,552），第二次撞上「打开 excessive_bools」（推到 108,111 / 28,556）。照搬旧数会把一阶
+  差分记成两阶；更阴的是第一次解冲突取错侧（`sed` 删 `=======` 到 `>>>>>>>` 那一段保留的是主干），
+  会把我这侧的文案静默退回旧值而 `check-headline` 看不出来——它只看锚点行，非锚点的分领域数字
+  （judge / cli / web 分解）必须到合并后的树上现算。D152 那条纪律在本批兑现了两次。
+- **编号**：本批预定 D154；rebase 时核对过主干顶端 `git show origin/refactor/raw-table:docs/DECISIONS.md`
+  的索引表最大到 D153，所以本批真的占 D154。若并行批次先合，按 D152 那条「编号只能在合入那一刻
+  对主干现状重新算」顺延。

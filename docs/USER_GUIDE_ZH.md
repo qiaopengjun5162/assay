@@ -385,7 +385,8 @@ source ~/.assay-completion.bash
 
 跑门禁先 `just web`（末尾七项读 `crates/web/dist`，没构建过会退 2），再 `just check`。
 54 项里没有「以后补」的那种：新增一道门要同时进 `Justfile` 的 `gates`、
-`scripts/gate-negative.sh` 的 `GATES`、`scripts/gate-timing.py` 的 `BUDGET_S`；要浏览器
+`scripts/gate-negative.sh` 的 `GATES`、`crates/gates/src/gatetiming.rs` 的 `BUDGETS`（原先在
+`scripts/gate-timing.py`，见 D154）；要浏览器
 还得在 `scripts/check-local.sh` 写清跳过理由并挂进 CI——少一处就是一道不存在的门。
 
 ## 相关

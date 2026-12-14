@@ -20,5 +20,16 @@
     "allEmpty": 4836,
     "stopped": 9043,
     "emptyOver30": 894
+  },
+  {
+    "date": "2026-12-15",
+    "platform": "浙江省公共数据开放平台",
+    "audited": 24429,
+    "withPreview": 22223,
+    "lagOver90": 13501,
+    "mismatch": 1346,
+    "allEmpty": 5249,
+    "stopped": 9061,
+    "emptyOver30": 925
   }
 ]

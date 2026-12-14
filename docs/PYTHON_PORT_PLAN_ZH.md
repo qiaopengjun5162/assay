@@ -15,15 +15,17 @@ grep -rho python3 scripts Justfile .github/workflows | wc -l  # 调用次数
 ```
 
 - **构建链**：`just web` 已不再需要仓库外的解释器（两段 trunk 钩子搬进 `crates/gates`）。
-- **门禁链**：`just check` 里已有十七道的**判定主体**在 `crates/gates`（四道边界扫描 `check-web-layers` /
+- **门禁链**：`just check` 里已有十九道的**判定主体**在 `crates/gates`（四道边界扫描 `check-web-layers` /
   `check-web-platform` / `check-architecture` / `check-proxy-parity`，九道文档门禁 `check-decisions` /
   `check-gate-doc` / `check-terms` / `check-links` / `check-claims` / `check-style` / `check-headline` /
   `check-doc-facts` / `check-help-docs`，一道 PR 正文门禁 `check-pr-body`，一道政策来源凭据门禁
-  `check-audit-sources`，一道规则规格对账门禁 `check-rule-parity`，一道浏览器几何门禁 `ui-geom`）。
-  计数口径是「判据跑在哪个二进制」，不是「`cargo run` 写在哪一行」：前十六道在 `Justfile` 里直接起
+  `check-audit-sources`，一道规则规格对账门禁 `check-rule-parity`，两道任务图自检 `task-graph` /
+  `task-graph-web`，一道浏览器几何门禁 `ui-geom`）。
+  计数口径是「判据跑在哪个二进制」，不是「`cargo run` 写在哪一行」：前十八道在 `Justfile` 里直接起
   gates，`ui-geom` 那一行在 `scripts/ui-geom.sh` 里——同一个脚本还要起无头浏览器与静态服务器，只有
-  判定那半边（行 → JSON → 差异）是 Rust。拿「`Justfile` 里能 grep 到的子命令」去算仍是十六道，
-  两种口径不要混着说。
+  判定那半边（行 → JSON → 差异）是 Rust。拿「`Justfile` 里能 grep 到的子命令」去算仍是十八道，
+  两种口径不要混着说（grep 到的还会多两条：`dup-check` 是提交前手动跑的判重工具，
+  `probe-wiring` 退出码恒 0，两者都不在 `just check` 的 64 道里）。
   剩下的 Python 门禁条数与行数以上面那四条命令为准，本文不抄第二份，它们靠 `scripts/lib/py.sh` 钉 python ≥ 3.10。
 - **产品运行时**：从来不需要 Python；`crates/web/sw.js` 是 service worker，平台只接受 JS。
 

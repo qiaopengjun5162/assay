@@ -314,7 +314,7 @@ shasum -a 256 -c MANIFEST.sha256 | grep -c ": OK$"   # 应为 72
 恢复后还能跑与二进制无关的门禁（在克隆出来的 `work/` 里）：
 
 ```bash
-python3 scripts/task-graph.py --check          # 实测 0.1s
+just task-graph          # 实测 0.1s
 cargo run -q -p assay-gates -- check-doc-facts # 实测 1.7s
 ```
 

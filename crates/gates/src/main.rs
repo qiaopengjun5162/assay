@@ -36,9 +36,11 @@ mod rxmin;
 mod strip;
 mod style;
 mod sw;
+mod taskgraph;
 mod terms;
 mod toml_min;
 mod uigeom;
+mod webgraph;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -67,6 +69,8 @@ const USAGE: &str = "\
   assay-gates check-help-docs [--root <仓库根>] [--verbose] [--selftest]
   assay-gates check-audit-sources [--root <仓库根>] [--selftest]
   assay-gates check-rule-parity [--root <仓库根>] [--selftest]
+  assay-gates task-graph [--root <仓库根>] [--check|--sync|--status|--md|--wave N [--all]|--packet IDS [--all]|--selftest]
+  assay-gates task-graph-web [--root <仓库根>] [--check|--sync|--status|--md|--selftest]
   assay-gates geom-collect --probe <文件> --out <文件> --tier <档> --viewport <WxH> [--tolerance 0.5] [--width-free a,b]
   assay-gates geom-diff --baseline <文件> --measured <文件> [--tolerance 0.5] [--loose-tolerance]
   assay-gates geom-migrate --baseline <旧文件> --out <新文件> [--tier-tolerance \"1280:0.5 820:0.8\"]
@@ -81,7 +85,9 @@ const USAGE: &str = "\
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-中间十六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
+中间十六个是 `just check` 里的门禁（跑在 gates 上的判定不止这十六个：还有紧接着的两个
+任务图自检，以及调用点写在 shell 里的 `ui-geom`——数这道门禁要按「判据跑在哪个二进制」，
+不是按「`cargo run` 写在哪一行」）：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
 判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），七道扫文档
 （decisions 核索引表，gate-doc 核 5a 的门禁全表，terms 扫用户可见文案里的禁用词，
 links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代，
@@ -99,7 +105,15 @@ doc-facts 核文档里的「当前版本 / 快照日期 / 产物计数」是不�
 一道核规则规格与实现的穷举对账（rule-parity：起 `lake build` 与 `lake env lean --run Parity.lean`
 现算对照表，校验形状后交给 `cargo test --test rule_parity`；对照表不入库也不给注入口，
 缺 lake / cargo 退 2 而不是退 1——没装齐不等于对不上）。
-这五个 geom-* 不是独立门禁，是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫
+紧接着的两个是两张任务图的自检（task-graph 管 `tasks/task_graph.json` 的 T001–T100，
+task-graph-web 管 `tasks/web_task_graph.json` 的 W001–W100），两道都在 `just check` 的
+闸门里；入口是 Justfile 的 `just task-graph` / `just task-graph-web`（跑的是 `--check`），
+子命令是它的实现。四模式 `--check` / `--sync` / `--status` / `--md`，主侧另有
+`--wave N` 与 `--packet IDS` 两支出报告的口径。判的是 ID 唯一不跳号、依赖存在不自指
+不成环、同波次 `files` 两两不相交、每项有可执行验收，以及三份文档里的生成块是否过期。
+迁自 615 行与 419 行 python，七条 / 五条实测差异与逐字节对账见 D154。
+
+再下面五个 geom-* 不是独立门禁，是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫
 `ui-geom`）：shell 从无头浏览器里量尺寸，这里把行 → JSON → 差异；档位表、选择器清单与
 宽度豁免清单的唯一来源都在 shell 侧，随参数传进来。原先它们是 `scripts/ui-geom-diff.py`
 的子命令加 shell 里两段 `importlib` 内联 python，见 D152。
@@ -156,6 +170,8 @@ fn run(argv: &[String]) -> u8 {
         "check-rule-parity" => ruleparity::cli(&argv[2..]),
         "dup-check" => dupcheck::cli(&argv[2..]),
         "gate-timing" => gatetiming::cli(&argv[2..]),
+        "task-graph" => taskgraph::cli(&argv[2..]),
+        "task-graph-web" => webgraph::cli(&argv[2..]),
         "geom-collect" | "geom-diff" | "geom-migrate" | "geom-update" | "geom-selftest" => {
             uigeom::cli(sub, &argv[2..])
         }

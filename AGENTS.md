@@ -154,8 +154,11 @@
     对外术语、`check-links` 死链与锚点、`check-claims` 提交材料的数字、`check-style` 中文写作、
     `check-headline` 对外文档的头条数、`check-doc-facts` 文档里写死的三类易变事实、
     `check-help-docs` 帮助与文档一致性、`check-pr-body` PR 正文三段、
-    `check-audit-sources` 政策来源凭据、`check-rule-parity` 规则规格对账，见 D129 与其后续
-    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150；拼接本身的动机见 D119）。
+    `check-audit-sources` 政策来源凭据、`check-rule-parity` 规则规格对账、`dup-check` 提交前判重、
+    `ui-geom` 的判定半边、`probe-wiring` 接线探针、`task-graph` 与 `task-graph-web` 两张任务图自检，
+    见 D129 与其后续
+    D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150 /
+    D151 / D152 / D153 / D154；拼接本身的动机见 D119）。
     批次顺序与每批的对账动作在 `docs/PYTHON_PORT_PLAN_ZH.md`——接下一批前先读它，
     不要自己重新排一遍优先级。
     每搬一步，先跑主干旧实现留基线，再比**字节与判据文本**：产物字节相同才算「只换语言」，

@@ -26,11 +26,11 @@
 | 规则 | 为什么 | 谁来判 |
 |---|---|---|
 | 一个任务只碰 `files` 里列的文件 | 越界是并行协作里唯一的真冲突源 | 评审时看 diff 路径 |
-| 同一波次内 `files` 两两不相交 | 这是「可并行」的定义，不是建议 | `scripts/task-graph.py` |
+| 同一波次内 `files` 两两不相交 | 这是「可并行」的定义，不是建议 | `just task-graph` |
 | 依赖必须显式，波次算出来 | 手写波次会跟依赖脱节，算出来的不会 | 同上 |
 | 验收必须是命令或断言 | 「已完成」不是验收，是宣称 | 同上（<12 字直接红） |
 
-<!-- TASKGRAPH:BEGIN 由 scripts/task-graph.py 生成，别手改这一段 -->
+<!-- TASKGRAPH:BEGIN 由 just task-graph-sync 生成，别手改这一段 -->
 
 ### 进度
 
@@ -241,9 +241,9 @@
 派活时别手写 prompt——把任务直接渲染成交货单，整段贴给子 Agent：
 
 ```bash
-python3 scripts/task-graph.py --packet T006,T007   # 指定几项
-python3 scripts/task-graph.py --wave 1             # 整波（只出未完成的）
-python3 scripts/task-graph.py --wave 1 --all       # 整波（含 ✅，复盘时用）
+just task-graph-packet T006,T007   # 指定几项
+just task-graph-wave 1             # 整波（只出未完成的）
+just task-graph-wave 1 --all       # 整波（含 ✅，复盘时用）
 ```
 
 交货单里已经写清「只许改这些文件」「验收是什么」「交活时要贴哪段输出」，
@@ -303,6 +303,6 @@ Agent 报完成时，逐条对：
 ## 与现有门禁的关系
 
 `just task-graph` 是 `just check` 链上的一道门禁（清单唯一定义在 Justfile 的 `gates` 变量），跑的是
-`python3 scripts/task-graph.py --check`：
+`just task-graph`：
 校验任务图 + 校验这份文档的生成块没过期（改了 `tasks/task_graph.json` 忘了
 `--sync` 就会红）。它不联网、不编译、亚秒级，放进 `just check` 不拖时间。

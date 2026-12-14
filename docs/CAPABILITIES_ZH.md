@@ -103,9 +103,9 @@
 `crates/core` 20,774 行；`crates/cli`（5,988 行）只解析参数与编排；
 `crates/api`（1,216 行）是只读查询服务；`crates/web`（43,796 行、111 个文件）是
 Leptos → WASM 前端，零内部依赖——**前端比 core 还大**，因为视图、图表、虚拟列表、
-无障碍全在这里；`crates/gates`（27,032 行、26 个文件）是构建与门禁期的二十四个子命令：前端
+无障碍全在这里；`crates/gates`（28,525 行、27 个文件）是构建与门禁期的二十五个子命令：前端
 post_build 的两段钩子（CSS 拼接、service worker 指纹）与 `just check` 的四道
-边界扫描（layers / platform / architecture / proxy），外加九道文档门禁（decisions 索引表 / gate-doc 门禁全表 / terms 对外术语 / links 死链与锚点 / claims 正文数字 / style 中文写作四条规则 / headline 对外文档头条数 / doc-facts 版本与快照日期 / help-docs 帮助与文档一致性）、一道 PR 正文门禁（pr-body：目标 / 路径 / 通过标准三段）、一道政策来源凭据门禁（audit-sources：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致）与一道规则规格对账门禁（rule-parity：`lake build` → 现算对照表 → 与 `checks::fires_core` 逐条比），再加五个 `geom-*` 子命令——它们不是独立门禁，而是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫 `ui-geom`：行 → JSON 快照 → 与入库基线逐项比，含 migrate / update 两条基线重写，见 D152）。原先它们分别是 `Trunk.toml` 里的
+边界扫描（layers / platform / architecture / proxy），外加九道文档门禁（decisions 索引表 / gate-doc 门禁全表 / terms 对外术语 / links 死链与锚点 / claims 正文数字 / style 中文写作四条规则 / headline 对外文档头条数 / doc-facts 版本与快照日期 / help-docs 帮助与文档一致性）、一道 PR 正文门禁（pr-body：目标 / 路径 / 通过标准三段）、一道政策来源凭据门禁（audit-sources：清单 ↔ 磁盘快照 ↔ 笔记引用三方一致）与一道规则规格对账门禁（rule-parity：`lake build` → 现算对照表 → 与 `checks::fires_core` 逐条比），再加五个 `geom-*` 子命令——它们不是独立门禁，而是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫 `ui-geom`：行 → JSON 快照 → 与入库基线逐项比，含 migrate / update 两条基线重写，见 D152）。另有两道**提交前手动工具**不在 `just check` 里：`dup-check` 按 blob SHA 判「这些改动主干是不是已经有了」，`probe-wiring` 查前端模块有没有被限定路径引用（分两轨打表，再去 dist 的 wasm 字节里搜独有 CSS 类名，见 D153）。原先它们分别是 `Trunk.toml` 里的
 内联 python3、`scripts/` 下的一份 `.py` 与一份 shell 里内联的 python（两者靠
 `importlib` 共用一份剥离实现）、`scripts/check-architecture.py` 加一层 shell 包装、
 `scripts/check-proxy-parity.py`，以及 `scripts/decisions-index.py`、`scripts/check-gate-doc.py`、

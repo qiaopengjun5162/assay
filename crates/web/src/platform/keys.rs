@@ -200,6 +200,10 @@ impl Chord {
     }
 
     /// 从浏览器事件归一。⌘ 与 Ctrl 都算主修饰键；认不出的键给 `None`。
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "四个 bool 直接接 KeyboardEvent 的 ctrlKey / metaKey / shiftKey / altKey，caller 从 web_sys::KeyboardEvent 里取，不会写 `from_event(k, true, false, true, false)` 这种看不懂的位量；合并成 Mods 结构体反而把 DOM 语义多包一层。"
+    )]
     pub fn from_event(
         raw_key: &str,
         ctrl: bool,

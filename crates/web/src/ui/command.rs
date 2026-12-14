@@ -295,6 +295,10 @@ pub fn step(current: usize, len: usize, delta: isize) -> usize {
 ///
 /// 只要主修饰键（⌘ 或 Ctrl）加 K，且没有 Shift / Alt：`⇧⌘K` 在别处有含义，
 /// `⌥K` 在 macOS 上是特殊字符，都不能被这里悄悄吃掉。
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "四个 bool = KeyboardEvent 的 ctrlKey / metaKey / shiftKey / altKey，与 platform::keys::from_event 同一含义；caller 在 listen 里从 ev.ctrl_key() 一类 API 直接取，不会写看不懂的位量。"
+)]
 pub fn is_palette_chord(key: &str, ctrl: bool, meta: bool, shift: bool, alt: bool) -> bool {
     (ctrl || meta) && !shift && !alt && key.eq_ignore_ascii_case("k")
 }

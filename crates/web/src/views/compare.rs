@@ -432,6 +432,10 @@ fn missing_note(missing: Missing, have: usize) -> String {
 /// `cross` 为真时两批不是同一个源：结论列换成中性的方向词，表头跟着改成「方向」，
 /// 并在表后说清为什么——「变好了」要的是同一批数据隔一段时间再量一次，跨源没有前后
 /// 关系，印上去就是编。
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "same / cross 不互斥：same=同一批时间对同一批（自对自），cross=跨源。caller 里两处写 `true, false` / `false, cross`，两个位量都带名字，读得懂；合一个 CompareMode enum 反而丢开三态语义。"
+)]
 fn cmp_table(pa: HistoryPoint, pb: HistoryPoint, same: bool, cross: bool) -> AnyView {
     let zero_base = pa.audited == 0 || pb.audited == 0;
     // 源名先落成 owned：`cross.then(|| view! {…})` 的闭包要 'static，借用活不到那里。

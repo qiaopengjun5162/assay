@@ -115,6 +115,10 @@ enum Verdict {
     Owns(&'static str),
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "两个 bool 是调用方已经算好的事实：head_has = worktree 里有没有这个路径，trunk_moved = 主干上这个路径的 sha 变了没；与 wt / tr 一同参与匹配，不存在「开关控制实现分叉」的模式语义。"
+)]
 fn verdict(wt: Option<&str>, tr: Option<&str>, head_has: bool, trunk_moved: bool) -> Verdict {
     match (wt, tr) {
         (None, Some(_)) => Verdict::Owns("本地删除，主干还有"),

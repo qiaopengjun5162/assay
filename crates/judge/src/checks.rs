@@ -595,6 +595,10 @@ impl NoVerdict {
 /// 注意：这里刻意不把 `empty_rate` 转成整数 basis point。转换会引入
 /// 0.3 边界的舍入语义变化；要改判定表示必须单独决策并补边界测试，
 /// 不能夹在「纯重构」里悄悄做。
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "四个 bool 都是阈值比较后的事实位（empty_rate_high / has_preview / stopped / overdue），不是模式 flag；PureFacts 同时是 `lean/FiresSpec.lean` 与 `check-rule-parity` 的命题载体，把 bool 换成 enum 会连带重写规格侧的阈值字面量与 640 组对账，不属重构范围。"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PureFacts {
     pub schema_kind: SchemaKind,

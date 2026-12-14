@@ -60,26 +60,34 @@ strip = false
 
 # Workspace 级 clippy 拦截，只在成员 crate 写 `[lints] workspace = true` 时生效。
 #
-# 这两条不是从外部工具「拄」过来的——它们对应仓库当前**实测为零**的两条属性：
+# `dbg_macro` / `todo` 对应仓库当前**实测为零**的两条属性，开 warn 后与仓
+# 库 `-- -D warnings` 一道卡住后续回归：
 # - `dbg_macro`：`grep -rn 'dbg!' crates/*/src/ --include='*.rs'` 零命中。
 # - `todo`：非测试 fixture 字符串里零 `todo!` / `unimplemented!`。
 #
-# 为什么这两条要进 `just clippy`、不进 25 道 gates：
-# 它们不是「口径」——它们是「当下为零 ⇒ 未来不为零」的防回归卡。
-# `check-unsafe.sh` 与 `unsafe-allow-registry.txt` 管 unsafe 和 `#[allow]` 登记，
-# 不覆盖这两项；新加一道 gates 的接线成本（Justfile / gate-negative / check-local /
-# gate-timing / AGENTS / ci.yml 六处）与一条 clippy 零成本相比不划算。
+# `fn_params_excessive_bools` / `struct_excessive_bools` 与 `clippy.toml` 的
+# `max-fn-params-bools = 1` 配套：caller 里两个 bool 挨在一起就触发 lint，
+# 要么把 bool 换成 enum（Clean Code Ch.3.7，PR #431 的 8 笔 A 类），要么写
+# `#[expect(…, reason = "…")]` 说清“这里是数据 flag、caller 读得懂”。
+# 已实测的 8 处 fn 命中 + 1 处 struct 命中 (`judge::checks::PureFacts`) 全部
+# 在 #431 后续 PR 里带 reason 登记；后续新增的 bool 参数必须同样处理。
+#
+# 为什么不把上面四条放 `just check` 的 25 道 gates：
+# 它们不是「口径」——它们是「当下为零 ⇒ 未来不为零」或「当下已分类 ⇒ 未来
+# 新增必须分类」的防回归卡。`check-unsafe.sh` 与 `unsafe-allow-registry.txt` 管 unsafe
+# 和 `#[allow]` 登记，不覆盖这几项；新加一道 gates 的接线成本（Justfile / gate-negative /
+# check-local / gate-timing / AGENTS / ci.yml 六处）与一条 clippy 零成本相比不划算。
 #
 # 不开的四条以及为什么：
 # - `clone_on_ref_ptr`：本 worktree 实测 61 处命中（主要在 web 的 raf.rs /
 #   view_transition.rs / media.rs，大多在 `#[test]` 里）。改成 `Arc::clone(&x)`
-#   / `Rc::clone(&x)` 是可取的，但 61 处和 9 笔 bool→enum 不属同一主题，
-#   排在 #431 后续。
+#   / `Rc::clone(&x)` 是可取的，但与 bool 主题无关，单开一轮。
 # - `allow_attributes_without_reason`：registry 三问比一句 reason 强，不重复接。
+#   本 PR 新加的 `#[expect]` 一律带 reason，靠 review 约定约住。
 # - `undocumented_unsafe_blocks` / `multiple_unsafe_ops_per_block`：`check-unsafe.sh` 已盖。
-# - `fn_params_excessive_bools` + `max-fn-params-bools = 0`：本 worktree 还剩 66 处
-#   fn 签名带 bool（多为数据 flag），先按 PR #431 把 A 类清完再单开一轮。
 # - `unwrap_used` / `as_conversions` / `cast_possible_truncation`：批量重写面，与本 PR 无关。
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"

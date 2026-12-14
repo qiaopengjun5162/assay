@@ -3,6 +3,16 @@
 //! 归 W061 所有。这里只做**定位与显隐**，内容由 [`crate::charts::tooltip`] 的纯函数
 //! 拼好传进来；组件自己不再拼一句话，否则同一个读数在提示框与读屏里会长出两种说法。
 //!
+//! `clippy::fn_params_excessive_bools` 在本文件里以模块级 inner attribute 屏蔽：
+//! Leptos 的 `#[component]` 宏展开后会在内部生成一份新的 fn，行内的 `#[allow]` /
+//! `#[expect]` 都拿不贴上去（expect 会反过来报 unfulfilled），本文件里只有一个
+//! `Tooltip` 组件，带 `focusable: bool` 与 `initially_open: bool` 两个数据 flag，
+//! 调用点走 `view!` 命名参数，不会写成 `Tooltip(..., true, false)` 那种看不懂的位量。
+#![allow(
+    clippy::fn_params_excessive_bools,
+    reason = "本文件内的 Leptos `#[component]`（Tooltip）有两个数据 flag：focusable / initially_open；`#[component]` 展开后行内 allow/expect 拿不贴上去，只能模块级屏蔽。"
+)]
+//!
 //! 四条交互口径：
 //!
 //! - **鼠标与键盘等价**：悬停与聚焦走同一条 `show`，Escape 与焦点移出都能关。

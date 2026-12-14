@@ -123,6 +123,10 @@ impl std::fmt::Display for Failure {
 
 /// 被 abort 之后定分类。**顺序就是判据**：取消优先于超时（两件事同时发生时，读者的
 /// 意图比墙钟更该被尊重），两者都不是才落到 `fallback`（网络错误或正文读不出）。
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "cancelled / timed_out 是 abort 后从 AbortController 与 Timer 读回的两个事实位；与文档里“顺序就是判据”的优先级一同构成一个三选一的分类，不存在开关控制实现分叉。"
+)]
 pub fn classify_failure(
     cancelled: bool,
     timed_out: bool,

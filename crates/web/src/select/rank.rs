@@ -46,6 +46,10 @@ mod tests {
     use super::*;
     use crate::select::index::Fields;
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "测试 helper：三个 bool 就是 `Fields { name, dept, note }` 的三个字段；写 helper 的初衷就是把测试里的 `Hit { doc: 0, fields: Fields { name: false, dept: true, note: false } }` 缩成一行，换成 builder 反而把测试可读性弄差。"
+    )]
     fn hit(doc: usize, name: bool, dept: bool, note: bool) -> Hit {
         Hit {
             doc,

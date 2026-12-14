@@ -1,0 +1,20 @@
+# Clippy 配置：与 workspace Cargo.toml 的 `[workspace.lints.clippy]` 配套。
+#
+# Clippy 从当前工作目录向祖先目录找 `clippy.toml`；workspace 根一份就够，
+# 六个成员 crate 都会读到。
+#
+# `max-fn-params-bools = 1` 与 `fn_params_excessive_bools = "warn"` 配套：
+# fn 签名里 bool 参数 ≥ 2 个时触发；每一处要么把 bool 换成 enum，要么写
+# `#[expect(clippy::fn_params_excessive_bools, reason = "...")]` 说清
+# 「为什么这里是数据 flag，读 caller 不会因此看不懂」。
+#
+# 阈值定 1 而不是 0：一个 bool 参数（`fn is_text_entry(..., content_editable: bool)`）
+# 靠参数名就能自证语义，caller 写 `is_text_entry(name, ty, true)` 虽然可读性一般，
+# 但比塞一个 enum 更轻；PR #431 已把真正的模式 flag（bool 决定「做哪件事」）
+# 全部抬成 enum，剩下的单 bool 基本是数据 flag。定 1 只卡「两个 bool 挨在一起，
+# caller 里 `f(a, b, true, false)` 读不出含义」这一类硬伤，与 Clean Code Ch.3.7
+# 的原意对齐，同时不逼作者给 65 处签名加模板化 reason。
+#
+# 阈值定 1 而不是 BeautifulRust 的 3：3 允许 `f(a, b, true, false, true)` 蒙混过关，
+# 那种 caller 才是 Clean Code 里最典型的「读不懂」。
+max-fn-params-bools = 1

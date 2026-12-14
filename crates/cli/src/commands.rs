@@ -406,6 +406,10 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
     Ok(())
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "CLI 命令处理器：resume / allow_thin_catalog 两个 bool 是 clap 的 --resume / --allow-thin-catalog flag 直传，caller 在 `Command::Audit { resume, allow_thin_catalog, .. }` 里以命名字段接住，不是位置布尔字面量。"
+)]
 fn cmd_audit(
     source: Option<String>,
     out: String,

@@ -609,6 +609,10 @@ fn push_str(out: &mut Vec<Drift>, field: &'static str, live: &str, stored: &str)
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "live / stored 就是本行要对比的两个 bool 值本身（实时取回 vs 存证快照），与 push_f64 / push_str 同形；caller 传的都是变量，不会写 `push_bool(&mut v, \"x\", true, false)` 这种看不懂的位量。"
+)]
 fn push_bool(out: &mut Vec<Drift>, field: &'static str, live: bool, stored: bool) {
     if live != stored {
         out.push(Drift {

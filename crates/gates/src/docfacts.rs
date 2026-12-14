@@ -221,20 +221,34 @@ fn rel_path(path: &Path, root: &Path) -> String {
 // 锚点 `latest`（五个版本锚点里唯一含字母的）与尾部的 `v?`。所以这里把 ASCII 字母展开成
 // `[aA]` 一类的字符类、`v?` 写成 `[vV]?`，其余逐字转义；汉字锚点无 case 之分，展开是空操作。
 
-/// 字面量 → 模式片段（对齐 `re.escape`）。`ci` 时把 ASCII 字母展开成 `[aA]` 两类。
-fn literal(anchor: &str, ci: bool) -> String {
+/// 字面量→模式片段时 ASCII 字母的处理方式。对齐 `re.IGNORECASE` 的语义。
+///
+/// 之前这里是一个 `ci: bool` 形参（Clean Code Ch.3.7 禁项）：
+/// `literal(anchor, true)` 里那个 `true` 在调用点完全看不出“true 是什么”，
+/// 得翻到定义处才能知道。换成 enum 后两条路径在签名上就能看见。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaseMode {
+    /// 逐字转义，`[aA]` 不展开。日期、汉字、版本号数字锚点用。
+    Sensitive,
+    /// ASCII 字母展开成 `[aA]` 两类，等价 `re.IGNORECASE`。仅 `latest` 锚点用。
+    Insensitive,
+}
+
+/// 字面量 → 模式片段（对齐 `re.escape`）。`CaseMode::Insensitive` 时把 ASCII 字母展开成 `[aA]` 两类。
+fn literal(anchor: &str, case: CaseMode) -> String {
     let mut buf = [0u8; 4];
     let mut out = String::new();
     for c in anchor.chars() {
-        if ci && c.is_ascii_alphabetic() {
-            let _ = write!(
-                out,
-                "[{}{}]",
-                c.to_ascii_lowercase(),
-                c.to_ascii_uppercase()
-            );
-        } else {
-            out.push_str(&escape_literal(c.encode_utf8(&mut buf)));
+        match case {
+            CaseMode::Insensitive if c.is_ascii_alphabetic() => {
+                let _ = write!(
+                    out,
+                    "[{}{}]",
+                    c.to_ascii_lowercase(),
+                    c.to_ascii_uppercase()
+                );
+            }
+            _ => out.push_str(&escape_literal(c.encode_utf8(&mut buf))),
         }
     }
     out
@@ -244,7 +258,7 @@ fn literal(anchor: &str, ci: bool) -> String {
 fn version_pattern(anchor: &str) -> String {
     format!(
         "{}[^\\d\\n]{{0,{GAP_VERSION}}}?[vV]?(\\d+\\.\\d+\\.\\d+)(?!\\d)",
-        literal(anchor, true)
+        literal(anchor, CaseMode::Insensitive)
     )
 }
 
@@ -252,7 +266,7 @@ fn version_pattern(anchor: &str) -> String {
 fn date_pattern(anchor: &str) -> String {
     format!(
         "{}[^\\d\\n]{{0,{GAP_DATE}}}?(\\d{{4}}-\\d{{2}}-\\d{{2}})",
-        literal(anchor, false)
+        literal(anchor, CaseMode::Sensitive)
     )
 }
 

@@ -990,7 +990,12 @@ fn cmd_policy_replay(
     sample: usize,
     json: bool,
 ) -> assay_core::Result<()> {
-    std::process::exit(policy_replay(&data, &policy, sample, json));
+    std::process::exit(policy_replay(
+        &data,
+        &policy,
+        sample,
+        OutputFormat::from_json_flag(json),
+    ));
 }
 
 fn cmd_check_proofs(
@@ -1907,7 +1912,7 @@ fn platform_of_run(current: &str) -> assay_core::Result<String> {
 ///
 /// 只读不写：重放是「改政策前先看一眼影响面」，不该顺手改产物。退出码：
 /// 0 正常（有没有翻面都是 0）/ 3 政策对不上登记表 / 1 读文件失败。
-fn policy_replay(data: &str, policy_path: &str, sample: usize, json: bool) -> i32 {
+fn policy_replay(data: &str, policy_path: &str, sample: usize, fmt: OutputFormat) -> i32 {
     use assay_core::policy::{self, RowFacts};
 
     let raw = match std::fs::read_to_string(policy_path) {
@@ -1953,7 +1958,7 @@ fn policy_replay(data: &str, policy_path: &str, sample: usize, json: bool) -> i3
     }
 
     let impacts = policy::replay(&rows, &cand, sample);
-    if json {
+    if fmt == OutputFormat::Json {
         let out: Vec<_> = impacts
             .iter()
             .map(|i| {

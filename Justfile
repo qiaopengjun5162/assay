@@ -414,6 +414,18 @@ check-gate-doc:
 dup-check *PATHS:
     cargo run -q -p assay-gates -- dup-check {{PATHS}}
 
+# 标 done 前的人工核查：这项 W0xx 的前端模块到底有没有人按限定路径引用。
+# 不进 `just check`：它分不清「CSS 守卫模块（零 Rust 引用是设计意图）」与「组件未接线
+# （零引用是缺陷）」，硬接进闸门会天天误报（见 docs/bugfix/008）。退出码恒 0，只出报告。
+#   just probe-wiring                      # 扫全部任务，分两轨
+#   just probe-wiring --only W034          # 只看某几项
+#   just probe-wiring --explain            # 打命中行，确认判据本身没错
+#   just probe-wiring --artifact --dist ../crates/web/dist
+#       # 第二层：去 wasm 字节里搜该模块独有的 CSS 类名（worktree 里没有 dist，产物不入库）
+# 迁自 scripts/probe-wiring.py（299 行）；判据逐字同，差异与退 2 路径见 D153。
+probe-wiring *ARGS:
+    cargo run -q -p assay-gates -- probe-wiring {{ARGS}}
+
 # 术语门禁：「榜单 / 排名 / 打分 / 评分」不许出现在代码字符串与四份对外文档里。
 # 定位就一句话——对照，不是判断；出现这几个词，后面写多少「不评好坏」都救不回来。
 # 只扫读得到的东西：注释、mod tests、历史文档不算；词前最后一条边界之后的「不」放过。

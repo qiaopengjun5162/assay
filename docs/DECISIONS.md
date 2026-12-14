@@ -156,6 +156,7 @@
 | D150 | 批次 3 第十子批（排期表漏登）：规则对账门禁搬进 `crates/gates/src/ruleparity.rs`，子进程输出的换行也是判据 | 有效 |
 | D151 | 批次 5 第一子批：提交前判重工具搬进 `crates/gates/src/dupcheck.rs`，两条判据洞照搬不修且实测复现 | 有效 |
 | D152 | 批次 4：布局几何门禁的判定半边搬进 `crates/gates/src/uigeom.rs`，对账面要多比一层「落盘产物字节」 | 有效 |
+| D153 | 批次 5 第二子批：接线探针搬进 `crates/gates/src/probewiring.rs`，自测从子进程改成进程内注入 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -6494,3 +6495,134 @@ traceback 的三处这里各给一句话；JSON 语法错打的是 `json_min` �
   与 D150 那段「活指针与历史记录的分别」同一条规矩。
 - 依赖：**零新增**（`cargo tree -p assay-gates` 的直接依赖仍是 `sha2` / `unicode-general-category` /
   `tar` / `flate2` 四条，后两条是 D147 与 #424 带上的）。
+
+## D153 批次 5 第二子批：接线探针搬进 `crates/gates/src/probewiring.rs`，自测从子进程改成进程内注入
+
+**背景**：`scripts/probe-wiring.py`（299 行）是两层结构的探针。第一层在前端源码里找「零限定路径引用」的
+模块，按有没有 `#[component]` 分两轨打表；第二层拿候选去构建产物（wasm 字节）里搜该模块独有的 CSS 类名，
+把「换了实现」与「真没做」分开。`docs/bugfix/008` 那九个假 done 就是它抓出来的，脚本本身被四处文档当调用点
+引用。D151 明确绕开它，理由是「判据大量落在 `re` 上」——本批正面处理这块。
+
+**决定**：新增 `crates/gates/src/probewiring.rs`（1,430 行、6 条单测、`--selftest` 三十例），子命令
+`probe-wiring`（`--root` / `--only` / `--explain` / `--artifact` / `--dist` / `--selftest` / `-h`）。
+gates 现 **28,525 行 / 27 文件 / 二十五个子命令 / 246 条单测**，工作区单测 **1,864**。原脚本删除：
+`scripts/*.py` 从 **8 个 / 3,441 行** 降到 **7 个 / 3,142 行**。零新增依赖：正则走 `rxmin`、JSON 走
+`json_min`、`bytes.count` 自己实现、列宽走本批在 `pyscan` 新增的 `py_ljust` / `py_rjust`。
+
+**不进 `just check`，也不进 `gates` 清单（64 不动）**：它分不清「CSS 守卫模块零引用是设计意图」与
+「组件未接线是缺陷」，硬接会天天误报；第二层还依赖不入库的 dist 产物。接法沿用 D151：`Justfile` 的
+`probe-wiring` 配方改成转发。
+
+**六件必须逐字保留的判据**——都是 Python 的文本语义或人的阅读口径，不是风格差异：
+
+1. `prod_lines` 的三条状态机规则：`in_test` 一旦置位**永不复位**、`#[cfg(not(test))]` 只跳过它自己那一行、
+   `const _:` 按大括号深度吃掉整块（含结尾那行 `};`）。
+2. 切行用 `text.split("\n")` 而**不是** `splitlines()`：`\v \f \x85 \u2028` 都不切行。走 `py_splitlines`
+   会把含 `\f` 的文件多切几行，行号随之整体错位——而报告里印的就是行号。
+3. `module_path` 复刻 pathlib `with_suffix("")` 只摘**最后一个**扩展名（`a.b.rs` → `a.b`），路径段数 < 2
+   返回 None（顶层 `main.rs` 不进判据）。
+4. 两条命中式的构造：`{父}(?::\w+)*::{尾}\b` 与 `{父}::\{[^}]*\b{尾}\b[^}]*\}`，`escape_literal` 只给元字符
+   加反斜杠。父目录前缀必须在——否则 `use crate::ui::copy::detail_schema` 会被当成 `views::detail_schema`
+   的接线证据（两者只是同名）。
+5. 表格列宽是 Python f-string 的**码点**口径，不是 Rust `{:<N}` 的显示宽度口径；中文列头换个算法就换一份
+   对齐，逐字节对账当场红。
+6. **退出码恒 0**：这是给人看的报告，不是闸门。只有用法与环境不对（缺字段、坏 JSON、模式编不出来）退 2。
+
+**对账（真树六例，两侧 stdout ‖ stderr 拼接后逐字节比 + 退出码）**：默认全量、`--explain`、`--only W034`、
+`--only W034,W050,W057`、`--artifact --dist <主树 crates/web/dist>`、`--artifact --dist <空目录>`（第二层走
+「没找到 *.wasm」那条提示；这一例刻意给空目录而不是省掉 `--dist`，因为 worktree 一旦 `just web` 过，默认
+dist 里就有产物，那一例会变成对真实 wasm 的核对，取证不再可重放）。六例退出码都是 0，
+字节数 3,573 / 16,937 / 1,851→1,850 / 2,017→2,016 / 5,732 / 3,847。**六例的差异全是同一行**：python 写死
+「实测：本轨 18 个」，Rust 现场算给出 17 / 17 / 0 / 1 / 17 / 17——登记在下面第④处。除这行之外逐字节相同，
+包括两轨表、命中行、`--artifact` 那张四判读表和尾部提示。
+
+**反向验证（变异注入）**：对账只证明「现在一样」，证明不了那三十例在咬合。往实现里塞两个错：
+
+- `if !other.prod.contains(&i)` 改恒假（生产区过滤整体失效）⇒ **恰好 4 例 FAIL**：注释里的引用不算接线、
+  `pub use` 重导出不算接线、`#[cfg(test)]` 之后整段不算生产区、`const _: fn()` 编译期引用块整块剔除，
+  外加 `selftest_cases_all_behave`。
+- `count_bytes(...) == 0` 改恒假（产物里永远算命中）⇒ **恰好 2 例 FAIL**：「整表无 DOM 产出」与
+  「部分死不算整表」。
+
+两次都已还原。注入点与命中用例的对应关系是本批唯一能证明「这三十例不是凑数」的证据，比任何覆盖率数字都硬。
+
+**本批最大的结构决定：`--selftest` 走进程内，不起子进程。** python 侧是
+`subprocess.run([sys.executable, __file__, …])`，移植后不能照搬——`cargo test` / nextest 环境下
+`std::env::current_exe()` 拿到的是 libtest harness 而不是本二进制，它把 `--root` 当成自己的选项，实测报
+`error: Unrecognized option: 'root'`，三十例整排退 **101**。这不是「测试没写好」，而是**自测的形态被宿主改了**：
+harness 一换，全绿就变成「全错得很一致」，而后者更容易被当成结论。所以把 `cli` 拆成 `cli`（走真流）与
+`run(args, &mut Out)`，`Out` 是一输出汇（`Dest`：Stdout / Stderr / Buf），`scan` / `emit` / `report` / `artifact`
+全程带 `out`；自测在临时目录造好假树后进程内调 `run`，`captured()` 按 stdout 在前、stderr 在后拼接——与子进程
+方案的对账口径是同一条。代价是相对路径改按测试进程 cwd 解（见⑥）。D151 的 dup-check 保留子进程，因为它测的
+本就是「调 git 取文本」这条真边界，没有可注入的汇。
+
+**六处刻意不同**：① `--root` 默认取 cwd；python 取的是脚本自身的上上级目录，照搬会让移植后的默认值指向
+worktree 而不是仓库根。② 未知参数、`--root=` 空值退 2（python 的 argparse 对 `--only ,` 会静默放空集）。③ 任务缺
+`id` / `files`、JSON 不合法退 2；python 侧是 traceback 退 **1**，且 `files` 不是列表时要到用到它那一刻才抛——
+但 `status` 仍是**惰性读**：只有模块真要进清单时才取，不进清单的项缺 `status` 两侧都不报错（自测第 30 例专钉这条）。
+④ 「本轨 18 个」改成现场算：写死的计数在报告里是第二个真源，同 `docs/bugfix/010` 那条。⑤ 新增 `--selftest`
+三十例（python 版没有这一项）。⑥ 自测里的 `--dist` 相对路径按单测 cwd 解，不拼进假树——空 dist 那例断言的是
+「没找到 *.wasm」那句提示，路径写错也照样命中，改成绝对路径只会多一行拼装。
+
+**八处照搬不修**（都是判据本身的洞，不是移植引入的误差）：`in_test` 永不复位（`#[cfg(test)]` 之后的生产代码
+一并被剔出生产区，方向上偏保守——它会让模块被判成「未接线」而不是漏掉）；`#[cfg(not(test))]` 只跳自身、
+不展开后续块；`MOD_DECL` 那条正则扫到就赋同一个值，对命中判定是 no-op；`split("\n")` 的末尾空行算生产区
+（单测 `prod_lines_eats_fake_block_but_only_one_line_for_cfg_not_test` 就按实际形状断言 `{4,6,7}`，而不是删掉
+样例末尾的换行把它藏起来）；`rel = f.replace("style/", "")` 替换的是**任意位置**；列宽按码点算，表头
+「渲染层 c/i/v」在等宽终端里其实并不齐；`count(b"")` 给 `len+1`（类名正则保证非空，实际不可达，但口径写反
+比不写更贵）；只取 `sorted(glob)[0]` 那个 wasm，dist 里有第二个就不看。
+
+**性能——本批是减速批，数字全部留在树上**（预构建 debug 二进制直调，各跑 5 次取 min / avg，单位 ms）：
+
+| 用例 | python | Rust 初版 | Rust 现版 |
+|---|---|---|---|
+| 默认全量 | 643 / 647 | 2,722 / 4,783 | 900 / 995 |
+| `--explain` | 663 / 736 | — | 904 / 1,000 |
+| `--only W034` | 79 / 93 | — | 551 / 588 |
+| `--artifact` | 932 / 948 | 14,509 / — | 1,737 / 1,797 |
+| `--selftest` 三十例 | —（无此项） | — | 46 / 48 |
+
+两个热点已经压掉：`Src` 逐行预筛「这一行含 `::` 吗」（两条命中式都含字面量 `::`，不含它的行不可能中任何一条，
+一次数组下标比一次 `HashSet` 查找便宜），`count_bytes` 从逐格比改成 Horspool 坏字符跳跃（保持 `bytes.count`
+的非重叠口径，有差分单测 `horspool_matches_the_naive_scan` 钉住：512 字节伪随机串、m=1..=4 的每个真实子串
+逐一比）。剩下的差距根因是 **`rxmin` 的匹配机逐起点试**：p1 / p2 由模块路径现场拼出，`literal_prefix` 对
+`{父}(?::\w+)*::{尾}\b` 取不到能短路的定长前缀，D146 已记下这条已知代价。**不在本批折叠**——把判据层的优化
+和移植混在一起，红了分不清是预筛错还是匹配机错。**重开条件**：`rxmin` 能提供「必含某定长子串」的前置过滤时
+重测一轮；优化落点应在 `rxmin`，不是在这份报告里再手写一遍匹配。
+
+**被否方案**：
+
+- **自测起子进程**（照搬 python）：见上，宿主 harness 会吞参数。一条行为随宿主变的测试不是测试。
+- **目录遍历沿用 `headline::collect_rs` 的名字**：`check-invariants` 的 `unique` 当场报
+  「`fn collect_rs(` 出现在两个文件」。两边是两个概念——那边数 `.rs` 的**个数**、顺序无关，所以它可以排序、
+  进软链目录、读不到时静默返回；这边三者都是判据（排序换一份输出，进软链多扫一批命中，静默返回会把
+  「环境不对」报成「没有未接线模块」）。按 D150 / D151 先例改名 `rglob_rs`，**不放宽 `unique`**。
+- **顺手把 `pyscan` 里已有的三份宽度/截断实现一起重构**：本批只加 `py_ljust` / `py_rjust` 两个新函数并各进
+  `unique`。重构会改动 dup-check 与 headline 的输出，而它们没有本批这轮逐字对账兜底。
+- **把 `--only` 的匹配改成前缀匹配**（少打几个字符）：python 是精确 `in`，改成前缀会让 `W03` 命中 `W034`，
+  属于换判据而不是移植。
+- **接进 `just check` / `gates` 清单**：分不清 CSS 守卫与未接线组件，且第二层依赖不入库的 dist。
+- **顺手修 `in_test` 那个洞**：与 D151 同一条判断，判据改动与移植分两批。
+- **落 `crates/cli`**：仓库自检不进产品二进制（D150 / D151 同）。
+
+**影响与接线**：
+
+- 删 `scripts/probe-wiring.py`（299 行）。
+- `crates/gates/src/main.rs`：`mod probewiring;`、USAGE 加子命令行、把「最后一个是提交前手动工具」改成
+  「最后**两个**」、分发加一臂（现二十五个）。
+- `crates/gates/src/pyscan.rs`：新增 `py_ljust` / `py_rjust`（+56 行含 1 条单测），码点口径、宽度不足原样返回。
+- `Justfile`：`probe-wiring` 配方由 `python3 scripts/probe-wiring.py` 改成
+  `cargo run -q -p assay-gates -- probe-wiring {{ARGS}}`，注释指向本条。
+- 调用点四处文档：`docs/bugfix/008-done-without-wiring.md` 三处命令改指新口径，并补「第二层需先 `just web`，
+  worktree 里加 `--dist <另一个树的 crates/web/dist>`」；`docs/bugfix/README.md` 一处。
+- 活指针：`docs/ARCHITECTURE.md`（gates 行数 / 文件数 / 子命令数 + probe-wiring 段 + D 列表）、
+  `docs/CAPABILITIES_ZH.md`、`docs/PYTHON_PORT_PLAN_ZH.md` 批次 5 行划掉 `probe-wiring.py`、`PROGRESS.md`
+  的批次进度与 `.py` 余量（7 个 / 3,142 行）。
+- `invariants.toml` 不变量 17：`witness` 加两条 probewiring 单测
+  （`prod_lines_drops_decl_reexport_comment_and_test_tail`、`selftest_cases_all_behave`），`unique` 加
+  `fn py_ljust(` / `fn py_rjust(` 两条；`gates` 清单不动。
+- 头条数：loc 106,399→107,892、files 199→200（`check-headline` 数的是 `find crates -name '*.rs'`，删掉的那份 `.py` 不在口径里）、tests 1,857→1,864、
+  loc_gates 27,032→28,525、files_gates 26→27；`gates` **64 不变**。刷新的六份文档同 D151 那批
+  （`README.md`、`docs/CAPABILITIES_ZH.md`、`docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、
+  `docs/highlights.md`、`docs/highlights.svg`）。
+- **与 #428 的编号**：#428（批次 4，`uigeom.rs`）先合，占了 D152；本批 rebase 后顺延 D153，头条数按 rebase 后的实测重算。这正是 D152 那条「编号只能在合入那一刻对主干现状重新算」的第二次兑现。

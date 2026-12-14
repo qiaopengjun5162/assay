@@ -138,7 +138,7 @@
   「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
   已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」当时只对 `just web` 成立**：
   当时 `just check` 里还剩 20 个 `.py`（8,952 行）；批次 3 已于 D150 收口，截至本行刷新是
-  9 个 / 4,231 行（都不在 `just check` 里，是元工具与导出脚本），仍在按「先搬边界判据」逐批移植。
+  7 个 / 3,142 行（都不在 `just check` 里，是元工具与导出脚本），仍在按「先搬边 界判据」逐批移植。
 - 批次 2 第一子批（2026-12-10）：`check-web-layers.py`（389 行）与 `check-web-platform.sh`
   （308 行，判定全在 shell 里内联的 python）一起搬进 `assay-gates` 的 `layers.rs` /
   `boundary.rs`，共用的 `strip_noise` 落在 `strip.rs`（必须同批：原先后者用 `importlib`
@@ -364,6 +364,18 @@
   而不是抄第二份。性能：真树在 gate-timing 里记 29.9–44.1 秒（量测在浏览器里，两侧同价）、diff 0.037 秒→
   0.013 秒、`--selftest` 0.050 秒→0.019 秒，本批**不是提速批**，收益是判据进了 `just mutants` 与 clippy
   的射程。取舍、四件必须照搬与被否方案见 D152。
+- 批次 5 第二子批（2026-12-13）：接线探针 `probe-wiring.py`（299 行）搬进 `probewiring.rs`
+  （1,430 行 / 6 条单测 / `--selftest` 三十例）。gates 现 **28,525 行 / 27 文件 / 246 条单测 / 二十五个子命令**，
+  工作区单测 **1,864**；仍是 **64 道**——它分不清「CSS 守卫模块零引用是设计意图」与「组件未接线是缺陷」，
+  不进 `just check`。零新增依赖（正则走 `rxmin`、JSON 走 `json_min`，列宽走本批新增的 `pyscan::py_ljust` /
+  `py_rjust`）；`scripts/*.py` 从 8 个 / 3,441 行降到 **7 个 / 3,142 行**。真树六例逐字节对账只剩同一行差异
+  （python 写死「本轨 18 个」，Rust 现场算 17 / 17 / 0 / 1 / 17 / 17）。**两处方法论收获**：一是自测必须
+  进程内跑——`cargo test` / nextest 下 `current_exe()` 拿到的是 libtest harness，它把 `--root` 当自己的选项，
+  三十例整排退 101，于是把 `cli` 拆成 `cli` + `run(args, &mut Out)`，`Out` 是 stdout/stderr/缓冲三态输出汇；
+  二是反向验证——把生产区过滤改成恒假恰好咬住 4 例、把 `count_bytes` 改成恒不命中恰好咬住 2 例，这才是
+  「三十例不是凑数」的证据。**本批是减速批**（默认全量 python 643 ms → Rust 初版 2,722 ms → 现版 900 ms，
+  靠逐行预筛 `::` 与 Horspool 压回来），剩下的差距根因在 `rxmin` 逐起点匹配（D146 已知代价），不折叠进本批。
+  六处刻意不同、八处照搬不修、被否方案（含目录遍历与 `headline::collect_rs` 撞名被 `unique` 当场拦下）见 D153。
 
 ## 阻塞项
 

@@ -135,6 +135,41 @@ pub(crate) fn py_split(s: &str) -> Vec<&str> {
     out
 }
 
+/// f-string 的 `{s:<N}`：按**码点**补齐到 N，不足才补，超了原样返回。
+///
+/// 表格输出的列宽全靠它。Rust 的 `{:<N}` 今天也数 `char`，两者恰好等价——但这条等价
+/// 没写在任何一方的文档里，而「恰好一样」的东西最容易被下一次改动破坏（换成按字节、
+/// 换成按显示宽度都不报编译错）。所以把口径显式命名并钉单测：中文列、超长列、零宽列。
+///
+/// 注意 Python 数的是码点而不是**显示宽度**：`{'任务':<6}` 得到的是 `任务` 加四个空格，
+/// 在等宽终端里那两格中文实际占四列，所以原脚本的表头本来就和数据列对不齐。这是照搬
+/// 不是修——改成按宽度对齐会让逐字对账变成一片 DIFF，而那份对账是「移植没改判据」的唯一证据。
+/// `headline.rs::pad_right` 与 `claims.rs::pad_left` 各有一份同语义的私有实现，新建在这里是为了
+/// 让后续门禁不必再抄第四份；那两份留在原处（改动它们不属于任何一批迁移）。
+pub(crate) fn py_ljust(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    let mut out = s.to_string();
+    for _ in n..w {
+        out.push(' ');
+    }
+    out
+}
+
+/// f-string 的 `{n:>N}`：按码点补**左**。真实调用方都是 ASCII 数字，
+/// 但口径与 [`py_ljust`] 保持同一套，免得日后有人拿它补中文列而差一位。
+pub(crate) fn py_rjust(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    if n >= w {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + (w - n));
+    for _ in n..w {
+        out.push(' ');
+    }
+    out.push_str(s);
+    out
+}
+
 /// `re.M` 眼里的行边界：Python 的 `re` 只把 `\n` 当换行，`^` 在串首或 `\n` 之后成立。
 ///
 /// 与 [`py_splitlines`] 的边界集合**故意不同**——那不是我们的选择，是 Python 自己的行为。
@@ -372,5 +407,26 @@ mod tests {
         // 换行归一同样生效：`errors=` 不改文本模式的那套 universal newlines。
         std::fs::write(&bad, "a\r\nb").expect("写临时文件应成功");
         assert_eq!(py_read_text_lossy(&bad).expect("应读到"), "a\nb");
+    }
+
+    #[test]
+    fn padding_counts_codepoints_on_both_sides() {
+        // 中文列：`{'任务':<6}` 是「任务」+ 四个空格（码点），不是两个。
+        assert_eq!(py_ljust("任务", 6), "任务    ");
+        assert_eq!(py_rjust("任务", 6), "    任务");
+        // 超宽原样返回，不截断——Python 的 `<N` / `>N` 只做不足补足。
+        assert_eq!(
+            py_ljust("crates/web/src/views/checks.rs", 6),
+            "crates/web/src/views/checks.rs"
+        );
+        assert_eq!(py_rjust("1234567", 5), "1234567");
+        // 等宽与零宽：补齐到 0 就是原文，空串也能拿到整格空格。
+        assert_eq!(py_ljust("abc", 3), "abc");
+        assert_eq!(py_ljust("", 3), "   ");
+        assert_eq!(py_rjust("42", 5), "   42");
+        // 与 `{:<N}` / `{:>N}` 的等价是「今天恰好」，不是合同——拿一条断言钉住，
+        // 下次谁把这里改成按字节补，单测当场红，而不是在逐字对账里变成一片假 DIFF。
+        assert_eq!(py_ljust("虚拟列表", 10), format!("{:<10}", "虚拟列表"));
+        assert_eq!(py_rjust("7", 7), format!("{:>7}", 7));
     }
 }

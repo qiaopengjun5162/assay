@@ -190,7 +190,12 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
     rd.addresses += rp.addresses;
     rd.redacted = rd.redacted || rp.redacted;
     let same_bytes = detail == preview;
-    write_pair(&folder, &detail, &preview, same_bytes)?;
+    let identity = if same_bytes {
+        ByteIdentity::Identical
+    } else {
+        ByteIdentity::Distinct
+    };
+    write_pair(&folder, &detail, &preview, identity)?;
 
     let sha = evidence_sha256(&detail, &preview);
     // 区间算在**脱敏后**的字节上——哈希也是。原始响应没进封条，不记它的区间。
@@ -216,6 +221,19 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
     })
 }
 
+/// 两段字节的同异关系。决定 `write_pair` 落盘方式。
+///
+/// 之前 `write_pair(..., same: bool)`（Clean Code Ch.3.7）：
+/// `same=true` 与 `same=false` 下的“写 preview”一步完全不同（硬链接 vs 新写），
+/// 一个 bool 担不起这个分叉。换 enum 后两条落盘形态在签名上就能看见。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ByteIdentity {
+    /// detail 与 preview 逐字节相同，可试硬链接。
+    Identical,
+    /// 两段不同，各自写一份。
+    Distinct,
+}
+
 /// 落盘两个数据段。两段**逐字节相同**时只存一份，第二个名字做成硬链接：
 /// 磁盘上占一份空间，而 `detail.json` / `preview.json` 两个名字都还在。
 ///
@@ -227,19 +245,20 @@ fn capture_one(d: &Dataset, root: &Path, client: &dyn CatalogSource) -> Result<E
 /// 硬链接只在同一文件系统内成立。不支持时退化成两份普通文件：体积回到原样，
 /// 校验口径不变。**宁可多占空间，也不伪造「只存一份」**——索引里的
 /// `sameBytes` 写的是「两段字节相同」这个事实，不承诺底层一定省了空间。
-fn write_pair(folder: &Path, detail: &[u8], preview: &[u8], same: bool) -> Result<()> {
+fn write_pair(folder: &Path, detail: &[u8], preview: &[u8], identity: ByteIdentity) -> Result<()> {
     let dpath = folder.join("detail.json");
     let ppath = folder.join("preview.json");
     // 先删 preview 再写 detail：重新抓取时 ppath 可能是指向 dpath 的硬链接
     // （同一 inode），此时 `fs::write(dpath)` 会顺着链接把旧 preview 一起改掉。
     fs::remove_file(&ppath).ok();
     fs::write(&dpath, detail)?;
-    if same {
-        if fs::hard_link(&dpath, &ppath).is_err() {
-            fs::write(&ppath, preview)?;
+    match identity {
+        ByteIdentity::Identical => {
+            if fs::hard_link(&dpath, &ppath).is_err() {
+                fs::write(&ppath, preview)?;
+            }
         }
-    } else {
-        fs::write(&ppath, preview)?;
+        ByteIdentity::Distinct => fs::write(&ppath, preview)?,
     }
     Ok(())
 }

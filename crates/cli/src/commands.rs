@@ -5,6 +5,7 @@
 
 use crate::gates::{
     bundle_manifest, check_proofs, doctor, tamper, verify_bundle, verify_evidence, verify_reports,
+    OutputFormat,
 };
 use crate::make_source;
 use crate::make_source_with_baseline;
@@ -1007,7 +1008,11 @@ fn cmd_verify_evidence(
     evidence_dir: String,
     json: bool,
 ) -> assay_core::Result<()> {
-    std::process::exit(verify_evidence(&index, &evidence_dir, json));
+    std::process::exit(verify_evidence(
+        &index,
+        &evidence_dir,
+        OutputFormat::from_json_flag(json),
+    ));
 }
 
 fn cmd_verify_reports(

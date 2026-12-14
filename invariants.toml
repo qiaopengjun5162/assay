@@ -269,6 +269,15 @@ kind = "auto"
 # json_dump 是 json_min 的反方向（D147）：那边只解析不打印，而 `--record` 要把包的事实
 # 写回 docs/ARTIFACT_FACTS.json。写的是「人读 + 机器比」的文件，缩进 / 键序 / 非 ASCII
 # 是否转义任一项分叉，下一次 `check-doc-facts` 就把自己的记录判成被手改。
+# uigeom 是批次 4（D152）：判据读的是无头浏览器量出来的盒尺寸，对照系是入库的
+# `crates/web/geometry-baseline.json`。它搬错的表现不是「红」，是「红得莫名其妙」——
+# 差 0.3px 和「打印换了格式」在屏幕上长得一样，所以凭据要钉在格式与往返上，而不是只钉
+# 一条「退 0」：round_trip 钉「读那张 137,651 字节的基线再写回去逐字节相同」（写盘形状
+# 一变，之后每一次 --update 都在悄悄重排基线，而那看起来完全正常）；int_and_float 钉
+# JSON 里整数与浮点的分野（python 的 json.dumps 把 1124.0 打成 `1124.0`，Rust 的
+# to_string 打成 `1124`，两侧读同一份基线会给出两个数）；delta 钉差异表的人读格式。
+# 最后那条 shell 钉的是「档位表 / 选择器清单 / 宽度豁免清单的唯一来源仍在 shell 侧」：
+# 它一旦被复制进 Rust，两处会各自漂移，而红的那一侧永远是「布局变了」而不是「尺子变了」。
 gates = [
   "test",
   "check-arch",
@@ -283,6 +292,7 @@ gates = [
   "check-doc-facts",
   "check-help-docs",
   "check-audit-sources",
+  "ui-geom",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -334,6 +344,14 @@ witness = [
   # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
   # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
   "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
+  # 批次 4 的凭据：前面三条按上面 uigeom 那段的分工各钉一层；the_cli_selftest_passes 钉的是「注入一处
+  # padding 改动必须红，真实测量不许误杀」——它和上面几道的 selftest 不是一回事，
+  # 判据在数值上，收窄容差就能同时做出假绿和假红。
+  "crates/gates/src/uigeom.rs::real_baseline_round_trips_byte_for_byte",
+  "crates/gates/src/uigeom.rs::snapshot_keeps_int_and_float_apart_on_disk",
+  "crates/gates/src/uigeom.rs::delta_prints_like_the_python_format",
+  "crates/gates/src/uigeom.rs::the_cli_selftest_passes",
+  "scripts/ui-geom.sh",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
 ]

@@ -101,7 +101,7 @@ GATES=(
   "wasm-offline-selftest|self|wasm 离线构建的自测：版本旧了必须红"
   "verify-ui|selftest|门禁自带 --selftest：假站点先把每条入口的失败形态演一遍（缺 data.json 报错越 linger 都不许），干净站点 41 条全过"
   "verify-ui-keys|selftest|门禁自带 --selftest：抹掉页面里的 tabindex，焦点 Tab 不到详情页结论段，必须判红"
-  "ui-geom|selftest|门禁自带 --selftest：给逐档容差与 SKIP 口径各造假例，改一处 padding 必须红、真实测量不许误杀"
+  "ui-geom|selftest|门禁自带 --selftest：判定的半边已从 scripts/ui-geom-diff.py 迁进 assay-gates geom-selftest（见 D152），shell 侧仍把 --selftest 转下去；给逐档容差与 SKIP 口径各造假例，改一处 padding 必须红、真实测量不许误杀"
   "ui-zoom|selftest|门禁自带 --selftest：固定高度截断 / 负外边距重叠 / 不换行溢出 / 省略号四种假例都得红，干净页不误杀"
   "ui-theme|selftest|门禁自带 --selftest：浅灰字压白底（对比度）/ 有 data-theme 没深色块（主题没生效）/ 字色抄亮色值（硬编码）三种假例都得红，干净页两套都不误杀"
   "ui-print|selftest|门禁自带 --selftest：控件印上纸 / 深色原样打成黑底 / 折叠不展开+不印地址+表格顶宽被截，三条假例各自判红在对应判据上，干净站点不误杀"

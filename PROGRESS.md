@@ -107,7 +107,8 @@
   W096 200% 文字、W097 打印产出——五处一起对齐（`just check` 的 `gates`、`gate-negative`
   的覆盖登记、`gate-timing` 的预算、`check-local` 的跳过理由、CI 的 wasm job）。三张表逐项
   相等各有一个方向的门禁：`bash scripts/gate-negative.sh --coverage` 数到 53 道且一一对应，
-  `python3 scripts/gate-timing.py --selftest` 缺一条显式预算就红（原先靠默认值顶住的四项一并补上）。
+  `python3 scripts/gate-timing.py --selftest`（该脚本已由 D154 搬进 `crates/gates/src/gatetiming.rs`，
+  命令现在是 `just check` 的第一行）缺一条显式预算就红（原先靠默认值顶住的四项一并补上）。
 - 首屏体积门禁第一次真跑就是红的：wasm 696,182 B / css 89,944 B，而预算定标时功能只有现在
   的一半（524,288 / 49,152）。按实测重新定标为 768 / 112 KiB，依据写进脚本头——它此前从没
   挂进 `just check`，二十余项改动全没被它拦过一次。
@@ -138,7 +139,7 @@
   「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
   已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」当时只对 `just web` 成立**：
   当时 `just check` 里还剩 20 个 `.py`（8,952 行）；批次 3 已于 D150 收口，截至本行刷新是
-  7 个 / 3,142 行（都不在 `just check` 里，是元工具与导出脚本），仍在按「先搬边 界判据」逐批移植。
+  6 个 / 2,756 行（都不在 `just check` 里，是元工具与导出脚本），仍在按「先搬边 界判据」逐批移植。
 - 批次 2 第一子批（2026-12-10）：`check-web-layers.py`（389 行）与 `check-web-platform.sh`
   （308 行，判定全在 shell 里内联的 python）一起搬进 `assay-gates` 的 `layers.rs` /
   `boundary.rs`，共用的 `strip_noise` 落在 `strip.rs`（必须同批：原先后者用 `importlib`
@@ -376,6 +377,17 @@
   「三十例不是凑数」的证据。**本批是减速批**（默认全量 python 643 ms → Rust 初版 2,722 ms → 现版 900 ms，
   靠逐行预筛 `::` 与 Horspool 压回来），剩下的差距根因在 `rxmin` 逐起点匹配（D146 已知代价），不折叠进本批。
   六处刻意不同、八处照搬不修、被否方案（含目录遍历与 `headline::collect_rs` 撞名被 `unique` 当场拦下）见 D153。
+- 批次 5 第三子批（2026-12-13）：门禁计时器 `gate-timing.py`（386 行）搬进 `gatetiming.rs`
+  （770 行 / 11 条单测 / `--selftest` 十五例）。gates 现 **29,338 行 / 28 文件 / 26 个子命令 / 257 条单测**，
+  工作区单测 **1,875**；`scripts/*.py` 从 7 个 / 3,142 行降到 **6 个 / 2,756 行**，`scripts/ Justfile .github`
+  里 `python3` 从 184 处降到 **178 处**。这一份和前面那些不同类：它是 `just check` 的**执行外壳**而非门禁，
+  所以清单仍只在 `Justfile` 的 `gates`（**64 不动**）、计时器自己不进那份清单（不计时自己），也不新增配方。
+  **对账多一层量测噪声**：耗时那一列两侧永远不可能逐字相同，故只允许一条归一（`[0-9]+\.[0-9]s → Ts`），
+  且归一器与比对器自己先被证明会红（改一行必报 FAIL，14 例里 run-over / run-stop 两例的差异确由归一吸收）。
+  **反向验证做了两侧**：Rust 侧 13 条注入——`--selftest` 咬住 6、只有单测咬住 5、只有逐字节对账咬住 2，
+  **无人守 0 条**，注入后逐字节还原并重采重比；python 侧也真注一条（预算边界 `<=`→`<`）确认它同样报错退 1，
+  于是 D154 记的理由是「少一处解释器依赖 + 判据与单测同树」，而不是「那边没人在守」——`assay-gates` 不在
+  `check-mutants.py` 的 `MUTATE_PACKAGES` 里，本批的咬合只能手做注入。取舍、两处照搬不修与被否方案见 D154。
 
 ## 阻塞项
 

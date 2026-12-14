@@ -6,7 +6,7 @@
       定理 / 对账结论 → grep -c '^theorem' web/TopProofs.lean；640 组 × 10 条规则
       Rust 规模       → find crates -name '*.rs' | wc -l；xargs wc -l
       测试 / 门禁     → grep -rho '#\[test\]' crates | wc -l；Justfile 的 gates 变量
-      unsafe          → scripts/unsafe-allow-registry.txt（2 条，均为 dead_code）
+      unsafe          → scripts/unsafe-allow-registry.txt（4 条：dead_code 2 / clippy 1 / 门禁名 1）
       依赖            → Cargo.toml 的 [workspace.dependencies]
       二进制 / WASM   → target/release/assay；crates/web/dist/*.wasm
   -->
@@ -48,16 +48,16 @@
   <text x="76" y="400" font-size="15" font-weight="800" fill="#7a4a12">② 全 Rust 实现 · 一条工具链走到底</text>
   <text x="76" y="420" font-size="10.5" fill="#7a4a12">采集、判定、证明、前端、接口、构建钩子，同一门语言</text>
 
-  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">108,111</text>
-  <text x="76" y="490" font-size="11" fill="#7a4a12">行 Rust · 200 个文件</text>
+  <text x="76" y="468" font-size="38" font-weight="800" fill="#7a4a12">108,893</text>
+  <text x="76" y="490" font-size="11" fill="#7a4a12">行 Rust · 201 个文件</text>
 
   <text x="76" y="542" font-size="38" font-weight="800" fill="#7a4a12">0</text>
   <text x="76" y="562" font-size="11" fill="#7a4a12">处 unsafe</text>
-  <text x="76" y="578" font-size="11" fill="#7a4a12">2 条例外 = dead_code 豁免</text>
+  <text x="76" y="578" font-size="11" fill="#7a4a12">4 条例外登记，都不是 unsafe</text>
   <line x1="252" y1="386" x2="252" y2="596" stroke="#efdcc2"/>
 
   <text x="276" y="450" font-size="12" font-weight="700" fill="#14161a">6 个 crate，前后端同语言</text>
-  <text x="276" y="468" font-size="10.5" fill="#4d5462">judge 7,597 · core 20,793 · cli 6,028 · api 1,216 · web 43,921 · gates 28,556</text>
+  <text x="276" y="468" font-size="10.5" fill="#4d5462">judge 7,597 · core 20,793 · cli 6,028 · api 1,216 · web 43,921 · gates 29,338</text>
   <text x="276" y="484" font-size="10.5" fill="#4d5462">前端是六个 crate 里最大的一个（43,921 行），Leptos 编译成 WASM，没有 TypeScript、没有 node_modules。</text>
 
   <text x="276" y="512" font-size="12" font-weight="700" fill="#14161a">产品侧零运行时依赖</text>
@@ -65,7 +65,7 @@
 
   <text x="276" y="560" font-size="12" font-weight="700" fill="#14161a">依赖克制到可以一个个念出来</text>
   <text x="276" y="578" font-size="10.5" fill="#4d5462">workspace 直接依赖 7 个：serde / serde_json / sha2 / thiserror / ureq / clap / clap_complete；</text>
-  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,864 条测试 · 64 条门禁兜底。</text>
+  <text x="276" y="594" font-size="10.5" fill="#4d5462">连 zip 都刻意避开，选 tar + flate2 是因为依赖树更小。1,875 条测试 · 64 条门禁兜底。</text>
 
   <!-- ============ 块 3 成本 ============ -->
   <rect x="48" y="626" width="1072" height="246" rx="10" fill="#f2f6fa" stroke="#b9cfe4" stroke-width="1.4"/>
@@ -111,8 +111,8 @@
   <text x="1166" y="282" font-size="10" fill="#4d5462">「实现和自己相等」。parity 才是那条尺子。</text>
 
   <text x="1166" y="312" font-size="11.5" font-weight="700" fill="#14161a">「全 Rust 是不是只写了壳？」</text>
-  <text x="1166" y="330" font-size="10" fill="#4d5462">200 个文件、1,864 条测试、64 条门禁、</text>
-  <text x="1166" y="344" font-size="10" fill="#4d5462">零 unsafe —— 都可以一条命令数出来。</text>
+  <text x="1166" y="330" font-size="10" fill="#4d5462">201 个文件、1,875 条测试、64 条门禁、</text>
+  <text x="1166" y="344" font-size="10" fill="#4d5462">零 unsafe 代码 —— 都可以一条命令数出来。</text>
 
   <!-- 右栏 2：一句话版 -->
   <rect x="1144" y="368" width="408" height="246" rx="10" fill="#fbfaf8" stroke="#b9c0cb" stroke-width="1.4"/>

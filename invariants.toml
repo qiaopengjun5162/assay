@@ -347,6 +347,13 @@ witness = [
   # `just check`（进程内跑，不起子进程）。另一条钉的是生产区剔除的四个点，见 D153。
   "crates/gates/src/probewiring.rs::prod_lines_drops_decl_reexport_comment_and_test_tail",
   "crates/gates/src/probewiring.rs::selftest_cases_all_behave",
+  # gate-timing 是 `just check` 的外壳，不进 `gates` 清单（计时器不计时自己），所以它自己那句
+  # 「跑 `--selftest`」不在这 64 项里——上面三条把它的判据带进 `just check`：verdict 钉「先看红
+  # 再看慢」那条顺序（`docs/bugfix/011` 的成因），empty 钉「空清单不是绿」，row_columns 钉
+  # f-string 的列宽口径。它们不进清单是因为没有一条门禁能计时自己而不递归。见 D154。
+  "crates/gates/src/gatetiming.rs::verdict_checks_pass_fail_before_slowness",
+  "crates/gates/src/gatetiming.rs::empty_gate_list_is_not_a_green_run",
+  "crates/gates/src/gatetiming.rs::row_columns_pad_to_the_recorded_widths",
   # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
   # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
   "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
@@ -409,6 +416,18 @@ unique = [
   "fn count_lines(",
   # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。
   "fn json_dump(",
+  # 门禁清单的解析只允许一份：`gates` 在 Justfile、`gate-negative.sh`、`check-invariants.sh` 与本
+  # 批的 gate-timing 三处都是同一个变量的读者。gatedoc 与 headline 曾各写一份扫描，本批把
+  # gate-timing 接的是 gatedoc 那份（提为 pub(crate)）而不是写第三份——清单解析分叉的后果是
+  # 「预算表盖不住新门禁」，而那恰恰是 `docs/bugfix/011` 的成因。见 D154。
+  "fn gates_from(",
+  # 预算表的读入口只允许一份：budget_of / is_registered 都走 table_value，所以「--plan 说未登记
+  # 却给出登记值」这种分叉在本模块里写不出来；登记它是为了不让第二份查表以别的名词出现。
+  "fn table_value(",
+  # 判定顺序只允许一份。签名里带上参数表是刻意的：`fn verdict(` 在 dupcheck 与 web 里还有
+  # 三个同名的不同概念，只钉函数名会当场误报（同上面 `fn parse(` 那条的处理方式）。见 D154。
+  "fn verdict(seconds: f64, budget: u32, rc: i32)",
+  "fn render_row(",
 ]
 
 [[invariant]]

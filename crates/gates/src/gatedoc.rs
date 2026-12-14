@@ -53,7 +53,10 @@ fn is_gate_space(c: char) -> bool {
 }
 
 /// `^gates[ \t]*:=[ \t]*"([^"]+)"`（MULTILINE）：`gates` 清单的唯一读法。
-fn gates_from(justfile: &str) -> Option<Vec<String>> {
+///
+/// `pub(crate)` 是给 `gatetiming.rs` 复用的：三张表（清单 / 负向登记 / 预算）靠同一个
+/// 来源才能逐项对得上，而解析规则在本 crate 里已经有人写了一份，不许写第二份。
+pub(crate) fn gates_from(justfile: &str) -> Option<Vec<String>> {
     let chs: Vec<char> = justfile.chars().collect();
     let mut i = 0usize;
     while i < chs.len() {

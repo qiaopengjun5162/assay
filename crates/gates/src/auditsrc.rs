@@ -33,8 +33,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::json_min::{self, group_thousands, Json};
-use crate::links::{py_repr, py_repr_list};
+use crate::json_min::{self, group_thousands, py_repr_json, py_str_json, truthy, Json};
+use crate::links::py_repr_list;
 use crate::pyscan::{py_read_text, py_strip};
 use crate::rxmin::{Flags, Regex};
 use crate::strip::sha256_hex;
@@ -59,40 +59,9 @@ const URL_PATTERN: &str = r#"https?://[^\s)>\]"'`]+"#;
 
 // ── JSON 取值的最小件 ─────────────────────────────────────────────────────
 
-/// python 的 `repr(v)`，v 是从 JSON 来的任意值。
-///
-/// 为什么要整段而不是只处理字符串：`{reg.get('schema')!r}` 打的是 `42` 而不是 `'42'`，
-/// 而 schema 写错成数字是「清单被手改」最常见的形状。缺键与 `null` 在 python 里都是 `None`。
-fn py_repr_json(v: Option<&Json>) -> String {
-    match v {
-        Some(Json::Str(s)) => py_repr(s),
-        Some(Json::Array(items)) => {
-            let body: Vec<String> = items.iter().map(|x| py_repr_json(Some(x))).collect();
-            format!("[{}]", body.join(", "))
-        }
-        Some(Json::Object(entries)) => {
-            let body: Vec<String> = entries
-                .iter()
-                .map(|(k, x)| format!("{}: {}", py_repr(k), py_repr_json(Some(x))))
-                .collect();
-            format!("{{{}}}", body.join(", "))
-        }
-        // Null / Bool / Int / Float：`repr` 与 `str` 同形，直接走 json_min 的那份。
-        other => other
-            .map(|x| x.py_str())
-            .transpose()
-            .unwrap_or(Some("None".to_string()))
-            .unwrap_or_else(|| "None".to_string()),
-    }
-}
-
-/// python 的 `str(v)`：字符串不带引号，其余同 `repr`。f-string 里不带 `!r` 的那些走这条。
-fn py_str_json(v: Option<&Json>) -> String {
-    match v {
-        Some(Json::Str(s)) => s.clone(),
-        other => py_repr_json(other),
-    }
-}
+// `repr` / `str` 两个口径自 D154 起住在 `json_min`（那里原有三份，本批并成一份）：
+// `{reg.get('schema')!r}` 打的是 `42` 而不是 `'42'`，而 schema 写错成数字是「清单被手改」
+// 最常见的形状；缺键与 `null` 在 python 里都是 `None`。
 
 /// `v or default`，只认字符串：缺键 / `null` / 空串都算假，走 default。
 ///
@@ -476,18 +445,8 @@ fn resolve_loose(path: &Path) -> PathBuf {
     out
 }
 
-/// python 的真值判断，只用在这几处 `or` / `if not` 上。
-fn truthy(v: Option<&Json>) -> bool {
-    match v {
-        None | Some(Json::Null) => false,
-        Some(Json::Bool(b)) => *b,
-        Some(Json::Int(n)) => *n != 0,
-        Some(Json::Float(f)) => *f != 0.0,
-        Some(Json::Str(s)) => !s.is_empty(),
-        Some(Json::Array(items)) => !items.is_empty(),
-        Some(Json::Object(entries)) => !entries.is_empty(),
-    }
-}
+// python 的真值判断自 D154 起住在 `json_min`（那边还留着 task-graph 与 audit-sources 共用
+// 的 `repr` / `str`）：`x or default` 的「x 为假」包含 `false` / `0` / `""`，只判空容器会漏。
 
 // ── 自测：造坏样本，断言每一类都抓得住 ──────────────────────────────────────
 

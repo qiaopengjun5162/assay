@@ -91,3 +91,6 @@ flate2 = "1"
 # 而 `AnyView::to_html` 需要 `ssr`。只在 dev 依赖里开，`just web` 的 wasm 构建
 # 仍是纯 csr。别的组件用 `Either` 绕得过去，表格绕不过。
 leptos = { version = "0.7", features = ["ssr"] }
+
+[lints]
+workspace = true

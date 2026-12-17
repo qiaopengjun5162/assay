@@ -19,13 +19,16 @@ mod claims;
 mod css;
 mod decisions;
 mod docfacts;
+mod dupcheck;
 mod gatedoc;
+mod gatetiming;
 mod headline;
 mod helpdocs;
 mod json_min;
 mod layers;
 mod links;
 mod prbody;
+mod probewiring;
 mod proxy;
 mod pyscan;
 mod ruleparity;
@@ -35,6 +38,7 @@ mod style;
 mod sw;
 mod terms;
 mod toml_min;
+mod uigeom;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,12 +67,21 @@ const USAGE: &str = "\
   assay-gates check-help-docs [--root <仓库根>] [--verbose] [--selftest]
   assay-gates check-audit-sources [--root <仓库根>] [--selftest]
   assay-gates check-rule-parity [--root <仓库根>] [--selftest]
+  assay-gates geom-collect --probe <文件> --out <文件> --tier <档> --viewport <WxH> [--tolerance 0.5] [--width-free a,b]
+  assay-gates geom-diff --baseline <文件> --measured <文件> [--tolerance 0.5] [--loose-tolerance]
+  assay-gates geom-migrate --baseline <旧文件> --out <新文件> [--tier-tolerance \"1280:0.5 820:0.8\"]
+  assay-gates geom-update --baseline <文件> --measured-dir <目录> --tiers \"1280 820\"
+  assay-gates geom-selftest
+  assay-gates dup-check [--trunk=<name>] [--offline] [--selftest]
+  assay-gates gate-timing <门禁名...> | --selftest | --plan [门禁名...]
+  assay-gates probe-wiring [--root <仓库根>] [--only <W0xx,...>] [--explain]
+                           [--artifact] [--dist <产物目录>] [--selftest]
 
 前两个是 trunk 的 post_build 钩子（`crates/web/Trunk.toml`），不带参数即可：
 产物目录取 `$TRUNK_STAGING_DIR`，未设置时退回 `<cwd>/dist`；样式源取 `<cwd>/style`，
 service worker 源取 `<cwd>/sw.js`。显式参数只给本地排查和测试用。
 
-后十六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
+中间十六个是 `just check` 里的门禁：两道扫前端文本（layers / boundary），一道扫 crate 依赖方向与
 判定入口（architecture），一道扫代理与两个 Rust 适配器的字面量对齐（proxy），七道扫文档
 （decisions 核索引表，gate-doc 核 5a 的门禁全表，terms 扫用户可见文案里的禁用词，
 links 扫文档里的相对路径与 `#锚点`，claims 核对外材料里的数字有没有交代，
@@ -86,7 +99,25 @@ doc-facts 核文档里的「当前版本 / 快照日期 / 产物计数」是不�
 一道核规则规格与实现的穷举对账（rule-parity：起 `lake build` 与 `lake env lean --run Parity.lean`
 现算对照表，校验形状后交给 `cargo test --test rule_parity`；对照表不入库也不给注入口，
 缺 lake / cargo 退 2 而不是退 1——没装齐不等于对不上）。
+这五个 geom-* 不是独立门禁，是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫
+`ui-geom`）：shell 从无头浏览器里量尺寸，这里把行 → JSON → 差异；档位表、选择器清单与
+宽度豁免清单的唯一来源都在 shell 侧，随参数传进来。原先它们是 `scripts/ui-geom-diff.py`
+的子命令加 shell 里两段 `importlib` 内联 python，见 D152。
+最后三个都不在 `just check` 的清单里，但身份不同：dup-check 与 probe-wiring 是手动跑的元工具，
+gate-timing 是跑那份清单的外壳。dup-check 在提交前判重：工作区这些改动
+主干是不是已经有了，按 blob SHA 判，全部已有或本地落后就退 1——它要 fetch，而且判的是
+「该不该提交」，不是「提交对不对」。probe-wiring 在把一项 W0xx 标 done 前查前端模块
+到底有没有人按限定路径引用，分两轨出报告、退出码恒 0：它分不清「CSS 守卫模块（零 Rust
+引用是设计意图）」与「组件未接线（零引用是缺陷）」，硬接进闸门会天天误报（见
+`docs/bugfix/008`）；它的 `--artifact` 那一层还会去 wasm 字节里搜该模块独有的 CSS 类名，
+把「换了实现」与「真没做」分开。
+`gate-timing` 不在清单里，因为它就是那个清单的执行者。`just check` 把 Justfile 的
+`gates` 变量整串交给它，它挨个 `just <目标>` 跑并计时，超预算只报警不判红（慢不等于错），
+某道红了就停在那里、把自己的退出码交出去。清单只有一份，别处都是副本；预算表也是只有一份，
+缺一条显式预算 `--selftest` 就红，所以「新增一道门禁忘登记」会让整条闸门红（见 `docs/bugfix/011`）。
+迁自 `scripts/gate-timing.py`，耗时那一列是量出来的、两侧不可能逐字相同，对账口径见 D154。
 不带参数时以 cwd 为仓库根。
+
 `--selftest` 造越界样本证明门禁真的会红，`--facts` 打印逐文件的中间量（剥离哈希 +
 各规则观测量），给「换语言而结论不变」这件事一个比退出码更强的对账面。
 
@@ -123,6 +154,12 @@ fn run(argv: &[String]) -> u8 {
         "check-help-docs" => helpdocs::cli(&argv[2..]),
         "check-audit-sources" => auditsrc::cli(&argv[2..]),
         "check-rule-parity" => ruleparity::cli(&argv[2..]),
+        "dup-check" => dupcheck::cli(&argv[2..]),
+        "gate-timing" => gatetiming::cli(&argv[2..]),
+        "geom-collect" | "geom-diff" | "geom-migrate" | "geom-update" | "geom-selftest" => {
+            uigeom::cli(sub, &argv[2..])
+        }
+        "probe-wiring" => probewiring::cli(&argv[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0

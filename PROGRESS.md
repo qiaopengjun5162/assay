@@ -107,7 +107,8 @@
   W096 200% 文字、W097 打印产出——五处一起对齐（`just check` 的 `gates`、`gate-negative`
   的覆盖登记、`gate-timing` 的预算、`check-local` 的跳过理由、CI 的 wasm job）。三张表逐项
   相等各有一个方向的门禁：`bash scripts/gate-negative.sh --coverage` 数到 53 道且一一对应，
-  `python3 scripts/gate-timing.py --selftest` 缺一条显式预算就红（原先靠默认值顶住的四项一并补上）。
+  `python3 scripts/gate-timing.py --selftest`（该脚本已由 D154 搬进 `crates/gates/src/gatetiming.rs`，
+  命令现在是 `just check` 的第一行）缺一条显式预算就红（原先靠默认值顶住的四项一并补上）。
 - 首屏体积门禁第一次真跑就是红的：wasm 696,182 B / css 89,944 B，而预算定标时功能只有现在
   的一半（524,288 / 49,152）。按实测重新定标为 768 / 112 KiB，依据写进脚本头——它此前从没
   挂进 `just check`，二十余项改动全没被它拦过一次。
@@ -137,7 +138,8 @@
   `cc958022…`、两行日志文案全同）；死代理 + `--offline` 重跑仍是同一个号。顺带修掉旧钩子
   「找不到 concat-css.py 就打印跳过并 `exit 0`」的静默回退。取舍与完整对账见 D129，
   已登记为不变量 17。**D12「仓库内不再有 Python 运行时依赖」当时只对 `just web` 成立**：
-  `just check` 里还剩 20 个 `.py`（8,952 行），正在按「先搬边界判据」逐批移植。
+  当时 `just check` 里还剩 20 个 `.py`（8,952 行）；批次 3 已于 D150 收口，截至本行刷新是
+  6 个 / 2,756 行（都不在 `just check` 里，是元工具与导出脚本），仍在按「先搬边 界判据」逐批移植。
 - 批次 2 第一子批（2026-12-10）：`check-web-layers.py`（389 行）与 `check-web-platform.sh`
   （308 行，判定全在 shell 里内联的 python）一起搬进 `assay-gates` 的 `layers.rs` /
   `boundary.rs`，共用的 `strip_noise` 落在 `strip.rs`（必须同批：原先后者用 `importlib`
@@ -336,6 +338,56 @@
   两侧都是 1；以及比对脚本里一条 sed 在 BSD 下语法就错、`norm` 两侧都输出空流，于是「26 例全对」
   是一次空比对——补上负向验证（改一行必须报 DIFF）之后才算比过。它不在 `docs/PYTHON_PORT_PLAN_ZH.md` 的任何
   一行里（与 D149 那份同一个盲区），补登与取证方式写进排期表。取舍、四处活指针与被否方案见 D150。
+- 批次 5 第一子批（2026-12-13）：提交前判重工具 `dup-check.py`（274 行）搬进 `dupcheck.rs`
+  （502 行 / 4 条单测）。gates 现 **24,828 行 / 25 文件 / 234 条单测 / 十九个子命令**，工作区单测
+  **1,852**；`just check` 仍是 **64 道**——它要 fetch，判的是「该不该提交」而不是「提交对不对」，因此不进
+  `gates` 清单。**零新增依赖**：子进程走 `std::process`，临时目录自己造，`strip` / `splitlines` 走 `pyscan`；
+  `scripts/*.py` 从 10 个 / 4,505 行降到 9 个 / 4,231 行，余下那九份都不在 `just check` 里。10 例对账：真树
+  六组参数、`--selftest`（488 字节逐字同，六例全 ok）、fetch 失败路、落后主干（`--trunk=main`，落后 14 个
+  提交，命中 stale 一例）——两侧 stdout ‖ stderr 与退出码逐字同，唯一差异是 usage 首行的程序名。
+  **本批真正的产出是把原判据的两处洞实测复现**：`wt == tr` 排在删除判断之后，于是「新建的未跟踪目录」被判成
+  「主干已有」并退 1（`git hash-object` 对目录退 128，porcelain `-z` 又把整目录折叠成一条）；`trunk_moved`
+  取自不带 `-z` 的 `git diff --name-only`，`core.quotePath` 把中文路径转义成八进制，与 porcelain 的真名永远
+  配不上，于是该判「本地落后」的场景被放行成「本地独有」——后者方向不安全。两条各钉一条单测钉住现状，修法留给
+  单独一条 D。四处刻意不同、被否方案与活指针见 D151。
+- 批次 4（2026-12-13）：布局几何门禁的判定半边 `ui-geom-diff.py`（790 行）搬进 `uigeom.rs`（2,163 行 /
+  5 条单测），连同 shell 里两段 `importlib` 内联 python（migrate 21 行 / update 28 行）一起，原脚本删除。
+  gates 现 **27,032 行 / 26 文件 / 239 条单测 / 二十四个子命令**，工作区单测 **1,857**；`just check` 仍是
+  **64 道**——进清单的那一道叫 `ui-geom`，命令行仍是 `bash scripts/ui-geom.sh`，`geom-*` 五个入口是它的
+  内部形态。不变量 17 这批把 `ui-geom` 加进它的 `gates`、四条符号加进 `witness`（一条指向 shell、三条指向
+  单测），因为搬错的表现不是红，是「红得莫名其妙」——凭据得钉在格式与往返上，而不是只钉一条「退 0」。
+  **它是第一道判据是数值而不是文本的门禁**，对账面因此比前几批多一层：除 stdout / stderr / 退出码外还比
+  **落盘产物字节**。113 组对账（分五类）94 组逐字同，19 组差异全落在允许的两类里（18 组退码一致的文案 /
+  traceback 差异，1 组是刻意翻红的判定——python 把字符串型 `width_free` 按字符集合展开，豁免清单被静默换掉，
+  方向是假绿）。最阴的一条是 `1124.0`：python 的 `json.dumps` 给整数值浮点带 `.0`，Rust 的 `to_string()`
+  不带，读进来两个数一样、diff 照旧全绿，下一次 `--update` 却把整份基线的尺寸悄悄改成 int——`Json::Int` /
+  `Json::Float` 的分野必须从读带到写。为此把 docfacts 那件 `json_dump` 泛化成 `json_min::json_dump_value`，
+  而不是抄第二份。性能：真树在 gate-timing 里记 29.9–44.1 秒（量测在浏览器里，两侧同价）、diff 0.037 秒→
+  0.013 秒、`--selftest` 0.050 秒→0.019 秒，本批**不是提速批**，收益是判据进了 `just mutants` 与 clippy
+  的射程。取舍、四件必须照搬与被否方案见 D152。
+- 批次 5 第二子批（2026-12-13）：接线探针 `probe-wiring.py`（299 行）搬进 `probewiring.rs`
+  （1,430 行 / 6 条单测 / `--selftest` 三十例）。gates 现 **28,525 行 / 27 文件 / 246 条单测 / 二十五个子命令**，
+  工作区单测 **1,864**；仍是 **64 道**——它分不清「CSS 守卫模块零引用是设计意图」与「组件未接线是缺陷」，
+  不进 `just check`。零新增依赖（正则走 `rxmin`、JSON 走 `json_min`，列宽走本批新增的 `pyscan::py_ljust` /
+  `py_rjust`）；`scripts/*.py` 从 8 个 / 3,441 行降到 **7 个 / 3,142 行**。真树六例逐字节对账只剩同一行差异
+  （python 写死「本轨 18 个」，Rust 现场算 17 / 17 / 0 / 1 / 17 / 17）。**两处方法论收获**：一是自测必须
+  进程内跑——`cargo test` / nextest 下 `current_exe()` 拿到的是 libtest harness，它把 `--root` 当自己的选项，
+  三十例整排退 101，于是把 `cli` 拆成 `cli` + `run(args, &mut Out)`，`Out` 是 stdout/stderr/缓冲三态输出汇；
+  二是反向验证——把生产区过滤改成恒假恰好咬住 4 例、把 `count_bytes` 改成恒不命中恰好咬住 2 例，这才是
+  「三十例不是凑数」的证据。**本批是减速批**（默认全量 python 643 ms → Rust 初版 2,722 ms → 现版 900 ms，
+  靠逐行预筛 `::` 与 Horspool 压回来），剩下的差距根因在 `rxmin` 逐起点匹配（D146 已知代价），不折叠进本批。
+  六处刻意不同、八处照搬不修、被否方案（含目录遍历与 `headline::collect_rs` 撞名被 `unique` 当场拦下）见 D153。
+- 批次 5 第三子批（2026-12-13）：门禁计时器 `gate-timing.py`（386 行）搬进 `gatetiming.rs`
+  （770 行 / 11 条单测 / `--selftest` 十五例）。gates 现 **29,338 行 / 28 文件 / 26 个子命令 / 257 条单测**，
+  工作区单测 **1,875**；`scripts/*.py` 从 7 个 / 3,142 行降到 **6 个 / 2,756 行**，`scripts/ Justfile .github`
+  里 `python3` 从 184 处降到 **178 处**。这一份和前面那些不同类：它是 `just check` 的**执行外壳**而非门禁，
+  所以清单仍只在 `Justfile` 的 `gates`（**64 不动**）、计时器自己不进那份清单（不计时自己），也不新增配方。
+  **对账多一层量测噪声**：耗时那一列两侧永远不可能逐字相同，故只允许一条归一（`[0-9]+\.[0-9]s → Ts`），
+  且归一器与比对器自己先被证明会红（改一行必报 FAIL，14 例里 run-over / run-stop 两例的差异确由归一吸收）。
+  **反向验证做了两侧**：Rust 侧 13 条注入——`--selftest` 咬住 6、只有单测咬住 5、只有逐字节对账咬住 2，
+  **无人守 0 条**，注入后逐字节还原并重采重比；python 侧也真注一条（预算边界 `<=`→`<`）确认它同样报错退 1，
+  于是 D154 记的理由是「少一处解释器依赖 + 判据与单测同树」，而不是「那边没人在守」——`assay-gates` 不在
+  `check-mutants.py` 的 `MUTATE_PACKAGES` 里，本批的咬合只能手做注入。取舍、两处照搬不修与被否方案见 D154。
 
 ## 阻塞项
 

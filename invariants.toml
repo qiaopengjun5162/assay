@@ -269,6 +269,15 @@ kind = "auto"
 # json_dump 是 json_min 的反方向（D147）：那边只解析不打印，而 `--record` 要把包的事实
 # 写回 docs/ARTIFACT_FACTS.json。写的是「人读 + 机器比」的文件，缩进 / 键序 / 非 ASCII
 # 是否转义任一项分叉，下一次 `check-doc-facts` 就把自己的记录判成被手改。
+# uigeom 是批次 4（D152）：判据读的是无头浏览器量出来的盒尺寸，对照系是入库的
+# `crates/web/geometry-baseline.json`。它搬错的表现不是「红」，是「红得莫名其妙」——
+# 差 0.3px 和「打印换了格式」在屏幕上长得一样，所以凭据要钉在格式与往返上，而不是只钉
+# 一条「退 0」：round_trip 钉「读那张 137,651 字节的基线再写回去逐字节相同」（写盘形状
+# 一变，之后每一次 --update 都在悄悄重排基线，而那看起来完全正常）；int_and_float 钉
+# JSON 里整数与浮点的分野（python 的 json.dumps 把 1124.0 打成 `1124.0`，Rust 的
+# to_string 打成 `1124`，两侧读同一份基线会给出两个数）；delta 钉差异表的人读格式。
+# 最后那条 shell 钉的是「档位表 / 选择器清单 / 宽度豁免清单的唯一来源仍在 shell 侧」：
+# 它一旦被复制进 Rust，两处会各自漂移，而红的那一侧永远是「布局变了」而不是「尺子变了」。
 gates = [
   "test",
   "check-arch",
@@ -283,6 +292,7 @@ gates = [
   "check-doc-facts",
   "check-help-docs",
   "check-audit-sources",
+  "ui-geom",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -324,9 +334,37 @@ witness = [
   "crates/gates/src/auditsrc.rs::the_cli_selftest_passes",
   "crates/gates/src/auditsrc.rs::real_tree_baseline_is_the_measured_one",
   "crates/gates/src/auditsrc.rs::url_pattern_matches_python_set",
+  # dup-check 不是 `just check` 的一环（要 fetch），但它同样受「迁移必须逐字节对账」
+  # 约束。这两条钉的是五分支判据本身：`verdict_covers_five_branches` 钉分支互斥，
+  # `both_missing_counts_as_same_not_own` 钉那条**照搬不修**的洞——「新建未跟踪目录被判成
+  # 主干已有」是实测复现过的行为，不钉住就会被下一次「顺手写对」改掉判据而无人察觉。
+  # 理由见 D151。
+  "crates/gates/src/dupcheck.rs::verdict_covers_five_branches",
+  "crates/gates/src/dupcheck.rs::both_missing_counts_as_same_not_own",
+  # probe-wiring 同样不进 `just check`（它分不清「CSS 守卫模块」与「组件未接线」），
+  # 但它的结论**全在输出上**、退出码又恒为 0——判据失效时没有任何东西会替它报错。
+  # 所以那三十例不能只等人敲 `--selftest`：它们由 `selftest_cases_all_behave` 带进
+  # `just check`（进程内跑，不起子进程）。另一条钉的是生产区剔除的四个点，见 D153。
+  "crates/gates/src/probewiring.rs::prod_lines_drops_decl_reexport_comment_and_test_tail",
+  "crates/gates/src/probewiring.rs::selftest_cases_all_behave",
+  # gate-timing 是 `just check` 的外壳，不进 `gates` 清单（计时器不计时自己），所以它自己那句
+  # 「跑 `--selftest`」不在这 64 项里——上面三条把它的判据带进 `just check`：verdict 钉「先看红
+  # 再看慢」那条顺序（`docs/bugfix/011` 的成因），empty 钉「空清单不是绿」，row_columns 钉
+  # f-string 的列宽口径。它们不进清单是因为没有一条门禁能计时自己而不递归。见 D154。
+  "crates/gates/src/gatetiming.rs::verdict_checks_pass_fail_before_slowness",
+  "crates/gates/src/gatetiming.rs::empty_gate_list_is_not_a_green_run",
+  "crates/gates/src/gatetiming.rs::row_columns_pad_to_the_recorded_widths",
   # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
   # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
   "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
+  # 批次 4 的凭据：前面三条按上面 uigeom 那段的分工各钉一层；the_cli_selftest_passes 钉的是「注入一处
+  # padding 改动必须红，真实测量不许误杀」——它和上面几道的 selftest 不是一回事，
+  # 判据在数值上，收窄容差就能同时做出假绿和假红。
+  "crates/gates/src/uigeom.rs::real_baseline_round_trips_byte_for_byte",
+  "crates/gates/src/uigeom.rs::snapshot_keeps_int_and_float_apart_on_disk",
+  "crates/gates/src/uigeom.rs::delta_prints_like_the_python_format",
+  "crates/gates/src/uigeom.rs::the_cli_selftest_passes",
+  "scripts/ui-geom.sh",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
 ]
@@ -343,6 +381,11 @@ unique = [
   "fn py_splitlines(",
   "fn py_strip(",
   "fn py_split(",
+  # 两轨表的列宽是 f-string 的码点口径，只允许一份（D153）。注意 `headline::pad_right`
+  # 与 `claims::pad_left` 各有一份同语义的**私有**实现，名字不同所以这条钉不到它们——
+  # 折叠那两份不属于任何一批迁移，登记这一条是为了不让第四份以同一个名字出现。
+  "fn py_ljust(",
+  "fn py_rjust(",
   "fn is_py_digit(",
   # check-style 要的是整个 Nd 类（见上面 is_nd 那段）：它与 pyscan 那份收窄版
   # 语义相反，所以各占一个名字、各登记一次。
@@ -373,6 +416,18 @@ unique = [
   "fn count_lines(",
   # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。
   "fn json_dump(",
+  # 门禁清单的解析只允许一份：`gates` 在 Justfile、`gate-negative.sh`、`check-invariants.sh` 与本
+  # 批的 gate-timing 三处都是同一个变量的读者。gatedoc 与 headline 曾各写一份扫描，本批把
+  # gate-timing 接的是 gatedoc 那份（提为 pub(crate)）而不是写第三份——清单解析分叉的后果是
+  # 「预算表盖不住新门禁」，而那恰恰是 `docs/bugfix/011` 的成因。见 D154。
+  "fn gates_from(",
+  # 预算表的读入口只允许一份：budget_of / is_registered 都走 table_value，所以「--plan 说未登记
+  # 却给出登记值」这种分叉在本模块里写不出来；登记它是为了不让第二份查表以别的名词出现。
+  "fn table_value(",
+  # 判定顺序只允许一份。签名里带上参数表是刻意的：`fn verdict(` 在 dupcheck 与 web 里还有
+  # 三个同名的不同概念，只钉函数名会当场误报（同上面 `fn parse(` 那条的处理方式）。见 D154。
+  "fn verdict(seconds: f64, budget: u32, rc: i32)",
+  "fn render_row(",
 ]
 
 [[invariant]]

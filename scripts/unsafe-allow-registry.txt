@@ -34,3 +34,5 @@
 # 留着，门禁同样会红。
 crates/web/src/ui/scrollspy.rs:#![allow(dead_code)]	必须例外:四条章节判定（should_show / active_index / scroll_mode / href）还没有视图调用方，DOM 与事件接线不在本模块  拿掉会怎样:clippy 判死整个模块，只能把判定删掉或塞进 cfg(test)，接线时再恢复一遍可见性  安全前提:四条函数只吃 usize / &[f64] / f64 / bool，无 IO 无副作用，章节名单仍由 state::anchors 单一提供
 crates/web/src/ui/toast.rs:#[allow(dead_code)]	必须例外:排队条数没有生产调用方：界面只按可见列表渲染，只有单测直接断言上限与让位补齐  拿掉会怎样:队列上限只剩间接观察，或退回整模块豁免、把例外盖到已经接线的组件上  安全前提:只读 self.pending.len()，不改队列状态；组件将来要读它时删掉本行并补运行时断言
+crates/web/src/ui/tooltip.rs:#![allow(	必须例外:Leptos 的 #[component] 宏展开后 lint 命中的是内部生成的 fn，行内 #[allow] / #[expect] 都贴不上去，expect 会反过来报 unfulfilled，只能模块级 inner attribute 屏蔽  拿掉会怎样:clippy::fn_params_excessive_bools 在 wasm 侧对 Tooltip 报警，cargo clippy -- -D warnings 直接红；改签名要动所有 view! 调用点与 props 结构，属换行为不是换语言  安全前提:本文件唯一的 #[component] 只有 focusable / initially_open 两个数据 flag，view! 走命名参数不会写成位量；若后续在本文件加需要屏蔽的组件，把 Tooltip 拆到子模块改行内 allow
+crates/gates/src/gatetiming.rs:("check-unsafe", 10),	必须例外:预算表必须以字符串写出被计时的门禁名，而这个名字里就含 unsafe 一词；拆成拼接或改名都是绕扫描，不是消除例外  拿掉会怎样:登记表与源码不再一一对应，这道门禁当场红，下一个人还会以为这处命中是漏登记  安全前提:这一行只是 &str 常量，不构造 unsafe 块也不影响判定；真出现 unsafe 代码时必须另起一行重新审

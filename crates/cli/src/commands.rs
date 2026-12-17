@@ -5,6 +5,7 @@
 
 use crate::gates::{
     bundle_manifest, check_proofs, doctor, tamper, verify_bundle, verify_evidence, verify_reports,
+    OutputFormat,
 };
 use crate::make_source;
 use crate::make_source_with_baseline;
@@ -106,15 +107,15 @@ fn fingerprint(key: &str) -> Option<String> {
 /// 终端模式下 `begin/field` 什么都不做——人话由调用点自己打（表格、多行提示
 /// 都不是一行能表达的），这里只负责 JSON 那一侧。
 struct StageLog {
-    json: bool,
+    fmt: OutputFormat,
     events: Vec<serde_json::Value>,
     current: Option<usize>,
 }
 
 impl StageLog {
-    fn new(json: bool) -> Self {
+    fn new(fmt: OutputFormat) -> Self {
         Self {
-            json,
+            fmt,
             events: Vec::new(),
             current: None,
         }
@@ -122,7 +123,7 @@ impl StageLog {
 
     /// 开一个阶段：`{"stage": name, "errors": []}`，后面的字段往里填。
     fn begin(&mut self, name: &str) {
-        if !self.json {
+        if self.fmt == OutputFormat::Text {
             return;
         }
         self.events
@@ -132,7 +133,7 @@ impl StageLog {
 
     /// 给当前阶段填字段。没开阶段（`begin` 之前）就丢弃——那种错由 `fail` 兜。
     fn field(&mut self, detail: serde_json::Value) {
-        if !self.json {
+        if self.fmt == OutputFormat::Text {
             return;
         }
         let Some(i) = self.current else { return };
@@ -405,6 +406,10 @@ pub(crate) fn run(cli: Cli) -> assay_core::Result<()> {
     Ok(())
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "CLI 命令处理器：resume / allow_thin_catalog 两个 bool 是 clap 的 --resume / --allow-thin-catalog flag 直传，caller 在 `Command::Audit { resume, allow_thin_catalog, .. }` 里以命名字段接住，不是位置布尔字面量。"
+)]
 fn cmd_audit(
     source: Option<String>,
     out: String,
@@ -471,7 +476,7 @@ fn cmd_check(source: Option<String>, out: String, command: Command) -> assay_cor
     // `--json` 的契约：stdout 是**一个** JSON 文档，每个阶段一条事件。
     // 以前只有 ③ 打数组、前后还是中文——编排方得先剥人话再用正则捞数组，
     // 而「捞到的数组缺了哪几个阶段」它自己也不知道。
-    let mut log = StageLog::new(json);
+    let mut log = StageLog::new(OutputFormat::from_json_flag(json));
     // JSON 模式下把 core 的进度行关掉：stdout 只留那一个文档，
     // 否则调用方 `json.loads(stdout)` 会被「目录拉取完成」这类行顶掉。
     assay_core::ui::set_quiet(json);
@@ -989,7 +994,12 @@ fn cmd_policy_replay(
     sample: usize,
     json: bool,
 ) -> assay_core::Result<()> {
-    std::process::exit(policy_replay(&data, &policy, sample, json));
+    std::process::exit(policy_replay(
+        &data,
+        &policy,
+        sample,
+        OutputFormat::from_json_flag(json),
+    ));
 }
 
 fn cmd_check_proofs(
@@ -1007,7 +1017,11 @@ fn cmd_verify_evidence(
     evidence_dir: String,
     json: bool,
 ) -> assay_core::Result<()> {
-    std::process::exit(verify_evidence(&index, &evidence_dir, json));
+    std::process::exit(verify_evidence(
+        &index,
+        &evidence_dir,
+        OutputFormat::from_json_flag(json),
+    ));
 }
 
 fn cmd_verify_reports(
@@ -1902,7 +1916,7 @@ fn platform_of_run(current: &str) -> assay_core::Result<String> {
 ///
 /// 只读不写：重放是「改政策前先看一眼影响面」，不该顺手改产物。退出码：
 /// 0 正常（有没有翻面都是 0）/ 3 政策对不上登记表 / 1 读文件失败。
-fn policy_replay(data: &str, policy_path: &str, sample: usize, json: bool) -> i32 {
+fn policy_replay(data: &str, policy_path: &str, sample: usize, fmt: OutputFormat) -> i32 {
     use assay_core::policy::{self, RowFacts};
 
     let raw = match std::fs::read_to_string(policy_path) {
@@ -1948,7 +1962,7 @@ fn policy_replay(data: &str, policy_path: &str, sample: usize, json: bool) -> i3
     }
 
     let impacts = policy::replay(&rows, &cand, sample);
-    if json {
+    if fmt == OutputFormat::Json {
         let out: Vec<_> = impacts
             .iter()
             .map(|i| {
@@ -2516,7 +2530,7 @@ mod stage_log_tests {
     /// 契约：每阶段一条事件，事件里一定有 `errors` 数组；失败挂在**当前**阶段上。
     #[test]
     fn one_event_per_stage_and_failures_land_on_the_current_one() {
-        let mut log = StageLog::new(true);
+        let mut log = StageLog::new(OutputFormat::Json);
         log.begin("audit");
         log.field(serde_json::json!({ "audited": 30, "failed": 0 }));
         log.begin("verifyEvidence");
@@ -2541,7 +2555,7 @@ mod stage_log_tests {
     /// 否则文档显示 `ok:false` 却一条原因都没有，调用方只能猜。
     #[test]
     fn failure_before_any_stage_gets_a_precheck_event() {
-        let mut log = StageLog::new(true);
+        let mut log = StageLog::new(OutputFormat::Json);
         log.fail("未知规则集 x");
         let d = doc(&log.finish(false));
         let stages = d["stages"].as_array().unwrap();
@@ -2553,7 +2567,7 @@ mod stage_log_tests {
     /// 终端模式不许往文档里塞任何事件：人类看的输出由调用点自己打。
     #[test]
     fn terminal_mode_collects_nothing() {
-        let mut log = StageLog::new(false);
+        let mut log = StageLog::new(OutputFormat::Text);
         log.begin("audit");
         log.field(serde_json::json!({ "audited": 1 }));
         let d = doc(&log.finish(true));

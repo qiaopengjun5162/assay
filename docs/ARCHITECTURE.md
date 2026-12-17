@@ -73,11 +73,11 @@
 依赖只能向下：`web → cli → core → judge`、`api → core → judge`。judge 不依赖任何
 内部 crate；core 不依赖 cli/web/api；纯函数不 import IO 层。见 D122。
 
-构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（24,320 行、24 个文件，
+构建期与门禁期还有一个**不在产品依赖图里**的 crate：`crates/gates`（29,338 行、28 个文件，
 `publish = false`，除 workspace 已有的 `sha2` 外只多 `unicode-general-category` 一条，以及
 `check-doc-facts` 要读审计包而带上的 `tar` + `flate2`——两者版本与 `crates/core` 逐字相同，
 `Cargo.lock` 里**零新增包条目**，代价是 11 个编译单元，实测见 D147）。
-十八个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
+二十六个子命令：`sw-fingerprint` 与 `css-concat` 被 `crates/web/Trunk.toml` 的两段
 `post_build` 钩子调用（原先那是两段内联 python3，所以 `just web` 得要求仓库外装了解释器）；
 `check-web-layers` 与 `check-web-platform` 是 `just check` 的两道前端边界扫描（原先一份
 `.py` 加一份 shell 里内联的 python，后者用 `importlib` 复用前者的 `strip_noise`，搬进来后
@@ -109,8 +109,7 @@ slug），所以按类别判再补两张版本差覆盖段，取舍与注入实�
 `core/src/pack.rs` 的写入方，读自己写的东西不该换口径。JSON 的读法沿用 D139 定完的 `json_min`，
 但那边只解析不打印，所以 `--record` 的写入端在 docfacts 里另有一件 `json_dump`，逐字节复刻
 python 的 `json.dump(indent=2, sort_keys=True, ensure_ascii=False)`（`cmp` 取证），登记在
-不变量 17 的 `unique` 里）。
-`check-help-docs` 核文档里印的选项 / 子命令 / recipe 与 CLI 实际 `--help` 是否还一致（四类判红 + 一类只提示），它是第一道要**起产品二进制**取帮助的门禁（真实树真跑 30 次子进程），也是第一道判据同时落在**正则与词字符属性**上的门禁——九条模式原样搬进 `rxmin`，为此补了 `\w` `\b` 与正向前瞻，取舍、五处刻意不同与四层对账见 D148）。`check-pr-body` 核 PR 正文的「目标 / 路径 / 通过标准」三段，缺段或空段即红；本地没有正文这个事实，实跑只查模板（见 D144）。`check-audit-sources` 核政策调研凭据的三方一致：登记清单、磁盘快照（逐字节 SHA-256）、笔记里引用的 URL，外加豁免理由长度与 manifest 登记（见 D57 / D40 同族，只不过扫的是 `docs/audit/sources/`）；原先是 `scripts/check-audit-sources.py`，它是批次 3 里唯一一道判据同时落在**JSON 语义、目录遍历与 Python `repr` 打印**上的门禁，原脚本的 docstring 谎报退出码（写 2，实测走 errs 退 1），本实现照实测，六道判据、五件必须照搬与四层对账见 D149。`check-rule-parity` 串的是规格 ↔ 实现的穷举对账（`lake build` → 现算对照表并校形状 → `cargo test --test rule_parity`）；原先是 `scripts/check-rule-parity.py`，它是唯一一道**起别的语言工具链取真相**的门禁（也是唯一不给对照表留注入口的一道：对账靠 PATH 前置的假 `lake`，而不是开一个 `--table`），四件必须照搬的都落在 Python 的文本语义上——`splitlines()` 的行边界（`\x1c` 既是空白也是断行）、读表归一换行而落表留原字节、子进程输出也要过 universal newlines（这一步症状是「字节数相同、行数不同」）、`print` 补的那个换行，26 例对账与两处刻意差异见 D150。
+不变量 17 的 `unique` 里）。`check-help-docs` 核文档里印的选项 / 子命令 / recipe 与 CLI 实际 `--help` 是否还一致（四类判红 + 一类只提示），它是第一道要**起产品二进制**取帮助的门禁（真实树真跑 30 次子进程），也是第一道判据同时落在**正则与词字符属性**上的门禁——九条模式原样搬进 `rxmin`，为此补了 `\w` `\b` 与正向前瞻，取舍、五处刻意不同与四层对账见 D148）。`check-pr-body` 核 PR 正文的「目标 / 路径 / 通过标准」三段，缺段或空段即红；本地没有正文这个事实，实跑只查模板（见 D144）。`check-audit-sources` 核政策调研凭据的三方一致：登记清单、磁盘快照（逐字节 SHA-256）、笔记里引用的 URL，外加豁免理由长度与 manifest 登记（见 D57 / D40 同族，只不过扫的是 `docs/audit/sources/`）；原先是 `scripts/check-audit-sources.py`，它是批次 3 里唯一一道判据同时落在**JSON 语义、目录遍历与 Python `repr` 打印**上的门禁，原脚本的 docstring 谎报退出码（写 2，实测走 errs 退 1），本实现照实测，六道判据、五件必须照搬与四层对账见 D149。`check-rule-parity` 串的是规格 ↔ 实现的穷举对账（`lake build` → 现算对照表并校形状 → `cargo test --test rule_parity`）；原先是 `scripts/check-rule-parity.py`，它是唯一一道**起别的语言工具链取真相**的门禁（也是唯一不给对照表留注入口的一道：对账靠 PATH 前置的假 `lake`，而不是开一个 `--table`），四件必须照搬的都落在 Python 的文本语义上——`splitlines()` 的行边界（`\x1c` 既是空白也是断行）、读表归一换行而落表留原字节、子进程输出也要过 universal newlines（这一步症状是「字节数相同、行数不同」）、`print` 补的那个换行，26 例对账与两处刻意差异见 D150。最后五个 `geom-*` **不是独立门禁**，而是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫 `ui-geom`，命令行仍是 `bash scripts/ui-geom.sh`）：shell 从无头浏览器里量盒尺寸，这里把 `GEO|` 行 → JSON 快照 → 与入库基线逐项比，另带 migrate / update 两条基线重写（原先是 shell 里两段 `importlib` 内联 python）。它是第一道**判据是数值而不是文本**的门禁，也是第一道要把基线文件**读进来再写回去**的一道：为此把 docfacts 那件 `json_dump` 泛化成 `json_min::json_dump_value`（多收一个按深度缩进的参数），而不是抄第二份——python 的 `json.dumps` 给整数值浮点带 `.0`，Rust 的 `to_string()` 不带，读着同值、写回去基线就换了形状，而 diff 照旧全绿（见 D152）。档位表 / 选择器清单 / 宽度豁免清单仍在 shell 侧随参数传进来，它们与判定逻辑是两件事，合成一份就会分叉。
 这几道搬进来时多了一个共用件 `pyscan.rs`：它们判的是「Python 眼里的行与空白」，而
 Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（前者不认 `\f \u2028`，
 后者不算 `\x1c-\x1f`），所以切行 / 去空白 / 行首行尾锚点 / 读盘的 universal newlines 各只允许
@@ -127,7 +126,22 @@ Rust 的 `str::lines()` / `char::is_whitespace()` 看着一样、实际不同（
 被拦过一次。
 它不进产品二进制、不被任何 crate import。别和
 `crates/cli/src/gates.rs` 混：后者是 `just check` 红灯的唯一发出处，前者是构建与门禁工具。
-见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150）。
+`dup-check` 不在上面这几道里——它是提交前手动跑的判重工具：按 blob SHA 判工作区这些改动主干
+是不是已经有了，全部已有或本地落后就退 1，让「重复提交」当场停手；要 fetch，所以不进
+`just check`。迁自 `scripts/dup-check.py`，与 python 版唯一差异是 usage 首行，见 D151。
+`probe-wiring` 与它同类，也是提交前手动跑的探针而不是闸门：第一层在前端源码里找「零限定路径引用」的模块
+（按有没有 `#[component]` 分两轨），第二层拿候选去 dist 的 wasm 字节里搜独有 CSS 类名，把「换了实现」与
+「真没做」分开。它不进 `just check` 的原因写在 USAGE 里——分不清「CSS 守卫模块零引用是设计意图」与「组件
+未接线是缺陷」，硬接会天天误报。迁自 `scripts/probe-wiring.py`，退出码恒 0 这条照搬；六处刻意不同、八处
+照搬不修，以及「自测为什么必须进程内跑」（`cargo test` 下 `current_exe()` 是 libtest harness，子进程方案会让
+三十例整排退 101）见 D153。
+`gate-timing` 与上面两道不同类：它不是元工具，而是 `just check` 的**执行外壳**——`check` 把 `gates`
+整串交给它，它挨个 `just <目标>` 跑并计时，超预算只报警不判红（慢不等于错），某道红了就停在那里
+交出它的退出码，空清单退 2（「空集合上的全部通过」是假绿）。迁自 `scripts/gate-timing.py`（386 行）：
+清单解析复用 `gatedoc::gates_from` 而不是写第三份，判定顺序、「恰好等于预算算 ok」与 f-string 的
+码点列宽逐字照搬；耗时那一列是量出来的、两侧不可能相同，所以 14 例对账只允许一条归一（那个小数列），
+13 条变异注入的去向与三处刻意不同见 D154。
+见 D129 与其后续条目（D130 / D131 / D132 / D133 / D134 / D135 / D139 / D144 / D145 / D146 / D147 / D148 / D149 / D150 / D151 / D152 / D153 / D154）。
 
 实时模式另有一条**不在依赖链里**的支路：浏览器取数走 `proxy/`（Cloudflare Workers），
 判定仍在浏览器里跑（`crates/judge` 编到 wasm），存证批次照旧由 `crates/core` 直连上游。
@@ -825,7 +839,7 @@ GET /v1/datasets/{ext_id}/history
 
 1. `Justfile` 的 `gates` 清单——`just check` 的依赖只从这一行读；
 2. `scripts/gate-negative.sh` 的 `GATES` 表——它给每道门造一个反例并断言会红，`--coverage` 要求 100% 登记；
-3. `scripts/gate-timing.py` 的 `BUDGET_S`——缺一条显式预算，计时器自己的 `--selftest` 就红；
+3. `crates/gates/src/gatetiming.rs` 的 `BUDGETS`——缺一条显式预算，计时器自己的 `--selftest` 就红（原先在 `scripts/gate-timing.py`，见 D154）；
 4. `scripts/check-local.sh`——进不了跨平台子集的写明理由（要浏览器 / 要构建好的产物）；
 5. `.github/workflows/ci.yml` 的对应 job——CI 是唯一替别人发现「本地没跑」的地方。
 

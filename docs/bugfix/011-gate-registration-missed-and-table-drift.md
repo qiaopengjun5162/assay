@@ -18,7 +18,8 @@ rc=1
 ```
 
 `just check` 的第一行就是 `python3 scripts/gate-timing.py --selftest`，所以整条闸门
-当时是红的——只是没人跑它。
+当时是红的——只是没人跑它。（上面两段是当时的实录；计时器已于 2026-12-14 搬进 Rust，
+同一条命令现在是 `cargo run -q -p assay-gates -- gate-timing --selftest`，见 D154。）
 
 同一时刻 `docs/ARCHITECTURE.md` 第 5a 节「门禁全表」写着：
 
@@ -41,7 +42,8 @@ rc=1
 
 1. **「新增一道门要同时进五处」这条规矩只写在散文里**（`ARCHITECTURE.md` 5a 末尾），
    没有任何机器核它。五处是：`gates`、`gate-negative.sh` 的 `GATES` 表、
-   `gate-timing.py` 的 `BUDGET_S`、`check-local.sh` 的 ALLOW/SKIP、`ci.yml`。
+   `gate-timing.py` 的 `BUDGET_S`（预算表现已搬进 `crates/gates/src/gatetiming.rs` 的
+   `BUDGETS`，见 D154）、`check-local.sh` 的 ALLOW/SKIP、`ci.yml`。
 2. **五处里只有两处会在漏登记时变红**（`gate-timing --selftest` 与
    `check-local --dry-run`），而这两条命令**都不在 `gates` 里**——它们是元门禁，
    只有跑 `just check` 整体或手动跑才会暴露。上一轮只跑了单条门禁，所以全绿。

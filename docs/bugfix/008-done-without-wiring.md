@@ -184,7 +184,8 @@ accept 要不要页面可见，不是计数。这一列的价值只有一处：�
 ## 防复发
 
 想过做成自动门禁：**标 done 的任务，其 `files` 里的 `.rs` 模块必须有外部生产引用**。
-写了探测脚本 `scripts/probe-wiring.py`（不在 `just check` 的依赖里，只出报告），
+写了探测工具（当时是 `scripts/probe-wiring.py`，现迁进 `crates/gates/src/probewiring.rs`，
+`just probe-wiring` 调用；不在 `just check` 的依赖里，只出报告，见 D153），
 试跑四轮才把判据收敛，中间每轮都有一种假象：
 
 | 判据版本 | 报出数 | 错在哪 |
@@ -203,7 +204,7 @@ accept 要不要页面可见，不是计数。这一列的价值只有一处：�
 
 - **谁**：把任何 W0xx 从 doing 改成 done 的人。
 - **什么时候**：改 status 之前。
-- **做什么**：`python3 scripts/probe-wiring.py`，看自己这项有没有出现在报告里；
+- **做什么**：`just probe-wiring`，看自己这项有没有出现在报告里；
   出现了就去视图目录 `rg` 一眼组件名，确认真的渲染出来了再标 done。
 - **判据的正确形态**：查**限定路径**（`views::detail_schema`、`charts::a11y`）而不是组件名，
   并且要区分同名——`ui/copy.rs` 里也有一个叫 `detail_schema` 的文案模块，
@@ -258,7 +259,7 @@ heatmap / waterfall / scatter / matrix / scrollspy → 均 0
 共享几何函数，组件名与页面上的图本来就不是一对一。产物字节是两者唯一的交汇点。
 把这条加进人工清单：标 done 前除了 `rg` 组件名，还要去 dist 的 wasm 里搜一个
 **该模块独有的类名或文案**，并且同时找一个已上线的模块做阳性对照（否则 0 命中
-可能只是产物没构建）。工具：`python3 scripts/probe-wiring.py --artifact --dist <主工作树>/crates/web/dist`。
+可能只是产物没构建）。工具：`just probe-wiring --artifact --dist <主工作树>/crates/web/dist`。
 
 第二层也有它自己的假象，本轮不拿它改任何 status：`base/fonts.css`（W014）报「整表无
 DOM 产出」，但字体类样式的生效路径是 `@font-face` 与 CSS 变量，本来就不靠类名被引用。

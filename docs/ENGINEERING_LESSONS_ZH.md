@@ -1019,7 +1019,8 @@ docs 等独立 job），所以「本机要能跑通」这句话从来没有第�
 
 **根因：** `cargo deny` 启动第一件事是读 RustSec 的 advisory 数据库，走 crates.io / GitHub。
 本机只有 HTTP 代理能出网，直连是**黑洞**（包被丢，不回 RST），于是 TCP 一直等；这段时间它
-什么都不打印。而门禁的形状让这件事更难认：`scripts/gate-timing.py` 的预算只**警告**不杀进程
+什么都不打印。而门禁的形状让这件事更难认：`crates/gates/src/gatetiming.rs`（原先是
+`scripts/gate-timing.py`，见 D154）的预算只**警告**不杀进程
 （「慢不等于错」是故意的设计），所以没有任何超时能把挂起打断——`just check` 就停在那里，
 屏幕上最后一行还是上一道门禁的 `ok`。
 

@@ -9,19 +9,19 @@
 100 件任务已全部验收通过；剩下的是两件「验收达标、实质未到位」的事（见第 4 节）。
 动手之前只需要记住一条：**每个数字都要能由一条命令复现，做不到就说做不到**。
 
-<!-- PROGRESS:BEGIN 由 scripts/task-graph.py --sync 生成，别手改 -->
+<!-- PROGRESS:BEGIN 由 just task-graph-sync 生成，别手改 -->
 当前进度：**完成 100 / 100（100%）**，待办 0，受阻 0；此刻可开工 0 项 —— 无。另 0 项卡在外部条件（无）。
 <!-- PROGRESS:END -->
 
 > 上面这块是**后端任务图**（T001–T100）的计数。前端另有 100 项任务图（W001–W100，
 > `tasks/web_task_graph.json`）：
 
-<!-- WEBPROGRESS:BEGIN 由 scripts/web-task-graph.py --sync 生成，别手改 -->
+<!-- WEBPROGRESS:BEGIN 由 just task-graph-web-sync 生成，别手改 -->
 前端进度：**完成 91 / 100**，进行中 9，待办 0；波次深度 11。未完成的 9 项 —— W034 W042 W050 W057 W058 W059 W060 W061 W070。
 <!-- WEBPROGRESS:END -->
 
 > 两块都由各自的脚本生成、逐字对齐 `tasks/*.json`，手改即红。前端明细见
-> `docs/WEB_TASK_GRAPH_100.md`，波次与依赖用 `python3 scripts/web-task-graph.py --status` 看。
+> `docs/WEB_TASK_GRAPH_100.md`，波次与依赖用 `just task-graph-web-status` 看。
 > 两张图分开算，别拿一行当全项目的进度。
 
 ## 0. 三十秒判断这里是不是你要的
@@ -122,7 +122,7 @@ just check-main    # 等价于 ./scripts/check-main-green.sh，退出 0 才算�
 ## 3. 第二步：当前进度（别手抄，跑命令）
 
 ```bash
-python3 scripts/task-graph.py --status
+just task-graph-status
 ```
 
 它输出三样：一行总进度（完成 / 待办 / 受阻）、一行「还剩哪些 ID」、逐波未完成清单。
@@ -140,13 +140,13 @@ python3 scripts/task-graph.py --status
 想知道某一波派给谁、要它只碰哪些文件：
 
 ```bash
-python3 scripts/task-graph.py --wave 3          # 第 3 波里还没完成的
-python3 scripts/task-graph.py --packet T043,T049 # 直接生成可粘贴的交货单
+just task-graph-wave 3          # 第 3 波里还没完成的
+just task-graph-packet T043,T049 # 直接生成可粘贴的交货单
 ```
 
 ## 4. 第三步：还剩什么（100 项全部完成，但有两件「做完之后」的事）
 
-**先说结论**：100 项任务的验收都已跑过并绿了，`python3 scripts/task-graph.py --status`
+**先说结论**：100 项任务的验收都已跑过并绿了，`just task-graph-status`
 输出「完成 100 / 待办 0 / 受阻 0」。**但这不等于项目没有剩余风险**——
 有两件事是「验收达标、实质未到位」，它们不占任务分母，却会影响你引用结论时的把握。
 
@@ -171,7 +171,7 @@ python3 scripts/task-graph.py --packet T043,T049 # 直接生成可粘贴的交�
 ### C. 想看某一项的完整验收，一条命令
 
 ```bash
-python3 scripts/task-graph.py --packet T075,T093
+just task-graph-packet T075,T093
 ```
 
 它会连同「剩余事项」一起打出来——那一段是写在 `accept` 里的，不会因为状态变成 done 就消失。
@@ -189,10 +189,10 @@ python3 scripts/task-graph.py --packet T075,T093
 #    正在做的分支合进你当前分支；而且本仓库有两条线，pull 默认跟踪的未必是开发主干。
 git fetch origin
 git log --oneline -3 origin/refactor/raw-table
-python3 scripts/task-graph.py --status
+just task-graph-status
 
 # ② 领活：取交货单，只认它写的 files 与验收
-python3 scripts/task-graph.py --packet T043
+just task-graph-packet T043
 
 # ③ 开分支（Conventional Commits，前缀决定 CHANGELOG）
 git switch -c fix/verify-badge-single-source
@@ -208,8 +208,8 @@ just clippy-wasm          # 动了前端必须跑
 git commit -m "fix(web): 重算徽标与详情页取同一常量"
 
 # ⑦ 更新任务图：状态改 done，再让脚本重写文档（别手改生成块）
-python3 scripts/task-graph.py --sync
-python3 scripts/task-graph.py --check
+just task-graph-sync
+just task-graph
 
 # ⑧ 交活：贴命令的真实输出，不贴形容词
 ```
@@ -254,7 +254,7 @@ python3 scripts/task-graph.py --check
 | 文档里的数字和产物对不上 | `just check-doc-facts`（它会指出哪份文档哪一行、该是多少） |
 | 环境、代理、离线、wasm 构建 | `docs/HANDOFF.md` 的「环境坑」一节 |
 | 有人质疑「这不就是打分吗」 | `docs/QA_POSITIONING_ZH.md` 与 `docs/BOUNDARIES_ZH.md` |
-| 不知道还剩什么 | `python3 scripts/task-graph.py --status` |
+| 不知道还剩什么 | `just task-graph-status` |
 | 门禁红了，但怀疑是机器的问题（盘满、代理、时间） | `docs/bugfix/`（先看错误行判定方向，再按事故记录处置） |
 
 ## 8. 一页交接卡（换手时复制这段）
@@ -262,8 +262,8 @@ python3 scripts/task-graph.py --check
 ```text
 仓库：assay（数验）— 给开放数据做确定性体检，不评好坏
 分支：开发主干 refactor/raw-table（main 是部署边界，只由同步 PR 推进）
-进度：python3 scripts/task-graph.py --status（本文件上方那段就是它的结果）
-可开工：`python3 scripts/task-graph.py --md` 的「此刻就能开工」一节；用 --packet 取交货单
+进度：just task-graph-status（本文件上方那段就是它的结果）
+可开工：`cargo run -q -p assay-gates -- task-graph --md` 的「此刻就能开工」一节；用 --packet 取交货单
 受阻：`--md` 的「卡在外部条件」一节，不许标 ✅
 门禁：just check（全绿才算过，清单见 Justfile 的 gates）+ 动前端加 just clippy-wasm
 交活：贴验收命令原始输出 + just check 最后一行

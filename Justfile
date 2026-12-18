@@ -352,19 +352,49 @@ check-headline-selftest:
     cargo run -q -p assay-gates -- check-headline --selftest
 
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
-# 不联网不编译，亚秒级。改了 tasks/task_graph.json 记得 `python3 scripts/task-graph.py --sync`。
+# 不联网；增量编译下 recipe 全程实测 0.4–1.0 秒（本轮第一次要链 assay-gates，7.7 秒）。
+# 改了 tasks/task_graph.json 记得 `just task-graph-sync`。
+# 迁自 scripts/task-graph.py（615 行）：七条实测差异、挂死修复与逐字节对账见 D155，
+# 判据本体在 crates/gates/src/taskgraph.rs。
 task-graph:
-    python3 scripts/task-graph.py --check
+    cargo run -q -p assay-gates -- task-graph --check
+
+# 重写 docs/TASK_GRAPH_100.md 与 docs/START_HERE_ZH.md 的两段生成块。
+task-graph-sync:
+    cargo run -q -p assay-gates -- task-graph --sync
+
+# 只看进度与阻塞（图不合法时退 1：分母都不对时报绿等于给错数字背书）。
+task-graph-status:
+    cargo run -q -p assay-gates -- task-graph --status
+
+# 第 N 波里还没完成的任务，打成可粘贴的交活单（加 --all 连已完成的一起出）。
+task-graph-wave N *ARGS:
+    cargo run -q -p assay-gates -- task-graph --wave {{N}} {{ARGS}}
+
+# 指定几项的交活单，逗号分隔：`just task-graph-packet T006,T007`。
+# 找不到的 ID 退 1（原先退 0：要一份不存在的交活单却拿到绿，等于没有这条判据）。
+task-graph-packet IDS:
+    cargo run -q -p assay-gates -- task-graph --packet {{IDS}}
 
 # 前端 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 与 task-graph 同构。
 # 原先**故意不进 `just check`**，理由写的是「塞进每次提交的门禁只会让人绕过整条闸门」——
-# 那条理由属于 `just mutants`（慢两个数量级），这里不成立：本配方不联网不编译、亚秒级。
+# 那条理由属于 `just mutants`（慢两个数量级），这里不成立：本配方不联网，跑一次零点几秒。
 # 而不进闸门的代价是实测出来的：`docs/START_HERE_ZH.md` 里那行前端进度「100 / 100，
 # 剩 0 项」是手写的，真值 91 / 100、剩 9 项 doing，`just check` 却一路绿着。
 # 现在第一页的前端进度已改成生成块（手改数字、整块换成手写都会红）。见 docs/bugfix/010。
+# 迁自 scripts/web-task-graph.py（419 行）：为什么不并进上面那条、五条实测差异与
+# 逐字节对账见 D155，判据本体在 crates/gates/src/webgraph.rs。
 task-graph-web:
-    python3 scripts/web-task-graph.py --check
+    cargo run -q -p assay-gates -- task-graph-web --check
+
+# 重写 docs/WEB_TASK_GRAPH_100.md 与 docs/START_HERE_ZH.md 的前端进度生成块。
+task-graph-web-sync:
+    cargo run -q -p assay-gates -- task-graph-web --sync
+
+# 只看前端进度与波次。
+task-graph-web-status:
+    cargo run -q -p assay-gates -- task-graph-web --status
 
 # 实时取数代理（proxy/）与两个 Rust 适配器逐字对账：根地址 / Referer / User-Agent /
 # 路径白名单双向，并扫「代理碰过字节」的禁项（JSON.parse / .json() / .text() /

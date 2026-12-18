@@ -60,14 +60,14 @@ jobs:
         run: taplo fmt --check
 
       # 100 项任务图：ID 唯一、依赖无环、同波不撞文件、验收非空、文档不陈旧。
-      # 亚秒级、不联网、不编译，所以放进最便宜的 job 里每次推送都跑。
+      # 不联网，亚秒级（判据本体在 crates/gates/src/taskgraph.rs，从 python 搬过来的口径见 D155）。
       - name: 任务图自检
-        run: python3 scripts/task-graph.py --check
+        run: cargo run -q -p assay-gates -- task-graph --check
 
       # 前端那张 100 项任务图：与后端同一套静态自检，外加第一页的进度块比对。
       # 两张图分开算——只跑后端那张，前端那 9 项 doing 就会被手写成「全绿」而没人知道。
       - name: 前端任务图自检
-        run: python3 scripts/web-task-graph.py --check
+        run: cargo run -q -p assay-gates -- task-graph-web --check
 
       # 实时取数代理的白名单必须与两个 Rust 适配器逐字一致。漂移不会报错：
       # 代理照样 200、页面照样出图，只是浏览器拿到的字节和证据包里的不是同一类

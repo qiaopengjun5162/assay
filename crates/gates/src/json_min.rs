@@ -739,9 +739,86 @@ fn json_quote(s: &str) -> String {
     out
 }
 
+// ── repr / str：门禁「判错时会说什么」的唯一实现 ──────────────────────────────
+//
+// 这一对原先有三份：`auditsrc::py_repr_json`（Option 版）、`uigeom::show` / `show_repr`
+// （&Json 版，容器退回类型名），以及批次 5 的 task-graph 要的 `{tid!r}`。f-string 里带不带
+// `!r` 决定同一个值打成 `x` 还是 `'x'`，两份实现分叉时**两侧都能全绿**，只有人读到的报错
+// 文本不一样——而那正是别人判断「这条红该不该红」的依据。与 `py_repr` / `py_str` 一样
+// 登记在不变量 17 的 unique 里（见 D155）。
+
+/// python 的 `repr(v)`：字符串带引号，list / dict 递归展开（`, ` 分隔、字典保插入序），
+/// 标量走 [`Json::py_str`]（那四个 `repr` 与 `str` 同形）。缺字段按 `None` 打。
+pub(crate) fn py_repr_json(v: Option<&Json>) -> String {
+    match v {
+        Some(Json::Str(s)) => crate::links::py_repr(s),
+        Some(Json::Array(items)) => {
+            let body: Vec<String> = items.iter().map(|x| py_repr_json(Some(x))).collect();
+            format!("[{}]", body.join(", "))
+        }
+        Some(Json::Object(entries)) => {
+            let body: Vec<String> = entries
+                .iter()
+                .map(|(k, x)| format!("{}: {}", crate::links::py_repr(k), py_repr_json(Some(x))))
+                .collect();
+            format!("{{{}}}", body.join(", "))
+        }
+        Some(other) => other.py_str().unwrap_or_else(|_| "None".to_string()),
+        None => "None".to_string(),
+    }
+}
+
+/// python 的 `str(v)`：字符串不带引号，其余同 [`py_repr_json`]（python 里 `str(list)` 就是
+/// `repr(list)`）。不带 `!r` 的 f-string 槽位走这条。
+pub(crate) fn py_str_json(v: Option<&Json>) -> String {
+    match v {
+        Some(Json::Str(s)) => s.clone(),
+        other => py_repr_json(other),
+    }
+}
+
+/// python 的真值判断：`None` / `false` / `0` / `""` / `[]` / `{}` 为假，其余为真。
+///
+/// 门禁里每一处 `x or default` 与 `if not x` 都走它（`check-audit-sources` 的 `fetch`、
+/// task-graph 的 `external` / `deps` / `steps`）。自己写一份 `is_empty` 判空的后果是
+/// 「`false` 算不算空」各写各的——python 里 `false or []` 得到 `[]`，而 `Json::Bool(false)`
+/// 不是空容器，两种写法在同一份输入上会给出不同的错误条数。
+pub(crate) fn truthy(v: Option<&Json>) -> bool {
+    match v {
+        None | Some(Json::Null) => false,
+        Some(Json::Bool(b)) => *b,
+        Some(Json::Int(n)) => *n != 0,
+        Some(Json::Float(f)) => *f != 0.0,
+        Some(Json::Str(s)) => !s.is_empty(),
+        Some(Json::Array(items)) => !items.is_empty(),
+        Some(Json::Object(entries)) => !entries.is_empty(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truthy_follows_python_not_is_empty() {
+        let cases = [
+            ("null", false),
+            ("false", false),
+            ("0", false),
+            ("0.0", false),
+            ("\"\"", false),
+            ("[]", false),
+            ("{}", false),
+            ("true", true),
+            ("\" \"", true),
+            ("[] ", false),
+        ];
+        for (raw, want) in cases {
+            let v = parse(raw).expect("样本应当解析");
+            assert_eq!(truthy(Some(&v)), want, "truthy({raw})");
+        }
+        assert!(!truthy(None), "缺键在 python 的 `or` 里也是假");
+    }
 
     #[test]
     fn scalars_and_containers_round_trip() {
@@ -814,6 +891,23 @@ mod tests {
         assert_eq!(Json::Str("+7".to_string()).to_py_int().unwrap(), 7);
         assert!(Json::Str("1.5".to_string()).to_py_int().is_err());
         assert!(Json::Null.to_py_int().is_err());
+    }
+
+    #[test]
+    fn py_str_json_quotes_only_under_repr() {
+        // 同一个字符串，带 `!r` 与不带的两种打法；这是本对唯一被三份实现写歪过的那条。
+        let s = Json::Str("T001".to_string());
+        assert_eq!(py_str_json(Some(&s)), "T001");
+        assert_eq!(py_repr_json(Some(&s)), "'T001'");
+        // 容器：`str(list) == repr(list)`，元素递归，字典保插入序并给键加引号。
+        let v = parse(r#"{"b": [1, "x"], "a": {"c": null}}"#).expect("应当解析");
+        assert_eq!(py_repr_json(Some(&v)), "{'b': [1, 'x'], 'a': {'c': None}}");
+        assert_eq!(py_str_json(Some(&v)), py_repr_json(Some(&v)));
+        // 标量的 repr 与 str 同形；缺字段与 null 都给 None（python 的 `.get(k)`）。
+        assert_eq!(py_repr_json(Some(&Json::Float(2.0))), "2.0");
+        assert_eq!(py_repr_json(None), "None");
+        assert_eq!(py_repr_json(Some(&Json::Null)), "None");
+        assert_eq!(py_repr_json(Some(&Json::Bool(true))), "True");
     }
 
     #[test]

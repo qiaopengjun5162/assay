@@ -70,7 +70,7 @@
 
 use std::path::Path;
 
-use crate::json_min::{fixed_half_even, json_dump_value, Json};
+use crate::json_min::{self, fixed_half_even, json_dump_value, Json};
 use crate::links::{py_repr, py_repr_list};
 use crate::pyscan::{py_read_text, py_split, py_splitlines, py_strip};
 
@@ -173,42 +173,29 @@ impl Out {
 }
 
 // ── 最小件：python 眼里的值 ───────────────────────────────────────────────────
+//
+// 四个名字自 D155 起只是**转发**：真实现在 `json_min::{py_str_json, py_repr_json}`。
+// 搬过来之前这里是本 crate 的第二份递归展开（`auditsrc` 还有第三份），两份的差异在
+// 容器上：旧版给 `<list>`，新版给 `['a', 'b']`。只有「有人手改了基线、把标量位写成
+// 容器」才跑得着那条分支，红仍然是红，只是把实际值而不是类型名打给人看。
+// 保留四个名字是为了不动下面二十个调用点——调用点写的就是这四个语义。
 
-/// `str(v)`：标量按 python 的写法（`None` / `True` / `1124.0`），容器退回类型名。
-/// 真实数据里这三个位置（version / viewport / tier）全是标量，容器只可能来自手改的基线。
+/// `str(v)`：本模块用到的三个位置（version / viewport / tier）全是标量，容器只可能来自手改的基线。
 fn show(v: &Json) -> String {
-    v.py_str()
-        .unwrap_or_else(|_| format!("<{}>", v.type_name()))
+    json_min::py_str_json(Some(v))
 }
 
 fn show_opt(v: Option<&Json>) -> String {
-    match v {
-        Some(v) => show(v),
-        None => "None".to_string(),
-    }
+    json_min::py_str_json(v)
 }
 
 /// `repr(v)`。只有自测的失败文案与两条报错（`{version!r}` / `{tier!r}`）用它。
 fn show_repr(v: &Json) -> String {
-    match v {
-        Json::Str(s) => py_repr(s),
-        Json::Array(items) => py_repr_list(&items.iter().map(show_repr).collect::<Vec<String>>()),
-        Json::Object(rows) => {
-            let body: Vec<String> = rows
-                .iter()
-                .map(|(k, v)| format!("{}: {}", py_repr(k), show_repr(v)))
-                .collect();
-            format!("{{{}}}", body.join(", "))
-        }
-        other => show(other),
-    }
+    json_min::py_repr_json(Some(v))
 }
 
 fn show_repr_opt(v: Option<&Json>) -> String {
-    match v {
-        Some(v) => show_repr(v),
-        None => "None".to_string(),
-    }
+    json_min::py_repr_json(v)
 }
 
 /// `float(value)` 的可用子集：`str.strip()` 那一圈空白 + 十进制 / 科学计数 / inf / nan。

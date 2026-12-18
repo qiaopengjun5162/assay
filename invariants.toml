@@ -278,6 +278,14 @@ kind = "auto"
 # to_string 打成 `1124`，两侧读同一份基线会给出两个数）；delta 钉差异表的人读格式。
 # 最后那条 shell 钉的是「档位表 / 选择器清单 / 宽度豁免清单的唯一来源仍在 shell 侧」：
 # 它一旦被复制进 Rust，两处会各自漂移，而红的那一侧永远是「布局变了」而不是「尺子变了」。
+# 批次 5 的头两道（D155）另有两条要机器看得见的事实。一是**成环必须返回**：python 的
+# longest_chain 从最深那项沿依赖贪心走，环落在贪心可达处就原地打转，实测四棵环夹具里
+# 有一棵在 --md 与 --check 两支跑 5 秒不退出——「依赖成环」那条判据原先根本不返回，CI 只能
+# 等到 timeout。所以凭据不能只写「退 1」，要有一条专门断言「这次调用会结束并且报出环路径」。
+# 二是 `repr` / `str` / 真值判断这三个口径搬进来时一共四份（auditsrc 一份、uigeom 一份、
+# task-graph 两支各要一份）：f-string 里带不带 `!r` 决定同一个值打成 `x` 还是 `'x'`，
+# 而 `x or default` 的「x 为假」含 `false` / `0` / `""`。它们只影响「门禁判错时说的那句话」，
+# 不影响退码——两份分叉时两侧都能全绿，只有人读到的报错文本不一样，所以登记成 unique。
 gates = [
   "test",
   "check-arch",
@@ -293,6 +301,8 @@ gates = [
   "check-help-docs",
   "check-audit-sources",
   "ui-geom",
+  "task-graph",
+  "task-graph-web",
 ]
 witness = [
   "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
@@ -364,6 +374,24 @@ witness = [
   "crates/gates/src/uigeom.rs::snapshot_keeps_int_and_float_apart_on_disk",
   "crates/gates/src/uigeom.rs::delta_prints_like_the_python_format",
   "crates/gates/src/uigeom.rs::the_cli_selftest_passes",
+  # 批次 5 的头两道（D155）。前三条按「判据本体 / 夹具真的注入了 / 真树没被误杀」分工：
+  # cycle_guard 钉的是上面说的那个挂死本身——把它改回「不记访问集」，这条红，而 `--selftest`
+  # 与对账 harness 都不会（python 侧同样挂死，两侧一起不返回就比不出差异）。
+  # every_selftest_tamper 钉的是「二十条夹具的字面替换每条都真命中」：夹具要是没改到图，
+  # 那条判据只是在原地重跑一遍合法图，退 1 的断言会红，但红得看不出原因。
+  "crates/gates/src/taskgraph.rs::cycle_guard_returns_instead_of_spinning",
+  "crates/gates/src/taskgraph.rs::every_selftest_tamper_actually_applies",
+  "crates/gates/src/taskgraph.rs::real_graph_and_both_blocks_are_clean",
+  # web 侧三条：早退点（结构错非空就不跑成环与撞车）是两份脚本唯一的判据形状差，抄成主侧
+  # 那种「攒齐十五条一起打」会改生成块字节；area_labels 钉的是 `board` 那行写成 Unicode
+  # 转义之后词面仍是「榜单与检索」——转义打错码点在屏幕上只是一个不认识的词。
+  "crates/gates/src/webgraph.rs::structure_errors_short_circuit_before_cycle_detection",
+  "crates/gates/src/webgraph.rs::real_web_graph_and_both_blocks_are_clean",
+  "crates/gates/src/webgraph.rs::area_labels_are_the_documented_words",
+  # 并份那三个口径各钉一条行为，而不只钉「只有一份」：`false` 走不走 default、同一个字符串
+  # 带不带 `!r` 的两种打法，都是分叉时不会报错的那一类。
+  "crates/gates/src/json_min.rs::truthy_follows_python_not_is_empty",
+  "crates/gates/src/json_min.rs::py_str_json_quotes_only_under_repr",
   "scripts/ui-geom.sh",
   "crates/web/Trunk.toml",
   "scripts/web-budget.sh",
@@ -428,6 +456,11 @@ unique = [
   # 三个同名的不同概念，只钉函数名会当场误报（同上面 `fn parse(` 那条的处理方式）。见 D154。
   "fn verdict(seconds: f64, budget: u32, rc: i32)",
   "fn render_row(",
+  # 门禁「判错时会说什么」的另外三个口径，D155 并成 json_min 一份（理由见上面那段）。
+  # 三条都带左括号：`fn truthy(` 钉的是定义，只写 `truthy` 会连调用点一起命中。
+  "fn py_repr_json(",
+  "fn py_str_json(",
+  "fn truthy(",
 ]
 
 [[invariant]]

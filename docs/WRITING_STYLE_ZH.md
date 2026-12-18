@@ -90,7 +90,7 @@ cargo run -q -p assay-gates -- check-style --fix   # 就地改写无歧义的部
 
 ## 生成文件的字面由数据源决定
 
-`docs/TASK_GRAPH_100.md` 是 `python3 scripts/task-graph.py --sync` 生成的。直接改它没有
+`docs/TASK_GRAPH_100.md` 是 `just task-graph-sync` 生成的。直接改它没有
 意义——下次同步就覆盖。这次就撞到过：生成源里 T086 的验收文案写着 `文件:行号`，
 同步后必然出现半角冒号。正确的做法是改 `tasks/task_graph.json` 里那句话，
 让**生成出来的文本本身**合规。

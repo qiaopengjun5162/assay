@@ -40,7 +40,7 @@
   （Lean 内核退出 1）、`drift` 三态 0/1/2 语义正确。全在临时副本上做，不碰冻结产物。
 - 版本：**这里不写死 `latest`**。查 `gh release view --json tagName`；
   仓库里的版本源是 `.release-please-version`（2026-12-05 为 `0.2.16`）。
-- 任务图：`tasks/task_graph.json` **100/100 done**（`python3 scripts/task-graph.py --status` 看现状；
+- 任务图：`tasks/task_graph.json` **100/100 done**（`just task-graph-status` 看现状；
   2026-12-06 实测：100 完成 / 0 待办 / 0 受阻）。
   先前记的三件「验收达标、实质未到位」现只剩两件，清单在
   `docs/START_HERE_ZH.md` 第 4 节 A 表：T075（曲线仍只有 1 个点）、
@@ -109,7 +109,7 @@
 决策 **95 条**（D90–D97）。
 > 2026-12-06 晚复核：任务图已到 **100/100**（0 待办 / 0 受阻），决策到 **D99**；
 > 上面这三个数字是那批合完当时的实测，别当现状——现状跑
-> `python3 scripts/task-graph.py --status` 与 `just check-decisions`。
+> `just task-graph-status` 与 `just check-decisions`。
 
 再补一句：写完上面这段十分钟，主干又前进了（`ca4d976`，`ui-shots` 窄屏选择器的第二处修复）。
 今晚主干动了三次，每一次都会让这类表多一行「已过时」——所以这张表是**清单，不是契约**：
@@ -123,7 +123,7 @@
 | `scripts/verify-ui.sh`、`scripts/ui-shots.sh` | 取 `.board .row` + 会 `ck` 报错的 `openRow()`；对方的「结构自检」也留下 |
 | `docs/ENGINEERING_LESSONS_ZH.md` | 两侧都在末尾追加条目，取并集（谁的先写看合并顺序，不必统一） |
 | `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md` | 两侧都是新增小节（「风险前置」vs「根因优先」），取并集 |
-| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`task-graph.py --sync`、`just decisions-index` |
+| `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md`、决策索引表 | 一律不手工合：`just task-graph-sync`、`just decisions-index` |
 
 上面第 4–6 行不是我猜的，是在 `probe/mutants`（`#171`×`#172`）与 `probe/budgets`
 （`#175`×`#172`）上各真合了一次量出来的。真正撞的是：
@@ -144,7 +144,7 @@
    今天首行到底长什么样，由 `verify-ui.sh` 末尾那段**结构自检**单独断言，两件事不要混。
 3. **删完冲突标记立刻跑 `just lint-docs`**：标记行本身充当过空行，只删标记会让
    `###` 标题贴上上一段的末尾字，MD022 当场红。今天这个坑踩了三次。
-4. **合完有三件事必须重算，不跑就一定红**：`task-graph.py --sync`（两张生成页）、
+4. **合完有三件事必须重算，不跑就一定红**：`just task-graph-sync`（两张生成页）、
    `just decisions-index`（索引表）、`taplo fmt .cargo/mutants.toml`
    （新增条目会让整列注释重新对齐，不重排就停在 `fmt-check`）。
    另外 `check-claims` 原先要读 `out-full/` 与 `out-hzdata-20261204/` 这两份未入库产物，

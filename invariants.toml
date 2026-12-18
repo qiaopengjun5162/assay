@@ -35,8 +35,8 @@ title = "证明对象 = 存证对象"
 kind = "auto"
 gates = ["test"]
 witness = [
-    "crates/judge/src/fingerprint.rs::fingerprint",
-    "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
+  "crates/judge/src/fingerprint.rs::fingerprint",
+  "crates/core/tests/artifact_parity.rs::shipped_proof_fingerprint_matches_evidence_bytes",
 ]
 # 序列化格式（逗号 + 空格，Python `json.dumps` 的形状）只允许一份实现。
 # 再来一份不会让任何编译或现有测试红，只会让「实时算的指纹」与「存证的指纹」
@@ -51,9 +51,9 @@ kind = "auto"
 # 另外两份实现，各自能对上 core 却互不认识。check-evidence-marker 守四端字面一致。
 gates = ["verify-evidence", "check-evidence-marker"]
 witness = [
-    "crates/core/src/api.rs::post_raw",
-    "crates/core/src/evidence.rs::EVIDENCE_SPLIT",
-    "scripts/check-evidence-marker.sh",
+  "crates/core/src/api.rs::post_raw",
+  "crates/core/src/evidence.rs::EVIDENCE_SPLIT",
+  "scripts/check-evidence-marker.sh",
 ]
 
 [[invariant]]
@@ -79,13 +79,13 @@ kind = "auto"
 # 选择规则只有 scoring::pick_top 一份，四处调用；unique 禁止再写第二遍筛选。
 gates = ["verify-reports", "test"]
 witness = [
-    "crates/judge/src/scoring.rs::pick_top",
-    "crates/core/src/evidence.rs::capture_top",
-    "crates/core/src/single.rs::verify_reports",
-    "crates/core/src/single.rs::render_top_with_evidence",
-    "crates/core/src/proof.rs::prove_top_with",
-    "crates/core/src/explain.rs::explain",
-    "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
+  "crates/judge/src/scoring.rs::pick_top",
+  "crates/core/src/evidence.rs::capture_top",
+  "crates/core/src/single.rs::verify_reports",
+  "crates/core/src/single.rs::render_top_with_evidence",
+  "crates/core/src/proof.rs::prove_top_with",
+  "crates/core/src/explain.rs::explain",
+  "crates/core/tests/artifact_parity.rs::shipped_data_json_proof_is_subset_of_evidence",
 ]
 # 判据是「有表头或实拿到行」，不只认平台标志：标志为 0 却能取回行的占九成以上，
 # 只认标志会把它们整批筛掉（2026-12-07 实测假性覆盖率 25.9% vs 实际 83.2%）。
@@ -130,8 +130,8 @@ title = "榜单行只有一个来源"
 kind = "auto"
 gates = ["test"]
 witness = [
-    "crates/core/src/export.rs::index_rows_matches_index_json_rows",
-    "crates/api/src/lib.rs::dataset_row_serializes_to_index_json_shape",
+  "crates/core/src/export.rs::index_rows_matches_index_json_rows",
+  "crates/api/src/lib.rs::dataset_row_serializes_to_index_json_shape",
 ]
 unique = ["fn light_row"]
 
@@ -148,8 +148,8 @@ title = "历史曲线只记原始计数，不记问题分"
 kind = "auto"
 gates = ["test"]
 witness = [
-    "crates/core/src/history.rs",
-    "crates/core/tests/artifact_parity.rs::shipped_data_json_history_matches_point_shape",
+  "crates/core/src/history.rs",
+  "crates/core/tests/artifact_parity.rs::shipped_data_json_history_matches_point_shape",
 ]
 
 [[invariant]]
@@ -167,9 +167,9 @@ kind = "auto"
 # 它看不见。前端 report_path 是规则副本，改 core 时它不会编译失败。
 gates = ["check-safe-id"]
 witness = [
-    "crates/judge/src/util.rs::safe_id",
-    "crates/web/src/model.rs::report_path",
-    "scripts/check-safe-id.sh",
+  "crates/judge/src/util.rs::safe_id",
+  "crates/web/src/model.rs::report_path",
+  "scripts/check-safe-id.sh",
 ]
 # core 里只能有一个 safe_id 函数定义；前端 attestation 里的算法副本由门禁守。
 unique = ["fn safe_id("]
@@ -182,18 +182,18 @@ kind = "auto"
 # 两份逐字相同的实现不会编译报错，产物门禁也只看结果集合，看不出算法分叉。
 gates = ["test"]
 witness = [
-    "crates/judge/src/util.rs::days_from_civil",
-    "crates/core/src/aggregate.rs::days_between",
-    "crates/judge/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
-    "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
+  "crates/judge/src/util.rs::days_from_civil",
+  "crates/core/src/aggregate.rs::days_between",
+  "crates/judge/src/util.rs::civil_roundtrip_covers_leap_and_century_boundaries",
+  "crates/core/src/aggregate.rs::golden_days_between_survives_util_migration",
 ]
 # Hinnant 算法的特征行，全仓只允许出现一次。
 # 第二条钉的是不随括号写法变化的那一行：只钉第一条时，把 `+ d - 1` 写成 `+ (d - 1)`
 # 就能绕过它——crates/web/src/ui/timeline.rs 里曾经真有一份这样的副本（2026-12-10 删掉，
 # 改调 assay_judge 的那一份）。
 unique = [
-    "let doy = (153 * mp + 2) / 5 + d - 1;",
-    "let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;",
+  "let doy = (153 * mp + 2) / 5 + d - 1;",
+  "let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;",
 ]
 
 [[invariant]]
@@ -205,9 +205,9 @@ kind = "auto"
 # source_contract 逐源核 rows 与 rows_from_raw(preview_raw) 是否同源。
 gates = ["test"]
 witness = [
-    "crates/judge/src/raw_table.rs::encode",
-    "crates/core/src/csv_source.rs::parse_csv",
-    "crates/core/tests/source_contract.rs::csv_table_case",
+  "crates/judge/src/raw_table.rs::encode",
+  "crates/core/src/csv_source.rs::parse_csv",
+  "crates/core/tests/source_contract.rs::csv_table_case",
 ]
 unique = ["fn parse_csv(", "pub fn encode(table:"]
 
@@ -278,7 +278,7 @@ kind = "auto"
 # to_string 打成 `1124`，两侧读同一份基线会给出两个数）；delta 钉差异表的人读格式。
 # 最后那条 shell 钉的是「档位表 / 选择器清单 / 宽度豁免清单的唯一来源仍在 shell 侧」：
 # 它一旦被复制进 Rust，两处会各自漂移，而红的那一侧永远是「布局变了」而不是「尺子变了」。
-# 批次 5 的头两道（D154）另有两条要机器看得见的事实。一是**成环必须返回**：python 的
+# 批次 5 的头两道（D155）另有两条要机器看得见的事实。一是**成环必须返回**：python 的
 # longest_chain 从最深那项沿依赖贪心走，环落在贪心可达处就原地打转，实测四棵环夹具里
 # 有一棵在 --md 与 --check 两支跑 5 秒不退出——「依赖成环」那条判据原先根本不返回，CI 只能
 # 等到 timeout。所以凭据不能只写「退 1」，要有一条专门断言「这次调用会结束并且报出环路径」。
@@ -287,180 +287,180 @@ kind = "auto"
 # 而 `x or default` 的「x 为假」含 `false` / `0` / `""`。它们只影响「门禁判错时说的那句话」，
 # 不影响退码——两份分叉时两侧都能全绿，只有人读到的报错文本不一样，所以登记成 unique。
 gates = [
-    "test",
-    "check-arch",
-    "web-budget",
-    "check-decisions",
-    "check-gate-doc",
-    "check-terms",
-    "check-links",
-    "check-claims",
-    "check-style",
-    "check-headline",
-    "check-doc-facts",
-    "check-help-docs",
-    "check-audit-sources",
-    "ui-geom",
-    "task-graph",
-    "task-graph-web",
+  "test",
+  "check-arch",
+  "web-budget",
+  "check-decisions",
+  "check-gate-doc",
+  "check-terms",
+  "check-links",
+  "check-claims",
+  "check-style",
+  "check-headline",
+  "check-doc-facts",
+  "check-help-docs",
+  "check-audit-sources",
+  "ui-geom",
+  "task-graph",
+  "task-graph-web",
 ]
 witness = [
-    "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
-    "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
-    "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
-    "crates/gates/src/toml_min.rs::parses_dotted_keys",
-    "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
-    "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
-    "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
-    "crates/gates/src/links.rs::the_cli_selftest_passes",
-    "crates/gates/src/links.rs::override_table_is_one_directional",
-    "crates/gates/src/claims.rs::the_cli_selftest_passes",
-    "crates/gates/src/claims.rs::expected_text_three_print_paths",
-    "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
-    "crates/gates/src/docfacts.rs::record_dump_matches_python_shape",
-    "crates/gates/src/docfacts.rs::gap_is_lazy_and_picks_the_shortest_tail",
-    "crates/gates/src/docfacts.rs::pack_list_is_byte_sorted",
-    "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
-    # check-style 的 14 组样本与真实树零命中各钉一条：前者证明四条规则还会红，
-    # 后者证明搬完没有把真树判红（「搬完更绿」最常见的形态是判据没跑起来）。
-    "crates/gates/src/style.rs::every_scenario_behaves_as_declared",
-    "crates/gates/src/style.rs::the_real_docs_are_clean",
-    # check-headline 同样两条各钉一条：自测证明五类反例还会红，真树那条证明搬完没有
-    # 把 18 份对外文档判红。rxmin 那条钉的是预筛改动本身（跳过零宽断言后不能漏命中）。
-    "crates/gates/src/headline.rs::the_cli_selftest_passes",
-    "crates/gates/src/headline.rs::the_real_tree_is_clean",
-    "crates/gates/src/rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions",
-    # check-help-docs 的 13 组样本与九条模式的编译各钉一条：前者证明四类破法还会红，后者证明
-    # 模式没被改成「尽量匹配」——少认一种写法会在运行时才退 2，那种红看起来像「assay 没构建出来」。
-    "crates/gates/src/helpdocs.rs::the_cli_selftest_passes",
-    "crates/gates/src/helpdocs.rs::every_pattern_compiles",
-    # check-audit-sources 的 8 组样本与真树基线各钉一条：前者证明七类破坏还会红，
-    # 后者把「几条 / 多少字节 / digest 前 16 位」钉进单测——搬迁最常见的假绿是「判据根本没
-    # 跑起来」，只断言退 0 看不出来。URL 字符类是判据本体（少一个排除字符就会多吞一段
-    # 中文），它自己钉一条。理由见 D149。
-    "crates/gates/src/auditsrc.rs::the_cli_selftest_passes",
-    "crates/gates/src/auditsrc.rs::real_tree_baseline_is_the_measured_one",
-    "crates/gates/src/auditsrc.rs::url_pattern_matches_python_set",
-    # dup-check 不是 `just check` 的一环（要 fetch），但它同样受「迁移必须逐字节对账」
-    # 约束。这两条钉的是五分支判据本身：`verdict_covers_five_branches` 钉分支互斥，
-    # `both_missing_counts_as_same_not_own` 钉那条**照搬不修**的洞——「新建未跟踪目录被判成
-    # 主干已有」是实测复现过的行为，不钉住就会被下一次「顺手写对」改掉判据而无人察觉。
-    # 理由见 D151。
-    "crates/gates/src/dupcheck.rs::verdict_covers_five_branches",
-    "crates/gates/src/dupcheck.rs::both_missing_counts_as_same_not_own",
-    # probe-wiring 同样不进 `just check`（它分不清「CSS 守卫模块」与「组件未接线」），
-    # 但它的结论**全在输出上**、退出码又恒为 0——判据失效时没有任何东西会替它报错。
-    # 所以那三十例不能只等人敲 `--selftest`：它们由 `selftest_cases_all_behave` 带进
-    # `just check`（进程内跑，不起子进程）。另一条钉的是生产区剔除的四个点，见 D153。
-    "crates/gates/src/probewiring.rs::prod_lines_drops_decl_reexport_comment_and_test_tail",
-    "crates/gates/src/probewiring.rs::selftest_cases_all_behave",
-    # gate-timing 是 `just check` 的外壳，不进 `gates` 清单（计时器不计时自己），所以它自己那句
-    # 「跑 `--selftest`」不在这 64 项里——上面三条把它的判据带进 `just check`：verdict 钉「先看红
-    # 再看慢」那条顺序（`docs/bugfix/011` 的成因），empty 钉「空清单不是绿」，row_columns 钉
-    # f-string 的列宽口径。它们不进清单是因为没有一条门禁能计时自己而不递归。见 D154。
-    "crates/gates/src/gatetiming.rs::verdict_checks_pass_fail_before_slowness",
-    "crates/gates/src/gatetiming.rs::empty_gate_list_is_not_a_green_run",
-    "crates/gates/src/gatetiming.rs::row_columns_pad_to_the_recorded_widths",
-    # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
-    # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
-    "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
-    # 批次 4 的凭据：前面三条按上面 uigeom 那段的分工各钉一层；the_cli_selftest_passes 钉的是「注入一处
-    # padding 改动必须红，真实测量不许误杀」——它和上面几道的 selftest 不是一回事，
-    # 判据在数值上，收窄容差就能同时做出假绿和假红。
-    "crates/gates/src/uigeom.rs::real_baseline_round_trips_byte_for_byte",
-    "crates/gates/src/uigeom.rs::snapshot_keeps_int_and_float_apart_on_disk",
-    "crates/gates/src/uigeom.rs::delta_prints_like_the_python_format",
-    "crates/gates/src/uigeom.rs::the_cli_selftest_passes",
-    # 批次 5 的头两道（D154）。前三条按「判据本体 / 夹具真的注入了 / 真树没被误杀」分工：
-    # cycle_guard 钉的是上面说的那个挂死本身——把它改回「不记访问集」，这条红，而 `--selftest`
-    # 与对账 harness 都不会（python 侧同样挂死，两侧一起不返回就比不出差异）。
-    # every_selftest_tamper 钉的是「二十条夹具的字面替换每条都真命中」：夹具要是没改到图，
-    # 那条判据只是在原地重跑一遍合法图，退 1 的断言会红，但红得看不出原因。
-    "crates/gates/src/taskgraph.rs::cycle_guard_returns_instead_of_spinning",
-    "crates/gates/src/taskgraph.rs::every_selftest_tamper_actually_applies",
-    "crates/gates/src/taskgraph.rs::real_graph_and_both_blocks_are_clean",
-    # web 侧三条：早退点（结构错非空就不跑成环与撞车）是两份脚本唯一的判据形状差，抄成主侧
-    # 那种「攒齐十五条一起打」会改生成块字节；area_labels 钉的是 `board` 那行写成 Unicode
-    # 转义之后词面仍是「榜单与检索」——转义打错码点在屏幕上只是一个不认识的词。
-    "crates/gates/src/webgraph.rs::structure_errors_short_circuit_before_cycle_detection",
-    "crates/gates/src/webgraph.rs::real_web_graph_and_both_blocks_are_clean",
-    "crates/gates/src/webgraph.rs::area_labels_are_the_documented_words",
-    # 并份那三个口径各钉一条行为，而不只钉「只有一份」：`false` 走不走 default、同一个字符串
-    # 带不带 `!r` 的两种打法，都是分叉时不会报错的那一类。
-    "crates/gates/src/json_min.rs::truthy_follows_python_not_is_empty",
-    "crates/gates/src/json_min.rs::py_str_json_quotes_only_under_repr",
-    "scripts/ui-geom.sh",
-    "crates/web/Trunk.toml",
-    "scripts/web-budget.sh",
+  "crates/gates/src/css.rs::inlines_imports_in_order_with_provenance_markers",
+  "crates/gates/src/sw.rs::stamp_writes_the_id_into_every_placeholder",
+  "crates/gates/src/layers.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/boundary.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/arch.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/proxy.rs::matches_the_whitelist_subset",
+  "crates/gates/src/toml_min.rs::parses_dotted_keys",
+  "crates/gates/src/decisions.rs::write_then_check_round_trips_on_disk",
+  "crates/gates/src/gatedoc.rs::check_orders_errors_title_then_body_then_names",
+  "crates/gates/src/terms.rs::sequential_cuts_equal_the_last_boundary",
+  "crates/gates/src/links.rs::the_cli_selftest_passes",
+  "crates/gates/src/links.rs::override_table_is_one_directional",
+  "crates/gates/src/claims.rs::the_cli_selftest_passes",
+  "crates/gates/src/claims.rs::expected_text_three_print_paths",
+  "crates/gates/src/json_min.rs::fixed_one_decimal_rounds_half_to_even",
+  "crates/gates/src/docfacts.rs::record_dump_matches_python_shape",
+  "crates/gates/src/docfacts.rs::gap_is_lazy_and_picks_the_shortest_tail",
+  "crates/gates/src/docfacts.rs::pack_list_is_byte_sorted",
+  "crates/gates/src/pyscan.rs::crlf_and_lone_cr_fold_to_lf_like_read_text",
+  # check-style 的 14 组样本与真实树零命中各钉一条：前者证明四条规则还会红，
+  # 后者证明搬完没有把真树判红（「搬完更绿」最常见的形态是判据没跑起来）。
+  "crates/gates/src/style.rs::every_scenario_behaves_as_declared",
+  "crates/gates/src/style.rs::the_real_docs_are_clean",
+  # check-headline 同样两条各钉一条：自测证明五类反例还会红，真树那条证明搬完没有
+  # 把 18 份对外文档判红。rxmin 那条钉的是预筛改动本身（跳过零宽断言后不能漏命中）。
+  "crates/gates/src/headline.rs::the_cli_selftest_passes",
+  "crates/gates/src/headline.rs::the_real_tree_is_clean",
+  "crates/gates/src/rxmin.rs::prefix_prefilter_sees_through_zero_width_assertions",
+  # check-help-docs 的 13 组样本与九条模式的编译各钉一条：前者证明四类破法还会红，后者证明
+  # 模式没被改成「尽量匹配」——少认一种写法会在运行时才退 2，那种红看起来像「assay 没构建出来」。
+  "crates/gates/src/helpdocs.rs::the_cli_selftest_passes",
+  "crates/gates/src/helpdocs.rs::every_pattern_compiles",
+  # check-audit-sources 的 8 组样本与真树基线各钉一条：前者证明七类破坏还会红，
+  # 后者把「几条 / 多少字节 / digest 前 16 位」钉进单测——搬迁最常见的假绿是「判据根本没
+  # 跑起来」，只断言退 0 看不出来。URL 字符类是判据本体（少一个排除字符就会多吞一段
+  # 中文），它自己钉一条。理由见 D149。
+  "crates/gates/src/auditsrc.rs::the_cli_selftest_passes",
+  "crates/gates/src/auditsrc.rs::real_tree_baseline_is_the_measured_one",
+  "crates/gates/src/auditsrc.rs::url_pattern_matches_python_set",
+  # dup-check 不是 `just check` 的一环（要 fetch），但它同样受「迁移必须逐字节对账」
+  # 约束。这两条钉的是五分支判据本身：`verdict_covers_five_branches` 钉分支互斥，
+  # `both_missing_counts_as_same_not_own` 钉那条**照搬不修**的洞——「新建未跟踪目录被判成
+  # 主干已有」是实测复现过的行为，不钉住就会被下一次「顺手写对」改掉判据而无人察觉。
+  # 理由见 D151。
+  "crates/gates/src/dupcheck.rs::verdict_covers_five_branches",
+  "crates/gates/src/dupcheck.rs::both_missing_counts_as_same_not_own",
+  # probe-wiring 同样不进 `just check`（它分不清「CSS 守卫模块」与「组件未接线」），
+  # 但它的结论**全在输出上**、退出码又恒为 0——判据失效时没有任何东西会替它报错。
+  # 所以那三十例不能只等人敲 `--selftest`：它们由 `selftest_cases_all_behave` 带进
+  # `just check`（进程内跑，不起子进程）。另一条钉的是生产区剔除的四个点，见 D153。
+  "crates/gates/src/probewiring.rs::prod_lines_drops_decl_reexport_comment_and_test_tail",
+  "crates/gates/src/probewiring.rs::selftest_cases_all_behave",
+  # gate-timing 是 `just check` 的外壳，不进 `gates` 清单（计时器不计时自己），所以它自己那句
+  # 「跑 `--selftest`」不在这 64 项里——上面三条把它的判据带进 `just check`：verdict 钉「先看红
+  # 再看慢」那条顺序（`docs/bugfix/011` 的成因），empty 钉「空清单不是绿」，row_columns 钉
+  # f-string 的列宽口径。它们不进清单是因为没有一条门禁能计时自己而不递归。见 D154。
+  "crates/gates/src/gatetiming.rs::verdict_checks_pass_fail_before_slowness",
+  "crates/gates/src/gatetiming.rs::empty_gate_list_is_not_a_green_run",
+  "crates/gates/src/gatetiming.rs::row_columns_pad_to_the_recorded_widths",
+  # `\w` 的口径（类别 L* ∪ N* ∪ {_}，不是 char::is_alphanumeric）只有这一条测试在钉：
+  # 三个调用方共用一个函数，错的那一处不会报错，只会安静地多报或少报一处。见 D148。
+  "crates/gates/src/rxmin.rs::word_class_is_the_python_set_not_rust_alphanumeric",
+  # 批次 4 的凭据：前面三条按上面 uigeom 那段的分工各钉一层；the_cli_selftest_passes 钉的是「注入一处
+  # padding 改动必须红，真实测量不许误杀」——它和上面几道的 selftest 不是一回事，
+  # 判据在数值上，收窄容差就能同时做出假绿和假红。
+  "crates/gates/src/uigeom.rs::real_baseline_round_trips_byte_for_byte",
+  "crates/gates/src/uigeom.rs::snapshot_keeps_int_and_float_apart_on_disk",
+  "crates/gates/src/uigeom.rs::delta_prints_like_the_python_format",
+  "crates/gates/src/uigeom.rs::the_cli_selftest_passes",
+  # 批次 5 的头两道（D155）。前三条按「判据本体 / 夹具真的注入了 / 真树没被误杀」分工：
+  # cycle_guard 钉的是上面说的那个挂死本身——把它改回「不记访问集」，这条红，而 `--selftest`
+  # 与对账 harness 都不会（python 侧同样挂死，两侧一起不返回就比不出差异）。
+  # every_selftest_tamper 钉的是「二十条夹具的字面替换每条都真命中」：夹具要是没改到图，
+  # 那条判据只是在原地重跑一遍合法图，退 1 的断言会红，但红得看不出原因。
+  "crates/gates/src/taskgraph.rs::cycle_guard_returns_instead_of_spinning",
+  "crates/gates/src/taskgraph.rs::every_selftest_tamper_actually_applies",
+  "crates/gates/src/taskgraph.rs::real_graph_and_both_blocks_are_clean",
+  # web 侧三条：早退点（结构错非空就不跑成环与撞车）是两份脚本唯一的判据形状差，抄成主侧
+  # 那种「攒齐十五条一起打」会改生成块字节；area_labels 钉的是 `board` 那行写成 Unicode
+  # 转义之后词面仍是「榜单与检索」——转义打错码点在屏幕上只是一个不认识的词。
+  "crates/gates/src/webgraph.rs::structure_errors_short_circuit_before_cycle_detection",
+  "crates/gates/src/webgraph.rs::real_web_graph_and_both_blocks_are_clean",
+  "crates/gates/src/webgraph.rs::area_labels_are_the_documented_words",
+  # 并份那三个口径各钉一条行为，而不只钉「只有一份」：`false` 走不走 default、同一个字符串
+  # 带不带 `!r` 的两种打法，都是分叉时不会报错的那一类。
+  "crates/gates/src/json_min.rs::truthy_follows_python_not_is_empty",
+  "crates/gates/src/json_min.rs::py_str_json_quotes_only_under_repr",
+  "scripts/ui-geom.sh",
+  "crates/web/Trunk.toml",
+  "scripts/web-budget.sh",
 ]
 unique = [
-    "fn build_id(",
-    "fn strip_noise(",
-    "fn sanitize_rust(",
-    "fn insert_path(",
-    "fn skip_ws(",
-    "fn match_token(",
-    "fn find_seq(",
-    "fn skip_spaces(",
-    "fn is_py_space(",
-    "fn py_splitlines(",
-    "fn py_strip(",
-    "fn py_split(",
-    # 两轨表的列宽是 f-string 的码点口径，只允许一份（D153）。注意 `headline::pad_right`
-    # 与 `claims::pad_left` 各有一份同语义的**私有**实现，名字不同所以这条钉不到它们——
-    # 折叠那两份不属于任何一批迁移，登记这一条是为了不让第四份以同一个名字出现。
-    "fn py_ljust(",
-    "fn py_rjust(",
-    "fn is_py_digit(",
-    # check-style 要的是整个 Nd 类（见上面 is_nd 那段）：它与 pyscan 那份收窄版
-    # 语义相反，所以各占一个名字、各登记一次。
-    "fn is_nd(",
-    "fn normalize_newlines(",
-    # JSON 的读法与三条打印各只允许一份（理由见上面 json_min 那段注释）。
-    # 签名里带上返回类型是刻意的：`fn parse(` 在 toml_min 里也有，只钉函数名会当场误报。
-    "fn parse(text: &str) -> Result<Json, String>",
-    "fn py_str(",
-    "fn group_thousands(",
-    "fn fixed_half_even(",
-    "fn percent_g(",
-    # 正则子集的预筛三件套与两处口径（理由见上面 rxmin 那段）。
-    "fn literal_prefix(",
-    "fn first_atom(",
-    "fn find_sub(",
-    "fn escape_literal(",
-    # `\w` 判据整 crate 只允许一份：rxmin 的 `\w`/`\b`、style 的词边界、boundary 的 `\b` 后置
-    # 三处共用 links 里那一个（boundary 那份原先用 char::is_alphanumeric()，多认一批码点）。
-    "fn py_is_word(",
-    # repr 是「门禁判错时会说什么」的一部分，原先在 gates 里有四份（style / gate-doc / proxy /
-    # 新搬进来的 audit-sources）：简单那份遇 `\n` 会打出真换行，对账脚本看到的就是两行；
-    # 少了同源的 is_py_printable，不可打印字符走不到 `\x` 分支。D149 并成 links 一份。
-    "fn py_repr(",
-    "fn py_repr_list(",
-    "fn is_py_printable(",
-    "fn collect_rs(",
-    "fn count_lines(",
-    # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。
-    "fn json_dump(",
-    # 门禁清单的解析只允许一份：`gates` 在 Justfile、`gate-negative.sh`、`check-invariants.sh` 与本
-    # 批的 gate-timing 三处都是同一个变量的读者。gatedoc 与 headline 曾各写一份扫描，本批把
-    # gate-timing 接的是 gatedoc 那份（提为 pub(crate)）而不是写第三份——清单解析分叉的后果是
-    # 「预算表盖不住新门禁」，而那恰恰是 `docs/bugfix/011` 的成因。见 D154。
-    "fn gates_from(",
-    # 预算表的读入口只允许一份：budget_of / is_registered 都走 table_value，所以「--plan 说未登记
-    # 却给出登记值」这种分叉在本模块里写不出来；登记它是为了不让第二份查表以别的名词出现。
-    "fn table_value(",
-    # 判定顺序只允许一份。签名里带上参数表是刻意的：`fn verdict(` 在 dupcheck 与 web 里还有
-    # 三个同名的不同概念，只钉函数名会当场误报（同上面 `fn parse(` 那条的处理方式）。见 D154。
-    "fn verdict(seconds: f64, budget: u32, rc: i32)",
-    "fn render_row(",
-    # 门禁「判错时会说什么」的另外三个口径，D155 并成 json_min 一份（理由见上面那段）。
-    # 三条都带左括号：`fn truthy(` 钉的是定义，只写 `truthy` 会连调用点一起命中。
-    "fn py_repr_json(",
-    "fn py_str_json(",
-    "fn truthy(",
+  "fn build_id(",
+  "fn strip_noise(",
+  "fn sanitize_rust(",
+  "fn insert_path(",
+  "fn skip_ws(",
+  "fn match_token(",
+  "fn find_seq(",
+  "fn skip_spaces(",
+  "fn is_py_space(",
+  "fn py_splitlines(",
+  "fn py_strip(",
+  "fn py_split(",
+  # 两轨表的列宽是 f-string 的码点口径，只允许一份（D153）。注意 `headline::pad_right`
+  # 与 `claims::pad_left` 各有一份同语义的**私有**实现，名字不同所以这条钉不到它们——
+  # 折叠那两份不属于任何一批迁移，登记这一条是为了不让第四份以同一个名字出现。
+  "fn py_ljust(",
+  "fn py_rjust(",
+  "fn is_py_digit(",
+  # check-style 要的是整个 Nd 类（见上面 is_nd 那段）：它与 pyscan 那份收窄版
+  # 语义相反，所以各占一个名字、各登记一次。
+  "fn is_nd(",
+  "fn normalize_newlines(",
+  # JSON 的读法与三条打印各只允许一份（理由见上面 json_min 那段注释）。
+  # 签名里带上返回类型是刻意的：`fn parse(` 在 toml_min 里也有，只钉函数名会当场误报。
+  "fn parse(text: &str) -> Result<Json, String>",
+  "fn py_str(",
+  "fn group_thousands(",
+  "fn fixed_half_even(",
+  "fn percent_g(",
+  # 正则子集的预筛三件套与两处口径（理由见上面 rxmin 那段）。
+  "fn literal_prefix(",
+  "fn first_atom(",
+  "fn find_sub(",
+  "fn escape_literal(",
+  # `\w` 判据整 crate 只允许一份：rxmin 的 `\w`/`\b`、style 的词边界、boundary 的 `\b` 后置
+  # 三处共用 links 里那一个（boundary 那份原先用 char::is_alphanumeric()，多认一批码点）。
+  "fn py_is_word(",
+  # repr 是「门禁判错时会说什么」的一部分，原先在 gates 里有四份（style / gate-doc / proxy /
+  # 新搬进来的 audit-sources）：简单那份遇 `\n` 会打出真换行，对账脚本看到的就是两行；
+  # 少了同源的 is_py_printable，不可打印字符走不到 `\x` 分支。D149 并成 links 一份。
+  "fn py_repr(",
+  "fn py_repr_list(",
+  "fn is_py_printable(",
+  "fn collect_rs(",
+  "fn count_lines(",
+  # --record 的 JSON 写入端只允许一份（理由见上面 json_dump 那段注释）。
+  "fn json_dump(",
+  # 门禁清单的解析只允许一份：`gates` 在 Justfile、`gate-negative.sh`、`check-invariants.sh` 与本
+  # 批的 gate-timing 三处都是同一个变量的读者。gatedoc 与 headline 曾各写一份扫描，本批把
+  # gate-timing 接的是 gatedoc 那份（提为 pub(crate)）而不是写第三份——清单解析分叉的后果是
+  # 「预算表盖不住新门禁」，而那恰恰是 `docs/bugfix/011` 的成因。见 D154。
+  "fn gates_from(",
+  # 预算表的读入口只允许一份：budget_of / is_registered 都走 table_value，所以「--plan 说未登记
+  # 却给出登记值」这种分叉在本模块里写不出来；登记它是为了不让第二份查表以别的名词出现。
+  "fn table_value(",
+  # 判定顺序只允许一份。签名里带上参数表是刻意的：`fn verdict(` 在 dupcheck 与 web 里还有
+  # 三个同名的不同概念，只钉函数名会当场误报（同上面 `fn parse(` 那条的处理方式）。见 D154。
+  "fn verdict(seconds: f64, budget: u32, rc: i32)",
+  "fn render_row(",
+  # 门禁「判错时会说什么」的另外三个口径，D155 并成 json_min 一份（理由见上面那段）。
+  # 三条都带左括号：`fn truthy(` 钉的是定义，只写 `truthy` 会连调用点一起命中。
+  "fn py_repr_json(",
+  "fn py_str_json(",
+  "fn truthy(",
 ]
 
 [[invariant]]
@@ -471,9 +471,9 @@ kind = "auto"
 # 「前端独立性」是同一族问题（都是「谁不许碰谁」），拆成两道只会让两边各守一半。
 gates = ["check-arch"]
 witness = [
-    "crates/gates/src/arch.rs::check_no_upstream",
-    "crates/gates/src/arch.rs::real_repo_never_reaches_upstream_from_web_or_ci",
-    "proxy/src/index.js",
+  "crates/gates/src/arch.rs::check_no_upstream",
+  "crates/gates/src/arch.rs::real_repo_never_reaches_upstream_from_web_or_ci",
+  "proxy/src/index.js",
 ]
 # 域名表只允许一份：抄第二份（哪怕只是「文档里再列一遍」）不会报错，只会让两处各自
 # 漂移——上游换域名时改了一处，另一处继续拿旧域名扫，扫不到就等于没守。

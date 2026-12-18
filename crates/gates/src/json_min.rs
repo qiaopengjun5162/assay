@@ -745,7 +745,7 @@ fn json_quote(s: &str) -> String {
 // （&Json 版，容器退回类型名），以及批次 5 的 task-graph 要的 `{tid!r}`。f-string 里带不带
 // `!r` 决定同一个值打成 `x` 还是 `'x'`，两份实现分叉时**两侧都能全绿**，只有人读到的报错
 // 文本不一样——而那正是别人判断「这条红该不该红」的依据。与 `py_repr` / `py_str` 一样
-// 登记在不变量 17 的 unique 里（见 D154）。
+// 登记在不变量 17 的 unique 里（见 D155）。
 
 /// python 的 `repr(v)`：字符串带引号，list / dict 递归展开（`, ` 分隔、字典保插入序），
 /// 标量走 [`Json::py_str`]（那四个 `repr` 与 `str` 同形）。缺字段按 `None` 打。

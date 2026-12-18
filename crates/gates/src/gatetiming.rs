@@ -84,7 +84,9 @@ const BUDGETS: &[(&str, u32)] = &[
     ("check-headline-selftest", 10),
     ("check-headline", 10),
     ("task-graph", 10),
-    // 前端那张 100 项任务图：同一套静态自检，外加第一页的进度块比对。实测 < 1s。
+    // 前端那张 100 项任务图：同一套静态自检，外加第一页的进度块比对。
+    // 两道都已迁进 assay-gates（D155）：增量编译下 recipe 全程实测 0.4–1.0s，本轮第一次
+    // `cargo run` 要链 assay-gates 会到 7.7s。10s 是冷启动下限，不是实测值，别下调。
     ("task-graph-web", 10),
     // 代理白名单与两个 Rust 适配器逐字对账 + 13 组自测样本，纯读文件；装了 node
     // 再加一次 `node --check`。实测 < 2s。

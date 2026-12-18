@@ -111,7 +111,7 @@ task-graph-web 管 `tasks/web_task_graph.json` 的 W001–W100），两道都在
 子命令是它的实现。四模式 `--check` / `--sync` / `--status` / `--md`，主侧另有
 `--wave N` 与 `--packet IDS` 两支出报告的口径。判的是 ID 唯一不跳号、依赖存在不自指
 不成环、同波次 `files` 两两不相交、每项有可执行验收，以及三份文档里的生成块是否过期。
-迁自 615 行与 419 行 python，七条 / 五条实测差异与逐字节对账见 D154。
+迁自 615 行与 419 行 python，七条 / 五条实测差异与逐字节对账见 D155。
 
 再下面五个 geom-* 不是独立门禁，是 `scripts/ui-geom.sh` 的判定半边（进 `just check` 的那一道叫
 `ui-geom`）：shell 从无头浏览器里量尺寸，这里把行 → JSON → 差异；档位表、选择器清单与

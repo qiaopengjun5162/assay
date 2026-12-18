@@ -33,7 +33,7 @@
 //!    环上的重复节点不再被无限追加。也就是说 `docs/TASK_GRAPH_100.md` 那句
 //!    「下面每一条都能让 `just task-graph` 退出 1」对「依赖成环」这一条原先并不成立。
 //!    挂死与夹具形状相关，不是「有环就挂」——写死成「四棵里三棵」就是抄了个没复验的数。
-//!    见 D154。
+//!    见 D155。
 //! 2. **参数解析比 python 严，且报错多一行用法**。原先 `args = set(argv[1:])` 加
 //!    `if "--x" in args`，于是 `--check --bogus` 会忽略拼错的参数继续跑并退 0，
 //!    `--status --bogus` 同理。现在走 `main::parse`：未知参数、开关带值、缺值一律退 2，
@@ -1453,7 +1453,7 @@ fn base_graph() -> String {
 /// 自测底本与变异的字面量。**变异目标统一用 `"…"` 转义而不是 `r#"…"#`**：
 /// raw string 的终止符是第一处 `"#`，而 JSON 片段几乎总是以引号收尾，
 /// `r#""k":"v""#` 的内容其实是 `"k":"v`（少一个引号）。这个坑在 `auditsrc::URL_PATTERN`
-/// 的注释里已经记过一次，本轮自己又踩了一遍（见 D154）。
+/// 的注释里已经记过一次，本轮自己又踩了一遍（见 D155）。
 struct Case {
     name: &'static str,
     /// 对底本 JSON 做的字面替换（`None` = 不改）。
@@ -1525,7 +1525,7 @@ const CASES: &[Case] = &[
         must_return: false,
     },
     Case {
-        // 这条是 D154 的判据本体：环在贪心可达处，python 的 `--md` / `--check` 挂死。
+        // 这条是 D155 的判据本体：环在贪心可达处，python 的 `--md` / `--check` 挂死。
         name: "依赖成环（不许挂死）",
         tamper: Some((r#""deps":["T089"]"#, r#""deps":["T091"]"#)),
         sync_first: true,

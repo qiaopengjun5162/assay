@@ -354,7 +354,7 @@ check-headline-selftest:
 # 100 项任务图自检：ID 唯一、无环、同波不撞文件、每项有验收、文档不陈旧。
 # 不联网；增量编译下 recipe 全程实测 0.4–1.0 秒（本轮第一次要链 assay-gates，7.7 秒）。
 # 改了 tasks/task_graph.json 记得 `just task-graph-sync`。
-# 迁自 scripts/task-graph.py（615 行）：七条实测差异、挂死修复与逐字节对账见 D154，
+# 迁自 scripts/task-graph.py（615 行）：七条实测差异、挂死修复与逐字节对账见 D155，
 # 判据本体在 crates/gates/src/taskgraph.rs。
 task-graph:
     cargo run -q -p assay-gates -- task-graph --check
@@ -384,7 +384,7 @@ task-graph-packet IDS:
 # 剩 0 项」是手写的，真值 91 / 100、剩 9 项 doing，`just check` 却一路绿着。
 # 现在第一页的前端进度已改成生成块（手改数字、整块换成手写都会红）。见 docs/bugfix/010。
 # 迁自 scripts/web-task-graph.py（419 行）：为什么不并进上面那条、五条实测差异与
-# 逐字节对账见 D154，判据本体在 crates/gates/src/webgraph.rs。
+# 逐字节对账见 D155，判据本体在 crates/gates/src/webgraph.rs。
 task-graph-web:
     cargo run -q -p assay-gates -- task-graph-web --check
 

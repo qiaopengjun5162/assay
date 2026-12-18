@@ -57,9 +57,9 @@
 | `api` | 1,216 | Axum 只读查询（可选） |
 | `web` | 43,921 | Leptos → WASM 静态前端（111 个文件） |
 
-| `gates` | 29,338 | 构建与门禁期二十六个子命令：CSS 拼接 / sw 指纹 / 四道边界扫描 / 九道文档门禁 / PR 正文三段 / 政策来源凭据 / 规则规格对账 / 几何门禁的判定半边 |
+| `gates` | 32,847 | 构建与门禁期二十八个子命令：CSS 拼接 / sw 指纹 / 四道边界扫描 / 九道文档门禁 / PR 正文三段 / 政策来源凭据 / 规则规格对账 / 几何门禁的判定半边 / 两张任务图自检 |
 
-合计 **108,893 行、201 个文件**（`find crates -name '*.rs'`）。
+合计 **112,402 行、203 个文件**（`find crates -name '*.rs'`）。
 
 前端是六个 crate 里**最大的一个**：视图、图表、虚拟列表、无障碍都在这里，
 而它是 Leptos 编译成的 WASM：**没有一行 TypeScript，也没有 `node_modules`**。
@@ -90,7 +90,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 
 ### 工程规模
 
-**1,875 条测试、64 条门禁**，一条 `just check` 本地跑完，与 CI 完全同构。
+**1,895 条测试、64 条门禁**，一条 `just check` 本地跑完，与 CI 完全同构。
 
 ---
 
@@ -120,7 +120,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 > 我们做的是数据体检工具，但真正的亮点是三件事。
 > 第一，结论是**证明出来的**：10,767 条定理过 Lean 4 内核，改一位数字就编译失败；
 > 规则本身还和一份独立规格做了 6,400 条对账，不靠我们自己说对。
-> 第二，**全 Rust**：前端是 Leptos 编译的 WASM，108,893 行、1,875 条测试、零 unsafe 代码，
+> 第二，**全 Rust**：前端是 Leptos 编译的 WASM，112,402 行、1,895 条测试、零 unsafe 代码，
 > 不需要 Node 和 Python。
 > 第三，**成本是 0**：静态托管，没有服务器、没有数据库，断网都能演示。
 > 当然边界也清楚：证的是这批结论和规则规格，不是整个软件正确。
@@ -142,9 +142,9 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 ```bash
 grep -c '^theorem' web/TopProofs.lean          # 10,767
 just check-rule-parity                          # 640 × 10 = 6,400 条结论
-find crates -name '*.rs' | wc -l                # 201
-find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 108,893
-cargo nextest list --workspace --all-targets | grep -c '::'   # 1,875（用例数，`just test` 跑的就是这批）
+find crates -name '*.rs' | wc -l                # 203
+find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 112,402
+cargo nextest list --workspace --all-targets | grep -c '::'   # 1,895（用例数，`just test` 跑的就是这批）
 grep -vE '^\s*#|^\s*$' scripts/unsafe-allow-registry.txt | wc -l  # 4（dead_code 2 / clippy 1 / 门禁名 1）
 ls -la target/release/assay                      # 3.7 MB
 just serve                                       # 断网打开页面

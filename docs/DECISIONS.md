@@ -158,7 +158,7 @@
 | D152 | 批次 4：布局几何门禁的判定半边搬进 `crates/gates/src/uigeom.rs`，对账面要多比一层「落盘产物字节」 | 有效 |
 | D153 | 批次 5 第二子批：接线探针搬进 `crates/gates/src/probewiring.rs`，自测从子进程改成进程内注入 | 有效 |
 | D154 | 批次 5 第三子批：门禁计时器搬进 `crates/gates/src/gatetiming.rs`，耗时那一列是对账面上唯一允许的归一 | 有效 |
-| D154 | 批次 5 的头两道：两张任务图自检搬进 `taskgraph.rs` 与 `webgraph.rs`，移植前先修掉一条不返回的判据 | 有效 |
+| D155 | 批次 5 的头两道：两张任务图自检搬进 `taskgraph.rs` 与 `webgraph.rs`，移植前先修掉一条不返回的判据 | 有效 |
 
 （这张表由 `just check-decisions` 生成并核对，别手改：手改的索引会与正文悄悄分叉。）
 <!-- decisions-index:end -->
@@ -6789,10 +6789,11 @@ markdown）。三组登记在案的刻意不同见下。
   对主干现状重新算」顺延。
 - **与 #428 的编号**：#428（批次 4，`uigeom.rs`）先合，占了 D152；本批 rebase 后顺延 D153，头条数按 rebase 后的实测重算。这正是 D152 那条「编号只能在合入那一刻对主干现状重新算」的第二次兑现。
 
-## D154 批次 5 的头两道：两张任务图自检搬进 `taskgraph.rs` 与 `webgraph.rs`，移植前先修掉一条不返回的判据
+## D155 批次 5 的头两道：两张任务图自检搬进 `taskgraph.rs` 与 `webgraph.rs`，移植前先修掉一条不返回的判据
 
-**背景**：`scripts/task-graph.py`（615 行）与 `scripts/web-task-graph.py`（419 行）是 `Justfile` 里除计时器
-`gate-timing.py` 之外，最后两条以 `python3 scripts/…` 起步的判定。两道都在 `just check` 的 64 道里，判的是
+**背景**：`scripts/task-graph.py`（615 行）与 `scripts/web-task-graph.py`（419 行）是 `Justfile` 里最后两条以
+`python3 scripts/…` 起步的判定（计时器 `gate-timing.py` 由 D154 先行搬走）——本批之后 `Justfile` 不再调用
+仓库外的解释器。两道都在 `just check` 的 64 道里，判的是
 「这份 100 项计划本身能不能被信」：ID 唯一不跳号、依赖存在且不成环、同一波次内 `files` 两两不相交、每项有
 可执行验收，外加两份文档与第一页的进度生成块有没有过期。D151 与 D153 都绕开了它们，理由是批次 5 的表把
 七份元工具排在最后；但这两道是那七份里仅有的闸门，判错会拖住每一笔提交，所以先从表里挖出来。
@@ -6800,8 +6801,9 @@ markdown）。三组登记在案的刻意不同见下。
 **决定**：新增 `crates/gates/src/taskgraph.rs`（2,075 行、10 条单测、`--selftest` 二十例）与
 `crates/gates/src/webgraph.rs`（1,376 行、8 条单测、`--selftest` 十六例），子命令 `task-graph`
 （`--check` / `--sync` / `--status` / `--md` / `--wave N [--all]` / `--packet IDS [--all]` / `--selftest`）
-与 `task-graph-web`（同一套但去掉两个值参）。gates 现 **32,063 行 / 29 文件 / 二十七个子命令 / 266 条单测**，
-工作区单测 **1,884**。原脚本删除：`scripts/*.py` 从 **7 个 / 3,142 行** 降到 **5 个 / 2,110 行**。零新增依赖。
+与 `task-graph-web`（同一套但去掉两个值参）。gates 现 **32,847 行 / 30 文件 / 二十八个子命令 / 277 条单测**，
+工作区单测 **1,895**。原脚本删除：`scripts/*.py` 从 **6 个 / 2,756 行** 降到 **4 个 / 1,722 行**，
+`scripts/`、`Justfile`、`.github/workflows` 里 `python3` 从 **178 处降到 150 处**（口径同 D151 / D153 / D154）。零新增依赖。
 `just check` 仍是 **64 道**——这两道本来就在闸门表里，本批只换实现、不加判据。
 
 **先并的那三个打印口径（独立一笔提交）**：搬之前 `crates/gates` 里「判错时那句话怎么说」已经散在三处——
@@ -6865,7 +6867,7 @@ default，`py_str_json_quotes_only_under_repr` 钉同一个字符串带不带 `!
 **影响与接线**：
 
 - 删 `scripts/task-graph.py`（615 行）与 `scripts/web-task-graph.py`（419 行）。
-- `crates/gates/src/main.rs`：`mod taskgraph;` + `mod webgraph;`、USAGE 两行、分发两臂（现二十七个）、
+- `crates/gates/src/main.rs`：`mod taskgraph;` + `mod webgraph;`、USAGE 两行、分发两臂（现二十八个）、
   正文段按「中间十六个是 `just check` 里的门禁 → 紧接着两个是任务图 → 再下面五个 `geom-*` → 最后两个是手动
   元工具」重排。「中间十六个」那句同时补了括注：跑在 gates 上的判定不止十六个，还有这两道任务图与调用点写在
   shell 里的 `ui-geom`——数门禁要按「判据跑在哪个二进制」。
@@ -6874,8 +6876,8 @@ default，`py_str_json_quotes_only_under_repr` 钉同一个字符串带不带 `!
   `task-graph-web-sync` / `task-graph-web-status` 六条（模块头与帮助输出指着这些入口，缺三条就是文档指向
   不存在的配方，同类事故见 `docs/bugfix/008`）。
 - `scripts/gate-negative.sh` 四处 `run_expect`、`.github/workflows/ci.yml` 两行改成 gates；
-  `scripts/gate-timing.py` 的 10 秒预算不动（实测 0.4–1.0 秒，第一次要链 assay-gates 是 7.7 秒），补一条
-  实测注释。`scripts/check-local.sh` 与 `docs/ARCHITECTURE.md` 的 5a 表按**门禁名**登记，名未变所以没动——
+  `crates/gates/src/gatetiming.rs` 里两道任务图的 10 秒预算不动（实测 0.4–1.0 秒，第一次要链 assay-gates
+  是 7.7 秒），只把那条实测注释补上去。`scripts/check-local.sh` 与 `docs/ARCHITECTURE.md` 的 5a 表按**门禁名**登记，名未变所以没动——
   这是可验证的判断，不是遗漏。
 - `invariants.toml` 不变量 17：`gates` 加 `task-graph` / `task-graph-web`，`witness` 加八条，`unique` 加三条
   打印口径；`bash scripts/check-invariants.sh` 报「全部对齐：自动 16 条 / 人工 2 条」。
@@ -6885,10 +6887,13 @@ default，`py_str_json_quotes_only_under_repr` 钉同一个字符串带不带 `!
   `docs/START_HERE_ZH.md`、`docs/TASK_GRAPH_100.md` / `docs/WEB_TASK_GRAPH_100.md`（生成块由 `--sync` 重写）、
   `docs/ENGINEERING_AGENT_GUARDAILS_ZH.md`、`docs/WRITING_STYLE_ZH.md`、`docs/archive/PROJECT_PROFILE_ZH.md`、
   `PROGRESS.md`。历史与事故记录里的旧名保留（D130 口径）。
-- 头条数：loc 108,111→**111,618**、files 200→**202**、tests 1,864→**1,884**、loc_gates 28,556→**32,063**、
-  files_gates 27→**29**；`gates` **64 不变**。刷新的六份文档同 D151 / D153 那两批（`README.md`、
+- 头条数：loc 108,893→**112,402**、files 201→**203**、tests 1,875→**1,895**、loc_gates 29,338→**32,847**、
+  files_gates 28→**30**；`gates` **64 不变**。刷新的六份文档同 D151 / D153 那两批（`README.md`、
   `docs/CAPABILITIES_ZH.md`、`docs/DEMO_DAY_CARD_ZH.md`、`docs/QA_POSITIONING_ZH.md`、`docs/highlights.md`、
   `docs/highlights.svg`）。
-- **编号**：预留的是 D153，rebase 时发现主干已被 #430（`probewiring.rs`）占用，按 D152 定下的「号归先合的一方」
-  顺延为 D154，接线里的引用（两个模块头、`Justfile` 两条注释、`invariants.toml` 两段注释、四份文档）同批改完，
-  反向断言零残留。这是那条口径的第三次兑现。
+- **编号**：预定的是 D153，第一次 rebase 发现主干已被 #430（`probewiring.rs`）占用，按 D152 定下的
+  「号归先合的一方」顺延 D154；第二次 rebase 又发现 D154 已被 #433（`gatetiming.rs`）占用，再顺延为 D155。
+  接线里的引用（两个模块头、`Justfile` 两条注释、`invariants.toml` 两段注释、`ci.yml` 一行、三份文档）同批改完，
+  反向断言零残留；同一批的打印口径注释（`auditsrc.rs` / `json_min.rs` / `uigeom.rs`）一并抬号——它们指的是
+  同一条 D 条目。这是那条口径的第四次兑现，也是本分支上连着两次撞号：同一个 PR 在主干上停留越久，
+  编号越不能当成常量。

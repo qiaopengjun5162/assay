@@ -60,7 +60,7 @@ jobs:
         run: taplo fmt --check
 
       # 100 项任务图：ID 唯一、依赖无环、同波不撞文件、验收非空、文档不陈旧。
-      # 不联网，亚秒级（判据本体在 crates/gates/src/taskgraph.rs，从 python 搬过来的口径见 D154）。
+      # 不联网，亚秒级（判据本体在 crates/gates/src/taskgraph.rs，从 python 搬过来的口径见 D155）。
       - name: 任务图自检
         run: cargo run -q -p assay-gates -- task-graph --check
 

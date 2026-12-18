@@ -59,7 +59,7 @@ const URL_PATTERN: &str = r#"https?://[^\s)>\]"'`]+"#;
 
 // ── JSON 取值的最小件 ─────────────────────────────────────────────────────
 
-// `repr` / `str` 两个口径自 D154 起住在 `json_min`（那里原有三份，本批并成一份）：
+// `repr` / `str` 两个口径自 D155 起住在 `json_min`（那里原有三份，本批并成一份）：
 // `{reg.get('schema')!r}` 打的是 `42` 而不是 `'42'`，而 schema 写错成数字是「清单被手改」
 // 最常见的形状；缺键与 `null` 在 python 里都是 `None`。
 
@@ -445,7 +445,7 @@ fn resolve_loose(path: &Path) -> PathBuf {
     out
 }
 
-// python 的真值判断自 D154 起住在 `json_min`（那边还留着 task-graph 与 audit-sources 共用
+// python 的真值判断自 D155 起住在 `json_min`（那边还留着 task-graph 与 audit-sources 共用
 // 的 `repr` / `str`）：`x or default` 的「x 为假」包含 `false` / `0` / `""`，只判空容器会漏。
 
 // ── 自测：造坏样本，断言每一类都抓得住 ──────────────────────────────────────

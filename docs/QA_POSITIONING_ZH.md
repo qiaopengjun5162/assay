@@ -329,9 +329,9 @@ just proofs web/TopProofs.lean            # 10,767 条全过一遍，内核复�
 2. 轻量标准化：适配器规范 + 预置规则集 —— ✅ 已落地（`assay checks --ruleset`）
 3. AI 评测台作为独立扩展，复用同一把尺子 —— ✅ 已落地（`assay eval`）
 
-## 8. 同行做法类比：十个真实项目和我们设计同构
+## 8. 同行做法类比：十一个真实项目和我们设计同构
 
-> 这一节**不新增任何主张**，只是事后拿几个真实项目跟我们的设计做**同行做法类比**——不是它们验证了我们的方案，也不是我们引用了它们的结论。评委问「凭什么这么设计」时，可讲同构点、不要讲成"实证背书"。来源：RustChinaConf 2026 各讲与 `openai/math` 仓库自述的逐字稿、开发笔记（见依据索引）。
+> 这一节**不新增任何主张**，只是事后拿几个真实项目跟我们的设计做**同行做法类比**——不是它们验证了我们的方案，也不是我们引用了它们的结论。评委问「凭什么这么设计」时，可讲同构点、不要讲成"实证背书"。来源：RustChinaConf 2026 各讲与 `openai/math` 仓库自述的逐字稿、开发笔记，以及 `aeyakovenko/percolator` 仓库自述（见依据索引）。
 
 ### 8.1 vLLM 用 Rust 重写前端（赵梓淇）→ 佐证「干净边界」与「字节级严谨」
 
@@ -449,10 +449,22 @@ just proofs web/TopProofs.lean            # 10,767 条全过一遍，内核复�
 
 一句话：**「Rust 圆桌给出的答案是『AI 让代码更好写，但没让它更好信；严格类型系统和形式化验证是信任底线，编译器验证零 token 成本』——assay 对应的纪律是 AI 只在解释层、判定交给唯一的 `checks.rs` 和离线可重跑的 Lean 定理；基金会的治理与 Agent 产线一行不搬。」**
 
-### 8.11 现场怎么用
+### 8.11 Percolator：把证明状态做成可复算的账本
+
+来源：`aeyakovenko/percolator` 仓库自述与 `proofs/README_SECTION.md`、`proofs/ROADMAP.md`（2026-11-25 冻结，引擎 `7a712baa`）。**同行做法类比，不是我们的指标来源；它做的是链上永续合约风险引擎，我们做的是公开数据的确定性体检与静态站。** 本文只借证明状态的记账纪律，不搬交易逻辑、账户模型、Kani / Aristotle 求解器预算。
+
+- **证明按证据分账**（README「Proof Status」）：每一项证明写明是 Kani、Aristotle 还是测试，各自的重新运行命令跟在旁边。**同构点**：assay 的 [`PROOF_STATUS_ZH.md`](PROOF_STATUS_ZH.md) 把数据定理、规则对账、哈希封条分列，每项给现场重算命令，不把不同量级的证据加成一个数。
+- **「没有结论」不算通过**（README「Expected Kani Results」表）：两个 harness 跑不出 verdict，表里单列「Without a verdict」，明确写 unverified 而不是 passing。**同构点**：assay 的 2 条跳过因为样例只有表头、凑不出命题，另立账本（D68），不塞进 `proofs.json` 冒充有证明；Lean 退出码 0 只说明内核认了，信任基是否变化另由 D142 审。
+- **证明钉在修订上**（`proofs/changed_fns.py`）：一条证明只对做出它的那个函数修订有效，函数/类型变了就列出「要重证」清单。**同构点**：assay 的证明钉在本批 `run.json`——`engine.commit` / `engine.checks` / 工具链身份跟着批次走（D101 / D109），换批次不拿旧定理顶上。
+- **「数字不能说明什么」写在数字旁边**（README「What the numbers do not say」）：明确写「没有 charter invariant closed」「Kani 不执行 trade」「终止性只测不证」。**同构点**：[`PROOF_STATUS_ZH.md`](PROOF_STATUS_ZH.md) 第 4 节列出「不等于 24,397 条都证明」「不证明数据是真的」「跳过不是失败」；边界写在亮点旁边，不藏附录。
+- **边界**：percolator 的 826 件、89 条 charter invariant、435/826 进度、Kani 0.66 内存上限、Aristotle 积分成本全是它那一版引擎的实测，**不写成 assay 指标、不进 `check-claims`**；它的 SVM 回滚前提与 wrapper 信任边界在静态站上没有对应物，**一行不搬**。
+
+一句话：**「同行给的答案不是『多证明几条』，而是『把证明状态做成有归属批次、可现场复算、明写不能说明什么的一本账』——assay 的 `PROOF_STATUS_ZH.md` 就是这个思路在数据体检上的落地；风险引擎的合约逻辑与求解器预算一行不搬。」**
+
+### 8.12 现场怎么用
 
 - 评委问「凭什么这么设计」→ 先讲我们自己的依据（本文对应节），再补一句「同行的同类项目也是这么做的」，**不要反过来**——我们是先有自己的实测依据，工业案例只是佐证。
-- 不适用的部分也要说清：vLLM 的三 runtime / 流式、JSON DB 的列式存储 / StringView 对我们都不适用（我们是冻结快照 + 静态站）；openai/math 只借其验证分层，不借势其数学结论；MicroTS 只借「编译期取舍 + 两套实现差分」，**不说我们做了编译器、也不说三路差分**；AI 原生版本管理引擎只借「可回溯」的说法，**不借 PB 级对象存储与 Buck2 增量构建**（我们分钟级门禁，量级不成立）；DHttp 只借「开放不等于滥放」的边界结构，**不借他们的身份 / 网关 / P2P 协议栈**；张汉东只借「错误是证据 + 自述不是证据 + 机器先判、人处理例外」，**不借 octos / OctoLoop / hagency / OctoSense 整套 Agent 运行时**（我们没有 Agent 产线、没有后端）；SGLang Router / SMG 只借「单一判定出口 + 网关/引擎职责边界 + 示意不是实测」，**不借 KV cache / PD 分离 / 多引擎路由网关**（我们没有推理服务、没有后端）；Rust 圆桌只借「更好写 ≠ 更好信 + 严格类型系统 / 形式化验证是信任底线 + 编译器验证零 token 成本」，**不借基金会治理 / 维护者基金 / 为 AI 设计 crate / Agent 产线**（我们没有基金会、不发布 crate、不开发工具库）。引用时只取同构点，不硬套整个方案。
+- 不适用的部分也要说清：vLLM 的三 runtime / 流式、JSON DB 的列式存储 / StringView 对我们都不适用（我们是冻结快照 + 静态站）；openai/math 只借其验证分层，不借势其数学结论；MicroTS 只借「编译期取舍 + 两套实现差分」，**不说我们做了编译器、也不说三路差分**；AI 原生版本管理引擎只借「可回溯」的说法，**不借 PB 级对象存储与 Buck2 增量构建**（我们分钟级门禁，量级不成立）；DHttp 只借「开放不等于滥放」的边界结构，**不借他们的身份 / 网关 / P2P 协议栈**；张汉东只借「错误是证据 + 自述不是证据 + 机器先判、人处理例外」，**不借 octos / OctoLoop / hagency / OctoSense 整套 Agent 运行时**（我们没有 Agent 产线、没有后端）；SGLang Router / SMG 只借「单一判定出口 + 网关/引擎职责边界 + 示意不是实测」，**不借 KV cache / PD 分离 / 多引擎路由网关**（我们没有推理服务、没有后端）；Rust 圆桌只借「更好写 ≠ 更好信 + 严格类型系统 / 形式化验证是信任底线 + 编译器验证零 token 成本」，**不借基金会治理 / 维护者基金 / 为 AI 设计 crate / Agent 产线**（我们没有基金会、不发布 crate、不开发工具库）；Percolator 只借「证明状态按证据分账 + 无结论不算通过 + 证明钉修订 + 数字旁边写明不能说明什么」，**不借永续合约风险引擎 / 账户模型 / Kani 与 Aristotle 求解预算**（我们没有链上交易、没有资金风险）。引用时只取同构点，不硬套整个方案。
 
 ## 9. 依据索引
 
@@ -475,6 +487,7 @@ just proofs web/TopProofs.lean            # 10,767 条全过一遍，内核复�
 | 8.8 张汉东「Rust 与黑灯软件工厂」：错误即证据 / 自述不是证据 / 机器先判 | `BV1tSk6zJE2t`；笔记 `20-WIKI/视频笔记/张汉东-Rust与黑灯软件工厂-开发笔记.md`；逐字稿 `10-RAW/视频逐字稿/2026-12-18_张汉东_Rust与黑灯软件工厂_逐字稿.md`；移植判决 `20-WIKI/案例库/assay/2026-12-18-Rust与黑灯软件工厂-外部佐证.md` |
 | 8.9 SGLang Router / SMG 单一判定出口 / 职责边界 / 示意口径 | `BV1hzkBzEEwJ`；笔记 `20-WIKI/视频笔记/SGLangRouter缓存命中与负载均衡-开发笔记.md`；逐字稿 `10-RAW/视频逐字稿/2026-12-04_缓存命中与负载均衡_SGLangRouter_逐字稿.md`；移植判决 `20-WIKI/案例库/assay/2026-12-18-SMG单一职责边界与示意口径-外部佐证.md` |
 | 8.10 Rust 圆桌「更好写 ≠ 更好信」/ 严格类型系统信任底线 / 零 token 验证 | `BV1B8k6zAEPj`；笔记 `20-WIKI/视频笔记/Rust下一个十年-AI-Rust形式化验证-开发笔记.md`；逐字稿 `10-RAW/视频逐字稿/2026-12-19_Rust下一个十年-RustConf圆桌_逐字稿.md`；移植判决 `20-WIKI/案例库/assay/2026-12-19-AI让代码更好写但没有更好信-外部佐证.md` |
+| 8.11 Percolator 证明状态账本 / 无结论不算通过 / 证明钉修订 | `https://github.com/aeyakovenko/percolator`（README「Proof Status」与 `proofs/README_SECTION.md`、`proofs/ROADMAP.md`，2026-11-25 冻结）；移植判决 `20-WIKI/案例库/assay/2026-12-19-Percolator证明状态账本-外部佐证.md`；assay 落地 `docs/PROOF_STATUS_ZH.md` |
 | 3.9 里的定理与命令 | `web/TopProofs.lean`（10,767 条，`empty_0_1` 在 4462 行）、`crates/core/src/checks.rs`、`web/evidence/<键>/`（500 份）、`web/reports/`（500 份），2026-12-08 实数 |
 
 ## 10. 维护约定

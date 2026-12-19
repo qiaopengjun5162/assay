@@ -2,7 +2,7 @@
 
 > 这份文件回答四个问题：**核心业务目标 / 核心技术目标 / 架构基本原则 / 实施基本原则**。
 > 它是「入口卡」，不替代原文：每条都标了来源，数字以命令实测为准。
-> 项目当前进度以 `python3 scripts/task-graph.py --status` 输出为准——命令赢，文档输。
+> 项目当前进度以 `just task-graph-status` 输出为准——命令赢，文档输。
 
 ## 0. 一句话
 
@@ -121,8 +121,8 @@
 
 ## 5. 这张画像不替代什么
 
-- 想知道还剩什么活 → `python3 scripts/task-graph.py --status`
-- 想领具体某件活 → `python3 scripts/task-graph.py --packet <ID>`
+- 想知道还剩什么活 → `just task-graph-status`
+- 想领具体某件活 → `just task-graph-packet <ID>`
 - 想查某个口径为什么这样 → `docs/DECISIONS.md`
 - 想按报错排障 → `docs/ENGINEERING_LESSONS_ZH.md`、`docs/HANDOFF.md`
 - 想看对外话术与边界 → `docs/QA_POSITIONING_ZH.md`、`docs/BOUNDARIES_ZH.md`

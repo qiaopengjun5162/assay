@@ -522,7 +522,7 @@ by_id = {t["id"]: t for t in doc["tasks"]}
 by_id["T005"]["files"] = list(by_id["T004"]["files"])
 json.dump(doc, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 PY
-  run_expect task-graph-overlap 1 "不能并行" -- python3 scripts/task-graph.py --check
+  run_expect task-graph-overlap 1 "不能并行" -- cargo run -q -p assay-gates -- task-graph --check
   restore tasks/task_graph.json
 
   # ⑩b 第一页的进度数字被手改：进度是唯一由生成块守的数字，抄错一位就得红。
@@ -539,7 +539,7 @@ if n != 1:
     raise SystemExit("没找到进度行，样本不成立")
 open(path, "w", encoding="utf-8").write(text)
 PY
-  run_expect task-graph-first-stale 1 "进度块已过期" -- python3 scripts/task-graph.py --check
+  run_expect task-graph-first-stale 1 "进度块已过期" -- cargo run -q -p assay-gates -- task-graph --check
   restore docs/START_HERE_ZH.md
 
   # ⑩c 第一页的**前端**进度被手改。这块原先就是手写的「100 / 100，剩 0 项」，
@@ -562,7 +562,7 @@ if n != 1:
     raise SystemExit("没找到前端进度行，样本不成立")
 open(path, "w", encoding="utf-8").write(head + sep + body + sep2 + rest)
 PY
-  run_expect task-graph-web-first-stale 1 "前端进度块已过期" -- python3 scripts/web-task-graph.py --check
+  run_expect task-graph-web-first-stale 1 "前端进度块已过期" -- cargo run -q -p assay-gates -- task-graph-web --check
   restore docs/START_HERE_ZH.md
 
   # ⑩d 整块换成手写（缺标记）：就是那行假数字的真实成因——生成块被换成了人写的句子。
@@ -582,7 +582,7 @@ open(path, "w", encoding="utf-8").write(
     text[:i] + "前端当前 100 / 100，剩 0 项。" + text[j + len(end) :]
 )
 PY
-  run_expect task-graph-web-first-missing 1 "缺少标记" -- python3 scripts/web-task-graph.py --check
+  run_expect task-graph-web-first-missing 1 "缺少标记" -- cargo run -q -p assay-gates -- task-graph-web --check
   restore docs/START_HERE_ZH.md
 
   # ⑪ 文档里一条死链

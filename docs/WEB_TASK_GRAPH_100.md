@@ -5,7 +5,7 @@
 每项自带可执行验收，同一波次里的任务互不依赖、且不碰同一个文件——
 这是「可以同时派给多个 Agent」的硬条件，不是一句口号。
 
-它自己也会红：`python3 scripts/web-task-graph.py --check` 会校验 ID、依赖、环、
+它自己也会红：`just task-graph-web` 会校验 ID、依赖、环、
 同波文件冲突、验收长度、冻结产物，以及这份文档里的生成块是否过期。
 
 ## 为什么不沿用 `docs/TASK_GRAPH_100.md`
@@ -87,7 +87,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 这张图故意**不进 `just check`**：它校验的是计划，不是代码。
 把它塞进每次提交的门禁，只会让人学会绕过整条闸门。
 
-<!-- WEBTASKGRAPH:BEGIN 由 scripts/web-task-graph.py 生成，别手改这一段 -->
+<!-- WEBTASKGRAPH:BEGIN 由 just task-graph-web-sync 生成，别手改这一段 -->
 
 ### 进度
 
@@ -306,7 +306,7 @@ CSS 不可能全部搬进 Rust——浏览器最终要读的是样式表。所�
 ## 自检
 
 ```bash
-python3 scripts/web-task-graph.py --status   # 进度与波次
-python3 scripts/web-task-graph.py --check    # 校验 + 文档是否过期
-python3 scripts/web-task-graph.py --sync     # 重写上面的生成块
+just task-graph-web-status   # 进度与波次
+just task-graph-web    # 校验 + 文档是否过期
+python3 scripts/web-just task-graph-sync     # 重写上面的生成块
 ```

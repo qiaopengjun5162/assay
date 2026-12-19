@@ -482,3 +482,5 @@ just proofs web/TopProofs.lean            # 10,767 条全过一遍，内核复�
 - 本文是**话术与判断依据**，不是代码真相的来源。与源码 / `DECISIONS.md` 冲突时以后者为准，并回头修正本文。
 - 改动本文里的对外口径（定位、话术、边界）时，同步检查 `docs/PITCH.md` 与 `docs/SUBMISSION.md` 是否分叉。
 - 新增质疑应答时先写「依据」再写「话术」——没有依据的话术不算依据。
+
+<!-- branch protection probe; will be removed -->

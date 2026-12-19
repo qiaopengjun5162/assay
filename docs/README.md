@@ -49,6 +49,7 @@
 | [`PROJECT_LOGIC_AND_ARCHITECTURE_ZH.md`](PROJECT_LOGIC_AND_ARCHITECTURE_ZH.md) | 口径 | 项目逻辑与架构的最终梳理（面向评审的综合叙述） |
 | [`USER_GUIDE_ZH.md`](USER_GUIDE_ZH.md) | 口径 | 使用指南：装、跑、看、导出 |
 | [`VERIFY_WITHOUT_RUST_ZH.md`](VERIFY_WITHOUT_RUST_ZH.md) | 口径 | 不装 Rust 也能验这份包：三条独立校验路径 |
+| [`PROOF_STATUS_ZH.md`](PROOF_STATUS_ZH.md) | 口径 | 证明状态账本：这批证了什么、怎么自己数一遍、这些数不能说明什么 |
 | [`SUBMISSION.md`](SUBMISSION.md) | 口径 | 项目说明（对外提交版） |
 | [`QA_POSITIONING_ZH.md`](QA_POSITIONING_ZH.md) | 口径 | 对外答疑与项目定位：被问到时的标准答法 |
 | [`REUSE.md`](REUSE.md) | 口径 | 复用：从参赛作品到能干活的 Agent |

@@ -103,8 +103,15 @@ git rev-list --count origin/refactor/raw-table..origin/main # 部署线独有的
 ⚠ 别拿 `git symbolic-ref refs/remotes/origin/HEAD` 当判据：那是本机缓存，默认分支改过
 之后它不会自己更新——2026-12-06 实测它还停在 `origin/main`。
 
-这两条线**都没有分支保护**，谁都能直接推。已经因此出过事：有一次改动绕开主干直接合进
-`main`，同一条口径于是在两条线上各存一份，最后要专门做一次合并去收拢。
+这两条线**都开了 GitHub 分支保护**（2026-12-19，照 MoonPub 的做法）：
+12 个必过 check + `strict=true`（合之前分支要先同步到最新）+ `enforce_admins=true`
+（管理员也不许绕）+ 禁 force push / 禁删分支。必过项只登记每次 PR 都跑的 12 个 job，
+两个 mutants job 故意不登记——纯文档 PR 上它们合法 skip，登记了会让所有文档 PR 永远合不了。
+GitHub 会在合并按钮上直接拦住红/未完成的 check（实测 `405: 12 of 12 required status
+checks are expected`）。此前两条线无保护，出过 #281 / #285 / #320 带红或被取消仍合入的事故
+（见 `docs/bugfix/001`）；`just pr-ready` / `just check-main` 两道人工门禁保留，作为
+GitHub 之外的本地复核，不再是唯一防线。
+
 **除了「同步到 main」的发布 PR，任何 PR 的 base 都必须是 `refactor/raw-table`**——
 这条由 `just check-pr-target` 守着：base 选错 CI 当场红，不用人记得。
 

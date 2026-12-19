@@ -49,14 +49,20 @@ gh api repos/qiaopengjun5162/assay/actions/permissions/workflow \
 
 > 2026-11-29 核实的现状：`gh secret list` 为空（**`RELEASE_PAT` 没配**）、
 > `branches/main/protection` 返回 404（**无分支保护**）、rulesets 数量为 0。
-> 当前账号对仓库有 admin 权限，所以两件事技术上都能由人直接改配置——但**顺序不能反**。
+> 当前账号对仓库有 admin 权限，所以两件事技术上都能由人直接改配置。
+>
+> **2026-12-19 更正：下面那条「先开保护会断链」的警告是错的，已按 MoonPub 实测推翻。**
+> MoonPub 的 `release-please.yml` 同样用默认 `GITHUB_TOKEN`（没配 `RELEASE_PAT`），
+> `main` 开了 5 个 required check + `enforce_admins=true`，而它的发版 PR #517
+>（`chore(main): release 0.4.61`，作者 `github-actions[bot]`）5 个检查全 success 并成功合入——
+> 说明 GITHUB_TOKEN 建的发版 PR 在配置正确的 workflow 下**会触发 ci、能过必过检查**。
+> assay 已于 2026-12-19 给 `main` 和 `refactor/raw-table` 开了 12 个必过 check。
+> 当时的证据边界：assay 自己**没有开放的发版 PR**（release-please 另因缺 PAT 连续失败），
+> 所以「assay 的发版 PR 能过这 12 项」尚未在自己仓库实测到；下次真实发版时按下面第 ② 步复核一次。
 
-**⚠️ 先开分支保护会把发版链断掉。** 发版 PR 由 `GITHUB_TOKEN` 创建，GitHub 对这类 PR
-的 workflow 要求人工批准（见第 3 节「别拿发版 PR 上的 ci 当门禁」）。如果先把
-`rust · fmt / clippy / test / deny` 设成 required check，release-please 开的 PR 永远红，
-**永远合不了**，于是 draft release 建不出来、版本号再也推不动。这不是「更严」，是「断链」。
-
-正确顺序：**① 配 `RELEASE_PAT` → ② 验证发版 PR 的 ci 真的跑 → ③ 再谈 required check。**
+**发版链与分支保护可以共存，前提仍是发版 PR 的 ci 真的跑。** 合之前仍要跑
+`just release-check <num>`（第 2 节），它查的是发版 PR 内容，和 ci 的必过检查不重叠。
+判断顺序：**① 配 `RELEASE_PAT`（可选，见下）→ ② 验证发版 PR 的 ci 真的跑 → ③ 保护已在，无需再开。**
 
 ### ① 配 `RELEASE_PAT`（需要你在 GitHub 网页上生成 token，我没法代劳）
 

@@ -392,6 +392,38 @@ impl DriftReport {
              `体检条目数` 只记录不告警，因为平台增删数据集是常态。\n\
              > 阈值是经验值，需按实测校准，见 `docs/audit/README.md`。\n",
         );
+
+        // 处置步骤随报告走：报告可能以 PR 正文、issue 正文或产物文件三种形态
+        // 被读到，读的人不该再去别处拼「接下来该干什么」。2026-12-14 的漂移
+        // issue（#435）只有判定没有接受流程，基线冻结一周后又撞上不可信
+        // （#451），两个 issue 互相堵着。
+        match &self.verdict {
+            Verdict::Healthy => {}
+            Verdict::Drifted => s.push_str(
+                "\n## 处置\n\n\
+                 接受为新常态 = 合并漂移 PR，基线随合并前进。\n\
+                 没有 `AUDIT_PAT` 时本报告以 issue 交付，基线不会自己前进：\
+                 从该次运行的 Artifacts 下载 `summary.json`（保留 30 天，过期就用 \
+                 `workflow_dispatch` 重跑全量），在分支上跑：\n\n\
+                 ```bash\n\
+                 assay drift --baseline baseline/summary.json \\\n  \
+                   --current <下载的 summary.json> \\\n  \
+                   --write-baseline baseline/summary.json\n\
+                 ```\n\n\
+                 把更新后的基线开 PR 合并。不要手改基线数字——手填的基线没有采集凭据，\
+                 下一次对比就失去对照系。\n",
+            ),
+            Verdict::Suspect { .. } => s.push_str(
+                "\n## 处置\n\n\
+                 先用 `workflow_dispatch` 重跑一次全量，区分平台一时抖动与源头真变了：\
+                 重跑恢复，关掉失败 issue 即可，基线不用动。\n\
+                 连续两周都不可信，先查平台接口返回结构是否变了，再考虑阈值\
+                 （见 `docs/audit/README.md`）。\n\
+                 确认源头永久变了、要重新确认基线时，只能在本地用一份可信的全量跑批\
+                 重新落基线并开 PR 说明理由；不要为了变绿手改基线或放宽闸门——\
+                 那等于把「源头变差」记成「正常」。\n",
+            ),
+        }
         s
     }
 }
@@ -895,6 +927,37 @@ mod tests {
         now.with_preview = Some(1_000);
         let md = compare(&base(), &now, &Thresholds::default()).to_markdown();
         assert!(md.contains("未更新基线"));
+    }
+
+    /// 漂移报告必须自带接受流程。issue 形态交付时没有 PR 可合，
+    /// 报告里不写「下载产物、跑命令、开 PR」，基线就永远冻结在旧常态，
+    /// 同一份漂移每周重报（#435 冻了一周，下一周撞上 #451）。
+    #[test]
+    fn drifted_markdown_carries_acceptance_steps() {
+        let mut now = base();
+        now.schema_mismatch = Some(2_067);
+        let md = compare(&base(), &now, &Thresholds::default()).to_markdown();
+        assert!(md.contains("## 处置"), "漂移报告缺处置段：\n{md}");
+        assert!(md.contains("--write-baseline"), "缺接受命令：\n{md}");
+        assert!(md.contains("不要手改基线"), "缺手改禁令：\n{md}");
+    }
+
+    /// 不可信报告必须自带重跑与重新确认基线的路径，且明说不许为变绿改基线。
+    #[test]
+    fn suspect_markdown_carries_rerun_steps() {
+        let mut now = base();
+        now.with_preview = Some(1_000);
+        let md = compare(&base(), &now, &Thresholds::default()).to_markdown();
+        assert!(md.contains("## 处置"), "不可信报告缺处置段：\n{md}");
+        assert!(md.contains("workflow_dispatch"), "缺重跑路径：\n{md}");
+        assert!(md.contains("不要为了变绿"), "缺变绿禁令：\n{md}");
+    }
+
+    /// 正常报告不带处置段：没事的时候写一堆处置步骤，只会训练人跳过整份报告。
+    #[test]
+    fn healthy_markdown_has_no_disposal_section() {
+        let md = compare(&base(), &base(), &Thresholds::default()).to_markdown();
+        assert!(!md.contains("## 处置"), "正常报告不该有处置段：\n{md}");
     }
 
     /// 样例覆盖率下降要在报告里显示成负数。

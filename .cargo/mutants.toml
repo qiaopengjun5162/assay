@@ -40,6 +40,7 @@ examine_globs = [
   "crates/judge/src/measure.rs",       # 判定字段的测量：空值率 / 整列全空 / 缺失与多余字段、声明来源优先级
   "crates/judge/src/fingerprint.rs",   # 样例表格指纹：证明命题里印的那个 sha256，也是实时侧唯一可对账的口径
   "crates/judge/src/source.rs",        # 跨平台契约：declaredSource 的三个取值与单元格字符串形状都在这里
+  "crates/core/src/leakage_audit.rs",  # 泄漏审计闸门：重叠/复跑/证据基础判错会把污染说成无污染
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

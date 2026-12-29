@@ -1,0 +1,206 @@
+[
+  {
+    "contract": "verifiable-family/v1",
+    "kind": "evidence",
+    "project": "assay",
+    "subject": {
+      "id": "ds-demo",
+      "name": "示例数据集"
+    },
+    "issued_at": "2026-12-29T09:00:00+08:00",
+    "verdict": {
+      "status": "pass",
+      "reasons": [
+        "detail/preview 原始字节已落盘封存"
+      ]
+    },
+    "seal": {
+      "algo": "v1",
+      "rule": "assay-evidence-v1",
+      "sha256": "94cab0714bdcaa6277167afc65e1ec0191a11017aa913050d30f4d607ce4219f"
+    },
+    "provenance": {
+      "source": "接口原始响应（确定性抓取，不经模型）"
+    },
+    "proven": [
+      "封条 SHA-256 可按 detail||split||preview 重算"
+    ],
+    "assumed": [
+      "抓取时接口返回即当时事实"
+    ],
+    "not_covered": [
+      "数据集内容本身是否真实"
+    ],
+    "payload": {
+      "detail": "{\"id\":\"ds-demo\",\"name\":\"示例数据集\",\"rows\":1200}",
+      "preview": "{\"rows\":[{\"a\":1},{\"a\":2}]}"
+    },
+    "extensions": {
+      "assay": {
+        "detail_bytes": 53,
+        "preview_bytes": 26,
+        "files": [
+          "evidence/ds-demo/detail.json",
+          "evidence/ds-demo/preview.json"
+        ]
+      }
+    }
+  },
+  {
+    "contract": "verifiable-family/v1",
+    "kind": "receipt",
+    "project": "factseal",
+    "subject": {
+      "id": "refund-5000000",
+      "name": "退款判定"
+    },
+    "issued_at": "2026-12-29T09:00:00+08:00",
+    "verdict": {
+      "status": "block",
+      "reasons": [
+        "退款 5000000 分超过单笔上限"
+      ]
+    },
+    "seal": {
+      "algo": "v1",
+      "rule": "factseal-canonical-op-v1",
+      "sha256": "d85917136e4a7fcf431b0a3f1aa24c781d22dedc3234366c9d5733daa447daad"
+    },
+    "proven": [
+      "纯函数内核确定",
+      "封签 SHA-256 可复算"
+    ],
+    "assumed": [
+      "规则由合规官/法务给出",
+      "执行前钩子被调用、AI 未绕过"
+    ],
+    "not_covered": [
+      "规则现实正确性",
+      "工具链自身缺陷"
+    ],
+    "payload": {
+      "op": "refund",
+      "amount_cents": 5000000,
+      "contains_pii": false
+    },
+    "extensions": {
+      "factseal": {
+        "channel": "cli",
+        "decision": "BLOCK"
+      }
+    }
+  },
+  {
+    "contract": "verifiable-family/v1",
+    "kind": "gate",
+    "project": "kite-x402-reconciler",
+    "subject": {
+      "id": "ledger-2026-12-29",
+      "name": "x402 结算账本校验"
+    },
+    "issued_at": "2026-12-29T09:00:00+08:00",
+    "verdict": {
+      "status": "fail",
+      "reasons": [
+        "1 条 error 级 finding"
+      ]
+    },
+    "seal": {
+      "algo": "v1",
+      "rule": "kite-policy-digest-v1",
+      "sha256": "sha256:017e82511e2d81c4dc2a0757ffd29f6648e521a1146bc552d27199302ab0c281"
+    },
+    "gate": {
+      "fail_on": "error",
+      "errors": 1,
+      "warnings": 0,
+      "violated": true
+    },
+    "provenance": {
+      "policy_digest": "sha256:017e82511e2d81c4dc2a0757ffd29f6648e521a1146bc552d27199302ab0c281",
+      "policy_source": "policy.json"
+    },
+    "proven": [
+      "policy digest 覆盖 canonical 字节，shasum 可复算"
+    ],
+    "assumed": [
+      "账本导出完整"
+    ],
+    "not_covered": [
+      "链上结算本身是否最终确认"
+    ],
+    "payload": {
+      "policy_canonical": "{\n  \"fail_on\": \"error\",\n  \"networks\": [\n    \"eip155:2424\"\n  ]\n}\n"
+    },
+    "extensions": {
+      "kite-x402-reconciler": {
+        "checked": 3,
+        "issues": [
+          {
+            "index": 1,
+            "code": "invalid-network",
+            "severity": "error"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "contract": "verifiable-family/v1",
+    "kind": "evidence",
+    "project": "yucun",
+    "subject": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "寄存物品首条流转"
+    },
+    "issued_at": "2026-12-29T09:00:00+08:00",
+    "verdict": {
+      "status": "pass",
+      "reasons": [
+        "揽收证据齐全：照片+签字"
+      ]
+    },
+    "seal": {
+      "algo": "v1",
+      "rule": "yucun-movement-v1",
+      "sha256": "18e693e528cb97b4a4f5bd9e9ab6f5e9c4cf6d2296fe101b3ebc3b91861cc370"
+    },
+    "chain": {
+      "seq": 1,
+      "prev": "GENESIS"
+    },
+    "proven": [
+      "movement hash 由数据库生成列计算，调用方无法伪造",
+      "prev_hash 链首尾相接"
+    ],
+    "assumed": [
+      "证据照片为现场拍摄"
+    ],
+    "not_covered": [
+      "物品真伪与估值"
+    ],
+    "payload": {
+      "prev_hash": "GENESIS",
+      "item_id": "00000000-0000-4000-8000-000000000001",
+      "seq": 1,
+      "type": "pickup",
+      "from_state": "created",
+      "to_state": "picked",
+      "to_location": null,
+      "occurred_at_epoch_ms": 1767000000000,
+      "evidence_sha256": [
+        "be5d47cc11f3f4808dcc2767c373dca3215fb7bfd3a37af096e28b12707663fc",
+        "dac6f451810bc38390a3b6e278d686b332a77cf21b2ea95145ad73722b77035d"
+      ]
+    },
+    "extensions": {
+      "yucun": {
+        "evidence_kinds": [
+          "photo",
+          "signature"
+        ],
+        "operator": "示例经手人"
+      }
+    }
+  }
+]

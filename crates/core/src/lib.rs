@@ -14,6 +14,7 @@ pub mod aggregate;
 pub mod aigc;
 pub mod api;
 pub mod audit;
+pub mod bench_audit;
 pub mod config;
 pub mod csv_source;
 pub mod diff;

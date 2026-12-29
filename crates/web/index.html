@@ -175,6 +175,14 @@
     <link data-trunk rel="copy-file" href="../../web/TopProofs.lean" />
     <link data-trunk rel="copy-dir" href="../../web/evidence" />
     <link data-trunk rel="copy-dir" href="../../web/reports" />
+    <!--
+      wasm-opt -Oz 必须显式开：没有这行时 trunk 只跑 wasm-bindgen，产物带着
+      5 MB 的 name 段，gzip 贴着首屏预算（768 KiB）走——2026-12-24 工具链
+      升版后同一提交从绿转红，超限 1,170 B。开了之后实测 gzip 约 531 KiB，
+      预算不用动。代价：trunk 要多下载一个 wasm-opt 工具（与 wasm-bindgen
+      同类，离线构建前先联网跑一次把缓存填上）。
+    -->
+    <link data-trunk rel="rust" data-wasm-opt="z" />
   </head>
   <body></body>
 </html>

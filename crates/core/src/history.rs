@@ -77,7 +77,7 @@ impl Point {
 
     /// 这一点的「滞后占比」，给曲线用。分母为 0 时返回 `None`（不是 0）。
     pub fn lag_ratio(&self) -> Option<f64> {
-        (self.audited > 0).then(|| self.lag_over90 as f64 / self.audited as f64)
+        (self.audited > 0).then_some(self.lag_over90 as f64 / self.audited as f64)
     }
 
     /// 与上一点相比的变化量（`self - prev`）。同一日期返回 `None`。

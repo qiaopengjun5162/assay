@@ -59,7 +59,7 @@ pub fn evaluate_gates(t: &GateThresholds, m: &GateMeasurement) -> GateVerdict {
     let mut issues = Vec::new();
     check_threshold("Precision", t.precision_min, &mut issues);
     check_threshold("Recall", t.recall_min, &mut issues);
-    check_threshold("排名保真", t.ranking_fidelity_min, &mut issues);
+    check_threshold("序位保真", t.ranking_fidelity_min, &mut issues);
     if m.benchmark_version.trim().is_empty() {
         issues.push("测量未绑定被审基准版本".to_string());
     }
@@ -67,12 +67,12 @@ pub fn evaluate_gates(t: &GateThresholds, m: &GateMeasurement) -> GateVerdict {
         issues.push("样本量为 0，零样本不算证据".to_string());
     }
     if m.ranked_entries < 2 {
-        issues.push("参与排名条目少于 2，排名保真结论不成立".to_string());
+        issues.push("参与排序条目少于 2，序位保真结论不成立".to_string());
     }
     let p = check_gate("Precision", m.precision, t.precision_min, &mut issues);
     let r = check_gate("Recall", m.recall, t.recall_min, &mut issues);
     let f = check_gate(
-        "排名保真",
+        "序位保真",
         m.ranking_fidelity,
         t.ranking_fidelity_min,
         &mut issues,
@@ -135,7 +135,7 @@ mod tests {
         m.claims_trusted = false;
         let v = evaluate_gates(&thresholds(), &m);
         assert!(!v.trusted_allowed);
-        assert!(v.issues.iter().any(|i| i.contains("排名保真")));
+        assert!(v.issues.iter().any(|i| i.contains("序位保真")));
     }
 
     #[test]

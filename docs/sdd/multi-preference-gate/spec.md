@@ -2,11 +2,11 @@
 
 来源：微信公众号清华大学人机语音交互实验室（THUHCSI）《NeurIPS 2025 |
 LeVo：带有多偏好对齐的高质量歌曲生成》
-https://mp.weixin.qq.com/s/GgAl5zfcj0Vqs6ZLq9ujyQ
-论文 https://arxiv.org/abs/2506.07520 ，代码 https://github.com/levo-demo/LeVo
+<https://mp.weixin.qq.com/s/GgAl5zfcj0Vqs6ZLq9ujyQ>
+论文 <https://arxiv.org/abs/2506.07520> ，代码 <https://github.com/levo-demo/LeVo>
 
 文章已全文读（云端抓取首试验证码，带移动 UA 重取成功）。
-只借方法形状，不复制代码/模型/数据；文中 PER 7.2%、MOS 等数字为作者报告，
+只借方法形状，不复制代码/模型/数据；文中效果数字为作者报告，
 未复现，不作为 assay 结论引用。歌曲生成架构（混合/双轨表征、Music Codec、
 三阶段训练）与太音打谱核心、assay 评级均不直接对应，不吸收；
 吸收的是多偏好对齐的评测纪律，落 assay。

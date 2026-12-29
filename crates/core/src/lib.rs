@@ -36,6 +36,7 @@ pub mod single;
 pub mod toolchain;
 pub mod ui;
 pub mod util;
+pub mod verifier_gates;
 
 // 纯判定模块与统一错误类型：定义在 `assay-judge`，这里只做 re-export。
 // `util` 不在这一行里——它有一半（`parallel_fill` / `now_iso8601`）必须留在本 crate，

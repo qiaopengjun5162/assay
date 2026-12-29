@@ -99,9 +99,7 @@ fn check_docs(docs: &[ProbeDoc], label: &str, per_doc: u32, reasons: &mut Vec<St
         if doc.positions == 0 || doc.positions > per_doc {
             reasons.push(format!("{label}文档 {id} 位置数非法"));
         }
-        if doc.correct_with_context > doc.positions
-            || doc.correct_without_context > doc.positions
-        {
+        if doc.correct_with_context > doc.positions || doc.correct_without_context > doc.positions {
             reasons.push(format!("{label}文档 {id} 答对数超过位置数"));
         }
     }

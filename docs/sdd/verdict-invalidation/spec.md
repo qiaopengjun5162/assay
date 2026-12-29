@@ -45,7 +45,7 @@
 
 ## 落地
 
-- 代码：`crates/core/src/verdict_invalidation.rs` 纯校验，无 IO。
+- 代码：`crates/core/src/stale_verdict.rs` 纯校验，无 IO。
 - 测试：绑定缺失未知、命中作废（含自称 proven）、未命中有效、
   通知无效不误伤、无缓存重跑计划、复用缓存拒绝、受影响版本
   重跑拒绝、hash 变更拒绝、作废后宣称拒绝。

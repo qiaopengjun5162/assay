@@ -84,6 +84,7 @@ fn is_date(s: &str) -> bool {
 }
 
 /// 审计三权登记。`as_of` 为判定日 YYYY-MM-DD，纯函数不读时钟。
+#[must_use]
 pub fn audit_rights(entries: &[RightEntry], as_of: &str) -> RightsAudit {
     let mut violations = Vec::new();
     let mut missing = false;

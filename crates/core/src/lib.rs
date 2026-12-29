@@ -14,6 +14,7 @@ pub mod aggregate;
 pub mod aigc;
 pub mod api;
 pub mod audit;
+pub mod canary_guard;
 pub mod config;
 pub mod csv_source;
 pub mod diff;
@@ -37,6 +38,7 @@ pub mod split_overlap;
 pub mod toolchain;
 pub mod ui;
 pub mod util;
+pub mod vendor_preflight;
 
 // 纯判定模块与统一错误类型：定义在 `assay-judge`，这里只做 re-export。
 // `util` 不在这一行里——它有一半（`parallel_fill` / `now_iso8601`）必须留在本 crate，

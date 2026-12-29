@@ -75,7 +75,9 @@ pub fn multi_preference_gate(input: &MultiPreferenceInput) -> Result<(), Vec<Str
             errors.push(format!("维度 {name} 偏好对数量为 0"));
         }
         if dim.min_gap_bps == 0 {
-            errors.push(format!("维度 {name} 未声明建对最小差距门槛：差距不明确的样本不组成优劣对"));
+            errors.push(format!(
+                "维度 {name} 未声明建对最小差距门槛：差距不明确的样本不组成优劣对"
+            ));
         }
         if dim.weight_bps == 0 {
             errors.push(format!("维度 {name} 组合权重为 0：等于没纳入，不许挂名"));
@@ -99,8 +101,7 @@ pub fn multi_preference_gate(input: &MultiPreferenceInput) -> Result<(), Vec<Str
         errors.push("宣称改善却无无对齐基线对照：没有基线不许宣称对齐带来改善".to_string());
     }
     if input.claimed_improvement {
-        let reported: BTreeSet<&str> =
-            input.reported_dimensions.iter().map(|s| s.trim()).collect();
+        let reported: BTreeSet<&str> = input.reported_dimensions.iter().map(|s| s.trim()).collect();
         for name in &names {
             if !reported.contains(name) {
                 errors.push(format!("宣称改善却未汇报维度 {name}：涨的报跌的藏不通过"));
@@ -138,7 +139,11 @@ mod tests {
 
     fn ok_input() -> MultiPreferenceInput {
         MultiPreferenceInput {
-            dimensions: vec![dim("lyric", 4000), dim("prompt", 3000), dim("musicality", 3000)],
+            dimensions: vec![
+                dim("lyric", 4000),
+                dim("prompt", 3000),
+                dim("musicality", 3000),
+            ],
             combine_method: CombineMethod::SeparateThenInterpolate,
             compared_against_separate: false,
             ablation_baseline_reported: true,

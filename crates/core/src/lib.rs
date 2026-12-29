@@ -15,6 +15,7 @@ pub mod aigc;
 pub mod api;
 pub mod audit;
 pub mod config;
+pub mod contamination_audit;
 pub mod csv_source;
 pub mod diff;
 pub mod drift;

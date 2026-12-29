@@ -33,6 +33,7 @@ pub mod pack;
 pub mod proof;
 pub mod provenance;
 pub mod single;
+pub mod split_overlap;
 pub mod toolchain;
 pub mod ui;
 pub mod util;

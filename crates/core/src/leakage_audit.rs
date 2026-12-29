@@ -249,4 +249,44 @@ mod tests {
             vec![LeakageRejection::SelfReportAsCleanEvidence]
         );
     }
+    #[test]
+    fn empty_digest_and_empty_train_rejected() {
+        let mut input = clean_input();
+        input.manifest.as_mut().unwrap().train_ids = &[];
+        input.manifest.as_mut().unwrap().digest = "";
+        input.rerun.as_mut().unwrap().manifest_digest = "";
+        let r = validate_leakage_audit(&input);
+        assert!(r.contains(&LeakageRejection::EmptyTrainSet));
+        assert!(r.contains(&LeakageRejection::MissingDigest));
+    }
+
+    #[test]
+    fn empty_rerun_path_not_independent() {
+        let mut input = clean_input();
+        input.rerun.as_mut().unwrap().path_id = "";
+        assert_eq!(
+            validate_leakage_audit(&input),
+            vec![LeakageRejection::RerunNotIndependent]
+        );
+    }
+
+    #[test]
+    fn duplicate_test_id_named_once() {
+        let mut input = clean_input();
+        input.manifest.as_mut().unwrap().test_ids = &["e1", "e1", "e1"];
+        assert_eq!(
+            validate_leakage_audit(&input),
+            vec![LeakageRejection::DuplicateTestId("e1".to_string())]
+        );
+    }
+
+    #[test]
+    fn missing_rerun_rejected_even_with_clean_manifest() {
+        let mut input = clean_input();
+        input.rerun = None;
+        assert_eq!(
+            validate_leakage_audit(&input),
+            vec![LeakageRejection::MissingRerun]
+        );
+    }
 }

@@ -216,6 +216,39 @@ mod tests {
     }
 
     #[test]
+    fn rate_exactly_at_threshold_passes_one_bp_over_fails() {
+        // 5/100 = 500 bps 恰在阈值：放行；51/1000 = 510 bps：拒绝。
+        assert_eq!(
+            validate_detector_score(&input(
+                10_000,
+                control(100, 5),
+                Some(DetectorScoreUse::LeadOnly)
+            )),
+            Ok(500)
+        );
+        assert_eq!(
+            validate_detector_score(&input(
+                10_000,
+                control(1000, 51),
+                Some(DetectorScoreUse::LeadOnly)
+            )),
+            Err(DetectorGateError::FalsePositiveRateTooHigh {
+                rate_bps: 510,
+                max_bps: 500
+            })
+        );
+        // 自定义阈值生效：同一误报率在 1000 bps 阈值下放行。
+        let mut custom = input(10_000, control(1000, 51), Some(DetectorScoreUse::LeadOnly));
+        custom.max_false_positive_bps = Some(1000);
+        assert_eq!(validate_detector_score(&custom), Ok(510));
+        // 零误报率如实报告 0。
+        assert_eq!(
+            validate_detector_score(&input(0, control(100, 0), Some(DetectorScoreUse::LeadOnly))),
+            Ok(0)
+        );
+    }
+
+    #[test]
     fn missing_use_and_out_of_range_rejected() {
         assert_eq!(
             validate_detector_score(&input(5_000, control(100, 1), None)),

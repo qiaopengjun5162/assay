@@ -89,7 +89,7 @@
 | `serve` | 本地静态服务（替代 `python -m http.server`） | `127.0.0.1:8080` |
 | `completions` | 生成 shell 补全 | stdout |
 
-## 三、核心模块：core 25 个、judge 16 个（按五层）
+## 三、核心模块：core 26 个、judge 16 个（按五层）
 
 | 层 | 模块 | 说明 |
 |---|---|---|
@@ -97,7 +97,7 @@
 | ② 平台解析与判定输入（`assay-judge`） | `source` `zj` `hzdata` `model` `raw_table` `redact` | 平台响应 → `Dataset`；快照编解码与 PII 脱敏 |
 | ③ 采集与存证（`assay-core`） | `api` `hzdata_source` `news_source` `fixture_source` `csv_source` `audit` `evidence` `pack` `config` `util` | 三源同接口；证据只存原始字节 |
 | ④ 结论与产物（`assay-core`） | `aggregate` `export` `single` `proof` `lean` `field_baseline` `drift` `history` `diff` `toolchain` | 从明细到结论，再到可交付的静态产物 |
-| ⑤ 合规与 AI（`assay-core`） | `provenance` `explain` `eval` `aigc` `ui` | 确权/合规清单、解释层与护栏、解读评测 |
+| ⑤ 合规与 AI（`assay-core`） | `provenance` `explain` `eval` `aigc` `ui` `split_overlap` | 确权/合规清单、解释层与护栏、解读评测 |
 
 `crates/judge`（7,597 行）是纯判定层，不 import 文件、进程、网络与环境变量，编得到 wasm；
 `crates/core` 21,132 行；`crates/cli`（6,028 行）只解析参数与编排；

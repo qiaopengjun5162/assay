@@ -208,7 +208,8 @@ mod tests {
         ] {
             assert!(!is_canary_guid(bad), "{bad}");
             let mut input = clean_input();
-            input.canaries = &[bad];
+            let canaries = [bad];
+            input.canaries = &canaries;
             assert!(validate_canary_guard(&input)
                 .contains(&CanaryRejection::MalformedCanary(bad.to_string())));
         }
@@ -220,7 +221,8 @@ mod tests {
     fn duplicate_canary_case_insensitive_rejected() {
         let upper = CANARY.to_uppercase();
         let mut input = clean_input();
-        input.canaries = &[CANARY, &upper];
+        let canaries = [CANARY, &upper];
+        input.canaries = &canaries;
         assert_eq!(
             validate_canary_guard(&input),
             vec![CanaryRejection::DuplicateCanary(CANARY.to_string())]
@@ -231,7 +233,10 @@ mod tests {
     fn no_canary_rejected() {
         let mut input = clean_input();
         input.canaries = &[];
-        assert_eq!(validate_canary_guard(&input), vec![CanaryRejection::NoCanary]);
+        assert_eq!(
+            validate_canary_guard(&input),
+            vec![CanaryRejection::NoCanary]
+        );
     }
 
     #[test]
@@ -240,9 +245,7 @@ mod tests {
         input.hidden_item_ids = &["h1", "p2", "p2"];
         assert_eq!(
             validate_canary_guard(&input),
-            vec![CanaryRejection::PublicHiddenOverlap(vec![
-                "p2".to_string()
-            ])]
+            vec![CanaryRejection::PublicHiddenOverlap(vec!["p2".to_string()])]
         );
     }
 
@@ -256,7 +259,10 @@ mod tests {
         );
         let mut no_public = clean_input();
         no_public.public_score = None;
-        assert_eq!(validate_canary_guard(&no_public), vec![CanaryRejection::MissingPublicScore]);
+        assert_eq!(
+            validate_canary_guard(&no_public),
+            vec![CanaryRejection::MissingPublicScore]
+        );
     }
 
     #[test]
@@ -283,14 +289,20 @@ mod tests {
         let mut input = clean_input();
         input.scan_performed = false;
         input.scan_scope = "";
-        assert_eq!(validate_canary_guard(&input), vec![CanaryRejection::CleanClaimedWithoutScan]);
+        assert_eq!(
+            validate_canary_guard(&input),
+            vec![CanaryRejection::CleanClaimedWithoutScan]
+        );
     }
 
     #[test]
     fn scan_without_scope_rejected() {
         let mut input = clean_input();
         input.scan_scope = "  ";
-        assert_eq!(validate_canary_guard(&input), vec![CanaryRejection::ScanScopeUndeclared]);
+        assert_eq!(
+            validate_canary_guard(&input),
+            vec![CanaryRejection::ScanScopeUndeclared]
+        );
     }
 
     #[test]

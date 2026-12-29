@@ -153,7 +153,9 @@ pub fn validate_provider_comparison(runs: &[ProviderRun<'_>]) -> Vec<VendorRejec
         }
     }
 
-    let any_scored = runs.iter().any(|r| provider_status(r) == ProviderStatus::Scored);
+    let any_scored = runs
+        .iter()
+        .any(|r| provider_status(r) == ProviderStatus::Scored);
     if !any_scored {
         rejections.push(VendorRejection::NoScoredProvider);
     }
@@ -248,9 +250,7 @@ mod tests {
         let runs = vec![run("vendor-a"), swapped];
         assert_eq!(
             validate_provider_comparison(&runs),
-            vec![VendorRejection::ModelMismatchScored(
-                "vendor-b".to_string()
-            )]
+            vec![VendorRejection::ModelMismatchScored("vendor-b".to_string())]
         );
         assert_eq!(provider_status(&runs[1]), ProviderStatus::ExcludedNotScored);
     }
@@ -277,9 +277,7 @@ mod tests {
             row.score = Some(bad);
             assert_eq!(
                 validate_provider_comparison(&[row]),
-                vec![VendorRejection::ScoreOutOfRange(
-                    "vendor-a".to_string()
-                )],
+                vec![VendorRejection::ScoreOutOfRange("vendor-a".to_string())],
                 "{bad}"
             );
         }
@@ -329,11 +327,12 @@ mod tests {
         let runs = vec![run("vendor-a"), run("vendor-a")];
         assert_eq!(
             validate_provider_comparison(&runs),
-            vec![VendorRejection::DuplicateProvider(
-                "vendor-a".to_string()
-            )]
+            vec![VendorRejection::DuplicateProvider("vendor-a".to_string())]
         );
-        assert_eq!(validate_provider_comparison(&[]), vec![VendorRejection::EmptyComparison]);
+        assert_eq!(
+            validate_provider_comparison(&[]),
+            vec![VendorRejection::EmptyComparison]
+        );
     }
 
     #[test]
@@ -352,18 +351,14 @@ mod tests {
         over.scored_samples = over.total_samples + 1;
         assert_eq!(
             validate_provider_comparison(&[over]),
-            vec![VendorRejection::InvalidSampleCounts(
-                "vendor-a".to_string()
-            )]
+            vec![VendorRejection::InvalidSampleCounts("vendor-a".to_string())]
         );
 
         let mut zero = run("vendor-a");
         zero.scored_samples = 0;
         assert_eq!(
             validate_provider_comparison(&[zero]),
-            vec![VendorRejection::InvalidSampleCounts(
-                "vendor-a".to_string()
-            )]
+            vec![VendorRejection::InvalidSampleCounts("vendor-a".to_string())]
         );
     }
 }

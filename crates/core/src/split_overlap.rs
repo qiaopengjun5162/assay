@@ -272,4 +272,90 @@ mod tests {
         let r = check_split_overlap(&side(&[" a "], &[], &[]), &side(&["a"], &[], &[]), false);
         assert_eq!(r.overlapping_rows, vec!["a".to_string()]);
     }
+
+    #[test]
+    fn exactly_five_percent_one_step() {
+        let test_rows: Vec<String> = (0..19).map(|i| format!("t{i}")).collect();
+        let mut test = SplitSide {
+            row_hashes: test_rows,
+            ..Default::default()
+        };
+        test.row_hashes.push("shared".to_string());
+        let r = check_split_overlap(&side(&["shared"], &[], &[]), &test, false);
+        assert_eq!(r.verdict, Verdict::Downgraded { steps: 1 });
+    }
+
+    #[test]
+    fn above_five_percent_two_steps() {
+        let test_rows: Vec<String> = (0..18).map(|i| format!("t{i}")).collect();
+        let mut test = SplitSide {
+            row_hashes: test_rows,
+            ..Default::default()
+        };
+        test.row_hashes.push("shared".to_string());
+        let r = check_split_overlap(&side(&["shared"], &[], &[]), &test, false);
+        assert_eq!(r.verdict, Verdict::Downgraded { steps: 2 });
+    }
+
+    #[test]
+    fn exactly_twenty_percent_two_steps() {
+        let r = check_split_overlap(
+            &side(&["shared"], &[], &[]),
+            &side(&["shared", "a", "b", "c", "d"], &[], &[]),
+            false,
+        );
+        assert_eq!(r.verdict, Verdict::Downgraded { steps: 2 });
+    }
+
+    #[test]
+    fn temporal_equal_date_is_leakage() {
+        let r = check_split_overlap(
+            &side(&["a"], &[], &["2026-01-01"]),
+            &side(&["b"], &[], &["2026-01-01"]),
+            true,
+        );
+        assert!(r.temporal_leakage);
+        assert_eq!(r.verdict, Verdict::Downgraded { steps: 1 });
+    }
+
+    #[test]
+    fn temporal_after_train_is_clean() {
+        let r = check_split_overlap(
+            &side(&["a"], &[], &["2026-01-01", "2026-01-02"]),
+            &side(&["b"], &[], &["2026-01-03"]),
+            true,
+        );
+        assert!(!r.temporal_leakage);
+        assert_eq!(r.verdict, Verdict::Clean);
+    }
+
+    #[test]
+    fn id_only_overlap_named() {
+        let r = check_split_overlap(
+            &side(&[], &["x", "y"], &[]),
+            &side(&[], &["y", "z"], &[]),
+            false,
+        );
+        assert_eq!(r.overlapping_ids, vec!["y".to_string()]);
+        assert_eq!(r.verdict, Verdict::Downgraded { steps: 3 });
+    }
+
+    #[test]
+    fn duplicate_ids_and_empty_strings() {
+        let r = check_split_overlap(
+            &side(&["a"], &["1", "1", " "], &[]),
+            &side(&["b"], &["2"], &[]),
+            false,
+        );
+        assert_eq!(r.internal_duplicates, vec!["1".to_string()]);
+        assert_eq!(r.verdict, Verdict::Clean);
+    }
+
+    #[test]
+    fn bad_date_variants_unknown() {
+        for bad in ["2026-1-01", "20260101", "2026-01-0x", "abcd-01-01"] {
+            let r = check_split_overlap(&side(&["a"], &[], &[bad]), &side(&["b"], &[], &[]), false);
+            assert_eq!(r.verdict, Verdict::Downgraded { steps: 1 }, "{bad}");
+        }
+    }
 }

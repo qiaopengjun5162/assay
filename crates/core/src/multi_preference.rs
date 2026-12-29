@@ -32,6 +32,12 @@ pub enum CombineMethod {
     MixedTraining,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claim {
+    NoClaim,
+    Improvement,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MultiPreferenceInput {
     pub dimensions: Vec<PreferenceDimension>,
@@ -42,7 +48,7 @@ pub struct MultiPreferenceInput {
     pub ablation_baseline_reported: bool,
     /// 宣称改善时实际汇报的维度名集合。
     pub reported_dimensions: Vec<String>,
-    pub claimed_improvement: bool,
+    pub claim: Claim,
     pub skip_gate: bool,
 }
 
@@ -97,10 +103,10 @@ pub fn multi_preference_gate(input: &MultiPreferenceInput) -> Result<(), Vec<Str
     if input.combine_method == CombineMethod::MixedTraining && !input.compared_against_separate {
         errors.push("混合训练未与分别训练后插值组合做过对照：默认分开学再组合".to_string());
     }
-    if input.claimed_improvement && !input.ablation_baseline_reported {
+    if input.claim == Claim::Improvement && !input.ablation_baseline_reported {
         errors.push("宣称改善却无无对齐基线对照：没有基线不许宣称对齐带来改善".to_string());
     }
-    if input.claimed_improvement {
+    if input.claim == Claim::Improvement {
         let reported: BTreeSet<&str> = input.reported_dimensions.iter().map(|s| s.trim()).collect();
         for name in &names {
             if !reported.contains(name) {
@@ -152,7 +158,7 @@ mod tests {
                 "prompt".to_string(),
                 "musicality".to_string(),
             ],
-            claimed_improvement: true,
+            claim: Claim::Improvement,
             skip_gate: false,
         }
     }

@@ -29,6 +29,14 @@ pub enum Verdict {
     Rejected,
 }
 
+/// 比较范围：跨判定器时严厉调整与否是同一件事的两面，不拆成两个 bool。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompareScope {
+    SameJudge,
+    CrossJudgeAdjusted,
+    CrossJudgeUnadjusted,
+}
+
 #[derive(Debug, Clone)]
 pub struct CalibrationInput {
     pub judge_endpoint: String,
@@ -42,9 +50,7 @@ pub struct CalibrationInput {
     pub position_milli: Option<i64>,
     pub position_se_milli: Option<i64>,
     pub pack: CalibrationPack,
-    /// 是否跨判定器比较，及是否已做严厉调整。
-    pub cross_judge_compare: bool,
-    pub severity_adjusted: bool,
+    pub compare_scope: CompareScope,
     pub claim: Claim,
     pub bypass: bool,
 }
@@ -83,7 +89,7 @@ pub fn validate(input: &CalibrationInput) -> CalibrationReport {
     if endpoint_changed && !input.recalibrated {
         reasons.push("判定器端点已变更但未重估严厉程度，拒绝比较".into());
     }
-    if input.cross_judge_compare && !input.severity_adjusted {
+    if input.compare_scope == CompareScope::CrossJudgeUnadjusted {
         reasons.push("跨判定器比较未做严厉调整，拒绝".into());
     }
     if input.pack.signed
@@ -134,8 +140,7 @@ mod tests {
                 signer: "assay".into(),
                 pack_hash: "abc123".into(),
             },
-            cross_judge_compare: false,
-            severity_adjusted: false,
+            compare_scope: CompareScope::SameJudge,
             claim: Claim::Calibrated,
             bypass: false,
         }
@@ -202,8 +207,7 @@ mod tests {
     #[test]
     fn cross_judge_without_adjustment_rejected() {
         let mut i = ok();
-        i.cross_judge_compare = true;
-        i.severity_adjusted = false;
+        i.compare_scope = CompareScope::CrossJudgeUnadjusted;
         assert_eq!(validate(&i).verdict, Verdict::Rejected);
     }
 

@@ -58,6 +58,7 @@ examine_globs = [
   "crates/core/src/row_verify.rs",           # 行级验证门：引用对不上判成已核对会让模型编造进可信等级
   "crates/core/src/bench_validity_audit.rs", # 基准拆分审计：三审/聚合判错会把排名会翻说成单一可信等级
   "crates/core/src/sparse_marker.rs",        # 稀疏标记：开关/哨兵判错会把参数值录进 trace 外发
+  "crates/core/src/ai4se_assurance.rs",      # AI4SE 保证：来源/五维判错会把模型估算说成工具计算进可信结论
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

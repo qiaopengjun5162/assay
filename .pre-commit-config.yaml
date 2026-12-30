@@ -7,14 +7,11 @@ repos:
       - id: check-yaml
       - id: check-toml
 
+  # Rust formatting is handled by hk via hk.pkl (shared-hooks): native
+  # .githooks/pre-commit fixes staged files before commit instead of only
+  # checking the whole tree. Do not re-add a cargo-fmt check here.
   - repo: local
     hooks:
-      - id: cargo-fmt
-        name: cargo fmt
-        entry: cargo fmt --all -- --check
-        language: system
-        types: [rust]
-        pass_filenames: false
       - id: cargo-clippy
         name: cargo clippy
         entry: cargo clippy --all-targets --all-features --tests --benches -- -D warnings

@@ -48,7 +48,7 @@ Opus 处理突变 SFT 数据时静默删掉完整蛋白序列、无任何提示�
 
 ## 落地
 
-- 代码：`crates/core/src/silent_deletion_audit.rs`
+- 代码：`crates/core/src/silent_delete_audit.rs`
   纯校验，无 IO。
 - 测试：全对上通过、静默删行失败点名、静默新增、
   字段清空/改写/新增、声明删除放行、声明未发生、

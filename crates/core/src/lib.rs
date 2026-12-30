@@ -32,7 +32,7 @@ pub mod news_source;
 pub mod pack;
 pub mod proof;
 pub mod provenance;
-pub mod silent_deletion_audit;
+pub mod silent_delete_audit;
 pub mod single;
 pub mod split_overlap;
 pub mod toolchain;

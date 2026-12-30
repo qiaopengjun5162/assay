@@ -46,6 +46,7 @@ pub mod provenance;
 pub mod row_verify;
 pub mod silent_delete_audit;
 pub mod single;
+pub mod sparse_marker;
 pub mod split_overlap;
 pub mod stale_verdict;
 pub mod toolchain;

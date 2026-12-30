@@ -473,4 +473,18 @@ mod tests {
         assert_eq!(report.verdict, Verdict::Failed);
         assert!(report.failure_reasons.iter().any(|r| r.contains("重复")));
     }
+
+    #[test]
+    fn declared_addition_and_change_with_rationale_pass() {
+        let mut case = input(vec![
+            record("a", "h-a2"),
+            record("b", "h-b"),
+            record("c", "h-c"),
+        ]);
+        case.declared.added_ids = vec!["c".to_string()];
+        case.declared.changed_fields = vec![("a".to_string(), "sequence".to_string())];
+        case.declared.rationale = "补录 c 并修正 a".to_string();
+        case.claim = Claim::DeclaredOnly;
+        assert_eq!(audit_silent_deletion(&case).verdict, Verdict::Passed);
+    }
 }

@@ -15,6 +15,7 @@ pub mod aigc;
 pub mod api;
 pub mod audit;
 pub mod bench_audit;
+pub mod bench_validity_audit;
 pub mod canary_guard;
 pub mod config;
 pub mod contamination_audit;

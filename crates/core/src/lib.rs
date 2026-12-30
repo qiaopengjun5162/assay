@@ -34,6 +34,7 @@ pub mod hzdata_source;
 pub mod judge_power;
 pub mod leakage_audit;
 pub mod lean;
+pub mod multi_preference;
 pub mod news_source;
 pub mod pack;
 pub mod proof;

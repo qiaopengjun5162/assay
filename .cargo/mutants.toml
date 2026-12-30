@@ -50,6 +50,7 @@ examine_globs = [
   "crates/core/src/judge_power.rs",         # 判定器功效门：功效不足误报干净等于把无证据当证据
   "crates/core/src/canary_guard.rs",        # canary 防污染：检出判错会把泄漏说成无污染
   "crates/core/src/vendor_preflight.rs",    # provider 预检：失败计分判错会把基础设施故障记成模型 0 分
+  "crates/core/src/multi_preference.rs",    # 多偏好闸门：藏一维跌报涨等于选择性汇报
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

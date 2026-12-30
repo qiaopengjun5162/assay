@@ -51,6 +51,7 @@ examine_globs = [
   "crates/core/src/canary_guard.rs",        # canary 防污染：检出判错会把泄漏说成无污染
   "crates/core/src/vendor_preflight.rs",    # provider 预检：失败计分判错会把基础设施故障记成模型 0 分
   "crates/core/src/multi_preference.rs",    # 多偏好闸门：藏一维跌报涨等于选择性汇报
+  "crates/core/src/contamination_audit.rs", # 黑盒污染审计：对照/边距判错会把污染说成干净或反之
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

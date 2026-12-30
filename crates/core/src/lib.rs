@@ -17,6 +17,7 @@ pub mod audit;
 pub mod bench_audit;
 pub mod canary_guard;
 pub mod config;
+pub mod contamination_audit;
 pub mod csv_source;
 pub mod data_rights;
 pub mod detector_gate;

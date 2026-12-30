@@ -416,12 +416,12 @@ mod tests {
         no_name.fields[0].0 = " ".to_string();
         let report = audit_silent_deletion(&input(vec![no_name, record("b", "h-b")]));
         assert_eq!(report.verdict, Verdict::Failed);
-        assert!(report.failure_reasons.iter().any(|r| r.contains("为空")));
+        assert!(report.failure_reasons.iter().any(|r| r.contains("有空")));
         let mut no_hash = record("a", "h-a");
         no_hash.fields[0].1 = " ".to_string();
         let report = audit_silent_deletion(&input(vec![no_hash, record("b", "h-b")]));
         assert_eq!(report.verdict, Verdict::Failed);
-        assert!(report.failure_reasons.iter().any(|r| r.contains("为空")));
+        assert!(report.failure_reasons.iter().any(|r| r.contains("有空")));
     }
 
     #[test]
@@ -455,7 +455,7 @@ mod tests {
             let report = audit_silent_deletion(&case);
             assert_eq!(report.verdict, Verdict::Failed, "key={key:?}");
             assert!(
-                report.failure_reasons.iter().any(|r| r.contains("为空")),
+                report.failure_reasons.iter().any(|r| r.contains("有空")),
                 "key={key:?}"
             );
         }

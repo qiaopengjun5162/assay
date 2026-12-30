@@ -9,6 +9,7 @@ cargo install cargo-llvm-cov        # 覆盖率门禁要用
 # 规则规格对账（just check-rule-parity）要用 Lean；工具链由仓库根 lean-toolchain 固定：
 curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y
 ./scripts/install-git-hooks.sh     # Conventional Commits 校验
+mise install                        # 装 hk（shared-hooks 提交前格式化，版本见 mise.toml）
 ```
 
 本机访问 crates.io 需代理：`export HTTPS_PROXY=http://127.0.0.1:7890`。

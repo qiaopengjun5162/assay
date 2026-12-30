@@ -314,14 +314,20 @@ mod tests {
         }
         let mut rec = complete();
         rec.top_p = Some(0.5);
-        assert_eq!(check_eval_rerun(&rec, Claim::None).verdict, Verdict::Reproducible);
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).verdict,
+            Verdict::Reproducible
+        );
     }
 
     #[test]
     fn variance_alone_must_be_valid() {
         let mut rec = complete();
         rec.confidence_interval = None;
-        assert_eq!(check_eval_rerun(&rec, Claim::None).verdict, Verdict::Reproducible);
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).verdict,
+            Verdict::Reproducible
+        );
         for bad in [-1.0, f64::NAN] {
             rec.variance = Some(bad);
             let r = check_eval_rerun(&rec, Claim::None);
@@ -348,11 +354,27 @@ mod tests {
             let mut rec = complete();
             rec.variance = None;
             rec.score = score;
-            assert_eq!(check_eval_rerun(&rec, Claim::None).verdict, Verdict::Reproducible);
+            assert_eq!(
+                check_eval_rerun(&rec, Claim::None).verdict,
+                Verdict::Reproducible
+            );
         }
         let mut rec = complete();
         rec.variance = None;
         rec.score = 0.90;
-        assert_eq!(check_eval_rerun(&rec, Claim::None).missing, vec!["置信区间不包含所报分数"]);
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).missing,
+            vec!["置信区间不包含所报分数"]
+        );
+    }
+
+    #[test]
+    fn two_reruns_are_enough_for_variance() {
+        let mut rec = complete();
+        rec.rerun_count = 2;
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).verdict,
+            Verdict::Reproducible
+        );
     }
 }

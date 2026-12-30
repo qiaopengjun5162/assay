@@ -385,7 +385,11 @@ mod tests {
 
     #[test]
     fn declared_addition_or_change_without_rationale_fails() {
-        let mut added = input(vec![record("a", "h-a"), record("b", "h-b"), record("c", "h-c")]);
+        let mut added = input(vec![
+            record("a", "h-a"),
+            record("b", "h-b"),
+            record("c", "h-c"),
+        ]);
         added.declared.added_ids = vec!["c".to_string()];
         let report = audit_silent_deletion(&added);
         assert_eq!(report.verdict, Verdict::Failed);
@@ -404,5 +408,41 @@ mod tests {
         case.declared.rationale = "修正序列哈希".to_string();
         case.claim = Claim::NoDataLoss;
         assert_eq!(audit_silent_deletion(&case).verdict, Verdict::Rejected);
+    }
+
+    #[test]
+    fn empty_field_name_or_hash_fails() {
+        let mut no_name = record("a", "h-a");
+        no_name.fields[0].0 = " ".to_string();
+        let report = audit_silent_deletion(&input(vec![no_name, record("b", "h-b")]));
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("为空")));
+        let mut no_hash = record("a", "h-a");
+        no_hash.fields[0].1 = " ".to_string();
+        let report = audit_silent_deletion(&input(vec![no_hash, record("b", "h-b")]));
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("为空")));
+    }
+
+    #[test]
+    fn declared_changes_must_point_at_real_records() {
+        let mut removed = input(vec![record("a", "h-a"), record("b", "h-b")]);
+        removed.declared.removed_ids = vec!["z".to_string()];
+        removed.declared.rationale = "清理".to_string();
+        let report = audit_silent_deletion(&removed);
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("不存在")));
+        let mut added = input(vec![record("a", "h-a"), record("b", "h-b")]);
+        added.declared.added_ids = vec!["c".to_string()];
+        added.declared.rationale = "补录".to_string();
+        let report = audit_silent_deletion(&added);
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("未发生")));
+        let mut changed = input(vec![record("a", "h-a"), record("b", "h-b")]);
+        changed.declared.changed_fields = vec![("a".to_string(), "sequence".to_string())];
+        changed.declared.rationale = "修正".to_string();
+        let report = audit_silent_deletion(&changed);
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("未发生")));
     }
 }

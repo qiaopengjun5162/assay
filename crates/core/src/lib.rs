@@ -25,6 +25,7 @@ pub mod export;
 pub mod field_baseline;
 pub mod fixture_source;
 pub mod history;
+pub mod judge_calibration;
 pub mod hzdata_source;
 pub mod leakage_audit;
 pub mod lean;

@@ -39,6 +39,7 @@ pub mod lean;
 pub mod multi_preference;
 pub mod news_source;
 pub mod pack;
+pub mod pointer_bench;
 pub mod proof;
 pub mod provenance;
 pub mod silent_delete_audit;

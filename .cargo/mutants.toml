@@ -54,6 +54,7 @@ examine_globs = [
   "crates/core/src/contamination_audit.rs", # 黑盒污染审计：对照/边距判错会把污染说成干净或反之
   "crates/core/src/stale_verdict.rs",       # 判定器失效作废：命中判错会把已作废结论继续当有效引用
   "crates/core/src/judge_calibration.rs",   # 判定器校准：严厉与位置混估会把判定器变严说成作品变差
+  "crates/core/src/pointer_bench.rs",       # 指针式基准：复核判错会把对不上说成可进评级
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

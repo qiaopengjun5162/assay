@@ -142,7 +142,7 @@ workspace 直接依赖只有 7 个：`serde` / `serde_json` / `sha2` / `thiserro
 ```bash
 grep -c '^theorem' web/TopProofs.lean          # 10,767
 just check-rule-parity                          # 640 × 10 = 6,400 条结论
-find crates -name '*.rs' | wc -l                # 207
+find crates -name '*.rs' | wc -l                # 208
 find crates -name '*.rs' -print0 | xargs -0 wc -l | tail -1   # 114,259
 cargo nextest list --workspace --all-targets | grep -c '::'   # 1,972（用例数，`just test` 跑的就是这批）
 grep -vE '^\s*#|^\s*$' scripts/unsafe-allow-registry.txt | wc -l  # 4（dead_code 2 / clippy 1 / 门禁名 1）

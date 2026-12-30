@@ -1,7 +1,7 @@
 //! 基准拆分审计（规格 docs/sdd/bench-validity-audit/spec.md）。
 //!
-//! 纯校验，无 IO：把评分管线本身拆三审——构念对齐、判定器
-//! 可靠性、聚合规则敏感性。排名会翻就不给单一等级；三审全过
+//! 纯校验，无 IO：把判定管线本身拆三审——构念对齐、判定器
+//! 可靠性、聚合规则敏感性。次序会翻就不给单一等级；三审全过
 //! 也只宣称本协议下未见失效，不宣称基准整体有效/可信。
 
 /// 三审每段的结论状态。
@@ -39,7 +39,7 @@ pub struct Dimension {
     pub business_fail_threshold: f64,
 }
 
-/// 判定器受控重打分：字节级存档 prompt + 一致率。
+/// 判定器受控重判：字节级存档 prompt + 一致率。
 #[derive(Debug, Clone)]
 pub struct JudgeRescore {
     pub prompt_hash_archived: String,
@@ -61,9 +61,9 @@ pub enum AuditClaim {
     None,
     /// 宣称「已审计」：三段任一未审/不通过即拒绝。
     Audited,
-    /// 宣称单一可信等级/单一排名：排名翻转即拒绝。
+    /// 宣称单一可信等级/单一次序：次序翻转即拒绝。
     SingleGrade,
-    /// 宣称「排名稳定」：须附十规则重算证据。
+    /// 宣称「次序稳定」：须附十规则重算证据。
     RankingStable,
     /// 宣称基准整体「有效/可信」恒拒绝。
     BenchmarkValid,
@@ -99,10 +99,10 @@ pub struct ValidityReport {
     pub downgraded_dimensions: Vec<String>,
     /// 判定器分数是否只记试跑级。
     pub judge_trial_only: bool,
-    /// 聚合重算的排名翻转对数与最大名次漂移。
+    /// 聚合重算的次序翻转对数与最大名次漂移。
     pub flip_pairs: usize,
     pub max_rank_drift: usize,
-    /// 各候选在各规则下的排名区间（规则依赖结论）。
+    /// 各候选在各规则下的次序区间（规则依赖结论）。
     pub rank_ranges: Vec<(String, usize, usize)>,
     pub failure_reasons: Vec<String>,
     pub rejection_reasons: Vec<String>,
@@ -191,7 +191,7 @@ pub fn validate_bench_validity(input: &ValidityInput) -> ValidityReport {
     for dim in &input.dimensions {
         let name = dim.name.trim();
         if dim.formula_source.trim().is_empty() || dim.formula_hash.trim().is_empty() {
-            failure_reasons.push(format!("{name} 评分公式缺源码出处或版本哈希"));
+            failure_reasons.push(format!("{name} 判定公式缺源码出处或版本哈希"));
         }
         if dim.formula_gates.len() < dim.claimed_constructs.len() {
             failure_reasons.push(format!(
@@ -227,7 +227,7 @@ pub fn validate_bench_validity(input: &ValidityInput) -> ValidityReport {
         || rescore.agreement_rate < rescore.agreement_threshold;
     if judge_trial_only {
         failure_reasons
-            .push("判定器重打分未过：prompt 哈希不一致或一致率低于阈值，只记试跑级".to_string());
+            .push("判定器重判未过：prompt 哈希不一致或一致率低于阈值，只记试跑级".to_string());
     }
 
     // AC-5 聚合敏感性重算：至少十种登记规则，清单外规则拒绝登记。
@@ -251,10 +251,10 @@ pub fn validate_bench_validity(input: &ValidityInput) -> ValidityReport {
         failure_reasons.push(format!("聚合重算规则不足十种：{} 种", rules.len()));
     }
     if input.candidates.len() < 2 {
-        failure_reasons.push("候选不足两个，排名无从重算".to_string());
+        failure_reasons.push("候选不足两个，次序无从重算".to_string());
     }
 
-    // 逐规则算分与排名，数翻转对与最大名次漂移。
+    // 逐规则算分与次序，数翻转对与最大名次漂移。
     let mut flip_pairs = 0usize;
     let mut max_rank_drift = 0usize;
     let mut rank_ranges: Vec<(String, usize, usize)> = Vec::new();
@@ -317,14 +317,14 @@ pub fn validate_bench_validity(input: &ValidityInput) -> ValidityReport {
         AuditClaim::SingleGrade => {
             if flip_pairs > 0 || max_rank_drift > input.max_rank_drift_threshold {
                 rejection_reasons.push(
-                    "聚合重算排名翻转或漂移超阈值，拒绝单一等级，只出规则依赖排名区间".to_string(),
+                    "聚合重算次序翻转或漂移超阈值，拒绝单一等级，只出规则依赖次序区间".to_string(),
                 );
             }
         }
         AuditClaim::RankingStable => {
             if !recompute_evidence || flip_pairs > 0 {
                 rejection_reasons
-                    .push("宣称排名稳定须附十规则重算证据且无翻转，无证据恒拒绝".to_string());
+                    .push("宣称次序稳定须附十规则重算证据且无翻转，无证据恒拒绝".to_string());
             }
         }
         AuditClaim::BenchmarkValid => {

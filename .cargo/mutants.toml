@@ -56,6 +56,7 @@ examine_globs = [
   "crates/core/src/judge_calibration.rs",   # 判定器校准：严厉与位置混估会把判定器变严说成作品变差
   "crates/core/src/pointer_bench.rs",       # 指针式基准：复核判错会把对不上说成可进评级
   "crates/core/src/row_verify.rs",          # 行级验证门：引用对不上判成已核对会让模型编造进可信等级
+  "crates/core/src/bench_validity_audit.rs", # 基准拆分审计：三审/聚合判错会把排名会翻说成单一可信等级
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

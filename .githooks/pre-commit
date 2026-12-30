@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# 提交前格式化（shared-hooks）：hk 只格式化本次提交的暂存文件，
+# 未暂存改动原样保留，不扫全仓。
+# 安装：./scripts/install-git-hooks.sh（core.hooksPath=.githooks）+ mise install
+# 不要 hk install：原生 hooksPath 会遮蔽它；本钩子直接调 hk run pre-commit。
+set -euo pipefail
+command -v hk >/dev/null 2>&1 || { echo "✗ 未找到 hk：先在仓库根目录运行 mise install（hk 版本见 mise.toml）" >&2; exit 1; }
+hk run pre-commit

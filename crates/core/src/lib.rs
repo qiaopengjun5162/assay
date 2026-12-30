@@ -15,6 +15,7 @@ pub mod aigc;
 pub mod api;
 pub mod audit;
 pub mod bench_audit;
+pub mod canary_guard;
 pub mod config;
 pub mod csv_source;
 pub mod data_rights;
@@ -43,6 +44,7 @@ pub mod split_overlap;
 pub mod toolchain;
 pub mod ui;
 pub mod util;
+pub mod vendor_preflight;
 pub mod verifier_gates;
 
 // 纯判定模块与统一错误类型：定义在 `assay-judge`，这里只做 re-export。

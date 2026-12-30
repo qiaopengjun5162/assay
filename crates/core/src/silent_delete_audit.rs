@@ -445,4 +445,32 @@ mod tests {
         assert_eq!(report.verdict, Verdict::Failed);
         assert!(report.failure_reasons.iter().any(|r| r.contains("未发生")));
     }
+
+    #[test]
+    fn declared_change_with_empty_id_or_field_fails() {
+        for key in [("", "sequence"), ("a", "")] {
+            let mut case = input(vec![record("a", "h-a"), record("b", "h-b")]);
+            case.declared.changed_fields = vec![(key.0.to_string(), key.1.to_string())];
+            case.declared.rationale = "修正".to_string();
+            let report = audit_silent_deletion(&case);
+            assert_eq!(report.verdict, Verdict::Failed, "key={key:?}");
+            assert!(
+                report.failure_reasons.iter().any(|r| r.contains("为空")),
+                "key={key:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_declared_change_fails() {
+        let mut case = input(vec![record("a", "h-a2"), record("b", "h-b")]);
+        case.declared.changed_fields = vec![
+            ("a".to_string(), "sequence".to_string()),
+            ("a".to_string(), "sequence".to_string()),
+        ];
+        case.declared.rationale = "修正".to_string();
+        let report = audit_silent_deletion(&case);
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("重复")));
+    }
 }

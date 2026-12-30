@@ -77,10 +77,11 @@ fn check_decoding(record: &EvalRunRecord, missing: &mut Vec<String>) {
             }
         }
     }
-    if let Some(p) = record.top_p {
-        if !p.is_finite() || p <= 0.0 || p > 1.0 {
+    match record.top_p {
+        Some(p) if !p.is_finite() || p <= 0.0 || p > 1.0 => {
             missing.push(format!("top_p 非法：{p}"));
         }
+        _ => {}
     }
     if record.max_tokens == Some(0) {
         missing.push("max_tokens 为 0".to_string());

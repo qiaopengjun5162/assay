@@ -302,4 +302,79 @@ mod tests {
         assert_eq!(r.verdict, Verdict::Rejected);
         assert_eq!(r.rejection_reasons.len(), 1);
     }
+
+    #[test]
+    fn top_p_boundaries_are_checked() {
+        for bad in [0.0, 1.5, f64::NAN] {
+            let mut rec = complete();
+            rec.top_p = Some(bad);
+            let r = check_eval_rerun(&rec, Claim::None);
+            assert_eq!(r.missing.len(), 1, "top_p={bad}");
+            assert!(r.missing[0].contains("top_p 非法"), "top_p={bad}");
+        }
+        let mut rec = complete();
+        rec.top_p = Some(0.5);
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).verdict,
+            Verdict::Reproducible
+        );
+    }
+
+    #[test]
+    fn variance_alone_must_be_valid() {
+        let mut rec = complete();
+        rec.confidence_interval = None;
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).verdict,
+            Verdict::Reproducible
+        );
+        for bad in [-1.0, f64::NAN] {
+            rec.variance = Some(bad);
+            let r = check_eval_rerun(&rec, Claim::None);
+            assert_eq!(r.missing.len(), 1, "variance={bad}");
+            assert!(r.missing[0].contains("方差非法"), "variance={bad}");
+        }
+    }
+
+    #[test]
+    fn interval_alone_must_be_valid() {
+        for bad in [(0.84, 0.76), (f64::NAN, 0.84)] {
+            let mut rec = complete();
+            rec.variance = None;
+            rec.confidence_interval = Some(bad);
+            let r = check_eval_rerun(&rec, Claim::None);
+            assert_eq!(r.missing.len(), 1, "interval={bad:?}");
+            assert!(r.missing[0].contains("置信区间非法"), "interval={bad:?}");
+        }
+    }
+
+    #[test]
+    fn score_at_interval_bounds_passes_and_above_fails() {
+        for score in [0.76, 0.84] {
+            let mut rec = complete();
+            rec.variance = None;
+            rec.score = score;
+            assert_eq!(
+                check_eval_rerun(&rec, Claim::None).verdict,
+                Verdict::Reproducible
+            );
+        }
+        let mut rec = complete();
+        rec.variance = None;
+        rec.score = 0.90;
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).missing,
+            vec!["置信区间不包含所报分数"]
+        );
+    }
+
+    #[test]
+    fn two_reruns_are_enough_for_variance() {
+        let mut rec = complete();
+        rec.rerun_count = 2;
+        assert_eq!(
+            check_eval_rerun(&rec, Claim::None).verdict,
+            Verdict::Reproducible
+        );
+    }
 }

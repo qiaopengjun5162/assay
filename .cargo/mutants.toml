@@ -42,6 +42,7 @@ examine_globs = [
   "crates/core/src/leakage_audit.rs",       # 泄漏审计闸门：重叠/复跑/证据基础判错会把污染说成无污染
   "crates/core/src/silent_delete_audit.rs", # 静默删数据审计：对账判错会把删了说成没删
   "crates/core/src/eval_rerun_gate.rs",     # 复跑门：缺项判错会把不可复现分数放进可信评级
+  "crates/core/src/split_overlap.rs",       # 切分重叠闸门：重叠判错会把泄漏说成无重叠、分数照常可信
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

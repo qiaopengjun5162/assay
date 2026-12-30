@@ -42,6 +42,7 @@ pub mod pack;
 pub mod pointer_bench;
 pub mod proof;
 pub mod provenance;
+pub mod row_verify;
 pub mod silent_delete_audit;
 pub mod single;
 pub mod split_overlap;

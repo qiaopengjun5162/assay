@@ -19,6 +19,7 @@ pub mod csv_source;
 pub mod diff;
 pub mod drift;
 pub mod eval;
+pub mod eval_rerun_gate;
 pub mod evidence;
 pub mod explain;
 pub mod export;

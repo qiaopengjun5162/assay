@@ -41,6 +41,7 @@ examine_globs = [
   "crates/judge/src/source.rs",             # 跨平台契约：declaredSource 的三个取值与单元格字符串形状都在这里
   "crates/core/src/leakage_audit.rs",       # 泄漏审计闸门：重叠/复跑/证据基础判错会把污染说成无污染
   "crates/core/src/silent_delete_audit.rs", # 静默删数据审计：对账判错会把删了说成没删
+  "crates/core/src/pointer_bench.rs",       # 指针式基准：复核判错会把对不上说成可进评级
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

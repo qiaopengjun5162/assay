@@ -1023,6 +1023,9 @@ def main() -> int:
         print("\n门禁失败：", file=sys.stderr)
         for f in failures:
             print(f"  {f}", file=sys.stderr)
+            # CI 日志不一定人人能看：同步发 annotation，失败清单在 checks 页可见。
+            esc = f.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=mutants 判定::{esc}")
         print(
             "\n补断言，或把这条登记进 .cargo/mutants-survivors.txt 并写清为什么。"
             "登记前先问一句：这个变异体活下来，会不会让某个结论悄悄变错？",

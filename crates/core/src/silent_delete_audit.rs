@@ -382,4 +382,27 @@ mod tests {
         failed.claim = Claim::NoDataLoss;
         assert_eq!(audit_silent_deletion(&failed).verdict, Verdict::Rejected);
     }
+
+    #[test]
+    fn declared_addition_or_change_without_rationale_fails() {
+        let mut added = input(vec![record("a", "h-a"), record("b", "h-b"), record("c", "h-c")]);
+        added.declared.added_ids = vec!["c".to_string()];
+        let report = audit_silent_deletion(&added);
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("无理由")));
+        let mut changed = input(vec![record("a", "h-a2"), record("b", "h-b")]);
+        changed.declared.changed_fields = vec![("a".to_string(), "sequence".to_string())];
+        let report = audit_silent_deletion(&changed);
+        assert_eq!(report.verdict, Verdict::Failed);
+        assert!(report.failure_reasons.iter().any(|r| r.contains("无理由")));
+    }
+
+    #[test]
+    fn no_data_loss_claim_rejected_by_declared_change_only() {
+        let mut case = input(vec![record("a", "h-a2"), record("b", "h-b")]);
+        case.declared.changed_fields = vec![("a".to_string(), "sequence".to_string())];
+        case.declared.rationale = "修正序列哈希".to_string();
+        case.claim = Claim::NoDataLoss;
+        assert_eq!(audit_silent_deletion(&case).verdict, Verdict::Rejected);
+    }
 }

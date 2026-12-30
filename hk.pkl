@@ -5,3 +5,4 @@
 // This repo uses native .githooks (core.hooksPath), which calls
 // `hk run pre-commit` first; do not also run `hk install` (shadowed).
 amends "hk:/git/github.com/qiaopengjun5162/shared-hooks@v0.1.0/hk/rust.pkl"
+// assay: native .githooks/pre-commit is the entry; see CONTRIBUTING.

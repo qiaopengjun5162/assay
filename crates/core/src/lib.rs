@@ -11,6 +11,7 @@
 //! 与 `assay_core::Error` / `::Result` 的路径**一个都没变**，下游 `cli` / `api` 零改动。
 
 pub mod aggregate;
+pub mod ai4se_assurance;
 pub mod aigc;
 pub mod api;
 pub mod audit;

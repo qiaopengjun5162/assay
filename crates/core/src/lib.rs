@@ -16,6 +16,7 @@ pub mod api;
 pub mod audit;
 pub mod config;
 pub mod csv_source;
+pub mod detector_gate;
 pub mod diff;
 pub mod drift;
 pub mod eval;

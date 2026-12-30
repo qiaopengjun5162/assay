@@ -43,6 +43,7 @@ pub mod provenance;
 pub mod silent_delete_audit;
 pub mod single;
 pub mod split_overlap;
+pub mod stale_verdict;
 pub mod toolchain;
 pub mod ui;
 pub mod util;

@@ -270,10 +270,10 @@ pub fn validate(input: &ProvGaugeInput) -> ProvGaugeReport {
     if ranking_reversed {
         split_only = true;
         downgrades.push(
-            "两口径排名反转：等证据口径与含建库总口径结论方向不一致，只报分口径结论".to_string(),
+            "两口径次序反转：等证据口径与含建库总口径结论方向不一致，只报分口径结论".to_string(),
         );
         if input.claim == Claim::SingleGrade || input.claim == Claim::CandidateBetter {
-            rejections.push("排名反转时宣称单一可信等级或被测更优，恒拒绝".to_string());
+            rejections.push("次序反转时宣称单一可信等级或被测更优，恒拒绝".to_string());
         }
     }
 

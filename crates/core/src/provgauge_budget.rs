@@ -277,6 +277,12 @@ pub fn validate(input: &ProvGaugeInput) -> ProvGaugeReport {
         }
     }
 
+    if input.claim == Claim::CandidateBetter
+        && matches!((equal_diff, total_diff), (Some(e), Some(t)) if e <= 0.0 || t <= 0.0)
+    {
+        rejections.push("宣称被测更优但双口径分差未同为正，宣称与证据不符拒绝".to_string());
+    }
+
     // AC-2 无文档基线并报，提升未过边距不许宣称有效。
     let lift = match (input.no_document_accuracy, input.with_document_accuracy) {
         (Some(no), Some(with)) if valid_score(no) && valid_score(with) => Some(with - no),
@@ -326,6 +332,13 @@ pub fn validate(input: &ProvGaugeInput) -> ProvGaugeReport {
         if input.score_before_removal.is_none() || input.score_after_removal.is_none() {
             missing.push("剔除前后分数未并报".to_string());
         }
+        if [input.score_before_removal, input.score_after_removal]
+            .into_iter()
+            .flatten()
+            .any(|x| !valid_score(x))
+        {
+            rejections.push("剔除前后分数不是 0 到 1 的有限数".to_string());
+        }
         if let Some(rate) = removal_rate {
             if rate > input.removal_rate_limit {
                 downgrades.push(format!(
@@ -339,6 +352,13 @@ pub fn validate(input: &ProvGaugeInput) -> ProvGaugeReport {
     }
 
     // AC-4 判定器一致性：方向或量级变化超边距须并报，不许挑有利的。
+    if [input.judge_strict_diff, input.judge_lenient_diff]
+        .into_iter()
+        .flatten()
+        .any(|d| !d.is_finite())
+    {
+        rejections.push("严宽两判定器分差不是有限数，一致性无从核".to_string());
+    }
     match (input.judge_strict_diff, input.judge_lenient_diff) {
         (Some(strict), Some(lenient)) => {
             let direction_differs =
@@ -569,6 +589,14 @@ mod tests {
     }
 
     #[test]
+    fn candidate_better_claim_while_losing_both_budgets_rejected() {
+        let mut input = clean();
+        input.candidate.score_equal_evidence = Some(0.60);
+        input.candidate.score_total_budget = Some(0.58);
+        input.claim = Claim::CandidateBetter;
+        assert_eq!(validate(&input).verdict, Verdict::Rejected);
+    }
+
     fn unequal_evidence_budget_rejected() {
         let mut input = clean();
         input.baseline.equal_evidence_tokens = 20_000;
@@ -607,6 +635,8 @@ mod tests {
         assert_eq!(validate(&input).verdict, Verdict::Rejected);
         input.both_judges_reported = true;
         assert_eq!(validate(&input).verdict, Verdict::SplitOnly);
+        input.judge_strict_diff = Some(f64::NAN);
+        assert_eq!(validate(&input).verdict, Verdict::Rejected);
     }
 
     #[test]

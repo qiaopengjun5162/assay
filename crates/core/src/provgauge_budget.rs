@@ -597,6 +597,7 @@ mod tests {
         assert_eq!(validate(&input).verdict, Verdict::Rejected);
     }
 
+    #[test]
     fn unequal_evidence_budget_rejected() {
         let mut input = clean();
         input.baseline.equal_evidence_tokens = 20_000;

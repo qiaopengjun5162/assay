@@ -24,6 +24,7 @@ pub mod csv_source;
 pub mod data_rights;
 pub mod detector_gate;
 pub mod diff;
+pub mod distill_source;
 pub mod drift;
 pub mod eval;
 pub mod eval_rerun_gate;

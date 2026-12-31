@@ -44,6 +44,7 @@ pub mod pack;
 pub mod pointer_bench;
 pub mod proof;
 pub mod provenance;
+pub mod provgauge_budget;
 pub mod row_verify;
 pub mod silent_delete_audit;
 pub mod single;

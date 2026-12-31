@@ -175,6 +175,9 @@ pub fn check_distill_source(input: &DistillInput) -> DistillOutcome {
                 }
             }
             LicenseBasis::ProhibitedByTerms { clause } => {
+                if clause.trim().is_empty() {
+                    missing.push("禁止条款定位");
+                }
                 if non_empty(&entry.written_permission) {
                     findings.push(format!(
                         "第 {nth} 项条款禁止训练用途（{clause}），已附书面许可"
@@ -216,6 +219,10 @@ pub fn check_distill_source(input: &DistillInput) -> DistillOutcome {
             ));
             source_unknown = true;
         }
+        if entry.channel == AcquisitionChannel::Unknown {
+            findings.push(format!("第 {nth} 项取得渠道未登记，来源未明"));
+            source_unknown = true;
+        }
         if entry.bypassed_access_restriction {
             let channel = match entry.channel {
                 AcquisitionChannel::PersonalAccount => "个人账号",
@@ -248,6 +255,16 @@ pub fn check_distill_source(input: &DistillInput) -> DistillOutcome {
         findings.push(format!("模型内容登记总占比 {total_share:.1}% 超过 100%"));
         rejected = true;
     }
+    if input.claim == CorpusClaim::HumanWritten
+        && !(input.human_claim_tolerance_percent.is_finite()
+            && (0.0..=100.0).contains(&input.human_claim_tolerance_percent))
+    {
+        findings.push(format!(
+            "预登记人工宣称容差 {} 不是 0..=100 的有限数，容差失效不得放行人工宣称",
+            input.human_claim_tolerance_percent
+        ));
+        rejected = true;
+    }
     if input.claim == CorpusClaim::HumanWritten && total_share > input.human_claim_tolerance_percent
     {
         let modes: Vec<&str> = input
@@ -261,13 +278,8 @@ pub fn check_distill_source(input: &DistillInput) -> DistillOutcome {
         ));
         rejected = true;
     }
-    if source_unknown
-        && matches!(
-            input.claim,
-            CorpusClaim::OwnIndependentClean | CorpusClaim::CompliantCollection
-        )
-    {
-        findings.push("来源未明时不得宣称自有 / 独立 / 干净或合规采集".to_string());
+    if source_unknown && input.claim != CorpusClaim::None {
+        findings.push("来源未明时不得宣称人工编写、自有 / 独立 / 干净或合规采集".to_string());
         rejected = true;
     }
 
@@ -474,6 +486,64 @@ mod tests {
         declared.human_claim_tolerance_percent = 5.0;
         let outcome = check_distill_source(&declared);
         assert_eq!(outcome.verdict, DistillVerdict::Accepted);
+    }
+
+    /// 植入负例三：容差写成 NaN / 无穷 / 超 100，80% 直采也不得
+    /// 靠失效容差绕过人工宣称拦截（fail-closed）。
+    #[test]
+    fn planted_invalid_tolerance_cannot_bypass_human_claim() {
+        for tolerance in [f64::NAN, f64::INFINITY, 150.0, -1.0] {
+            let mut entry = complete_entry();
+            entry.share_percent = Some(80.0);
+            let mut declared = input(CorpusClaim::HumanWritten, vec![entry]);
+            declared.human_claim_tolerance_percent = tolerance;
+            let outcome = check_distill_source(&declared);
+            assert_eq!(
+                outcome.verdict,
+                DistillVerdict::Rejected,
+                "容差 {tolerance}"
+            );
+            assert!(outcome.findings.iter().any(|f| f.contains("容差")));
+        }
+    }
+
+    #[test]
+    fn unknown_channel_is_source_unknown_and_blocks_compliant_claim() {
+        let mut entry = complete_entry();
+        entry.channel = AcquisitionChannel::Unknown;
+        let outcome = check_distill_source(&input(
+            CorpusClaim::CompliantCollection,
+            vec![entry.clone()],
+        ));
+        assert_eq!(outcome.verdict, DistillVerdict::Rejected);
+        assert!(outcome
+            .findings
+            .iter()
+            .any(|f| f.contains("取得渠道未登记")));
+        let outcome = check_distill_source(&input(CorpusClaim::None, vec![entry]));
+        assert_eq!(outcome.verdict, DistillVerdict::SourceUnknown);
+    }
+
+    #[test]
+    fn human_claim_with_missing_share_rejected_not_only_unknown() {
+        let mut entry = complete_entry();
+        entry.share_percent = None;
+        entry.license = LicenseBasis::Missing;
+        let outcome = check_distill_source(&input(CorpusClaim::HumanWritten, vec![entry]));
+        assert_eq!(outcome.verdict, DistillVerdict::Rejected);
+        assert!(outcome.findings.iter().any(|f| f.contains("来源未明")));
+    }
+
+    #[test]
+    fn prohibited_terms_with_empty_clause_named_missing() {
+        let mut entry = complete_entry();
+        entry.license = LicenseBasis::ProhibitedByTerms {
+            clause: "  ".to_string(),
+        };
+        entry.written_permission = Some("书面许可 2026-12-31".to_string());
+        let outcome = check_distill_source(&input(CorpusClaim::None, vec![entry]));
+        assert_eq!(outcome.verdict, DistillVerdict::SourceUnknown);
+        assert!(outcome.findings.iter().any(|f| f.contains("禁止条款定位")));
     }
 
     #[test]

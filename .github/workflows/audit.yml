@@ -107,10 +107,16 @@ jobs:
       # 只在判定可信（0 正常 / 1 漂移）时才记：exit 2 那一轮抓取本身就坏了，
       # 记进去会在曲线上画一个假悬崖，而且没有任何报错会提醒后来者。
       #
-      # 直接推到 main，不走 PR：这是数据追加，不是代码变更，每周开一个 PR
-      # 只会让人学会无脑点合并。main 没有保护规则（2026-11-19 核实），
-      # 推不上去就红给你看，不会静默丢数据。
+      # 直接推到主干 refactor/raw-table，不走 PR：这是数据追加，不是
+      # 代码变更，每周开一个 PR 只会让人学会无脑点合并。但主干有分支
+      # 保护，bot 直推会被拒（2026-12-28 实测，见 #451）——所以这一步
+      # continue-on-error：推不上去不能连带跳过漂移交付，失败在最后
+      # 一步统一报进失败 issue。长期解法是给 bot 开保护例外，或把
+      # 历史日志改走不受保护的分支；在那之前历史曲线可能缺周，
+      # 但判定结论不会再丢。
       - name: 追加历史日志
+        id: history
+        continue-on-error: true
         if: steps.drift.outputs.code == '0' || steps.drift.outputs.code == '1'
         run: |
           ./target/release/assay --out out-audit history \
@@ -138,6 +144,56 @@ jobs:
             docs/audit/latest.md
           retention-days: 30
 
+      - name: 选通道（有 PAT 开 PR，没有就开 issue）
+        id: route
+        if: ${{ !cancelled() && steps.drift.outputs.code == '1' }}
+        env:
+          PAT: ${{ secrets.AUDIT_PAT }}
+        run: |
+          if [ -n "$PAT" ]; then
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+            echo "用 AUDIT_PAT 开 PR"
+          else
+            echo "mode=issue" >> "$GITHUB_OUTPUT"
+            echo "::warning::没配 AUDIT_PAT，降级为开 issue（报告照常产出，只是不能自动开 PR）"
+          fi
+
+      - name: 开 PR（仅漂移）
+        if: ${{ !cancelled() && steps.drift.outputs.code == '1' && steps.route.outputs.mode == 'pr' }}
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.AUDIT_PAT }}
+          branch: chore/audit-weekly
+          base: refactor/raw-table
+          delete-branch: true
+          add-paths: |
+            baseline/summary.json
+            docs/audit/latest.md
+          commit-message: "chore(audit): 周度体检指标漂移"
+          title: "chore(audit): 周度体检发现指标漂移"
+          body-path: docs/audit/latest.md
+
+      # 降级通道：没配 AUDIT_PAT 时不再让 job 红着什么都不留。
+      # 用 GITHUB_TOKEN 开 issue 不受防递归限制（限制只针对触发 workflow），
+      # 报告里带着复现命令，人看到后照样能决定「接受为新常态」。
+      - name: 开 issue（没有 PAT 时的降级）
+        if: ${{ !cancelled() && steps.drift.outputs.code == '1' && steps.route.outputs.mode == 'issue' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 与失败通道一致去重：基线没前进时每周都会漂移，
+          # 不该开一串同题 issue，有开着的就追加本轮报告。
+          num="$(gh issue list --state open --search '周度体检发现指标漂移 in:title' \
+            --json number --jq '.[0].number // empty')"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file docs/audit/latest.md
+            echo "已把本轮漂移报告追加到 issue #$num"
+          else
+            gh issue create \
+              --title "chore(audit): 周度体检发现指标漂移（$(date -u +%F)）" \
+              --body-file docs/audit/latest.md
+          fi
+
       # 巡检摔了就要有人知道。
       #
       # 红不是通知。这条 cron 一周只跑一次，红着两周没人看是常态——2026-11-23 与
@@ -147,7 +203,7 @@ jobs:
       # 条件只写 `failure()`，不写 `code == '2'`：构建挂了、体检挂了同样是失败，
       # 那些情况连 `code` 都没有，按单一退出码写就会漏掉。正文按原因分开写。
       - name: 交付失败报告（巡检摔了）
-        if: failure()
+        if: failure() || steps.history.outcome == 'failure'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRIFT_CODE: ${{ steps.drift.outputs.code }}
@@ -175,7 +231,7 @@ jobs:
               echo "判定已经出来了（退出码 \`$DRIFT_CODE\`：0 正常 / 1 漂移），数据本身可用。"
               echo
               echo "红的是**判定之后**的步骤：追加历史日志的 \`git push\`、或产物上传。"
-              echo "历史日志推不上去通常是 main 上又有了新提交导致冲突，重跑一次即可——"
+              echo "历史日志推不上去通常是主干上又有了新提交导致冲突，重跑一次即可——"
               echo "注意重跑前先确认这一轮的判定结论没有被丢掉。"
             else
               echo "巡检失败，\`assay drift\` 退出码 \`$DRIFT_CODE\`（0/1/2 之外的第三态）。"
@@ -183,6 +239,13 @@ jobs:
             echo
             echo "- 运行：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo "- 产物：该运行的 Artifacts（summary.json / items.jsonl / leaderboard.md）"
+            # 判定数字直接进正文：产物 30 天就过期，issue 才是长期记录。
+            if [ -f docs/audit/latest.md ]; then
+              echo
+              echo "---"
+              echo
+              cat docs/audit/latest.md
+            fi
           } >"$body"
           # 同一个病连续几周不该开一串 issue：有开着的就补一条评论。
           num="$(gh issue list --state open --search '周度巡检失败 in:title' \
@@ -196,43 +259,3 @@ jobs:
               --body-file "$body"
           fi
 
-      - name: 选通道（有 PAT 开 PR，没有就开 issue）
-        id: route
-        if: steps.drift.outputs.code == '1'
-        env:
-          PAT: ${{ secrets.AUDIT_PAT }}
-        run: |
-          if [ -n "$PAT" ]; then
-            echo "mode=pr" >> "$GITHUB_OUTPUT"
-            echo "用 AUDIT_PAT 开 PR"
-          else
-            echo "mode=issue" >> "$GITHUB_OUTPUT"
-            echo "::warning::没配 AUDIT_PAT，降级为开 issue（报告照常产出，只是不能自动开 PR）"
-          fi
-
-      - name: 开 PR（仅漂移）
-        if: steps.drift.outputs.code == '1' && steps.route.outputs.mode == 'pr'
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.AUDIT_PAT }}
-          branch: chore/audit-weekly
-          base: main
-          delete-branch: true
-          add-paths: |
-            baseline/summary.json
-            docs/audit/latest.md
-          commit-message: "chore(audit): 周度体检指标漂移"
-          title: "chore(audit): 周度体检发现指标漂移"
-          body-path: docs/audit/latest.md
-
-      # 降级通道：没配 AUDIT_PAT 时不再让 job 红着什么都不留。
-      # 用 GITHUB_TOKEN 开 issue 不受防递归限制（限制只针对触发 workflow），
-      # 报告里带着复现命令，人看到后照样能决定「接受为新常态」。
-      - name: 开 issue（没有 PAT 时的降级）
-        if: steps.drift.outputs.code == '1' && steps.route.outputs.mode == 'issue'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh issue create \
-            --title "chore(audit): 周度体检发现指标漂移（$(date -u +%F)）" \
-            --body-file docs/audit/latest.md

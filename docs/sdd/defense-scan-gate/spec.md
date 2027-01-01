@@ -72,3 +72,11 @@ stale_verdict 同口径（绑定版本对不上即旧结论不算数），
 须另行选型（线性时间引擎）并实测。快速分类器本体
 （向量/模型）不在本份，输入是已登记的判定结果。
 MoonPub 合规预检与 dispatch 批准记录的接线不在本份。
+
+## CI 修复记录
+
+首轮 CI 三红已修：`mutants.toml` 新增行注释与既有行对齐
+（taplo）、`architecture-modules.svg` 与 `highlights.md`
+头条数同步到新模块计数（headline 门禁）、PR 正文补齐
+目标 / 路径 / 通过标准三段（pr-body 门禁；正文编辑不
+触发 CI，靠本提交的 synchronize 重跑）。

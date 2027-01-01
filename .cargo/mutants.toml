@@ -61,7 +61,7 @@ examine_globs = [
   "crates/core/src/ai4se_assurance.rs",      # AI4SE 保证：来源/五维判错会把模型估算说成工具计算进可信结论
   "crates/core/src/provgauge_budget.rs",     # 预算口径审计：双口径/反转判错会把少算建库 token 说成单一可信等级
   "crates/core/src/distill_source.rs",       # 蒸馏来源闸：许可/不一致判错会把模型直采说成人工干净语料
-  "crates/core/src/defense_scan_gate.rs", # 扫描/分层判定闸：unknown 判错会把超时说成 pass、快速判定说成外向批准
+  "crates/core/src/defense_scan_gate.rs",    # 扫描/分层判定闸：unknown 判错会把超时说成 pass、快速判定说成外向批准
 ]
 
 # 只测 assay-core 与 assay-judge 自己的单测，不连带跑 cli / api / web——它们不覆盖判定分支。

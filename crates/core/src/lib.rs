@@ -22,6 +22,7 @@ pub mod config;
 pub mod contamination_audit;
 pub mod csv_source;
 pub mod data_rights;
+pub mod defense_scan_gate;
 pub mod detector_gate;
 pub mod diff;
 pub mod distill_source;

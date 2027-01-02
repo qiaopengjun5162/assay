@@ -287,6 +287,33 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
                     (set_of(next), Some(next))
                 };
                 i += 2;
+                // \x41 / \u0041 / \pL / \p{...} 的尾巴是转义
+                // 本体的一部分：不吃掉，尾巴会被当普通原子，
+                // 量词落在尾巴末字上，相邻量词重叠判定随之
+                // 消失（a*\x41* 曾因此漏放）。吃不准的尾巴
+                // 按全集原子处理，宁可多拒。
+                if matches!(next, b'x' | b'u' | b'p' | b'P') {
+                    if bytes.get(i) == Some(&b'{') {
+                        while i < bytes.len() && bytes[i] != b'}' {
+                            i += 1;
+                        }
+                        i = (i + 1).min(bytes.len());
+                    } else if next == b'x' {
+                        i += bytes[i..]
+                            .iter()
+                            .take(2)
+                            .take_while(|b| b.is_ascii_hexdigit())
+                            .count();
+                    } else if next == b'u' {
+                        i += bytes[i..]
+                            .iter()
+                            .take(4)
+                            .take_while(|b| b.is_ascii_hexdigit())
+                            .count();
+                    } else if i < bytes.len() {
+                        i += 1;
+                    }
+                }
                 let q = quantifier_len(bytes, i);
                 frames
                     .last_mut()
@@ -502,6 +529,15 @@ fn skip_class(bytes: &[u8], start: usize) -> Result<usize, String> {
     }
     while let Some(&b) = bytes.get(i) {
         if b == b'\\' {
+            i += 1;
+        } else if b == b'[' && bytes.get(i + 1) == Some(&b':') {
+            // POSIX 类 [:alpha:] 自带 ]：不整段跳过，外层
+            // 类会在内层 ] 处提前闭合，量词落到残余 ] 上，
+            // 相邻量词重叠判定消失（[[:alpha:]]+a+ 曾漏放）。
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b':' && bytes[i + 1] == b']') {
+                i += 1;
+            }
             i += 1;
         } else if b == b']' {
             return Ok(i + 1 - start);
@@ -1034,6 +1070,145 @@ mod tests {
         // 分支可区分的交替与首集不交的相邻量词不误伤。
         for ok in ["(ab|cd)+", "(ab|ac)+", "[a-z]+[0-9]+", "(?:ab)+", "a+b+"] {
             assert!(audit_regex_pattern(ok).is_ok(), "应放行 {ok:?}");
+        }
+    }
+
+    #[test]
+    fn audit_group_heads_escapes_and_classes_are_exact() {
+        // 2027-01-02 mutants 分片 3 中断前 19 条 MISSED 全在
+        // 分组头解析（命名组 / (?flags) / (?flags: 的偏移与
+        // 分支从未被测）：下面逐形状钉住。偏移类变异（head_len
+        // 少 1）靠「组首原子与前一量词重叠」显形：偏移错位时
+        // 组首变成名字/flags 字符，重叠判定随之消失。
+        for ok in [
+            "(?P<n>a)",
+            "(?<n>a)",
+            "(?P<n>a)+",
+            "(?<n>a)+",
+            "(?P<>a)",
+            "(?i)",
+            "(?i)a",
+            "(?i-m)a",
+            "(?-i)a",
+            "(?imsx)a",
+            "(?i:a)",
+            "(?i-m:a)",
+            "(?-i:a)+",
+            r"\0",
+            r"\bfoo\b",
+            r"a*\bb*",
+            r"\s+\S+",
+            r"\D+\d+",
+            r"\W+\w+",
+            r"\x41",
+            r"\u0041",
+            r"\x{41}",
+            r"\pL+",
+            r"\p{L}+",
+            r"\+",
+            "[^a]+a+",
+            "[b-b]+a+",
+            "[]a]",
+            "[a-]",
+            "[-a]",
+            r"[\D]+5+",
+            r"[\S]+ +",
+            r"[\x\]]+",
+            "a|b",
+            "(a|b)+",
+            "a|",
+            "|a",
+            r"(\d|[a-z])+",
+            r"([a-z]|[0-9])+",
+            r"(\d|a)+",
+            "((ab))+",
+            "a{2}",
+            "a{2,}",
+            "a{2,3}?",
+            "a+?",
+            "a*?",
+            "a??",
+            "a{,3}",
+            "a{2",
+            "a{}",
+            "{2}a",
+            "^a+$",
+            ".*",
+            "古琴+",
+            r"\d+a+",
+            r"\w+-+",
+            r"\s+a+",
+            "[]]+a+",
+            "[a-c]+d+",
+        ] {
+            assert!(audit_regex_pattern(ok).is_ok(), "应放行 {ok:?}");
+        }
+        for bad in [
+            "a*(?P<n>a)*",
+            "a*(?<n>a)*",
+            "a*(?i:a)*",
+            "(?P<n",
+            "(?<n",
+            "(?i",
+            "(?i:",
+            "(?i:a",
+            "(?1)a",
+            "(?i1)a",
+            "(?!a)b",
+            "(?<!a)b",
+            "(?>a)",
+            "(?(1)a|b)",
+            "(?R)",
+            "(?&n)",
+            "a)",
+            "(a))",
+            "(ab|a)+",
+            "(|a)+",
+            r"(\d|\w)+",
+            r"(\w|a)+",
+            "((a+))+",
+            "(a(b+))+",
+            "(((a|aa)))+",
+            "a{2}a{2}",
+            "(a+){2}",
+            "(a+){2,}?",
+            "(a+)+?",
+            "+a",
+            "?a",
+            "a^*",
+            ".*a*",
+            "a*.*",
+            r"a*\ba*",
+            r"\d+\w+",
+            r"a*\x41*",
+            r"a*\u0041*",
+            r"a*\pL*",
+            r"a*\p{L}*",
+            r"\+*\+*",
+            "a\\",
+            "[^b]+a+",
+            "[a-a]+a+",
+            "[]",
+            "[z-a]",
+            "[[:alpha:",
+            r"[\x",
+            r"[\d]+5+",
+            r"[\w]+_+",
+            r"[\s]+ +",
+            r"[\x41]+a+",
+            "[[:alpha:]]+a+",
+            r"\d+5+",
+            r"\D+a+",
+            r"\w+_+",
+            r"\W+-+",
+            r"\s+ +",
+            r"\S+a+",
+            "[]a]+[]a]+",
+            "[a-]+-+",
+            "[a-c]+b+",
+            "[^a]+b+",
+        ] {
+            assert!(audit_regex_pattern(bad).is_err(), "应拒绝 {bad:?}");
         }
     }
 

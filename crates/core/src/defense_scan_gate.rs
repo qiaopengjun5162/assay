@@ -1036,8 +1036,12 @@ mod tests {
         assert!(audit_regex_pattern("(a*)*b").is_err());
         assert!(audit_regex_pattern("((ab)+)+").is_err());
         assert!(audit_regex_pattern(r"(a)\1").is_err());
-        assert!(audit_regex_pattern("foo(?=bar)").is_err());
-        assert!(audit_regex_pattern("(?<=x)y").is_err());
+        // 四种环视须以「环视」理由拒绝：只断言 is_err 杀不死
+        // 336/339 行 ||→&& 变异——变异后分组头解析也会报错。
+        for bad in ["foo(?=bar)", "(?!a)b", "(?<=x)y", "(?<!a)b"] {
+            let err = audit_regex_pattern(bad).unwrap_err();
+            assert!(err.contains("环视"), "{bad}: {err}");
+        }
         // 正常模式不误伤：字符类里的量词、单层量词、分组无量词。
         assert!(audit_regex_pattern("[a+]+").is_ok());
         assert!(audit_regex_pattern("(ab)+c").is_ok());

@@ -106,6 +106,13 @@ fn sets_overlap(a: &ByteSet, b: &ByteSet) -> bool {
 struct Branch {
     literal: Option<Vec<u8>>,
     first: Option<ByteSet>,
+    /// 末原子的首集与它是否量词化：组作为原子时，相邻
+    /// 重叠判定看的是组尾（如 `(ba*)a*`），不是组首。
+    last: Option<ByteSet>,
+    last_quantified: bool,
+    /// 本分支能否匹配空串（全原子可空）：可空原子不
+    /// 分隔相邻量词（`a*()a*` / `a*b?a*` 与 `a*a*` 同险）。
+    nullable: bool,
     atoms: usize,
 }
 
@@ -114,6 +121,9 @@ impl Branch {
         Branch {
             literal: Some(Vec::new()),
             first: None,
+            last: None,
+            last_quantified: false,
+            nullable: true,
             atoms: 0,
         }
     }
@@ -124,7 +134,18 @@ struct Frame {
     has_ambiguous_alt: bool,
     branches: Vec<Branch>,
     current: Branch,
+    /// 紧邻当前位置（穿透可空原子）的量词原子首集并集。
     prev_quantified: Option<ByteSet>,
+}
+
+/// 一个原子的审计形状：首集、尾部量词首集、字面字节、
+/// 是否量词化（或以量词结尾）、能否匹配空串。
+struct AtomShape {
+    first: ByteSet,
+    adjacency: ByteSet,
+    literal_byte: Option<u8>,
+    quantified: bool,
+    nullable: bool,
 }
 
 impl Frame {
@@ -140,16 +161,25 @@ impl Frame {
 
     /// 记一个原子。相邻两个量词原子首集相交（如 `a*a*`、
     /// `.*.*`）同样是回溯爆炸形状，恒拒绝。
-    fn note_atom(
-        &mut self,
-        first: ByteSet,
-        literal_byte: Option<u8>,
-        quantified: bool,
-    ) -> Result<(), String> {
+    /// `adjacency` 是本原子尾部量词的首集（普通原子即
+    /// 自身首集，组原子是组尾首集）；`quantified` 表示
+    /// 本原子量词化或以量词结尾；`nullable` 表示本原子
+    /// 能匹配空串。可空原子不清掉前一量词的相邻关系：
+    /// `a*b?a*` 里 b? 可跳过，两个 a* 实际相邻。
+    fn note_atom(&mut self, atom: AtomShape) -> Result<(), String> {
+        let AtomShape {
+            first,
+            adjacency,
+            literal_byte,
+            quantified,
+            nullable,
+        } = atom;
         if quantified {
             if let Some(prev) = &self.prev_quantified {
-                if sets_overlap(prev, &first) {
-                    return Err("模式含相邻重叠量词（如 a*a* / .*.*），回溯爆炸恒拒绝".to_string());
+                if sets_overlap(prev, &adjacency) {
+                    return Err(
+                        "模式含相邻重叠量词（如 a*a* / (a*)(a*)），回溯爆炸恒拒绝".to_string()
+                    );
                 }
             }
             self.has_quantifier = true;
@@ -162,7 +192,27 @@ impl Frame {
             _ => self.current.literal = None,
         }
         self.current.atoms += 1;
-        self.prev_quantified = if quantified { Some(first) } else { None };
+        self.current.last = Some(adjacency);
+        self.current.last_quantified = quantified;
+        self.current.nullable = self.current.nullable && nullable;
+        self.prev_quantified = if quantified {
+            if nullable {
+                // 可空量词原子与它前面的量词都仍紧邻下一原子。
+                let mut union = adjacency;
+                if let Some(prev) = &self.prev_quantified {
+                    for (slot, on) in union.iter_mut().zip(prev.iter()) {
+                        *slot = *slot || *on;
+                    }
+                }
+                Some(union)
+            } else {
+                Some(adjacency)
+            }
+        } else if nullable {
+            self.prev_quantified
+        } else {
+            None
+        };
         Ok(())
     }
 
@@ -205,42 +255,60 @@ impl Frame {
 }
 
 /// 在 `i` 处若有量词（`+` `*` `?` `{m}` `{m,}` `{m,n}`，
-/// 含懒惰后缀 `?`），返回其字节长度；`{` 不是合法量词
-/// 形状时按字面处理，返回 None。
-fn quantifier_len(bytes: &[u8], i: usize) -> Option<usize> {
+/// 含懒惰后缀 `?`），返回其字节长度与最小重复数（判
+/// 可空用）；`{` 不是合法量词形状时按字面处理，返回
+/// None；`{m,n}` 且 m>n 是不合法模式，恒拒绝。
+fn quantifier_len(bytes: &[u8], i: usize) -> Result<Option<(usize, u32)>, String> {
     match bytes.get(i) {
         Some(b'+' | b'*' | b'?') => {
             let mut len = 1;
             if bytes.get(i + 1) == Some(&b'?') {
                 len += 1;
             }
-            Some(len)
+            let min = u32::from(bytes[i] == b'+');
+            Ok(Some((len, min)))
         }
         Some(b'{') => {
             let mut j = i + 1;
             let start_digits = j;
+            let mut min: u32 = 0;
             while bytes.get(j).is_some_and(|b| b.is_ascii_digit()) {
+                min = min
+                    .saturating_mul(10)
+                    .saturating_add(u32::from(bytes[j] - b'0'));
                 j += 1;
             }
             if j == start_digits {
-                return None;
+                return Ok(None);
             }
+            let mut max: Option<u32> = Some(min);
             if bytes.get(j) == Some(&b',') {
                 j += 1;
+                let max_start = j;
+                let mut parsed: u32 = 0;
                 while bytes.get(j).is_some_and(|b| b.is_ascii_digit()) {
+                    parsed = parsed
+                        .saturating_mul(10)
+                        .saturating_add(u32::from(bytes[j] - b'0'));
                     j += 1;
                 }
+                max = if j == max_start { None } else { Some(parsed) };
             }
             if bytes.get(j) != Some(&b'}') {
-                return None;
+                return Ok(None);
+            }
+            if let Some(max) = max {
+                if min > max {
+                    return Err("模式量词 {m,n} 下限大于上限，不合法恒拒绝".to_string());
+                }
             }
             let mut len = j + 1 - i;
             if bytes.get(i + len) == Some(&b'?') {
                 len += 1;
             }
-            Some(len)
+            Ok(Some((len, min)))
         }
-        _ => None,
+        _ => Ok(None),
     }
 }
 
@@ -250,8 +318,8 @@ fn quantifier_len(bytes: &[u8], i: usize) -> Option<usize> {
 /// 模式、量词无原子）同样拒绝——审计判不准就关门。
 /// 本模块不执行正则：审计不过的模式不许进入任何回溯
 /// 引擎，审计通过也不等于本模块会跑它，执行选型见规格
-/// 缺口。残余形状（审计不保证抓全）：跨组相邻量词的
-/// 首集按全集保守处理已覆盖；但引擎特有构造（如条件
+/// 缺口。残余形状（审计不保证抓全）：跨组相邻量词按
+/// 组尾首集判定、可空原子不分隔相邻关系；引擎特有构造（如条件
 /// 分支、递归、占有量词）一律拒绝而非放行，字符类内
 /// POSIX 类按全集处理。真要执行正则须另行选型线性时间
 /// 引擎，不能把本审计当 ReDoS 完备证明。
@@ -314,22 +382,34 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
                         i += 1;
                     }
                 }
-                let q = quantifier_len(bytes, i);
+                let q = quantifier_len(bytes, i)?;
                 frames
                     .last_mut()
                     .expect("帧栈恒非空")
-                    .note_atom(first, literal, q.is_some())?;
-                i += q.unwrap_or(0);
+                    .note_atom(AtomShape {
+                        first,
+                        adjacency: first,
+                        literal_byte: literal,
+                        quantified: q.is_some(),
+                        nullable: q.is_some_and(|(_, min)| min == 0),
+                    })?;
+                i += q.map_or(0, |(len, _)| len);
             }
             b'[' => {
                 let (set, consumed) = parse_class(bytes, i)?;
                 i += consumed;
-                let q = quantifier_len(bytes, i);
+                let q = quantifier_len(bytes, i)?;
                 frames
                     .last_mut()
                     .expect("帧栈恒非空")
-                    .note_atom(set, None, q.is_some())?;
-                i += q.unwrap_or(0);
+                    .note_atom(AtomShape {
+                        first: set,
+                        adjacency: set,
+                        literal_byte: None,
+                        quantified: q.is_some(),
+                        nullable: q.is_some_and(|(_, min)| min == 0),
+                    })?;
+                i += q.map_or(0, |(len, _)| len);
             }
             b'(' => {
                 let rest = &pattern[i..];
@@ -385,7 +465,7 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
                 let frame = frames.pop().expect("帧栈恒非空");
                 let ambiguous = frame.ambiguous_alternation();
                 i += 1;
-                let q = quantifier_len(bytes, i);
+                let q = quantifier_len(bytes, i)?;
                 if q.is_some() && (frame.has_quantifier || frame.has_ambiguous_alt || ambiguous) {
                     return Err(
                         "模式含量词修饰的嵌套量词/歧义交替（如 (a+)+ / (a|aa)+），回溯爆炸恒拒绝"
@@ -397,12 +477,38 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
                 } else {
                     set_all()
                 };
+                // 组尾形状：各分支末集并集、以量词结尾否、
+                // 可空否（任一分支可空则组可空）。组无量词
+                // 但以量词结尾（`(a*)`）与量词原子同险，
+                // 相邻判定不能因组括号而消失——2027-01-02
+                // 复审实测 `(a*)(a*)` 曾漏放。
+                let mut tail = [false; 256];
+                let mut tail_quantified = q.is_some();
+                let mut group_nullable = q.is_some_and(|(_, min)| min == 0);
+                for branch in frame.branches.iter().chain([&frame.current]) {
+                    match &branch.last {
+                        Some(last) => {
+                            for (slot, on) in tail.iter_mut().zip(last.iter()) {
+                                *slot = *slot || *on;
+                            }
+                        }
+                        None => tail = set_all(),
+                    }
+                    tail_quantified = tail_quantified || branch.last_quantified;
+                    group_nullable = group_nullable || branch.nullable;
+                }
                 let parent = frames.last_mut().expect("帧栈恒非空");
                 parent.has_quantifier = parent.has_quantifier || frame.has_quantifier;
                 parent.has_ambiguous_alt =
                     parent.has_ambiguous_alt || frame.has_ambiguous_alt || ambiguous;
-                parent.note_atom(first, None, q.is_some())?;
-                i += q.unwrap_or(0);
+                parent.note_atom(AtomShape {
+                    first,
+                    adjacency: tail,
+                    literal_byte: None,
+                    quantified: tail_quantified,
+                    nullable: group_nullable,
+                })?;
+                i += q.map_or(0, |(len, _)| len);
             }
             b'|' => {
                 frames.last_mut().expect("帧栈恒非空").finish_branch();
@@ -416,23 +522,34 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
             }
             b'.' => {
                 i += 1;
-                let q = quantifier_len(bytes, i);
+                let q = quantifier_len(bytes, i)?;
                 frames
                     .last_mut()
                     .expect("帧栈恒非空")
-                    .note_atom(set_all(), None, q.is_some())?;
-                i += q.unwrap_or(0);
+                    .note_atom(AtomShape {
+                        first: set_all(),
+                        adjacency: set_all(),
+                        literal_byte: None,
+                        quantified: q.is_some(),
+                        nullable: q.is_some_and(|(_, min)| min == 0),
+                    })?;
+                i += q.map_or(0, |(len, _)| len);
             }
             _ => {
                 let b = bytes[i];
                 i += 1;
-                let q = quantifier_len(bytes, i);
-                frames.last_mut().expect("帧栈恒非空").note_atom(
-                    set_of(b),
-                    Some(b),
-                    q.is_some(),
-                )?;
-                i += q.unwrap_or(0);
+                let q = quantifier_len(bytes, i)?;
+                frames
+                    .last_mut()
+                    .expect("帧栈恒非空")
+                    .note_atom(AtomShape {
+                        first: set_of(b),
+                        adjacency: set_of(b),
+                        literal_byte: Some(b),
+                        quantified: q.is_some(),
+                        nullable: q.is_some_and(|(_, min)| min == 0),
+                    })?;
+                i += q.map_or(0, |(len, _)| len);
             }
         }
     }
@@ -1061,6 +1178,13 @@ mod tests {
             "(a|aa){2,}",
             "a*a*",
             ".*.*",
+            "(a*)(a*)",
+            "a*(a*)",
+            "(a*)a*",
+            "(ba*)a*",
+            "a*()a*",
+            "a*b?a*",
+            "a{2,1}",
             r"\d+\d+",
             r"(?<n>a)\k<n>",
             "(?P<n>a)(?P=n)",
@@ -1072,7 +1196,16 @@ mod tests {
             assert!(audit_regex_pattern(bad).is_err(), "应拒绝 {bad:?}");
         }
         // 分支可区分的交替与首集不交的相邻量词不误伤。
-        for ok in ["(ab|cd)+", "(ab|ac)+", "[a-z]+[0-9]+", "(?:ab)+", "a+b+"] {
+        for ok in [
+            "(ab|cd)+",
+            "(ab|ac)+",
+            "[a-z]+[0-9]+",
+            "(?:ab)+",
+            "a+b+",
+            "(a*)(b*)",
+            "a*ba*",
+            r"\d+-\d+",
+        ] {
             assert!(audit_regex_pattern(ok).is_ok(), "应放行 {ok:?}");
         }
     }

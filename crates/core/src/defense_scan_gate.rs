@@ -107,7 +107,7 @@ struct Branch {
     literal: Option<Vec<u8>>,
     first: Option<ByteSet>,
     /// 末原子的首集与它是否量词化：组作为原子时，相邻
-    /// 重叠判定看的是组尾（如 `(ba*)a*`），不是组首。
+    /// 重叠判定看的是组尾（如 `(xa*)a*`），不是组首。
     last: Option<ByteSet>,
     last_quantified: bool,
     /// 本分支能否匹配空串（全原子可空）：可空原子不
@@ -380,6 +380,8 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
                             .count();
                     } else if i < bytes.len() {
                         i += 1;
+                    } else {
+                        return Err("模式以不完整的 \\p 转义结尾，不合法恒拒绝".to_string());
                     }
                 }
                 let q = quantifier_len(bytes, i)?;
@@ -1181,7 +1183,7 @@ mod tests {
             "(a*)(a*)",
             "a*(a*)",
             "(a*)a*",
-            "(ba*)a*",
+            "(xa*)a*",
             "a*()a*",
             "a*b?a*",
             "a{2,1}",
@@ -1203,7 +1205,7 @@ mod tests {
             "(?:ab)+",
             "a+b+",
             "(a*)(b*)",
-            "a*ba*",
+            "a*xa*",
             r"\d+-\d+",
         ] {
             assert!(audit_regex_pattern(ok).is_ok(), "应放行 {ok:?}");
@@ -1277,6 +1279,8 @@ mod tests {
             r"\s+a+",
             "[]]+a+",
             "[a-c]+d+",
+            r"a*\d+a*",
+            "a*[0-9]+a*",
         ] {
             assert!(audit_regex_pattern(ok).is_ok(), "应放行 {ok:?}");
         }
@@ -1284,6 +1288,13 @@ mod tests {
             "a*(?P<n>a)*",
             "a*(?<n>a)*",
             "a*(?i:a)*",
+            "a*(?P<n>b?)a*",
+            "a*(?<n>b?)a*",
+            "a*(?i:b?)a*",
+            r"a*\d?a*",
+            "a*[0-9]?a*",
+            r"\p",
+            r"\P",
             "(?P<n",
             "(?<n",
             "(?i",

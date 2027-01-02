@@ -330,7 +330,15 @@ pub fn audit_regex_pattern(pattern: &str) -> Result<(), String> {
     }
     let mut frames: Vec<Frame> = vec![Frame::new()];
     let mut i = 0;
+    // 每轮至少消费 1 字节，轮数恒不超过模式字节数；
+    // 超界说明下标推进被破坏，关门拒绝而不是挂起/涨内存
+    // （2027-01-02 mutants 分片 3 两次 runner 关停实证）。
+    let mut steps = 0usize;
     while i < bytes.len() {
+        steps = steps.saturating_add(1);
+        if steps > bytes.len() {
+            return Err("模式审计步数超上界，恒拒绝".to_string());
+        }
         match bytes[i] {
             b'\\' => {
                 let Some(&next) = bytes.get(i + 1) else {
@@ -1811,5 +1819,83 @@ mod tests {
             classify_tiered(&tier(unbound, ActionScope::Internal), &policy()),
             TierDecision::Escalate { .. }
         ));
+    }
+
+    #[test]
+    fn audit_step_bound_is_exact_and_zero_budget_fields_each_close() {
+        // 轮数恰好等于模式字节数合法：守卫 > 改 >= / == / <
+        // 都会误拒纯字面模式。
+        assert!(audit_regex_pattern("abc").is_ok());
+        assert!(audit_regex_pattern("(a)").is_ok());
+        // 每个预算字段单独为零都关门并点名零值：|| 改 &&
+        // 后单字段零预算会漏进扫描，理由也对不上。
+        let rules = vec![rule("x", "needle")];
+        for zeroed in [
+            ScanBudget {
+                max_input_bytes: 0,
+                ..budget()
+            },
+            ScanBudget {
+                max_rules: 0,
+                ..budget()
+            },
+            ScanBudget {
+                max_total_pattern_bytes: 0,
+                ..budget()
+            },
+            ScanBudget {
+                max_steps: 0,
+                ..budget()
+            },
+            ScanBudget {
+                max_matches: 0,
+                ..budget()
+            },
+        ] {
+            let outcome = scan_bounded(&rules, b"abc", &zeroed);
+            assert!(
+                matches!(&outcome, ScanOutcome::Unknown { reason, .. } if reason.contains("零值")),
+                "{outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_fast_identity_fields_escalate_with_reason() {
+        // 判定器版本/被测物绑定单独为空：理由须点名缺失，
+        // 不能靠后面的版本/绑定对不上兜底升级（|| 改 &&
+        // 变异正是靠兜底存活）。
+        for verdict in [
+            FastVerdict {
+                judge_version: String::new(),
+                ..fast(Some(10_000), FastLabel::AllowCandidate)
+            },
+            FastVerdict {
+                subject_hash: String::new(),
+                ..fast(Some(10_000), FastLabel::AllowCandidate)
+            },
+            FastVerdict {
+                judge_name: String::new(),
+                ..fast(Some(10_000), FastLabel::AllowCandidate)
+            },
+        ] {
+            let decision = classify_tiered(&tier(verdict, ActionScope::Internal), &policy());
+            assert!(
+                matches!(&decision, TierDecision::Escalate { reason } if reason.contains("缺判定器名")),
+                "{decision:?}"
+            );
+        }
+        // 声称有人工记录也只到待批准，理由点名外部核验：
+        // 删掉该 match arm 会落到无声称理由。
+        let mut claimed = tier(
+            fast(Some(10_000), FastLabel::AllowCandidate),
+            ActionScope::Outward,
+        );
+        claimed.approval_claim = ApprovalClaim::ClaimedWithHumanRecord;
+        let decision = classify_tiered(&claimed, &policy());
+        assert!(
+            matches!(&decision, TierDecision::NeedsHumanApproval { reason } if reason.contains("外部流程核验")),
+            "{decision:?}"
+        );
     }
 }

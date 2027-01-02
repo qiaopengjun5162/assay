@@ -202,6 +202,15 @@ mod tests {
         assert!(!got.contains("3."), "尾点是句子标点，不是小数点：{got:?}");
     }
 
+    /// 千分位逗号紧贴小数点：`bytes[i + 1]` 的 `+` 被改成
+    /// `-` 时看的是逗号而非小数首位，`3,.5` 会被拆成 3 与 5。
+    /// （2027-01-02 mutants 分片 14 唯一 MISSED，guard.rs:25。）
+    #[test]
+    fn comma_before_decimal_point_still_extracts_decimal() {
+        let got = extract("共 3,.5");
+        assert!(got.contains("3.5"), "{got:?}");
+    }
+
     /// 小数正好落在文本末尾：内层循环会走到 `i == len`。
     /// 这里 `i < len` 若写成 `<=`，末位会越界 panic——而「空值率 6.70」正是
     /// 模型最常写出的句子形态（数字后面直接结束，没有标点）。
